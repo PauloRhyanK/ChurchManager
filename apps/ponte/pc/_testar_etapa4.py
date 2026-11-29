@@ -169,6 +169,30 @@ conferir("lista do Holyrics na ordem da lista do culto", holy.playlist == espera
 an = cli.post("/api/conteudo/mapa", json={"texto": "Outra\n\nRefrão\nBondade de Deus"}, headers=H).get_json()
 conferir("duplicidade pela letra (SearchSong)", any(p["motivo"] == "trecho da letra igual" for p in an["parecidas"]), an["parecidas"])
 
+print("\n== acoes de cada momento pela tela")
+from ponte import ajustes   # noqa: E402
+limpos, erros = ajustes.Ajustes(tempfile.mkdtemp()).validar({"operador.acoes_dos_momentos": {
+    "louvor": [{"tipo": "camera", "cena": "2. Louvor", "destino": "ar"}, {"tipo": "luz", "cena": "louvor"},
+               {"tipo": "telao", "estado": "visivel"}]}})
+conferir("acoes validas passam", not erros, erros)
+_, erros = ajustes.Ajustes(tempfile.mkdtemp()).validar({"operador.acoes_dos_momentos": {"x": [{"tipo": "transmitir"}]}})
+conferir("transmitir nao entra por aqui", "operador.acoes_dos_momentos" in erros)
+_, erros = ajustes.Ajustes(tempfile.mkdtemp()).validar({"operador.acoes_dos_momentos": {"x": [{"tipo": "luz", "cena": "estrobo"}]}})
+conferir("estrobo nao entra por aqui", "operador.acoes_dos_momentos" in erros)
+base = {"cues": [{"id": "louvor", "nome": "Louvor", "passos": [{"luzes": "abertura"}]}, {"id": "abertura", "passos": []}]}
+ef = ajustes.aplicar(base, limpos)
+conferir("passos do momento trocados", ef["cues"][0]["passos"][0]["obs"]["requestType"] == "SetCurrentProgramScene"
+         and ef["cues"][0]["passos"][1] == {"luzes": "louvor"} and ef["cues"][1]["passos"] == [])
+conferir("o config original nao muda", base["cues"][0]["passos"] == [{"luzes": "abertura"}])
+antes = len(holy.historico)
+r = cli.post("/api/configuracoes", json={"mudancas": {"operador.acoes_dos_momentos": {
+    "pregacao": [{"tipo": "telao", "estado": "preto"}]}}}, headers=H)
+conferir("salvar acoes pela tela", r.status_code == 200, r.get_json())
+conferir("salvar nao aciona nada", all(not a.startswith(("Set", "Show", "Close")) for a, _ in holy.historico[antes:]))
+conferir("motor de cues passa a usar as da tela", ponte._cues_por_id["pregacao"]["passos"] == [{"holyrics": {"action": "SetF10", "payload": {"enable": True}}}])
+r = cli.post("/api/operador/acao", json={"tipo": "momento_aplicar", "momento": "pregacao"}, headers=H).get_json()
+conferir("aplicar o momento usa as acoes novas", holy.historico[-1] == ("SetF10", {"enable": True}), r)
+
 print("\n" + "-" * 58)
 print("FALHAS: {}".format(len(FALHAS)))
 for f in FALHAS:
