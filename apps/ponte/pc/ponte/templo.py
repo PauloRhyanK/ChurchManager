@@ -35,7 +35,8 @@ CAPACIDADES = ("dimmer", "rgb", "branco", "ambar", "pan_tilt", "estrobo", "zoom"
 ADAPTADORES = ("dmx", "nenhum")
 _ID = re.compile(r"^[a-z0-9][a-z0-9_\-]{0,39}$")
 CHAVES = ("formato", "id", "nome", "versao", "provisorio", "unidades", "dimensoes", "elementos",
-          "tipos_de_equipamento", "equipamentos", "grupos", "vinculos", "vistas", "observacoes", "atualizado_em")
+          "tipos_de_equipamento", "equipamentos", "grupos", "vinculos", "vistas", "percursos", "observacoes",
+          "atualizado_em")
 
 
 class ErroModelo(Exception):
@@ -55,7 +56,7 @@ def forma_valida(m):
     dimensoes num objeto. Sem isto, um JSON torto derrubava a rota."""
     if not isinstance(m, dict) or not isinstance(m.get("dimensoes", {}), dict):
         return False
-    for chave in ("elementos", "tipos_de_equipamento", "equipamentos", "grupos", "vinculos", "vistas"):
+    for chave in ("elementos", "tipos_de_equipamento", "equipamentos", "grupos", "vinculos", "vistas", "percursos"):
         lista = m.get(chave, [])
         if not isinstance(lista, list) or any(not isinstance(x, dict) for x in lista):
             return False
@@ -134,6 +135,20 @@ def validar(m):
         faltam = [x for x in (g.get("membros") or []) if x not in ids_equip]
         if faltam:
             p.append("grupo {}: membros que não existem ({})".format(g.get("id"), ", ".join(map(str, faltam))))
+    for e in equips:
+        lim = e.get("limites") or {}
+        if not isinstance(lim, dict) or any(not isinstance(lim.get(k, [0, 255]), list) or len(lim.get(k, [0, 255])) != 2
+                                            for k in ("pan", "tilt")):
+            p.append("equipamento {}: limites inválidos".format(e.get("id")))
+    ids(m.get("percursos") or [], "percurso")
+    for pc in m.get("percursos") or []:
+        if any(x not in ids_equip for x in pc.get("equipamentos") or []):
+            p.append("percurso {}: refletor que não existe".format(pc.get("id")))
+        pontos = pc.get("pontos") or []
+        if len(pontos) < 2 or any(not isinstance(pt, dict) or _num(pt.get("x")) is None or _num(pt.get("y")) is None for pt in pontos):
+            p.append("percurso {}: precisa de 2 ou mais pontos".format(pc.get("id")))
+        if not (_num(pc.get("segundos")) or 0) > 0:
+            p.append("percurso {}: duração inválida".format(pc.get("id")))
     ocupados = {}
     for v in vinculos:
         if v.get("adaptador") not in ADAPTADORES:
@@ -188,6 +203,7 @@ def provisorio(config):
         ],
         "tipos_de_equipamento": [], "equipamentos": [], "grupos": [], "vinculos": [],
         "vistas": [{"id": "perspectiva", "tipo": "2.5d", "angulo": 32, "escala_profundidade": 0.45}],
+        "percursos": [],
         "observacoes": "Posições genéricas. Substituir pelas medidas e fotos reais do templo.",
     }
     linha = 0

@@ -42,11 +42,15 @@
     <div id="aparelhos"></div>
     <h3>Parear um aparelho</h3>
     <div class="linha-botoes"><select id="perfil" style="width:auto"></select><button class="bt forte" id="gerar">Gerar código</button></div>
-    <div id="codigo-box" hidden><p class="nota" style="margin-top:8px">No aparelho, abra <b id="end-parear"></b> e digite (vale 10 minutos):</p><div class="codigo" id="codigo"></div></div>
+    <div id="codigo-box" hidden><p class="nota" style="margin-top:8px">No aparelho, abra <b id="end-parear"></b> e digite (vale 10 minutos):</p><div class="codigo" id="codigo"></div><img id="qr-parear" alt="QR da página de parear" style="display:block;margin:10px auto;width:170px;height:170px;background:#fff;border-radius:8px"></div>
     <h3>Intervenção do supervisor</h3>
     <p class="nota" id="interv-txt"></p>
     <div class="linha-botoes"><button class="bt" data-interv="30">Liberar 30 min</button><button class="bt" data-interv="180">Liberar até o fim do culto (3 h)</button><button class="bt" data-interv="0">Encerrar</button></div>
+    <h3>Interface de luz USB (SL3000)</h3>
+    <p class="nota">Lista as portas USB/série deste PC para identificar a interface. Só lê; não troca a luz do culto.</p>
+    <button class="bt" id="usb">Procurar interfaces</button><div id="usb-res"></div>
     <h3>Treinamento</h3>
+    <div id="treino-zerar" hidden><button class="bt perigo" id="zerar">Zerar o treino</button></div>
     <p class="nota">Para treinar sem tocar em nada real, abra a Ponte pelo atalho <b>Ponte - Treinamento</b> (ou <code>iniciar-treino.bat</code>): OBS, Holyrics, luz, YouTube e Spotify são de mentira, e o estado fica separado do culto de verdade.</p>
   </section>
 </main>
@@ -60,7 +64,68 @@ let C = null, mudancas = {};
 function perguntar(t, x) { return new Promise(r => { const d = $('dlg'); $('dlg-t').textContent = t; $('dlg-x').textContent = x; d.returnValue = ''; d.onclose = () => r(d.returnValue === 'sim'); d.showModal(); }); }
 async function post(url, corpo) { const r = await fetch(url, {method: 'POST', headers: H, body: JSON.stringify(corpo || {})}); let j = {}; try { j = await r.json(); } catch (e) {} return {status: r.status, j}; }
 
+// Acoes de cada momento: lista fechada (camera, luz, telao, letras). Editar
+// aqui troca os passos do config.yaml daquele momento, sem reescrever o arquivo.
+let acoesEdit = null;      // copia em edicao de operador.acoes_dos_momentos
+function editorDeAcoes(c) {
+  const v = acoesEdit || c.valor || {};
+  return C.momentos.map(m => {
+    const lista = v[m.id];
+    const atual = (C.acoes_atuais || {})[m.id] || {};
+    let h = '<div style="border-bottom:1px solid var(--borda);padding:6px 0"><div class="linha-botoes"><b style="flex:1">' + esc(m.nome) + '</b>' +
+      (lista ? '<button class="bt peq" data-acao-volta="' + esc(m.id) + '">Usar o config.yaml</button>' : '<button class="bt peq" data-acao-edita="' + esc(m.id) + '">Editar</button>') + '</div>';
+    if (!lista) return h + '<div class="nota">' + esc(atual.resumo || 'sem ações') + (atual.da_tela ? ' (pela tela)' : '') + '</div></div>';
+    h += lista.map((p, n) => '<div class="linha-botoes" style="margin-top:4px">' +
+      '<select data-ap="' + m.id + '" data-n="' + n + '" data-k="tipo" style="width:auto">' + [['camera', 'Câmera'], ['luz', 'Luz'], ['telao', 'Telão'], ['letras', 'Letras na transmissão']]
+        .map(([k, r]) => '<option value="' + k + '"' + (p.tipo === k ? ' selected' : '') + '>' + r + '</option>').join('') + '</select>' + camposDoPasso(m.id, n, p) +
+      '<button class="bt peq" data-ap-tira="' + m.id + '" data-n="' + n + '">✕</button></div>').join('') +
+      '<button class="bt peq" style="margin-top:4px" data-ap-mais="' + m.id + '">+ ação</button></div>';
+    return h;
+  }).join('');
+}
+function opcoes(lista, atual) { return lista.map(o => '<option' + (o === atual ? ' selected' : '') + '>' + esc(o) + '</option>').join(''); }
+function camposDoPasso(mid, n, p) {
+  const a = 'data-ap="' + mid + '" data-n="' + n + '"';
+  if (p.tipo === 'camera') return '<select ' + a + ' data-k="cena" style="width:auto">' + opcoes(C.cenas_obs.length ? C.cenas_obs : [p.cena || ''], p.cena) + '</select>' +
+    '<select ' + a + ' data-k="destino" style="width:auto"><option value="previa"' + (p.destino !== 'ar' ? ' selected' : '') + '>na prévia</option><option value="ar"' + (p.destino === 'ar' ? ' selected' : '') + '>direto no ar</option></select>';
+  if (p.tipo === 'luz') return '<select ' + a + ' data-k="cena" style="width:auto">' + opcoes(C.cenas_luz, p.cena) + '</select>';
+  if (p.tipo === 'telao') return '<select ' + a + ' data-k="estado" style="width:auto">' + [['visivel', 'visível'], ['preto', 'preto'], ['fechar', 'fechar o que está aberto']]
+    .map(([k, r]) => '<option value="' + k + '"' + (p.estado === k ? ' selected' : '') + '>' + r + '</option>').join('') + '</select>';
+  return '<select ' + a + ' data-k="cena" style="width:auto">' + opcoes(C.cenas_obs.length ? C.cenas_obs : [p.cena || ''], p.cena) + '</select>' +
+    '<input type="text" ' + a + ' data-k="fonte" value="' + esc(p.fonte || '') + '" placeholder="fonte do OBS" style="width:150px">' +
+    '<select ' + a + ' data-k="visivel" style="width:auto"><option value="1"' + (p.visivel !== false ? ' selected' : '') + '>mostrar</option><option value="0"' + (p.visivel === false ? ' selected' : '') + '>esconder</option></select>';
+}
+function passoPadrao(tipo) {
+  if (tipo === 'camera') return {tipo, cena: C.cenas_obs[0] || '', destino: 'previa'};
+  if (tipo === 'luz') return {tipo, cena: C.cenas_luz[0] || ''};
+  if (tipo === 'telao') return {tipo, estado: 'visivel'};
+  return {tipo: 'letras', cena: C.cenas_obs[0] || '', fonte: 'Letras - Holyrics', visivel: true};
+}
+function mudouAcoes() { mudancas['operador.acoes_dos_momentos'] = acoesEdit; desenharCampos(); $('msg').textContent = 'Ações mudadas: salve para valer'; }
+document.addEventListener('click', ev => {
+  const c = C && C.campos.find(x => x.caminho === 'operador.acoes_dos_momentos');
+  if (!c) return;
+  const ed = ev.target.closest('[data-acao-edita]'), volta = ev.target.closest('[data-acao-volta]'),
+    mais = ev.target.closest('[data-ap-mais]'), tira = ev.target.closest('[data-ap-tira]');
+  if (!(ed || volta || mais || tira)) return;
+  acoesEdit = JSON.parse(JSON.stringify(acoesEdit || c.valor || {}));
+  if (ed) acoesEdit[ed.dataset.acaoEdita] = [passoPadrao('camera')];
+  if (volta) delete acoesEdit[volta.dataset.acaoVolta];
+  if (mais) acoesEdit[mais.dataset.apMais].push(passoPadrao('luz'));
+  if (tira) acoesEdit[tira.dataset.apTira].splice(Number(tira.dataset.n), 1);
+  mudouAcoes();
+});
+document.addEventListener('change', ev => {
+  const el = ev.target.closest('[data-ap]'); if (!el) return;
+  ev.stopPropagation();
+  const p = acoesEdit[el.dataset.ap][Number(el.dataset.n)];
+  if (el.dataset.k === 'tipo') acoesEdit[el.dataset.ap][Number(el.dataset.n)] = passoPadrao(el.value);
+  else p[el.dataset.k] = el.dataset.k === 'visivel' ? el.value === '1' : el.value;
+  mudouAcoes();
+}, true);
+
 function editor(c) {
+  if (c.caminho === 'operador.acoes_dos_momentos') return editorDeAcoes(c);
   const id = 'c-' + c.caminho.replace(/\./g, '-'), v = c.valor;
   if (c.caminho === 'operador.tipos_dos_momentos') {
     return '<div class="mini-l">' + C.momentos.map(m => '<span>' + esc(m.nome) + '</span><select data-mapa="' + c.caminho + '" data-k="' + esc(m.id) + '"><option value="">(automático)</option>' +
@@ -110,7 +175,7 @@ async function salvar(confirmado, duranteCulto) {
     return salvar(true, duranteCulto || !!r.j.durante_culto);
   }
   if (r.status !== 200) { $('msg').textContent = r.j.erro || 'não salvou'; desenharCampos(r.j.campos); return; }
-  mudancas = {}; $('msg').textContent = 'Salvo.'; carregar();
+  mudancas = {}; acoesEdit = null; $('msg').textContent = 'Salvo.'; carregar();
 }
 $('salvar').onclick = () => salvar(false, false);
 $('versoes').addEventListener('click', async ev => {
@@ -147,9 +212,20 @@ $('aparelhos').addEventListener('click', async ev => {
 $('gerar').onclick = async () => {
   const r = await post('/api/acesso/codigo', {perfil: $('perfil').value});
   if (r.status !== 200) return;
-  $('codigo').textContent = r.j.codigo; $('end-parear').textContent = location.origin.replace('localhost', '<endereço deste PC>') + '/parear'; $('codigo-box').hidden = false;
+  $('codigo').textContent = r.j.codigo; $('end-parear').textContent = 'a página /parear (aponte a câmera para o QR)'; $('codigo-box').hidden = false;
+  $('qr-parear').src = '/api/qr?quem=parear&tamanho=170&t=' + Date.now();
 };
 document.querySelectorAll('[data-interv]').forEach(b => b.onclick = async () => { await post('/api/acesso/intervencao', {minutos: Number(b.dataset.interv)}); carregarAparelhos(); });
+$('usb').onclick = async () => {
+  const r = await fetch('/api/luz/usb', {cache: 'no-store'}); const j = await r.json();
+  $('usb-res').innerHTML = j.erro ? '<p class="nota">' + esc(j.erro) + '</p>' : (j.portas.length ? '<ul class="lista" style="margin-top:6px">' + j.portas.map(p => '<li class="item"><span class="nome">' + esc(p.porta) + ' · ' + esc(p.descricao) +
+    '</span><span class="det">' + esc((p.vid || '?') + ':' + (p.pid || '?')) + (p.pista ? ' · ' + esc(p.pista) : '') + '</span></li>').join('') + '</ul>' : '<p class="nota">Nenhuma porta encontrada.</p>');
+};
+fetch('/api/conteudo/capacidades', {cache: 'no-store'}).then(r => r.json()).then(j => { if (j.simulacao) $('treino-zerar').hidden = false; }).catch(() => {});
+$('zerar').onclick = async () => {
+  if (!(await perguntar('Zerar o treino?', 'Apaga a lista, o histórico e o estado do treino. Nada real é tocado.'))) return;
+  const r = await post('/api/treino/zerar', {}); $('msg').textContent = r.j.texto || r.j.erro;
+};
 carregar();
 </script>
 </body>

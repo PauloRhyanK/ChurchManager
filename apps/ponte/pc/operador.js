@@ -63,7 +63,9 @@ async function agir(corpo, botao) {
   try {
     let r = await enviar(corpo);
     if (r.status === 409 && r.json.confirmar) {
-      if (!(await perguntar(confirmacaoDe(corpo)))) { mostrarUltima('Cancelado', true); return null; }
+      const c = Object.assign({}, confirmacaoDe(corpo));
+      if (!c.texto) c.texto = r.json.erro || '';
+      if (!(await perguntar(c))) { mostrarUltima('Cancelado', true); return null; }
       r = await enviar(Object.assign({}, corpo, {confirmado: true}));
     }
     if (r.status === 409 && r.json.canal_errado) {
@@ -249,7 +251,7 @@ function desenharTelao(p) {
     botao('Avançar →', {tipo: 'telao_slide', para: 'proximo'}, 'grande forte', vazio || (total && i + 1 >= total) ? ' disabled' : '') +
     botao('Tirar', {tipo: 'telao_tirar'}, '', vazio ? ' disabled' : '') +
     botao(preta ? 'Voltar imagem' : 'Tela preta', {tipo: 'telao_preta', ligar: !preta}, preta ? 'forte' : '', !p.telao ? ' disabled' : '') +
-    '</div>' + (D.operador.anterior ? botao('↩ Voltar a: ' + esc(String(D.operador.anterior.titulo || '').slice(0, 28)), {tipo: 'voltar_anterior'}, 'peq', D.operador.anterior.ref ? '' : ' disabled title="não dá para reabrir daqui"') : '') +
+    '</div>' + htmlProximoDaLista() + (D.operador.anterior ? botao('↩ Voltar a: ' + esc(String(D.operador.anterior.titulo || '').slice(0, 28)), {tipo: 'voltar_anterior'}, 'peq', D.operador.anterior.ref ? '' : ' disabled title="não dá para reabrir daqui"') : '') +
     '</div>';
   if (!vazio && slides.length > 1) {
     h += '<div class="tira">' + slides.map((s, n) => '<button type="button" class="mini' + (n === i ? ' atual' : '') + '" data-a="' +
@@ -262,6 +264,16 @@ function desenharTelao(p) {
     const at = $('telao').querySelector('.mini.atual');
     if (at) at.scrollIntoView({block: 'nearest', inline: 'center'});
   }
+}
+
+// O proximo da lista do culto, um toque (projetar e sempre um pedido).
+function htmlProximoDaLista() {
+  const L = (D.operador || {}).lista || {itens: []};
+  if (!L.itens.length) return '';
+  const i = L.atual ? L.itens.findIndex(x => x.uid === L.atual) : -1;
+  const prox = L.itens[i + 1];
+  if (!prox) return '';
+  return botao('▶ Próximo da lista: ' + esc(String(prox.titulo).slice(0, 26)), {tipo: 'lista_projetar', uid: prox.uid}, 'peq');
 }
 
 function abaAtual(o) {
@@ -442,7 +454,7 @@ function ctxPalavra(p) {
   return h;
 }
 
-const ROTULO_ITEM = {musica: 'Música', versiculo: 'Versículo', imagem: 'Imagem', apresentacao: 'Apresentação', texto: 'Texto'};
+const ROTULO_ITEM = {musica: 'Música', versiculo: 'Versículo', imagem: 'Imagem', apresentacao: 'Apresentação', video: 'Vídeo', texto: 'Texto'};
 function ctxLista(o) {
   const L = o.lista || {itens: []};
   if (!L.itens.length) return '<p class="vazio-ctx">A lista do culto está vazia. Monte em <a href="/conteudo">Conteúdo</a>, ou projete direto pela busca.</p>';
@@ -472,7 +484,8 @@ function linhaDeLink(quem, nome, ativo) {
   const l = links[quem];
   if (ativo && !l) lerLink(quem);
   let h = '<div class="checa ' + (ativo ? 'ok' : 'neutro') + '"><span class="ic"></span><div><div class="t">' + nome + '</div>' +
-    (ativo && l && l.ativo ? '<div class="d"><code class="endereco">' + esc(l.local) + '</code>' + (l.web ? '<br>pela internet: <code class="endereco">' + esc(l.web) + '</code>' : '') + '</div>'
+    (ativo && l && l.ativo ? '<div class="d"><img class="qr" alt="QR do link" src="/api/qr?quem=' + quem + '&tamanho=150&v=' + encodeURIComponent(l.local.slice(-6)) + '">' +
+      '<code class="endereco">' + esc(l.local) + '</code>' + (l.web ? '<br>pela internet: <code class="endereco">' + esc(l.web) + '</code>' : '') + '</div>'
       : '<div class="d">' + (ativo ? 'carregando…' : 'sem link: só a equipe passa') + '</div>') + '</div><div class="linha-botoes">';
   if (ativo) h += '<button type="button" class="bt peq" data-copiar="' + quem + '">Copiar</button>' + botao('Encerrar', {tipo: quem + '_link', acao: 'encerrar'}, 'peq');
   else h += '<button type="button" class="bt peq forte" data-gerar="' + quem + '">Gerar link</button>';
@@ -490,6 +503,12 @@ document.addEventListener('click', async ev => {
 function ctxCelulares(p) {
   let h = '<div class="grupo-checa">' + linhaDeLink('pregador', 'Celular do pregador', !!(p.palavra && p.palavra.link)) +
     linhaDeLink('musico', 'Celular do músico', !!(p.musico && p.musico.link)) + '</div>';
+  const rm = (D.operador || {}).remoto || {};
+  const ate = rm.ate ? new Date(rm.ate * 1000).toLocaleTimeString('pt-BR', {timeStyle: 'short'}) : null;
+  h += '<div class="titulo-area" style="margin:14px 0 6px">Controle pela web</div><div class="grupo-checa">' +
+    checa(rm.aceita ? (ate ? 'ok' : 'atencao') : 'neutro', rm.aceita ? (ate ? 'Ligado até ' + ate : 'Ligado sem prazo') : 'Desligado: a web só acompanha',
+      rm.aceita ? 'Quem tem a senha da web pode pedir ações do painel; este PC executa e registra.' : 'Ligue só quando alguém de fora precisar ajudar.',
+      (rm.aceita ? botao('Desligar', {tipo: 'remoto', ligar: false}, 'peq') : '') + botao(rm.aceita ? 'Mais 3 h' : 'Ligar por 3 h', {tipo: 'remoto', ligar: true, horas: 3}, 'peq' + (rm.aceita ? '' : ' forte'))) + '</div>';
   const yt = (p.transmissao && p.transmissao.youtube) || null, live = p.live || {};
   h += '<div class="titulo-area" style="margin:14px 0 6px">Live no YouTube</div>';
   if (!live.pode) return h + '<p class="nota">Nenhum canal autorizado neste PC (tela YouTube).</p>';
@@ -536,6 +555,8 @@ function ctxEncerrar(p, o) {
         const est = ps.estado === 'ok' ? 'ok' : (ps.estado === 'falha' ? 'falha' : (ps.critico ? 'atencao' : 'neutro'));
         return checa(est, ps.titulo + (ps.critico ? ' ·' : ''), ps.detalhe || ps.como || '', bts);
       }).join('') + '</div>';
+    h += '<div class="linha-botoes" style="margin-top:8px">' + botao('Tocar/pausar música', {tipo: 'musica_ambiente'}, 'peq') +
+      botao('Cancelar desligamento', {tipo: 'cancelar_desligamento'}, 'peq') + '</div>';
     h += '<div class="chamada"><div class="nota">' + (e.critico_pendente ? 'Há passo importante pendente (gravação ou luz).' : 'Encerramento conferido.') + '</div>' +
       (o.culto.estado === 'pos' ? botao('Finalizar', {tipo: 'estado', estado: 'finalizado'}, 'peq' + (e.critico_pendente ? '' : ' forte')) : '') +
       botao('Novo culto', {tipo: 'estado', estado: 'preparacao'}, 'peq') + '</div>';
@@ -577,7 +598,8 @@ function desenharTransmissao(p, o) {
       (t.gravando ? '● ' + relogio(n.gravacao_ms) : 'parada') + '</span></div>' +
       '<div class="sub">' + (n.disco_gb != null ? n.disco_gb + ' GB livres' + (n.disco_cor && n.disco_cor !== 'normal' ? ' — pouco espaço' : '') : '') + '</div>' +
       botao(t.gravando ? 'Parar gravação' : 'Gravar', {tipo: 'gravar', ligar: !t.gravando}, t.gravando ? '' : 'forte') + '</div>';
-    let sub = t.no_ar ? (rec.texto || 'enviando') : '';
+    const qual = (n.qualidade || {}).palavra;
+    let sub = t.no_ar ? (rec.texto || 'enviando') + (qual ? ' · envio ' + qual.toLowerCase() : '') : '';
     if (!t.no_ar && canal) sub = canal.estado === 'certo' ? 'chave do canal da igreja ✓' : (canal.estado === 'outro' ? '✕ chave de outro canal' : 'canal não conferido');
     if (!t.no_ar && !canal) sub = 'canal não conferido';
     saidas += '<div class="saida' + (t.no_ar ? ' ativa-ar' : '') + '"><div class="topo-s"><span class="rot">YouTube</span><span class="val">' +

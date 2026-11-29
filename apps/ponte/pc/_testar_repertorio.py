@@ -166,7 +166,7 @@ conferir("config sem louvores e marcas ilegiveis: lista vazia", fonte.musicas() 
 
 print("\nA fonte Cultos (pelo contrato; a rota de la ainda nao existe)")
 RESPOSTA = {
-    "service": {"id": "s1", "date": "2026-11-22", "startTime": "19:00", "name": "Domingo à noite",
+    "service": {"id": "s1", "date": "2099-11-22", "startTime": "19:00", "name": "Domingo à noite",
                 "moments": [{"name": "Louvor", "kind": "WORSHIP", "startsAt": "19:05", "durationMinutes": 17}]},
     "songs": [{
         "id": "c1", "title": "Luz da Manhã", "status": "READY", "musicalKey": "Sol", "bpm": 72,
@@ -237,6 +237,28 @@ conferir("a chave nunca aparece na mensagem de erro", "segredo-da-igreja" not in
 nova = repertorio.FonteCultos("https://api.exemplo", "igreja", "segredo-da-igreja", guardado, lambda: TABELA, buscar=buscar)
 nova.atualizar()
 conferir("ponte reiniciada sem internet: vale o que ficou no disco", [x["id"] for x in nova.musicas()] == ["c1", "c2"])
+import json as _json   # noqa: E402
+_velho = dict(RESPOSTA, service=dict(RESPOSTA["service"], date="2020-01-05"))
+with open(guardado + ".velho", "w", encoding="utf-8") as _arq:
+    _json.dump(_velho, _arq)
+def _sem_rede():
+    raise RuntimeError("sem internet")
+_v = repertorio.FonteCultos("https://api.exemplo", "igreja", "k", guardado + ".velho", lambda: TABELA, buscar=_sem_rede)
+_v.atualizar()
+conferir("cache de outro dia nao vale", _v.musicas() == [] and _v.culto() is None)
+_c = repertorio.FonteCultos("https://api.exemplo", "igreja", "k", guardado + ".c", lambda: TABELA, buscar=lambda: RESPOSTA)
+_c.atualizar()
+_seq = {"r": dict(RESPOSTA, version="v-nova", songs=RESPOSTA["songs"][:1])}
+_c._buscar = lambda: _seq["r"]
+_c.congelar = lambda: True
+_c.atualizar()
+conferir("durante o culto a versao nova fica pendente", _c.estado()["pendente"] and len(_c.musicas()) == 2)
+_c.aplicar_pendente()
+conferir("aplicar a pendente troca", len(_c.musicas()) == 1 and not _c.estado()["pendente"])
+_seq["r"] = {"version": "nada", "service": None, "sermon": None, "songs": [], "roteiro": []}
+_c.congelar = lambda: False
+_c.atualizar()
+conferir("'sem culto' nao apaga o culto de hoje em diante", _c.estado()["sem_culto"] and len(_c.musicas()) == 1)
 
 print("\nAchar a musica no acervo do Holyrics pelo titulo")
 ACERVO = [

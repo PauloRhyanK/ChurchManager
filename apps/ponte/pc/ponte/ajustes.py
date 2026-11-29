@@ -92,6 +92,67 @@ def _tipos_dos_momentos(valor):
     return saida
 
 
+TIPOS_DE_PASSO = ("camera", "luz", "telao", "letras")
+
+
+def _acoes_dos_momentos(valor):
+    """{momento: [passo]} num formato de tela, com lista fechada de passos:
+      {"tipo": "camera", "cena": "2. Louvor", "destino": "previa"|"ar"}
+      {"tipo": "luz", "cena": "louvor"}
+      {"tipo": "telao", "estado": "visivel"|"preto"|"fechar"}
+      {"tipo": "letras", "cena": "2. Louvor", "fonte": "Letras - Holyrics", "visivel": true}
+    Estrobo, transmitir e gravar NAO entram por aqui (sao botoes proprios)."""
+    if not isinstance(valor, dict):
+        raise ValueError("esperava momento: [ações]")
+    saida = {}
+    for momento, passos in valor.items():
+        if not re.fullmatch(r"[\w\-]{1,60}", str(momento)):
+            raise ValueError("momento com id estranho")
+        if not isinstance(passos, list) or len(passos) > 12:
+            raise ValueError("até 12 ações por momento")
+        limpos = []
+        for p in passos:
+            if not isinstance(p, dict) or p.get("tipo") not in TIPOS_DE_PASSO:
+                raise ValueError("ação desconhecida")
+            if p["tipo"] == "camera":
+                if p.get("destino", "previa") not in ("previa", "ar") or not str(p.get("cena") or "").strip():
+                    raise ValueError("câmera precisa de cena e destino")
+                limpos.append({"tipo": "camera", "cena": str(p["cena"])[:80], "destino": p.get("destino", "previa")})
+            elif p["tipo"] == "luz":
+                cena = str(p.get("cena") or "").strip()
+                if not cena or "estrob" in cena.lower():
+                    raise ValueError("cena de luz inválida")
+                limpos.append({"tipo": "luz", "cena": cena[:60]})
+            elif p["tipo"] == "telao":
+                if p.get("estado") not in ("visivel", "preto", "fechar"):
+                    raise ValueError("telão: visível, preto ou fechar")
+                limpos.append({"tipo": "telao", "estado": p["estado"]})
+            else:
+                if not str(p.get("cena") or "").strip() or not str(p.get("fonte") or "").strip():
+                    raise ValueError("letras na transmissão: cena e fonte do OBS")
+                limpos.append({"tipo": "letras", "cena": str(p["cena"])[:80], "fonte": str(p["fonte"])[:80],
+                               "visivel": bool(p.get("visivel", True))})
+        saida[str(momento)] = limpos
+    return saida
+
+
+def passos_da_cue(passos):
+    """Formato de tela -> passos do motor de cues (ponte/cues.py)."""
+    saida = []
+    for p in passos:
+        if p["tipo"] == "camera":
+            saida.append({"obs": {"requestType": "SetCurrentProgramScene" if p["destino"] == "ar" else "SetCurrentPreviewScene",
+                                  "requestData": {"sceneName": p["cena"]}}})
+        elif p["tipo"] == "luz":
+            saida.append({"luzes": p["cena"]})
+        elif p["tipo"] == "telao":
+            saida.append({"holyrics": {"action": "CloseCurrentPresentation"}} if p["estado"] == "fechar"
+                         else {"holyrics": {"action": "SetF10", "payload": {"enable": p["estado"] == "preto"}}})
+        else:
+            saida.append({"obs_fonte": {"cena": p["cena"], "fonte": p["fonte"], "visivel": p["visivel"]}})
+    return saida
+
+
 # caminho -> (rotulo, grupo, validador, ajuda, sensivel)
 CAMPOS = {
     "operador.permitir": ("Computadores autorizados por endereço", "Acesso", _lista_de_redes,
@@ -122,6 +183,8 @@ CAMPOS = {
     "spotify.ativo": ("Música ambiente ao encerrar", "Encerramento", _booleano, "Abre a playlist ao encerrar o culto.", False),
     "spotify.playlist": ("Playlist do Spotify", "Encerramento", _texto(200, r"^(https://open\.spotify\.com/|spotify:)"),
                          "Link da playlist (https://open.spotify.com/playlist/…).", False),
+    "operador.acoes_dos_momentos": ("Ações de cada momento", "Culto", _acoes_dos_momentos,
+                                    "Câmera, luz, telão e letras que \"Ações do momento\" aplica. Mudar de momento não aciona nada.", False),
     "painel.momento_do_louvor": ("Momentos de louvor (ids)", "Culto", _lista_de_ids, "Separados por espaço.", False),
     "painel.momento_da_palavra": ("Momentos da Palavra (ids)", "Culto", _lista_de_ids, "Separados por espaço.", False),
 }
@@ -150,11 +213,17 @@ def _por(destino, caminho, valor):
 
 
 def aplicar(config, ajustes):
-    """Copia do config com os ajustes por cima."""
+    """Copia do config com os ajustes por cima. As acoes dos momentos feitas
+    pela tela trocam os passos das cues de mesmo id (o YAML nao e tocado)."""
     novo = copy.deepcopy(config or {})
     for caminho, valor in (ajustes or {}).items():
         if caminho in CAMPOS:
             _por(novo, caminho, copy.deepcopy(valor))
+    acoes = (ajustes or {}).get("operador.acoes_dos_momentos") or {}
+    for cue in novo.get("cues") or []:
+        if isinstance(cue, dict) and str(cue.get("id")) in acoes:
+            cue["passos"] = passos_da_cue(acoes[str(cue["id"])])
+            cue["_da_tela"] = True
     return novo
 
 
