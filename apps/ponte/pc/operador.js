@@ -21,7 +21,7 @@ let ocupados = new Set();
 
 const ABAS = [
   ['lista', 'Lista'], ['preparacao', 'Preparação'], ['louvor', 'Louvor'], ['avisos', 'Avisos'],
-  ['ofertorio', 'Ofertório'], ['palavra', 'Palavra'], ['encerramento', 'Encerrar'],
+  ['ofertorio', 'Ofertório'], ['palavra', 'Palavra'], ['encerramento', 'Encerrar'], ['celulares', 'Celulares e live'],
 ];
 const ABA_DO_TIPO = {geral: 'avisos'};
 
@@ -31,7 +31,9 @@ const CONFIRMACOES = {
   gravar: {titulo: 'Parar a gravação?', texto: 'A gravação é a cópia do culto. Pare só se o culto já acabou.', sim: 'Parar gravação'},
   transmitir_on: {titulo: 'Iniciar a transmissão?', texto: 'O OBS começa a enviar para o YouTube.', sim: 'Transmitir'},
   transmitir_off: {titulo: 'Parar a transmissão?', texto: 'Quem assiste pelo YouTube deixa de ver.\nA gravação continua.', sim: 'Parar transmissão'},
+  estado: {titulo: 'Reabrir o culto?', texto: 'O culto volta para "em andamento". A transmissão e a gravação não religam sozinhas.', sim: 'Reabrir'},
   encerrar_culto: {titulo: 'Encerrar o culto?', texto: 'Para a transmissão e a gravação.\nA luz, o telão e o som continuam como estão.', sim: 'Encerrar culto'},
+  visibilidade: {titulo: 'Abrir a transmissão para o público?', texto: 'Qualquer pessoa vai poder achar a live no canal.', sim: 'Tornar pública'},
   luz_apagar: {titulo: 'Apagar toda a luz?', texto: 'O palco fica escuro, inclusive a luz da frente.', sim: 'Apagar'},
   momento_aplicar: {titulo: 'Aplicar mesmo assim?', texto: 'As ações escolhidas tiram algo do ar, iniciam a transmissão ou apagam a luz.', sim: 'Aplicar'},
 };
@@ -83,7 +85,10 @@ async function agir(corpo, botao) {
   }
 }
 
+let seqComando = 0;
 async function enviar(corpo) {
+  // Um id por toque: se o pedido chegar duas vezes, a Ponte executa uma so.
+  if (!corpo.id_comando) corpo = Object.assign({id_comando: Date.now().toString(36) + '-' + (++seqComando) + '-' + Math.random().toString(36).slice(2, 6)}, corpo);
   const r = await fetch('/api/operador/acao', {method: 'POST', cache: 'no-store',
     headers: {'Content-Type': 'application/json', 'X-Ponte-Operador': '1'}, body: JSON.stringify(corpo)});
   let json = {};
@@ -294,6 +299,7 @@ function desenharContexto(p, o) {
   else if (aba === 'ofertorio') h = ctxOfertorio(p);
   else if (aba === 'encerramento') h = ctxEncerrar(p, o);
   else if (aba === 'lista') h = ctxLista(o);
+  else if (aba === 'celulares') h = ctxCelulares(p);
   else h = ctxAvisos(p);
   if (h !== contextoHtml) { contextoHtml = h; $('contexto').innerHTML = h; }
 }
@@ -453,6 +459,46 @@ function ctxLista(o) {
       '<span class="det" style="width:80px">' + (ROTULO_ITEM[it.tipo] || it.tipo) + '</span><span class="nome">' + esc(it.titulo) + '</span>' + extra +
       (atual ? '<span class="marca-ar">ÚLTIMO</span>' : '') + botao(atual ? 'De novo' : 'Projetar', {tipo: 'lista_projetar', uid: it.uid}, 'peq' + (atual ? '' : ' forte')) + '</li>';
   }).join('') + '</ul><p class="nota" style="margin-top:8px"><a href="/conteudo">Montar e reorganizar a lista →</a></p>';
+}
+
+// Celulares (pregador, musico) e a live no YouTube. O codigo do link so vem
+// de uma rota local; o retrato nao carrega o codigo.
+let links = {pregador: null, musico: null};
+async function lerLink(quem) {
+  try { links[quem] = await (await fetch('/api/painel/' + quem, {cache: 'no-store'})).json(); } catch (e) { links[quem] = null; }
+  contextoHtml = ''; if (D) desenhar();
+}
+function linhaDeLink(quem, nome, ativo) {
+  const l = links[quem];
+  if (ativo && !l) lerLink(quem);
+  let h = '<div class="checa ' + (ativo ? 'ok' : 'neutro') + '"><span class="ic"></span><div><div class="t">' + nome + '</div>' +
+    (ativo && l && l.ativo ? '<div class="d"><code class="endereco">' + esc(l.local) + '</code>' + (l.web ? '<br>pela internet: <code class="endereco">' + esc(l.web) + '</code>' : '') + '</div>'
+      : '<div class="d">' + (ativo ? 'carregando…' : 'sem link: só a equipe passa') + '</div>') + '</div><div class="linha-botoes">';
+  if (ativo) h += '<button type="button" class="bt peq" data-copiar="' + quem + '">Copiar</button>' + botao('Encerrar', {tipo: quem + '_link', acao: 'encerrar'}, 'peq');
+  else h += '<button type="button" class="bt peq forte" data-gerar="' + quem + '">Gerar link</button>';
+  return h + '</div></div>';
+}
+document.addEventListener('click', async ev => {
+  const g = ev.target.closest('[data-gerar]');
+  if (g) { await agir({tipo: g.dataset.gerar + '_link', acao: 'gerar'}); lerLink(g.dataset.gerar); return; }
+  const c = ev.target.closest('[data-copiar]');
+  if (c && links[c.dataset.copiar]) {
+    try { await navigator.clipboard.writeText(links[c.dataset.copiar].local); mostrarUltima('Endereço copiado', true); }
+    catch (e) { mostrarUltima('Selecione o endereço e copie com Ctrl+C', false); }
+  }
+});
+function ctxCelulares(p) {
+  let h = '<div class="grupo-checa">' + linhaDeLink('pregador', 'Celular do pregador', !!(p.palavra && p.palavra.link)) +
+    linhaDeLink('musico', 'Celular do músico', !!(p.musico && p.musico.link)) + '</div>';
+  const yt = (p.transmissao && p.transmissao.youtube) || null, live = p.live || {};
+  h += '<div class="titulo-area" style="margin:14px 0 6px">Live no YouTube</div>';
+  if (!live.pode) return h + '<p class="nota">Nenhum canal autorizado neste PC (tela YouTube).</p>';
+  h += '<div class="grupo-checa">' + checa(yt ? 'ok' : 'neutro', yt ? (yt.titulo || 'Transmissão de hoje') : 'Sem transmissão preparada',
+    yt ? ((yt.publica ? 'pública' : 'só com o link') + (yt.link ? ' · ' + yt.link : '') + (yt.lido_em ? ' · lido às ' + yt.lido_em : '')) : 'Configure para preparar com o título e a imagem padrão.',
+    botao(yt ? 'Atualizar título' : 'Configurar live', {tipo: 'live', titulo: live.titulo || ''}, 'peq forte') +
+    (yt ? botao(yt.publica ? 'Só com o link' : 'Tornar pública', {tipo: 'visibilidade', valor: yt.publica ? 'unlisted' : 'public'}, 'peq') : '')) + '</div>' +
+    '<p class="nota" style="margin-top:6px">Título sugerido: ' + esc(live.titulo || '') + '. Monetização: confira no YouTube Studio (a Ponte não mexe).</p>';
+  return h;
 }
 
 function ctxOfertorio(p) {

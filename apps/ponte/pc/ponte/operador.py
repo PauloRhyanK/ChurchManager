@@ -397,4 +397,5 @@ DO_PAINEL = (
     "palavra_slide", "palavra_tirar", "palavra_assumir",
     "louvor_tirar", "louvor_voltar", "louvor_slide", "louvor_parte",
     "modo_luz", "luz_suave",
+    "pregador_link", "musico_link", "live", "visibilidade",
 )

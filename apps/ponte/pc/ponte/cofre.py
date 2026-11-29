@@ -42,7 +42,11 @@ import urllib.request
 FIXOS = ("config.yaml", "chegada.yaml", "looks_salvas.yaml", "patch.yaml")
 PASTA_OBS = "obs"
 # Estado que so faz sentido na maquina onde nasceu.
-SO_DAQUI = ("_atualizou.json", "_obs_stream_anterior.json")
+SO_DAQUI = ("_atualizou.json", "_obs_stream_anterior.json",
+            # estado do culto que muda a toda hora (nao e configuracao) e os
+            # aparelhos pareados NESTE PC: nao vao para o cofre.
+            "_lista_do_culto.json", "_encerramento.json", "_operador.json", "_aparelhos.json",
+            "_luz_ultimo_quadro.json")
 MAXIMO_POR_ARQUIVO = 4 * 1024 * 1024
 MAXIMO_NO_TOTAL = 8 * 1024 * 1024
 PAUSA = 60.0
