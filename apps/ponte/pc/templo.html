@@ -3,48 +3,73 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ponte · Templo e luz</title>
+<title>Ponte · Mesa de luz</title>
 <link rel="stylesheet" href="/operador.css">
-<style>
-  main { flex: 1; min-height: 0; display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 12px; padding: 12px 16px; }
-  .area { overflow: auto; }
-  #vista { width: 100%; height: 100%; min-height: 420px; background: #06080C; border-radius: 12px; touch-action: none; user-select: none; }
-  .faixa-virtual { position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,.7); color: var(--verde); font-weight: 800; font-size: 11px; letter-spacing: .1em; padding: 4px 8px; border-radius: 6px; }
-  .palco-wrap { position: relative; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
-  details { border-bottom: 1px solid var(--borda); padding: 8px 0; }
-  summary { cursor: pointer; font-weight: 700; }
-  .f { display: grid; grid-template-columns: 90px 1fr; gap: 4px 8px; align-items: center; font-size: 13px; margin-top: 6px; }
-  .f input, .f select { height: 30px; background: var(--area-2); border: 1px solid var(--borda-forte); border-radius: 6px; color: var(--texto); padding: 0 6px; font: inherit; width: 100%; }
-  .xyz { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
-  .problema { color: var(--ambar); font-size: 12px; }
-  .sel { outline: 2px solid var(--azul); }
-  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
-</style>
+<link rel="stylesheet" href="/templo.css">
 </head>
 <body>
 <div class="faixa-erro" id="faixa" hidden></div>
-<header class="barra" style="grid-template-columns:auto 1fr auto">
-  <strong style="font-size:16px">Templo e luz</strong>
-  <div class="linha-botoes" id="barra-acoes">
-    <span class="nota" id="estado-modelo"></span>
-    <button class="bt peq forte" id="ativar">Ativar rascunho</button>
-    <button class="bt peq" id="descartar">Descartar rascunho</button>
-    <a class="bt peq" href="/api/templo/exportar" style="display:inline-flex;align-items:center">Exportar</a>
-    <label class="bt peq" style="display:inline-flex;align-items:center">Importar…<input type="file" id="importar" accept="application/json" hidden></label>
-    <select id="versoes" class="bt peq" style="background:var(--area-2)"><option value="">Versões anteriores…</option></select>
+<header class="barra t-barra">
+  <div class="t-titulo"><strong>Mesa de luz</strong><span class="nota" id="estado-modelo"></span></div>
+  <div class="alternar" role="tablist" aria-label="Modo">
+    <button type="button" role="tab" data-modo="mesa" aria-checked="true">Mesa de luz</button>
+    <button type="button" role="tab" data-modo="modelo" aria-checked="false">Modelo do templo</button>
   </div>
-  <a class="bt" href="/configuracoes" style="display:inline-flex;align-items:center">Configurações</a>
+  <div class="linha-botoes">
+    <span class="selo-modo" id="selo-modo">PRÉVIA — nada vai para as luzes</span>
+    <a class="bt peq" href="/calibrar">Calibrar cabeças</a>
+    <a class="bt peq" href="/operador">Painel</a>
+  </div>
 </header>
-<main>
-  <section class="area" id="painel"></section>
-  <section class="palco-wrap">
-    <div style="position:relative;flex:1;min-height:0">
-      <svg id="vista" role="img" aria-label="Templo em perspectiva"></svg>
-      <span class="faixa-virtual">PRÉVIA VIRTUAL — nada vai para as luzes</span>
+
+<main class="t-grade">
+  <aside class="area t-esq" aria-label="Cenas salvas">
+    <h2 class="titulo-area">Cenas</h2>
+    <ul class="t-cenas" id="cenas"></ul>
+  </aside>
+
+  <section class="t-centro" aria-label="Templo">
+    <div class="t-vista-barra">
+      <div class="alternar" role="radiogroup" aria-label="Vista" id="vistas">
+        <button type="button" role="radio" data-vista="palco" aria-checked="true">Palco</button>
+        <button type="button" role="radio" data-vista="geral" aria-checked="false">Templo</button>
+        <button type="button" role="radio" data-vista="superior" aria-checked="false">De cima</button>
+      </div>
+      <span class="nota t-dica" id="dica-vista"></span>
+      <button type="button" class="bt peq" id="zoom-menos" aria-label="Afastar">−</button>
+      <button type="button" class="bt peq" id="zoom-0">Enquadrar</button>
+      <button type="button" class="bt peq" id="zoom-mais" aria-label="Aproximar">+</button>
     </div>
-    <p class="nota" id="dica">Arraste um refletor para mudar a posição dele no mapa. Arraste o ponto do alvo (◎) para onde o facho aponta. Isso só muda o desenho e o modelo; as luzes reais não mexem.</p>
+    <div class="t-tela">
+      <canvas id="tela" aria-label="Templo em 2,5D com as luzes"></canvas>
+      <div class="t-legenda" id="legenda"></div>
+    </div>
+    <div class="t-avisos" id="avisos" aria-live="polite"></div>
   </section>
+
+  <aside class="area t-dir" id="painel" aria-label="Ajustes"></aside>
 </main>
+
+<footer class="rodape">
+  <div class="alertas" id="alertas"></div>
+  <div class="ultima" id="ultima" aria-live="polite"></div>
+  <nav class="atalhos"><a href="/estudio">Estúdio antigo</a><a href="/luzes">Mesa por canal</a><a href="/configuracoes">Configurações</a></nav>
+</footer>
+
+<dialog id="dlg-confirmar">
+  <form method="dialog">
+    <h3 id="conf-titulo"></h3>
+    <p id="conf-texto"></p>
+    <label class="conf-campo" id="conf-rotulo" hidden>Nome da cena<input class="campo-t" id="conf-campo" maxlength="40" autocomplete="off"></label>
+    <p class="conf-erro" id="conf-erro" hidden></p>
+    <div class="dlg-botoes">
+      <button value="nao" class="bt">Cancelar</button>
+      <button value="sim" class="bt forte" id="conf-sim">Confirmar</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="/templo-render.js"></script>
 <script src="/templo.js"></script>
 </body>
 </html>

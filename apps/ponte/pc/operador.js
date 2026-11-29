@@ -170,6 +170,22 @@ function desenhar() {
 }
 
 function desenharLinha(p, o) {
+  const prog = o.programacao;
+  if (prog && prog.itens.length) {
+    // A faixa vem do roteiro do ChurchManager (cada item com id e tipo proprios).
+    const at = prog.atual;
+    const html = prog.itens.map(m => {
+      let classe = 'etapa';
+      if (at != null && m.indice < at) classe += ' feito';
+      else if (m.indice === at) classe += ' atual';
+      else if ((at == null && m.indice === 0) || m.indice === at + 1) classe += ' proximo';
+      return '<button type="button" class="' + classe + '" title="' + esc((m.hora ? m.hora + ' · ' : '') + (m.resumo ? 'Ações: ' + m.resumo : 'sem ações ligadas')) +
+        ' (trocar aqui não aciona nada)" data-a="' + acao({tipo: 'momento', item: m.id}) + '"' + (m.indice === at ? ' aria-current="step"' : '') + '>' + esc(m.nome) + '</button>';
+    }).join('');
+    if ($('linha').innerHTML !== html) $('linha').innerHTML = html;
+    $('bt-acoes').disabled = at == null || !prog.itens[at].cue;
+    return;
+  }
   const atual = p.ordem ? p.ordem.atual : null;
   const html = o.momentos.map(m => {
     let classe = 'etapa';
@@ -845,8 +861,15 @@ document.addEventListener('click', ev => {
 
 $('bt-acoes').addEventListener('click', async () => {
   if (!D) return;
-  const atual = D.painel.ordem && D.painel.ordem.atual;
-  const m = D.operador.momentos.find(x => x.indice === atual);
+  const prog = D.operador.programacao;
+  let m;
+  if (prog && prog.itens.length && prog.atual != null) {
+    const it = prog.itens[prog.atual];
+    m = it.cue ? {id: it.cue, nome: it.nome, acoes: it.acoes} : null;
+  } else {
+    const atual = D.painel.ordem && D.painel.ordem.atual;
+    m = D.operador.momentos.find(x => x.indice === atual);
+  }
   if (!m) return;
   $('acoes-titulo').textContent = 'Ações de ' + m.nome;
   $('lista-acoes').innerHTML = m.acoes.length ? m.acoes.map(a => '<li><label><input type="checkbox" value="' + a.indice + '"' +

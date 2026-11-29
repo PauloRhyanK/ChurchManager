@@ -35,8 +35,12 @@ CAPACIDADES = ("dimmer", "rgb", "branco", "ambar", "pan_tilt", "estrobo", "zoom"
 ADAPTADORES = ("dmx", "nenhum")
 _ID = re.compile(r"^[a-z0-9][a-z0-9_\-]{0,39}$")
 CHAVES = ("formato", "id", "nome", "versao", "provisorio", "unidades", "dimensoes", "elementos",
-          "tipos_de_equipamento", "equipamentos", "grupos", "vinculos", "vistas", "percursos", "observacoes",
-          "atualizado_em")
+          "tipos_de_equipamento", "equipamentos", "grupos", "vinculos", "vistas", "percursos", "movimentos",
+          "observacoes", "atualizado_em")
+# Vistas que o renderizador conhece (templo-render.js). "2.5d" e a antiga.
+TIPOS_DE_VISTA = ("2.5d", "palco", "geral", "superior")
+# Movimentos do modelo: geometria no chao (metros), nao unidades DMX.
+TIPOS_DE_MOVIMENTO = ("circulo", "pendulo", "varrer", "percurso")
 
 
 class ErroModelo(Exception):
@@ -63,6 +67,8 @@ def forma_valida(m):
     for g in m.get("grupos") or []:
         if not isinstance(g.get("membros", []), list):
             return False
+    if not isinstance(m.get("movimentos", []), list) or any(not isinstance(x, dict) for x in m.get("movimentos", [])):
+        return False
     for t in m.get("tipos_de_equipamento") or []:
         if not isinstance(t.get("canais", {}), dict) or not isinstance(t.get("capacidades", []), list):
             return False
@@ -140,6 +146,27 @@ def validar(m):
         if not isinstance(lim, dict) or any(not isinstance(lim.get(k, [0, 255]), list) or len(lim.get(k, [0, 255])) != 2
                                             for k in ("pan", "tilt")):
             p.append("equipamento {}: limites inválidos".format(e.get("id")))
+    # Pares: cabecas do mesmo `par` andam juntas; se uma tem vinculo, a outra
+    # tem que ter o MESMO (senao o desenho promete um controle que nao existe).
+    pares = {}
+    for e in equips:
+        if e.get("par"):
+            pares.setdefault(str(e["par"]), set()).add(e.get("vinculo") or None)
+    for par, vincs in sorted(pares.items()):
+        if len(vincs) > 1:
+            p.append("par {}: as cabeças estão em vínculos diferentes".format(par))
+    for v in m.get("vistas") or []:
+        if v.get("tipo") not in TIPOS_DE_VISTA:
+            p.append("vista {}: tipo desconhecido".format(v.get("id")))
+    ids(m.get("movimentos") or [], "movimento")
+    for mv in m.get("movimentos") or []:
+        if mv.get("tipo") not in TIPOS_DE_MOVIMENTO:
+            p.append("movimento {}: tipo desconhecido".format(mv.get("id")))
+        if not (_num(mv.get("segundos")) or 0) > 0:
+            p.append("movimento {}: duração inválida".format(mv.get("id")))
+        alvos_ok = ids_equip | {g.get("id") for g in grupos}
+        if any(a not in alvos_ok for a in mv.get("alvos") or []):
+            p.append("movimento {}: aparelho ou grupo que não existe".format(mv.get("id")))
     ids(m.get("percursos") or [], "percurso")
     for pc in m.get("percursos") or []:
         if any(x not in ids_equip for x in pc.get("equipamentos") or []):
@@ -171,6 +198,60 @@ def validar(m):
                     break
                 ocupados[chave + (c,)] = v.get("id")
     return p
+
+
+def avisos(m):
+    """O que NAO impede ativar, mas a tela precisa dizer: posicao estimada,
+    perfil de canais pendente, aparelho de luz sem vinculo (so desenho),
+    calibracao que ainda nao foi conferida."""
+    from . import geometria_luz
+    saida = []
+    if not forma_valida(m):
+        return saida
+    tipos = {t.get("id"): t for t in m.get("tipos_de_equipamento") or []}
+    estimados = [e for e in m.get("equipamentos") or [] if e.get("posicao_estimada")]
+    if estimados:
+        saida.append("{} aparelho(s) com posição estimada (falta medir na igreja)".format(len(estimados)))
+    for t in tipos.values():
+        usados = sum(1 for e in m.get("equipamentos") or [] if e.get("tipo") == t.get("id"))
+        if usados and t.get("categoria") == "luz" and not t.get("canais"):
+            saida.append("{}: perfil de canais pendente ({} aparelho(s) só no desenho)".format(t.get("nome") or t.get("id"), usados))
+    sem_vinculo = [e for e in m.get("equipamentos") or [] if (tipos.get(e.get("tipo")) or {}).get("categoria") == "luz"
+                   and (tipos.get(e.get("tipo")) or {}).get("canais") and not e.get("vinculo")]
+    if sem_vinculo:
+        saida.append("{} luz(es) sem endereço DMX: aparecem e se ajustam só no desenho".format(len(sem_vinculo)))
+    moveis = [e for e in m.get("equipamentos") or [] if "pan_tilt" in ((tipos.get(e.get("tipo")) or {}).get("capacidades") or [])]
+    nao_validadas = [e for e in moveis if geometria_luz.estado(e.get("calibracao")) != "validado"]
+    if nao_validadas:
+        saida.append("{} cabeça(s) móvel(is) sem calibração validada: mira e movimento real ficam bloqueados".format(len(nao_validadas)))
+    return saida
+
+
+def mesclar_importacao(atual, novo):
+    """Um modelo NOVO (ex.: o desenho v0.2) por cima do ATUAL sem perder o que
+    so a igreja sabe: vinculos (enderecos), calibracoes e limites dos
+    aparelhos que continuam com o mesmo id. Com o atual PROVISORIO nada e
+    levado: os ids dele saem dos enderecos, nao dos aparelhos fisicos, e
+    casar "teto-1" de um com o do outro seria inventar associacao."""
+    novo = copy.deepcopy(novo or {})
+    if not atual or atual.get("provisorio") and atual.get("id") == "templo" and not atual.get("versao"):
+        return novo, []
+    levados = []
+    por_id = {e.get("id"): e for e in atual.get("equipamentos") or []}
+    vinc_atual = {v.get("id"): v for v in atual.get("vinculos") or []}
+    vinc_novo = {v.get("id") for v in novo.get("vinculos") or []}
+    for e in novo.get("equipamentos") or []:
+        velho = por_id.get(e.get("id"))
+        if not velho:
+            continue
+        for k in ("vinculo", "calibracao", "limites"):
+            if velho.get(k) and not e.get(k):
+                e[k] = copy.deepcopy(velho[k])
+                levados.append("{}: {}".format(e.get("id"), k))
+        if e.get("vinculo") and e["vinculo"] not in vinc_novo and e["vinculo"] in vinc_atual:
+            novo.setdefault("vinculos", []).append(copy.deepcopy(vinc_atual[e["vinculo"]]))
+            vinc_novo.add(e["vinculo"])
+    return novo, levados
 
 
 def limpar(m):
@@ -350,6 +431,14 @@ class Repositorio:
         if not isinstance(dados, dict):
             raise ErroModelo("arquivo de modelo inválido")
         return self.salvar_rascunho(dados)
+
+    def importar_mesclando(self, dados):
+        """Importa como rascunho preservando vinculos, calibracoes e limites
+        do ativo (mesclar_importacao). Devolve (problemas, o que foi levado)."""
+        if not isinstance(dados, dict):
+            raise ErroModelo("arquivo de modelo inválido")
+        novo, levados = mesclar_importacao(self.ativo(), dados)
+        return self.salvar_rascunho(novo), levados
 
     def exportar(self):
         return limpar(self.ativo())

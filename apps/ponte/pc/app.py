@@ -40,6 +40,9 @@ from ponte import luz_memoria as mod_luz_memoria
 from ponte import qr as mod_qr
 from ponte import preparadas as mod_preparadas
 from ponte import adaptador_luz as mod_adaptador_luz
+from ponte import calibracao as mod_calibracao
+from ponte import geometria_luz as mod_geometria_luz
+from ponte import luz_virtual as mod_luz_virtual
 from ponte import sistema as mod_sistema
 from ponte import lista_do_culto as mod_lista
 from ponte import midia as mod_midia
@@ -2037,8 +2040,13 @@ def _pedido_da_web(comando):
     elif tipo == "painel":
         # O painel do culto, pela web. A lista do que pode ser pedido e a
         # mesma do painel local (_acao_do_painel), e a chave "aceitar comandos
-        # pela web" e conferida la dentro.
-        _acao_do_painel(corpo, "web")
+        # pela web" e conferida la dentro. O resultado volta para a web.
+        ident = str(corpo.pop("id_pedido", "") or "")[:20]
+        resultado, codigo = _acao_do_painel(corpo, "web")
+        if ident:
+            _resultados_web.appendleft({"id": ident, "ok": codigo == 200 and resultado.get("ok", True) is not False,
+                                        "titulo": resultado.get("titulo") or resultado.get("erro") or "",
+                                        "detalhe": resultado.get("detalhe") or "", "em": time.time()})
     elif tipo == "musico":
         # O toque do musico pelo celular, vindo pela internet. Como o do
         # pregador: o link e a autorizacao, e o codigo e conferido aqui.
@@ -2252,7 +2260,7 @@ def aqui_imagem():
 # viaja se alguem escrever o nome dele abaixo.
 PACOTE = (
     "app.py", "requirements.txt", "INSTALAR.md",
-    "painel.html", "ao-vivo.html", "ao-vivo.css", "ao-vivo.js", "operador.html", "operador.css", "operador.js", "letra.js", "letra.css", "conteudo.html", "conteudo.js", "parear.html", "historico.html", "configuracoes.html", "templo.html", "templo.js", "guia-impresso.html", "pregador.html", "musico.html", "louvor.html", "luzes.html", "cenas.html", "youtube.html",
+    "painel.html", "ao-vivo.html", "ao-vivo.css", "ao-vivo.js", "operador.html", "operador.css", "operador.js", "letra.js", "letra.css", "conteudo.html", "conteudo.js", "parear.html", "historico.html", "configuracoes.html", "templo.html", "templo.js", "templo-render.js", "templo.css", "calibrar.html", "calibrar.js", "guia-impresso.html", "pregador.html", "musico.html", "louvor.html", "luzes.html", "cenas.html", "youtube.html",
     "chegada.html", "aqui.html", "letras.html", "guia.js", "guia.css",
     "estudio.html",
     "chegada.yaml", "looks_salvas.yaml", "patch.yaml",
@@ -2433,6 +2441,7 @@ def _retomar_ordem(config):
 _historico = collections.deque(maxlen=40)
 _vigia = {"valor": None}      # o vigia do retorno na TV (ponte/vigia_tv.py)
 _telas = {"valor": None}      # o vigia das telas deste PC (ponte/telas.py)
+_resultados_web = collections.deque(maxlen=20)   # o que aconteceu com cada pedido feito pela web
 _remoto = {"aceita": True, "ate": None}   # ate: instante em que o controle pela web desliga sozinho (None = sem prazo)
 
 
@@ -2718,6 +2727,7 @@ def _retrato_do_painel():
                  "pode": any(c["cliente"].autorizado() for c in (_contexto.get("youtube") or {}).values())},
         "historico": list(_historico)[:12],
         "remoto": (_remoto_aceita(), dict(_remoto))[1],   # confere o prazo antes de mostrar
+        "resultados_web": list(_resultados_web),
         "atualizacao": _retrato_da_atualizacao(),
         "maquinas": _maquinas_do_painel(),
     }
@@ -2860,6 +2870,7 @@ def _acao_do_painel(dados, origem):
                     return {"erro": "essa cena de luz não existe mais"}, 404
                 for canal, valor in look.items():
                     canais[int(canal)] = int(valor)
+            _parar_percurso()          # antes de escrever: o percurso nao pode gravar por cima
             cliente.aplicar(canais)
             _luz_escolhida["cena"] = nome
             # A cena mudou: o ajuste/estudio anterior deixa de valer.
@@ -3060,6 +3071,14 @@ ROTAS_DO_GUIA = ("/api/chegada/", "/api/aqui/")
 
 @app.before_request
 def _proteger_rotas():
+    if request.method == "GET" and request.path in ("/api/painel/pregador", "/api/painel/musico"):
+        # Os enderecos dos links dos celulares levam o codigo: com a protecao
+        # ligada, so o proprio PC ou um aparelho pareado ve.
+        if (_config.get("operador") or {}).get("proteger_rotas_antigas") and not _e_local():
+            aparelho = _acesso.quem(request.cookies.get(mod_acesso.COOKIE))
+            if aparelho is None or not _acesso.pode_comandar(aparelho):
+                return jsonify({"erro": "pareie este aparelho para ver os links", "nao_autorizado": True}), 403
+        return None
     if request.method != "POST":
         return None
     # Outro site aberto no navegador deste PC nao pode mandar comando para a
@@ -4523,11 +4542,18 @@ def api_templo():
         for item in mod_repertorio.cores_da_cena(looks[cena], grupos):
             luz[item["grupo"]] = item["cor"]
     return jsonify({"ativo": _templo.ativo(), "rascunho": rascunho, "tem_rascunho": _templo.tem_rascunho(),
-                    "problemas": mod_templo.validar(rascunho), "versoes": _templo.versoes()[:20],
+                    "problemas": mod_templo.validar(rascunho), "avisos": mod_templo.avisos(rascunho),
+                    "calibrando": _sessao_calibracao().ativa(), "versoes": _templo.versoes()[:20],
                     "pode_mudar": bool(getattr(g, "local", False)),
                     "virtual": {"cena": cena, "cor_por_grupo": luz},
-                    "estudio": {"real": _estudio_real(), "ate": _estudio["real_ate"] or None},
+                    "estudio": {"real": _estudio_real(), "ate": _estudio["real_ate"] or None, "percurso": _percurso.get("id")},
                     "cenas_luz": sorted(str(n) for n in looks if str(n) != "apagar"),
+                    # Os grupos do config (cortina, teto, barra...): a mesa edita a
+                    # cena por eles. `no_modelo` so quando o modelo tem um grupo com
+                    # o MESMO id: o desenho pinta o grupo inteiro, sem dizer qual
+                    # endereco e qual aparelho.
+                    "grupos_luz": [dict(c, no_modelo=c["id"] if any(x.get("id") == c["id"] for x in rascunho.get("grupos") or []) else None)
+                                   for c in mod_luz_ajustes.capacidades(grupos)],
                     "cenas_meta": _cenas_meta(),
                     "movimentos": [{"id": m["id"], "nome": m["nome"]} for m in
                                    ((_contexto.get("movimento").catalogo() if _contexto.get("movimento") else []))
@@ -4550,9 +4576,9 @@ def api_templo_mudar(oque):
             problemas = _templo.salvar_rascunho(dados.get("modelo") or {})
             return jsonify({"ok": True, "problemas": problemas})
         if oque == "importar":
-            problemas = _templo.importar(dados.get("modelo"))
-            _anotar("Modelo do templo importado (rascunho)", True, "{} problemas".format(len(problemas)), _autor())
-            return jsonify({"ok": True, "problemas": problemas})
+            problemas, levados = _templo.importar_mesclando(dados.get("modelo"))
+            _anotar("Modelo do templo importado (rascunho)", True, "{} problemas, {} dado(s) preservado(s)".format(len(problemas), len(levados)), _autor())
+            return jsonify({"ok": True, "problemas": problemas, "preservados": levados})
         if oque == "descartar":
             _templo.descartar_rascunho()
             return jsonify({"ok": True})
@@ -4572,6 +4598,217 @@ def api_templo_mudar(oque):
             return jsonify({"ok": True, "problemas": _templo.salvar_rascunho(modelo)})
     except mod_templo.ErroModelo as erro:
         return jsonify({"erro": str(erro)}), 400
+    return jsonify({"erro": "não sei fazer isso"}), 400
+
+
+@app.get("/api/templo/cena/<nome>")
+def api_templo_cena(nome):
+    """Uma cena salva lida pelo modelo, para DESENHAR (miniaturas e prévia).
+    So le: nada vai para as luzes."""
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    look = (_contexto.get("looks") or {}).get(nome)
+    if look is None:
+        return jsonify({"erro": "cena desconhecida"}), 404
+    modelo = _templo.rascunho() if request.args.get("modelo") != "ativo" else _templo.ativo()
+    meta = _cenas_meta().get(nome) or {}
+    return jsonify({"cena": nome, "estado": mod_luz_virtual.estado_do_quadro(modelo, look),
+                    "grupos": mod_luz_ajustes.ler(look, _config.get("grupos_de_luz") or {}),
+                    "intencoes": meta.get("intencoes") or {}, "movimento": meta.get("movimento") or ""})
+
+
+@app.post("/api/templo/virtual")
+def api_templo_virtual():
+    """Intencoes da tela -> estado virtual (com pares e conflitos), sem enviar."""
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    dados = request.get_json(silent=True) or {}
+    try:
+        return jsonify({"estado": mod_luz_virtual.estado(_templo.rascunho(), dados.get("intencoes") or {})})
+    except mod_luz_virtual.ErroConflito as erro:
+        return jsonify({"erro": str(erro), "conflito": True}), 409
+
+
+# -- calibracao assistida (/calibrar) ------------------------------------------------
+#
+# A sessao (ponte/calibracao.py) guarda o quadro de antes NO SERVIDOR e o
+# devolve sozinha em cancelamento, erro, perda de contato ou fim do prazo.
+_calibracao = {"sessao": None}
+CAMINHO_MEDICOES = os.path.join(DADOS, "templo", "calibracao.json")
+
+
+def _enderecos_moveis():
+    """Os enderecos de cabeca movel que o CONFIG conhece (grupos_de_luz com
+    pan e tilt). E a unica fonte de endereco da calibracao: nada inventado."""
+    saida = []
+    for nome, g in (_config.get("grupos_de_luz") or {}).items():
+        if isinstance(g, dict) and isinstance(g.get("pan"), int) and isinstance(g.get("tilt"), int):
+            for b in g.get("bases") or []:
+                if isinstance(b, int):
+                    saida.append({"endereco": b, "pan": g["pan"], "tilt": g["tilt"], "grupo": str(nome),
+                                  "universo": int((_config.get("luzes") or {}).get("universo") or 1)})
+    return saida
+
+
+def _bloqueio_da_calibracao():
+    if _contexto.get("luzes") is None:
+        return "a luz está desligada neste PC"
+    if _estado_do_culto.retrato()["estado"] == "culto":
+        return "o culto está em andamento: calibre só fora do culto"
+    with _tranca_estado:
+        obs = dict(_estado.get("obs") or {})
+    if obs.get("gravando") or obs.get("transmitindo"):
+        return "há gravação ou transmissão no ar"
+    return None
+
+
+def _origem_da_calibracao():
+    driver = str((_config.get("luzes") or {}).get("driver") or "nenhum")
+    return "simulado" if SIMULAR or _config.get("_isolado") or driver == "nenhum" else "real"
+
+
+def _parar_movimento_para_calibrar():
+    _parar_percurso()
+    motor = _contexto.get("movimento")
+    if motor is not None:
+        for f in (lambda: motor.definir_estudio(None), lambda: motor.escolher(None)):
+            try:
+                f()
+            except Exception:
+                pass
+    _seguir_cede()
+    _estudio["real_ate"] = 0.0
+
+
+def _sessao_calibracao():
+    if _calibracao["sessao"] is None:
+        _calibracao["sessao"] = mod_calibracao.Sessao({
+            "aplicar": lambda canais: _contexto["luzes"].aplicar(canais),
+            "quadro_atual": _quadro_no_ar,
+            "parar_movimento": _parar_movimento_para_calibrar,
+            "bloqueio": _bloqueio_da_calibracao,
+            "origem": _origem_da_calibracao,
+            "enderecos": _enderecos_moveis,
+            "anotar": lambda t, ok, d: _anotar(t, ok, d, "calibração"),
+        })
+    return _calibracao["sessao"]
+
+
+def _medicoes():
+    return mod_calibracao.Medicoes(CAMINHO_MEDICOES)
+
+
+@app.get("/calibrar")
+def pagina_calibrar():
+    return send_from_directory(RAIZ, "calibrar.html")
+
+
+@app.get("/calibrar.js")
+def calibrar_js():
+    return send_from_directory(RAIZ, "calibrar.js")
+
+
+@app.get("/templo-render.js")
+def templo_render_js():
+    return send_from_directory(RAIZ, "templo-render.js")
+
+
+@app.get("/templo.css")
+def templo_css():
+    return send_from_directory(RAIZ, "templo.css")
+
+
+@app.get("/api/calibracao")
+def api_calibracao():
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    modelo = _templo.rascunho()
+    med = _medicoes().ler()
+    tipos = {t["id"]: t for t in modelo.get("tipos_de_equipamento") or []}
+    cabecas = [{"id": e["id"], "nome": e.get("nome") or e["id"], "x": e.get("x"), "y": e.get("y"), "z": e.get("z"),
+                "par": e.get("par"), "vinculo": e.get("vinculo"), "estado": mod_geometria_luz.estado(e.get("calibracao")),
+                "posicao_estimada": bool(e.get("posicao_estimada")),
+                "avisos": mod_calibracao.avisos_dos_pontos((med["pontos"].get(e["id"]) or []), e.get("unidades_por_volta"))}
+               for e in modelo.get("equipamentos") or []
+               if "pan_tilt" in ((tipos.get(e.get("tipo")) or {}).get("capacidades") or [])]
+    _, previa = mod_calibracao.aplicar_no_modelo(modelo, med, _enderecos_moveis())
+    return jsonify({"sessao": _sessao_calibracao().retrato(), "medicoes": med, "enderecos": _enderecos_moveis(),
+                    "cabecas": cabecas, "previa": previa, "bloqueio": _bloqueio_da_calibracao(),
+                    "origem": _origem_da_calibracao(), "pode_mudar": bool(getattr(g, "local", False)),
+                    "modelo": {"dimensoes": modelo.get("dimensoes"), "elementos": modelo.get("elementos"),
+                               "equipamentos": modelo.get("equipamentos"), "grupos": modelo.get("grupos"),
+                               "tipos_de_equipamento": modelo.get("tipos_de_equipamento"), "vinculos": modelo.get("vinculos")}})
+
+
+@app.get("/api/calibracao/exportar")
+def api_calibracao_exportar():
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    resposta = jsonify(_medicoes().ler())
+    resposta.headers["Content-Disposition"] = "attachment; filename=calibracao-{}.json".format(time.strftime("%Y%m%d-%H%M"))
+    return resposta
+
+
+@app.post("/api/calibracao/<acao>")
+def api_calibracao_acao(acao):
+    """Tudo aqui e so do PC local. Mexer na luz so com a sessao aberta."""
+    barrado = _barrar_nao_local()
+    if barrado:
+        return barrado
+    dados = request.get_json(silent=True) or {}
+    sessao = _sessao_calibracao()
+    try:
+        if acao == "iniciar":
+            return jsonify(sessao.iniciar(dados.get("confirmacoes") or {}, dados.get("cerca")))
+        if acao == "terminar":
+            sessao.terminar(str(dados.get("motivo") or "terminada pela tela")[:60])
+            return jsonify(sessao.retrato())
+        if acao == "batimento":
+            return jsonify(sessao.batimento())
+        if acao == "parar":
+            return jsonify(sessao.parar())
+        if acao == "mover":
+            return jsonify(sessao.mover(dados.get("endereco"), dados.get("dpan") or 0, dados.get("dtilt") or 0, dados.get("id_comando")))
+        if acao == "ir":
+            return jsonify(sessao.ir_para(dados.get("endereco"), dados.get("pan"), dados.get("tilt"), dados.get("id_comando")))
+        if acao == "balancar":
+            return jsonify(sessao.balancar(dados.get("endereco"), dados.get("id_comando")))
+        if acao == "registrar":
+            tipo = str(dados.get("tipo") or "")
+            corpo = dict(dados.get("medida") or {})
+            origem = "simulado"
+            if tipo in ("ponto", "validacao"):
+                # O pan/tilt de um ponto vem da POSICAO ATUAL da sessao (o que a
+                # luz esta fazendo), nunca de um numero digitado na tela.
+                retrato = sessao.retrato()
+                if not retrato.get("ativa"):
+                    return jsonify({"erro": "abra a calibração e mire antes de gravar o ponto"}), 409
+                pos = retrato["posicoes"].get(str(int(corpo.get("endereco"))))
+                if pos is None:
+                    return jsonify({"erro": "endereço que não está na calibração"}), 400
+                corpo.update(pos)
+                origem = retrato["origem"]
+            elif tipo in ("par", "volta", "faixa"):
+                retrato = sessao.retrato()
+                origem = retrato.get("origem") if retrato.get("ativa") else "manual"
+            else:
+                origem = "manual"
+            return jsonify({"ok": True, "medicoes": _medicoes().registrar(tipo, corpo, origem)})
+        if acao == "importar":
+            return jsonify({"ok": True, "medicoes": _medicoes().importar(dados.get("dados"))})
+        if acao == "aplicar_rascunho":
+            modelo, relatorio = mod_calibracao.aplicar_no_modelo(_templo.rascunho(), _medicoes().ler(), _enderecos_moveis())
+            problemas = _templo.salvar_rascunho(modelo)
+            _anotar("Calibração levada ao rascunho do templo", not problemas, "; ".join(relatorio)[:160], _autor())
+            return jsonify({"ok": True, "relatorio": relatorio, "problemas": problemas})
+    except mod_calibracao.ErroCalibracao as erro:
+        return jsonify({"erro": str(erro)}), 409
+    except (TypeError, ValueError) as erro:
+        return jsonify({"erro": "pedido inválido: " + str(erro)[:80]}), 400
     return jsonify({"erro": "não sei fazer isso"}), 400
 
 
@@ -4608,6 +4845,81 @@ def _estudio_real():
     return time.time() < _estudio["real_ate"]
 
 
+# -- percurso tocando no palco (so no modo real, so refletor calibrado) ------------
+#
+# Regras (achados da revisao de 29/11):
+#   * o percurso so escreve os canais de pan/tilt dos refletores dele, nunca o
+#     quadro inteiro (nao desfaz cena, apagao nem ajuste de ninguem);
+#   * QUALQUER outra escrita na luz para o percurso ANTES de escrever (a guarda
+#     fica no proprio cliente de luz: cues, painel antigo, /api/luz/*, seguir);
+#   * parar espera a thread terminar; a thread so limpa o registro se ainda
+#     for o dela.
+_percurso = {"parar": None, "id": None, "thread": None}
+_tranca_percurso = threading.Lock()
+PERCURSO_MAX_S = 600
+PERCURSO_HZ = 10.0
+
+
+def _parar_percurso():
+    with _tranca_percurso:
+        evento, thread = _percurso.get("parar"), _percurso.get("thread")
+        if evento is not None:
+            evento.set()
+        _percurso.update({"parar": None, "id": None, "thread": None})
+    if thread is not None and thread is not threading.current_thread():
+        thread.join(timeout=0.5)
+
+
+def _guardar_luz_do_percurso(cliente):
+    """Envolve o aplicar() do cliente de luz: quem nao e o percurso, para o
+    percurso antes de escrever. Instalado uma vez, quando um percurso comeca."""
+    if cliente is None or getattr(cliente, "_guarda_percurso", False):
+        return
+    original = cliente.aplicar
+
+    def aplicar(canais):
+        if _percurso.get("thread") is not threading.current_thread():
+            if _percurso.get("parar") is not None:
+                _parar_percurso()
+        return original(canais)
+
+    cliente.aplicar = aplicar
+    cliente._aplicar_do_percurso = original
+    cliente._guarda_percurso = True
+
+
+def _ponto_do_percurso(pontos, fracao):
+    t = (fracao % 1.0) * (len(pontos) - 1)
+    i = min(len(pontos) - 2, int(t))
+    f = t - i
+    return {"x": pontos[i]["x"] + (pontos[i + 1]["x"] - pontos[i]["x"]) * f,
+            "y": pontos[i]["y"] + (pontos[i + 1]["y"] - pontos[i]["y"]) * f}
+
+
+def _tocar_percurso(percurso, modelo, parar):
+    inicio = time.time()
+    duracao = float(percurso.get("segundos") or 8)
+    canais_pos = mod_adaptador_luz.canais_de_posicao(modelo, percurso["equipamentos"])
+    cliente = _contexto.get("luzes")
+    try:
+        while time.time() - inicio < PERCURSO_MAX_S and _estudio_real():
+            alvo = _ponto_do_percurso(percurso["pontos"], (time.time() - inicio) / duracao)
+            quadro, _avisos = mod_adaptador_luz.quadro(modelo, {}, {e: {"alvo": alvo} for e in percurso["equipamentos"]})
+            so_posicao = {c: quadro[c] for c in canais_pos}
+            with _tranca_percurso:
+                if parar.is_set():
+                    break
+                cliente.aplicar(so_posicao)
+            if parar.wait(1.0 / PERCURSO_HZ):
+                break
+    except Exception as erro:
+        _anotar("Percurso parou", False, str(erro)[:120], "ponte")
+    finally:
+        with _tranca_percurso:
+            if _percurso.get("parar") is parar:
+                _percurso.update({"parar": None, "id": None, "thread": None})
+
+
 @app.post("/api/templo/estudio/<oque>")
 def api_templo_estudio(oque):
     """O estudio desenha por padrao (prévia virtual). Mandar para as luzes de
@@ -4618,8 +4930,44 @@ def api_templo_estudio(oque):
     if barrado:
         return barrado
     dados = request.get_json(silent=True) or {}
+    # Um emissor por vez: com a calibracao aberta, o estudio nao manda nada
+    # (desligar o modo real e parar o percurso continuam valendo).
+    if (oque == "aplicar" or (oque == "real" and dados.get("ligar")) or (oque == "percurso" and dados.get("acao") != "parar")) \
+            and _sessao_calibracao().ativa():
+        return jsonify({"erro": "a calibração está aberta: termine-a antes (um emissor por vez)"}), 409
+    if oque == "percurso":
+        if dados.get("acao") == "parar":
+            _parar_percurso()
+            return jsonify({"ok": True})
+        if not _estudio_real():
+            return jsonify({"erro": "o modo real está desligado: o percurso só roda no desenho"}), 409
+        modelo = _templo.ativo()
+        pc = next((p for p in modelo.get("percursos") or [] if p.get("id") == dados.get("id")), None)
+        if pc is None:
+            return jsonify({"erro": "percurso desconhecido (ative o rascunho antes)"}), 404
+        por_id = {e["id"]: e for e in modelo.get("equipamentos") or []}
+        sem = [por_id.get(e, {}).get("nome", e) for e in pc.get("equipamentos") or []
+               if mod_geometria_luz.estado(por_id.get(e, {}).get("calibracao")) != "validado" or por_id.get(e, {}).get("fixo")]
+        if sem:
+            return jsonify({"erro": "movimento real só com calibração validada na igreja; falta: " + ", ".join(sem)}), 409
+        if _estado_do_culto.retrato()["estado"] == "culto" and not dados.get("durante_culto"):
+            return jsonify({"erro": "o culto está em andamento: mover as luzes agora?", "confirmar": True,
+                            "durante_culto": True}), 409
+        if not mod_adaptador_luz.canais_de_posicao(modelo, pc.get("equipamentos") or []):
+            return jsonify({"erro": "esses refletores não têm canais de posição"}), 409
+        _parar_percurso()
+        _guardar_luz_do_percurso(_contexto.get("luzes"))
+        parar = threading.Event()
+        thread = threading.Thread(target=_tocar_percurso, args=(pc, modelo, parar), daemon=True)
+        with _tranca_percurso:
+            _percurso.update({"parar": parar, "id": pc["id"], "thread": thread})
+        thread.start()
+        _anotar("Percurso no palco: " + str(pc.get("nome") or pc["id"]), True, "até parar (máx. 10 min)", _autor())
+        return jsonify({"ok": True, "tocando": pc["id"]})
     if oque == "real":
         ligar = bool(dados.get("ligar"))
+        if not ligar:
+            _parar_percurso()
         if ligar:
             if not dados.get("confirmado"):
                 return jsonify({"erro": "as mudanças do estúdio vão para as luzes de verdade", "confirmar": True}), 409
@@ -4638,9 +4986,9 @@ def api_templo_estudio(oque):
         if atual is None:
             return jsonify({"erro": "não sei o que está aceso: escolha uma cena antes"}), 409
         try:
-            canais, avisos = mod_adaptador_luz.quadro(_templo.ativo(), atual, dados.get("intencoes") or {})
+            canais, avisos = mod_adaptador_luz.quadro(_templo.ativo(), atual, dados.get("intencoes") or {}, exigir_validada=True)
         except (mod_adaptador_luz.ErroAdaptador, TypeError, ValueError, AttributeError) as erro:
-            return jsonify({"erro": "pedido inválido: " + str(erro)[:120]}), 400
+            return jsonify({"erro": str(erro)[:160]}), 409 if "mesmo controle" in str(erro) else 400
         _contexto["luzes"].aplicar(canais)
         _luz_ajuste.update({"cena": _luz_ajuste.get("cena") or _luz_escolhida.get("cena"), "ajustes": {},
                             "quadro": canais, "estudio": True})
@@ -4650,12 +4998,23 @@ def api_templo_estudio(oque):
     if oque == "salvar-cena":
         nome = str(dados.get("nome") or "").strip()
         base = str(dados.get("base") or "")
-        look = (_contexto.get("looks") or {}).get(base) if base else _quadro_no_ar()
+        if nome == "apagar":
+            return jsonify({"erro": "\"apagar\" é a cena do apagão: escolha outro nome"}), 400
+        # do_zero: cena nova a partir de tudo apagado (nunca do quadro no ar).
+        look = {} if dados.get("do_zero") else ((_contexto.get("looks") or {}).get(base) if base else _quadro_no_ar())
         if look is None:
             return jsonify({"erro": "escolha a cena de partida"}), 400
         try:
+            # 1) ajustes por grupo do config (mudam os canais de verdade);
+            # 2) intencoes do modelo (so valem em aparelho com endereco DMX).
+            ajustes = dados.get("ajustes") or {}
+            if not isinstance(ajustes, dict):
+                raise TypeError("ajustes precisa ser um objeto")
+            grupos = _config.get("grupos_de_luz") or {}
+            if ajustes:
+                look = mod_luz_ajustes.quadro(look, grupos, mod_luz_ajustes.completar(look, grupos, ajustes))
             canais, avisos = mod_adaptador_luz.quadro(_templo.ativo(), look, dados.get("intencoes") or {})
-        except (mod_adaptador_luz.ErroAdaptador, TypeError, ValueError, AttributeError) as erro:
+        except (mod_adaptador_luz.ErroAdaptador, mod_luz_ajustes.ErroAjuste, TypeError, ValueError, AttributeError) as erro:
             return jsonify({"erro": "pedido inválido: " + str(erro)[:120]}), 400
         movimento = str(dados.get("movimento") or "")
         motor = _contexto.get("movimento")
@@ -4671,8 +5030,11 @@ def api_templo_estudio(oque):
         _contexto["looks"] = dict(_config.get("looks") or {})
         _contexto["looks"].update(mod_mesa.carregar_looks())
         meta = _cenas_meta()
-        if movimento:
-            meta[nome] = {"movimento": movimento}
+        # A cena e o quadro (cor e posicao); o meta guarda o que a tela pediu,
+        # para reabrir e editar depois (inclusive aparelhos so do desenho).
+        intencoes = dados.get("intencoes") if isinstance(dados.get("intencoes"), dict) else {}
+        if movimento or intencoes:
+            meta[nome] = {k: v for k, v in (("movimento", movimento), ("intencoes", intencoes)) if v}
         else:
             meta.pop(nome, None)
         try:
@@ -4930,6 +5292,67 @@ def _momentos_do_operador(ordem):
     return lista
 
 
+_TIPO_DO_KIND = {"pre_service": "preparacao", "worship": "louvor", "sermon": "palavra"}
+
+
+def _acoes_da_cue(cue_id):
+    cue = _cues_por_id.get(cue_id) or {}
+    passos = [p for p in (cue.get("passos") or []) if isinstance(p, dict)]
+    return [{"indice": i, "texto": _resumo_do_momento({"passos": [p]}) or "passo " + str(i + 1),
+             "critico": mod_operador.passo_critico(p)} for i, p in enumerate(passos)]
+
+
+def _programacao():
+    """A faixa de momentos a partir do ROTEIRO do ChurchManager, quando ha
+    (spec §4: identidade estavel do item e tipo vindo do item, nao do nome).
+    Cada momento aponta, quando casa, para a cue local que tem as acoes.
+    Sem roteiro do ChurchManager: None (a faixa usa a ordem local)."""
+    rot = _pecas.get("roteiro")
+    ao = _ao_vivo["valor"]
+    if rot is None or ao is None or rot.origem != "cultos":
+        return None
+    itens, atual = rot.itens(), rot.atual()
+    saida, atual_prog = [], None
+    for idx, item in enumerate(itens):
+        if item["tipo"] != "momento":
+            continue
+        cue = ao._cue_do_item(item)
+        kind = mod_operador.sem_acento(item.get("momento") or "").replace(" ", "_")
+        tipo = _TIPO_DO_KIND.get(kind)
+        if not tipo:
+            tipo = (mod_operador.tipo_do_momento(cue, _cues_por_id.get(cue), _config) if cue else
+                    mod_operador.tipo_do_momento(mod_operador.sem_acento(item["nome"]).replace(" ", "_"), {}, {}))
+        if idx == atual:
+            atual_prog = len(saida)
+        saida.append({"indice": len(saida), "roteiro": idx, "id": item["id"], "nome": item["nome"], "tipo": tipo,
+                      "cue": cue, "hora": item.get("inicio"),
+                      "resumo": _resumo_do_momento(_cues_por_id.get(cue) or {}) if cue else "",
+                      "acoes": _acoes_da_cue(cue) if cue else []})
+    if atual is not None and atual_prog is None:
+        # O item atual e uma musica: vale o momento de antes dela (o louvor).
+        antes = [p for p in saida if p["roteiro"] < atual]
+        atual_prog = antes[-1]["indice"] if antes else None
+    return {"origem": "churchmanager", "itens": saida, "atual": atual_prog}
+
+
+def _marcar_item_do_roteiro(item_id):
+    """Muda o momento pelo roteiro, SEM acionar equipamento: o ponteiro do
+    roteiro anda e, se o item casa com uma cue da ordem local, o ponteiro da
+    ordem tambem (os paineis antigos acompanham)."""
+    prog = _programacao()
+    if prog is None:
+        return {"erro": "não há roteiro do ChurchManager"}, 409
+    alvo = next((p for p in prog["itens"] if p["id"] == item_id), None)
+    if alvo is None:
+        return {"erro": "esse item não está mais no roteiro"}, 404
+    _pecas["roteiro"].ir(alvo["roteiro"])
+    if alvo["cue"] and alvo["cue"] in _ordem["momentos"]:
+        corpo, codigo = _marcar_momento(alvo["cue"])
+        if codigo != 200:
+            return corpo, codigo
+    return {"ok": True, "titulo": "Momento: " + alvo["nome"], "detalhe": "nenhum equipamento foi acionado"}, 200
+
+
 def _cores_das_cenas():
     looks, grupos = _contexto.get("looks") or {}, _config.get("grupos_de_luz") or {}
     saida = {}
@@ -4948,6 +5371,13 @@ def _retrato_do_operador():
     ordem = painel.get("ordem") or {}
     momentos = _momentos_do_operador(ordem)
     atual = next((m for m in momentos if m["id"] == ordem.get("atual_id")), None)
+    try:
+        programacao = _programacao()
+    except Exception:
+        programacao = None
+    contexto = atual["tipo"] if atual else "preparacao"
+    if programacao and programacao["atual"] is not None:
+        contexto = programacao["itens"][programacao["atual"]]["tipo"]
     with _tranca_estado:
         obs = dict(_estado.get("obs") or {})
     conf = _conf_operador()
@@ -4958,7 +5388,8 @@ def _retrato_do_operador():
         "operador": {
             "culto": _estado_do_culto.retrato(),
             "momentos": momentos,
-            "contexto": atual["tipo"] if atual else "preparacao",
+            "contexto": contexto,
+            "programacao": programacao,
             "cenas_obs": [{"id": c, "nome": _nome_de_cena(c), "no_ar": c == obs.get("no_ar"),
                            "previa": c == obs.get("preview") and c != obs.get("no_ar"),
                            "audio": str((conf.get("audio_das_cenas") or {}).get(c) or "")}
@@ -5163,7 +5594,12 @@ def _acao_do_operador(dados):
         return {"erro": "o painel do operador não sabe fazer isso"}, 400
     titulo = tipo
     try:
-        if tipo == "momento":
+        if tipo == "momento" and dados.get("item"):
+            corpo, codigo = _marcar_item_do_roteiro(str(dados["item"]))
+            if codigo != 200:
+                return corpo, codigo
+            resultado = corpo
+        elif tipo == "momento":
             corpo, codigo = _marcar_momento(str(dados.get("momento") or ""), dados.get("versao"))
             if codigo != 200:
                 return corpo, codigo
@@ -5788,6 +6224,29 @@ def conteudo_pdf():
     corpo = _analisar(mod_musicas.ler_mapa(texto, ""))
     if not corpo["mapa"]["titulo"]:
         corpo["mapa"]["titulo"] = titulo
+    corpo["texto_lido"] = texto[:60000]
+    corpo["aviso"] = aviso
+    return jsonify(corpo)
+
+
+@app.post("/api/conteudo/link")
+def conteudo_link():
+    """Mapa musical por link do Google Drive (PDF) ou Google Docs (texto)."""
+    barrado = _barrar_operador(True)
+    if barrado:
+        return barrado
+    url = str((request.get_json(silent=True) or {}).get("url") or "")
+    try:
+        dados, tipo = mod_midia.baixar_do_drive(url)
+        if tipo == "texto":
+            texto, aviso = dados.decode("utf-8-sig", "replace"), None
+        else:
+            texto, aviso = mod_midia.texto_do_pdf(dados)
+    except mod_midia.ErroMidia as erro:
+        return jsonify({"erro": str(erro)}), 400
+    except Exception as erro:
+        return jsonify({"erro": "não consegui baixar: " + type(erro).__name__}), 502
+    corpo = _analisar(mod_musicas.ler_mapa(texto[:60000], ""))
     corpo["texto_lido"] = texto[:60000]
     corpo["aviso"] = aviso
     return jsonify(corpo)

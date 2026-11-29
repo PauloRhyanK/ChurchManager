@@ -347,3 +347,43 @@ def _texto_simples(dados):
     texto = "".join(saida)
     texto = re.sub(r"\n{3,}", "\n\n", texto)
     return texto
+
+
+# -- mapa por link do Google Drive / Docs ----------------------------------------------
+_DRIVE_ID = re.compile(r"(?:/d/|[?&]id=)([A-Za-z0-9_-]{20,})")
+LIMITE_LINK = 20 * 1024 * 1024
+
+
+def baixar_do_drive(url, buscar=None):
+    """Link de compartilhamento do Google Drive/Docs -> (bytes, tipo).
+
+    So aceita drive.google.com e docs.google.com, e so arquivos com
+    "qualquer pessoa com o link" (a Ponte nao entra na conta de ninguem).
+    Documento do Google Docs vem como texto; arquivo do Drive, como PDF."""
+    import urllib.parse
+    partes = urllib.parse.urlsplit(str(url or "").strip())
+    if partes.scheme != "https" or partes.netloc not in ("drive.google.com", "docs.google.com"):
+        raise ErroMidia("use um link do Google Drive ou do Google Docs")
+    achado = _DRIVE_ID.search(partes.path + "?" + partes.query)
+    if not achado:
+        raise ErroMidia("não achei o arquivo nesse link")
+    ident = achado.group(1)
+    if partes.netloc == "docs.google.com" and "/document/" in partes.path:
+        destino, tipo = "https://docs.google.com/document/d/{}/export?format=txt".format(ident), "texto"
+    else:
+        destino, tipo = "https://drive.google.com/uc?export=download&id={}".format(ident), "pdf"
+    if buscar is None:
+        import requests
+
+        def buscar(endereco):
+            resposta = requests.get(endereco, timeout=20, stream=True)
+            if resposta.status_code != 200:
+                raise ErroMidia("o Google respondeu {} (o arquivo está compartilhado com o link?)".format(resposta.status_code))
+            dados = resposta.raw.read(LIMITE_LINK + 1, decode_content=True)
+            if len(dados) > LIMITE_LINK:
+                raise ErroMidia("o arquivo é grande demais")
+            return dados
+    dados = buscar(destino)
+    if tipo == "pdf" and dados[:5] != b"%PDF-":
+        raise ErroMidia("o link não devolveu um PDF (o arquivo está compartilhado com \"qualquer pessoa com o link\"?)")
+    return dados, tipo

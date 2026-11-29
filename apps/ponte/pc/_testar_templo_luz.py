@@ -271,6 +271,34 @@ cli.post("/api/templo/estudio/real", json={"ligar": False}, headers=H)
 r = cli.post("/api/templo/estudio/salvar-cena", json={"nome": "verde-estudio", "base": "louvor", "intencoes": {"barra": {"cor": "verde"}},
                                                      "movimento": "respiro"}, headers=H).get_json()
 conferir("salvar cena do estudio (prévia, sem modo real)", r.get("ok") and "verde-estudio" in ponte._contexto["looks"], r)
+print("\n== editar cena por grupo (mesa redesenhada)")
+lidos = {x["id"]: x for x in cli.get("/api/templo/cena/louvor").get_json()["grupos"]}
+conferir("a cena e lida por grupo do config", set(lidos) == set(grupos) and all("intensidade" in x for x in lidos.values()), lidos)
+conferir("o /api/templo lista os grupos de luz", {x["id"] for x in cli.get("/api/templo").get_json()["grupos_luz"]} == set(grupos))
+look_antes = dict(ponte._contexto["looks"]["louvor"])
+r = cli.post("/api/templo/estudio/salvar-cena", json={"nome": "louvor-verde", "base": "louvor", "ajustes": {"cortina": {"cor": "#00ff28", "intensidade": 50}}}, headers=H).get_json()
+nova = ponte._contexto["looks"]["louvor-verde"]
+c = grupos["cortina"]
+b0 = c["bases"][0]
+conferir("salvar como nova muda so a cortina", r.get("ok") and int(nova.get(b0 + c["brilho"], 0)) == 128
+         and int(nova.get(b0 + c["paleta"][1], 0)) == 255, r)
+outros = [k for k in set(look_antes) | set(nova) if int(look_antes.get(k, 0) or 0) != int(nova.get(k, 0) or 0)
+          and not any(int(k) - b in range(0, 9) for b in c["bases"])]
+conferir("os canais fora da cortina ficam iguais", outros == [], outros)
+conferir("a cena de partida fica intacta", ponte._contexto["looks"]["louvor"] == look_antes)
+r = cli.post("/api/templo/estudio/salvar-cena", json={"nome": "louvor", "base": "louvor", "ajustes": {"cortina": {"intensidade": 10}}}, headers=H)
+conferir("salvar por cima pede confirmacao (e nao grava)", r.status_code == 409 and ponte._contexto["looks"]["louvor"] == look_antes)
+r = cli.post("/api/templo/estudio/salvar-cena", json={"nome": "do-zero", "base": "", "do_zero": True, "ajustes": {"barra": {"intensidade": 50}}}, headers=H).get_json()
+zero = {int(k): int(v) for k, v in ponte._contexto["looks"]["do-zero"].items() if int(v)}
+conferir("cena do zero: so a barra acende, branca a 50%", r.get("ok") and zero and all(any(k - b in range(0, 4) for b in grupos["barra"]["bases"]) for k in zero)
+         and max(zero.values()) == 128, zero)
+b1 = grupos["barra"]["bases"][0]
+r = cli.post("/api/templo/estudio/salvar-cena", json={"nome": "do-zero", "base": "do-zero", "ajustes": {"barra": {"intensidade": 50}}, "confirmado": True}, headers=H)
+conferir("forca da barra e final (50% de novo nao vira 25%)", r.status_code == 200 and max(int(ponte._contexto["looks"]["do-zero"].get(b1 + o, 0)) for o in range(4)) == 128)
+r = cli.post("/api/templo/estudio/salvar-cena", json={"nome": "apagar", "base": "louvor"}, headers=H)
+conferir("nao sobrescreve a cena do apagao", r.status_code == 400)
+r = cli.post("/api/templo/estudio/salvar-cena", json={"nome": "x", "base": "louvor", "ajustes": {"fantasma": {"cor": "#ff0000"}}}, headers=H)
+conferir("grupo desconhecido da 400", r.status_code == 400 and "x" not in ponte._contexto["looks"])
 r = cli.post("/api/templo/estudio/salvar-cena", json={"nome": "x-estrobo", "base": "louvor", "movimento": "estrobo"}, headers=H)
 conferir("estrobo nao vira movimento de cena (e a cena nao e gravada)", r.status_code == 400 and "x-estrobo" not in ponte._contexto["looks"])
 cod, corpo = agir({"tipo": "luz_cena", "cena": "verde-estudio"})
