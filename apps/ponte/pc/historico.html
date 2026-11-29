@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ponte · Histórico</title>
+<link rel="stylesheet" href="/operador.css">
+<style>
+  main { padding: 12px 16px; display: grid; grid-template-columns: 180px 1fr; gap: 12px; flex: 1; min-height: 0; }
+  .dias { display: flex; flex-direction: column; gap: 4px; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--borda); vertical-align: top; }
+  th { color: var(--suave); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; position: sticky; top: 0; background: var(--area); }
+  td.falha { color: #FFB3B4; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header class="barra" style="grid-template-columns:1fr auto">
+  <strong style="font-size:16px">Histórico do culto</strong>
+  <a class="bt" href="/operador" style="display:inline-flex;align-items:center">Painel do operador</a>
+</header>
+<main>
+  <nav class="dias area" id="dias"></nav>
+  <section class="area" style="overflow:auto">
+    <div class="cab"><h2 class="titulo-area" id="titulo"></h2><span class="nota" id="resumo"></span></div>
+    <table><thead><tr><th>Hora</th><th>O quê</th><th>Resultado</th><th>Quem</th><th>Momento</th></tr></thead><tbody id="linhas"></tbody></table>
+  </section>
+</main>
+<script>
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+async function abrir(dia) {
+  const r = await fetch('/api/historico' + (dia ? '?dia=' + encodeURIComponent(dia) : ''), {cache: 'no-store'});
+  const j = await r.json();
+  if (!r.ok) { document.getElementById('titulo').textContent = j.erro; return; }
+  document.getElementById('dias').innerHTML = (j.dias.length ? j.dias : [j.dia]).map(d => '<button class="aba" aria-selected="' + (d === j.dia) + '" data-dia="' + d + '">' + d.split('-').reverse().join('/') + '</button>').join('');
+  document.getElementById('titulo').textContent = j.dia.split('-').reverse().join('/');
+  const s = j.resumo;
+  document.getElementById('resumo').textContent = s.acoes ? s.acoes + ' registros, ' + s.falhas + ' falhas, das ' + s.inicio + ' às ' + s.fim : 'nada registrado';
+  document.getElementById('linhas').innerHTML = j.linhas.slice().reverse().map(l => '<tr><td>' + esc(l.hora) + '</td><td>' + esc(l.titulo) + '</td><td class="' + (l.ok ? '' : 'falha') + '">' +
+    (l.ok ? '✓ ' : '✕ ') + esc(l.detalhe) + '</td><td>' + esc(l.autor) + '</td><td>' + esc(l.momento || '') + (l.estado ? ' · ' + esc(l.estado) : '') + '</td></tr>').join('');
+}
+document.getElementById('dias').addEventListener('click', ev => { const b = ev.target.closest('[data-dia]'); if (b) abrir(b.dataset.dia); });
+abrir();
+</script>
+</body>
+</html>

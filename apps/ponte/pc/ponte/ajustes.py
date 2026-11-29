@@ -1,0 +1,254 @@
+"""Configuracoes feitas pela Ponte, sem reescrever o config.yaml (spec §5.6).
+
+O config.yaml comentado continua sendo a documentacao da equipe e nao e
+tocado. O que se muda pela tela vai para um arquivo de AJUSTES (JSON) que e
+aplicado POR CIMA do config ao carregar e na hora de salvar. Cada salvamento
+guarda a versao anterior; da para voltar.
+
+So entram chaves de uma lista fechada (CAMPOS), cada uma validada. Segredo
+nenhum passa por aqui (token, senha, chave ficam no config.yaml / cofre).
+"""
+
+import copy
+import datetime
+import ipaddress
+import json
+import os
+import re
+import threading
+import time
+
+TIPOS_DE_MOMENTO = ("preparacao", "louvor", "avisos", "ofertorio", "palavra", "encerramento", "geral")
+
+
+def _lista_de_redes(valor):
+    itens = [str(x).strip() for x in (valor if isinstance(valor, list) else str(valor or "").replace(",", " ").split()) if str(x).strip()]
+    for item in itens:
+        ipaddress.ip_network(item, strict=False)      # levanta ValueError se nao for IP/rede
+    return itens
+
+
+def _lista_de_ids(valor):
+    itens = [str(x).strip() for x in (valor if isinstance(valor, list) else str(valor or "").replace(",", " ").split()) if str(x).strip()]
+    if any(not re.fullmatch(r"[\w\-]{1,60}", i) for i in itens):
+        raise ValueError("use só letras, números, _ e -")
+    return itens
+
+
+def _inteiro(minimo, maximo):
+    def validar(valor):
+        n = int(valor)
+        if not minimo <= n <= maximo:
+            raise ValueError("entre {} e {}".format(minimo, maximo))
+        return n
+    return validar
+
+
+def _escolha(*opcoes):
+    def validar(valor):
+        if str(valor) not in opcoes:
+            raise ValueError("use: " + ", ".join(opcoes))
+        return str(valor)
+    return validar
+
+
+def _texto(maximo=120, padrao=None):
+    def validar(valor):
+        texto = str(valor or "").strip()
+        if len(texto) > maximo:
+            raise ValueError("até {} caracteres".format(maximo))
+        if padrao and texto and not re.match(padrao, texto):
+            raise ValueError("formato inválido")
+        return texto
+    return validar
+
+
+def _booleano(valor):
+    if isinstance(valor, bool):
+        return valor
+    if str(valor).lower() in ("true", "1", "sim"):
+        return True
+    if str(valor).lower() in ("false", "0", "nao", "não", ""):
+        return False
+    raise ValueError("sim ou não")
+
+
+def _mapa_texto(valor):
+    if not isinstance(valor, dict):
+        raise ValueError("esperava pares nome: texto")
+    return {str(k)[:80]: str(v)[:60] for k, v in valor.items() if str(k).strip()}
+
+
+def _tipos_dos_momentos(valor):
+    if not isinstance(valor, dict):
+        raise ValueError("esperava momento: tipo")
+    saida = {}
+    for k, v in valor.items():
+        if v in ("", None):
+            continue
+        if str(v) not in TIPOS_DE_MOMENTO:
+            raise ValueError("tipo desconhecido: {}".format(v))
+        saida[str(k)[:60]] = str(v)
+    return saida
+
+
+# caminho -> (rotulo, grupo, validador, ajuda, sensivel)
+CAMPOS = {
+    "operador.permitir": ("Computadores autorizados por endereço", "Acesso", _lista_de_redes,
+                          "Endereços ou redes extras que comandam sem parear (ex.: 192.168.0.20). Prefira parear.", True),
+    "operador.canal_youtube": ("Canal do YouTube da igreja", "Transmissão", _texto(60),
+                               "O id do canal em youtube.canais. Vazio = o primeiro.", False),
+    "operador.chave_youtube": ("Chave de transmissão da igreja (id)", "Transmissão", _texto(80),
+                               "O id da chave (não o valor). Vazio = a da transmissão agendada.", False),
+    "operador.audio_das_cenas": ("Aviso de áudio por cena do OBS", "Transmissão", _mapa_texto,
+                                 "Cena → texto curto mostrado no botão (ex.: \"áudio de voz\").", False),
+    "operador.tipos_dos_momentos": ("Tipo de cada momento", "Culto", _tipos_dos_momentos,
+                                    "Diz que ferramentas a tela destaca em cada momento. Não aciona nada.", False),
+    "operador.versiculo.formato": ("Como o versículo vai ao Holyrics", "Projeção", _escolha("auto", "referencia", "texto", "ids"),
+                                   "referencia (padrão) = \"Jo 3:16\"; auto = pelo número BBCCCVVV, que não depende das siglas.", False),
+    "operador.versiculo.versao": ("Versão da Bíblia", "Projeção", _texto(30, r"^[\w\-]+$"),
+                                  "Sigla do Holyrics (ex.: pt_acf). Vazio = a que estiver aberta.", False),
+    "operador.versiculo.rapido": ("Versículo sem fechar o que está no telão", "Projeção", _booleano,
+                                  "Usa a apresentação rápida do Holyrics: ao fechar, volta ao que estava.", False),
+    "conteudo.musicas.linhas_por_slide": ("Linhas por slide", "Projeção", _inteiro(1, 6), "Ao montar slides de música nova.", False),
+    "conteudo.musicas.caracteres_por_linha": ("Caracteres por linha", "Projeção", _inteiro(16, 80), "Quebra linhas maiores.", False),
+    "holyrics.permitir_escrita_no_acervo": ("Gravar músicas no acervo pela API", "Projeção", _booleano,
+                                            "Só funciona com Holyrics Plan. Sem ele, a Ponte abre o editor do Holyrics.", True),
+    "spotify.ativo": ("Música ambiente ao encerrar", "Encerramento", _booleano, "Abre a playlist ao encerrar o culto.", False),
+    "spotify.playlist": ("Playlist do Spotify", "Encerramento", _texto(200, r"^(https://open\.spotify\.com/|spotify:)"),
+                         "Link da playlist (https://open.spotify.com/playlist/…).", False),
+    "painel.momento_do_louvor": ("Momentos de louvor (ids)", "Culto", _lista_de_ids, "Separados por espaço.", False),
+    "painel.momento_da_palavra": ("Momentos da Palavra (ids)", "Culto", _lista_de_ids, "Separados por espaço.", False),
+}
+
+
+def ler_caminho(config, caminho):
+    atual = config
+    for parte in caminho.split("."):
+        if not isinstance(atual, dict) or parte not in atual:
+            return None
+        atual = atual[parte]
+    return atual
+
+
+def _por(destino, caminho, valor):
+    partes = caminho.split(".")
+    atual = destino
+    for parte in partes[:-1]:
+        if not isinstance(atual.get(parte), dict):
+            atual[parte] = {}
+        atual = atual[parte]
+    if valor is None:
+        atual.pop(partes[-1], None)
+    else:
+        atual[partes[-1]] = valor
+
+
+def aplicar(config, ajustes):
+    """Copia do config com os ajustes por cima."""
+    novo = copy.deepcopy(config or {})
+    for caminho, valor in (ajustes or {}).items():
+        if caminho in CAMPOS:
+            _por(novo, caminho, copy.deepcopy(valor))
+    return novo
+
+
+class Ajustes:
+    VERSOES = 30
+
+    def __init__(self, pasta):
+        self._pasta = pasta
+        self._arquivo = os.path.join(pasta, "_ajustes.json")
+        self._tranca = threading.Lock()
+        self._dados = {}
+        try:
+            with open(self._arquivo, "r", encoding="utf-8") as arq:
+                lido = json.load(arq) or {}
+            self._dados = {k: v for k, v in lido.items() if k in CAMPOS}
+        except (OSError, ValueError):
+            pass
+
+    def atuais(self):
+        with self._tranca:
+            return copy.deepcopy(self._dados)
+
+    def validar(self, mudancas):
+        """(limpos, erros). None/"" num campo = voltar ao config.yaml."""
+        limpos, erros = {}, {}
+        for caminho, valor in (mudancas or {}).items():
+            if caminho not in CAMPOS:
+                erros[caminho] = "não pode ser mudado por aqui"
+                continue
+            if valor is None:
+                limpos[caminho] = None
+                continue
+            try:
+                limpos[caminho] = CAMPOS[caminho][2](valor)
+            except (ValueError, TypeError) as erro:
+                erros[caminho] = str(erro) or "valor inválido"
+        return limpos, erros
+
+    def _guardar_versao(self):
+        pasta = os.path.join(self._pasta, "ajustes_versoes")
+        os.makedirs(pasta, exist_ok=True)
+        nome = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f") + ".json"
+        with open(os.path.join(pasta, nome), "w", encoding="utf-8") as arq:
+            json.dump(self._dados, arq, ensure_ascii=False)
+        velhas = sorted(os.listdir(pasta))
+        for velha in velhas[:-self.VERSOES]:
+            try:
+                os.remove(os.path.join(pasta, velha))
+            except OSError:
+                pass
+
+    def salvar(self, limpos):
+        with self._tranca:
+            self._guardar_versao()
+            for caminho, valor in limpos.items():
+                if valor is None:
+                    self._dados.pop(caminho, None)
+                else:
+                    self._dados[caminho] = valor
+            self._escrever()
+            return copy.deepcopy(self._dados)
+
+    def _escrever(self):
+        os.makedirs(self._pasta, exist_ok=True)
+        temp = self._arquivo + ".tmp"
+        with open(temp, "w", encoding="utf-8") as arq:
+            json.dump(self._dados, arq, ensure_ascii=False, indent=1)
+        os.replace(temp, self._arquivo)
+
+    def versoes(self):
+        pasta = os.path.join(self._pasta, "ajustes_versoes")
+        try:
+            return sorted((n[:-5] for n in os.listdir(pasta) if n.endswith(".json")), reverse=True)
+        except OSError:
+            return []
+
+    def restaurar(self, versao):
+        if not re.fullmatch(r"\d{8}-\d{6}-\d{6}", str(versao)):
+            raise ValueError("versão inválida")
+        caminho = os.path.join(self._pasta, "ajustes_versoes", versao + ".json")
+        with open(caminho, "r", encoding="utf-8") as arq:
+            antigo = {k: v for k, v in (json.load(arq) or {}).items() if k in CAMPOS}
+        with self._tranca:
+            self._guardar_versao()
+            self._dados = antigo
+            self._escrever()
+            return copy.deepcopy(self._dados)
+
+
+def descrever(config_base, ajustes):
+    """Os campos para a tela: valor do config.yaml, valor ajustado, efetivo."""
+    efetivo = aplicar(config_base, ajustes)
+    saida = []
+    for caminho, (rotulo, grupo, _v, ajuda, sensivel) in CAMPOS.items():
+        saida.append({"caminho": caminho, "rotulo": rotulo, "grupo": grupo, "ajuda": ajuda, "sensivel": sensivel,
+                      "do_arquivo": ler_caminho(config_base, caminho), "ajustado": caminho in (ajustes or {}),
+                      "valor": ler_caminho(efetivo, caminho)})
+    return saida
+
+
+def agora():
+    return time.time()

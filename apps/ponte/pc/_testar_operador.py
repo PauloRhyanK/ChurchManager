@@ -43,10 +43,16 @@ for texto, esperado in casos.items():
     conferir("{!r} -> {}".format(texto, esperado), (ref or {}).get("referencia") == esperado, ref and ref["referencia"])
 ref = op.ler_referencia("Jo 3:16")
 conferir("ids no formato do Holyrics", ref["ids"] == "43003016", ref["ids"])
-conferir("pedido padrao vai pela referencia",
+conferir("pedido padrao vai pela referencia (como antes)",
          op.pedido_de_versiculo(ref, None) == ("ShowVerse", {"references": "Jo 3:16"}))
-conferir("pedido configuravel por ids",
-         op.pedido_de_versiculo(ref, {"campo": "ids", "formato": "ids"}) == ("ShowVerse", {"ids": "43003016"}))
+AUTO = {"formato": "auto"}
+conferir("auto: versiculo pelo id BBCCCVVV", op.pedido_de_versiculo(ref, AUTO)[1] == {"id": "43003016"})
+conferir("auto: intervalo vai por ids",
+         op.pedido_de_versiculo(op.ler_referencia("Jo 3:16-18"), AUTO)[1] == {"ids": ["43003016", "43003017", "43003018"]})
+conferir("auto: capitulo vai pela referencia", op.pedido_de_versiculo(op.ler_referencia("Sl 23"), AUTO)[1] == {"references": "Sl 23"})
+conferir("acao configurada vale", op.pedido_de_versiculo(ref, {"acao": "ShowBible"})[0] == "ShowBible")
+conferir("versao e apresentacao rapida", op.pedido_de_versiculo(ref, {"formato": "auto", "versao": "pt_acf", "rapido": True})[1]
+         == {"id": "43003016", "version": "pt_acf", "quick_presentation": True})
 
 print("\n== tipo do momento")
 config = {"painel": {"momento_do_louvor": ["adoracao"], "momento_da_palavra": "mensagem"}}

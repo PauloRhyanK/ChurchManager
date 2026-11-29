@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ponte · Conteúdo</title>
+<link rel="stylesheet" href="/operador.css">
+<style>
+  body { min-height: 100vh; }
+  .grade-c { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 12px; padding: 12px 16px; }
+  .area { overflow: auto; }
+  .abas-c { display: flex; gap: 4px; padding: 10px 16px 0; }
+  textarea, .campo { width: 100%; background: var(--area-2); border: 1px solid var(--borda-forte); border-radius: 8px; color: var(--texto); padding: 8px 10px; font: inherit; }
+  textarea { min-height: 120px; resize: vertical; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+  textarea.grande { min-height: 320px; }
+  label.rot { display: block; font-size: 11px; font-weight: 800; letter-spacing: .08em; color: var(--suave); text-transform: uppercase; margin: 8px 0 4px; }
+  .linha-campos { display: grid; grid-template-columns: 2fr 1.4fr .6fr; gap: 8px; }
+  .parte { border: 1px solid var(--borda); border-radius: 10px; padding: 8px; margin-bottom: 8px; background: var(--area-2); }
+  .parte-cab { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+  .parte-cab select, .parte-cab input { background: var(--area); border: 1px solid var(--borda-forte); color: var(--texto); border-radius: 6px; height: 30px; padding: 0 6px; }
+  .slides-prev { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
+  .slide-prev { background: #000; border-radius: 6px; padding: 8px; min-height: 64px; font-size: 12px; text-align: center; white-space: pre-line; position: relative; border: 1px solid var(--borda); }
+  .slide-prev .pp { position: absolute; top: 2px; left: 6px; font-size: 9px; color: var(--fraco); text-transform: uppercase; }
+  .aviso { color: var(--ambar); font-size: 13px; margin: 4px 0; }
+  .aviso.falha { color: #FFB3B4; }
+  .dif { font-size: 12px; white-space: pre-line; padding: 6px 8px; border-radius: 6px; margin-bottom: 4px; }
+  .dif.igual { color: var(--suave); }
+  .dif.mudou { background: var(--ambar-fundo); }
+  .dif.novo { background: var(--verde-fundo); }
+  .dif.saiu { background: var(--vermelho-fundo); text-decoration: line-through; }
+  .soltar { border: 2px dashed var(--borda-forte); border-radius: 12px; padding: 24px; text-align: center; color: var(--suave); }
+  .soltar.sobre { border-color: var(--azul); color: var(--texto); }
+  .cap { font-size: 12px; color: var(--suave); }
+  .cap b { color: var(--texto); }
+  @media (max-width: 1000px) { .grade-c { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="faixa-sim" id="faixa-sim" hidden>SIMULAÇÃO — nenhum equipamento real está sendo comandado</div>
+<div class="faixa-erro" id="faixa-negado" hidden></div>
+<header class="barra" style="grid-template-columns:auto 1fr auto">
+  <div class="culto"><strong style="font-size:16px">Conteúdo de projeção</strong></div>
+  <div class="abas" role="tablist" id="abas-c">
+    <button class="aba" role="tab" data-aba="lista" aria-selected="true">Lista do culto</button>
+    <button class="aba" role="tab" data-aba="acervo" aria-selected="false">Acervo</button>
+    <button class="aba" role="tab" data-aba="nova" aria-selected="false">Nova / mapa</button>
+    <button class="aba" role="tab" data-aba="midia" aria-selected="false">Imagens e apresentações</button>
+  </div>
+  <a class="bt" href="/operador" style="display:inline-flex;align-items:center">Painel do operador</a>
+</header>
+
+<main class="grade-c">
+  <section class="area" id="esq"></section>
+  <section class="area" id="dir"></section>
+</main>
+
+<footer class="rodape">
+  <div class="cap" id="capacidades"></div>
+  <div class="ultima" id="ultima" aria-live="polite"></div>
+  <nav class="atalhos"><a href="/operador">Operador</a><a href="/letras">Letras (antigo)</a></nav>
+</footer>
+
+<dialog id="dlg-confirmar">
+  <form method="dialog">
+    <h3 id="conf-titulo"></h3>
+    <p id="conf-texto"></p>
+    <div class="dlg-botoes">
+      <button value="nao" class="bt">Cancelar</button>
+      <button value="sim" class="bt forte" id="conf-sim">Confirmar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-texto">
+  <form method="dialog">
+    <h3 id="txt-titulo">Pronto para o Holyrics</h3>
+    <p id="txt-motivo"></p>
+    <textarea id="txt-corpo" class="grande" readonly></textarea>
+    <div class="dlg-botoes">
+      <button type="button" class="bt" id="txt-copiar">Copiar texto</button>
+      <button value="ok" class="bt forte">Fechar</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="/conteudo.js"></script>
+</body>
+</html>

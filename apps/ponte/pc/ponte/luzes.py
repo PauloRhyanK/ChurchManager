@@ -267,7 +267,7 @@ class ClienteAgente:
 
 # Nomes aceitos em luzes.driver. Ficam aqui, num lugar so, para o dia em que
 # aparecer um driver novo: acrescenta o nome e a fabrica, e nada mais muda.
-DRIVERS_CONHECIDOS = ("artnet", "agente", "nenhum")
+DRIVERS_CONHECIDOS = ("artnet", "agente", "nenhum", "usb_dmx")
 
 
 def montar(config, modulador=None):
@@ -296,6 +296,20 @@ def montar(config, modulador=None):
             reenvio_segundos=config.get("reenvio_segundos", 1.0),
             modulador=modulador,
         )
+
+    if driver == "usb_dmx":
+        # Subetapa ISOLADA (SL3000): so com teste_usb_dmx: true, de proposito,
+        # para ninguem trocar a interface do culto por uma linha esquecida.
+        # Ver ponte/dmx_usb.py e docs/LUZ-USB-DMX.md.
+        if not config.get("teste_usb_dmx"):
+            raise ErroLuzes("driver usb_dmx exige luzes.teste_usb_dmx: true (adaptador não validado)")
+        from . import dmx_usb
+        try:
+            return dmx_usb.ClienteUsbDmx(config.get("protocolo") or "arquivo", porta=config.get("porta"),
+                                         arquivo=config.get("arquivo"),
+                                         reenvio_segundos=config.get("reenvio_segundos", 0.5))
+        except dmx_usb.ErroUsbDmx as erro:
+            raise ErroLuzes(str(erro))
 
     raise ErroLuzes(
         "driver de luz desconhecido: {!r} (conhecidos: {})".format(

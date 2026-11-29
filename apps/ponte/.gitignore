@@ -32,3 +32,5 @@ venv/
 *.mp3
 *.m4a
 acervo/
+# estado da simulacao / modo treinamento
+_treino/

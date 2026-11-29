@@ -59,6 +59,9 @@ def tipo_do_momento(cue_id, cue, config):
     escrito = str(cue.get("tipo") or "").strip().lower()
     if escrito in TIPOS:
         return escrito
+    pela_tela = (((config or {}).get("operador") or {}).get("tipos_dos_momentos") or {}).get(str(cue_id))
+    if pela_tela in TIPOS:
+        return pela_tela
     painel = (config or {}).get("painel") or {}
     if str(cue_id) in _lista(painel.get("momento_do_louvor") or "louvor"):
         return "louvor"
@@ -218,15 +221,10 @@ def ler_referencia(texto):
 
 
 def pedido_de_versiculo(ref, conf):
-    """(acao, payload) para o Holyrics. Configuravel porque o formato que o
-    Holyrics da igreja aceita AINDA NAO FOI CONFERIDO (bloco operador.versiculo
-    do config: acao, campo, formato = referencia | texto | ids)."""
-    conf = conf or {}
-    acao = str(conf.get("acao") or "ShowVerse")
-    campo = str(conf.get("campo") or "references")
-    formato = str(conf.get("formato") or "referencia")
-    valor = ref.get(formato) if formato in ("referencia", "texto", "ids") else ref["referencia"]
-    return acao, {campo: valor}
+    """(acao, payload) do ShowVerse. A regra mora em ponte/projecao.py."""
+    from . import projecao
+    acao = str((conf or {}).get("acao") or "ShowVerse")
+    return acao, projecao.pedido_de_versiculo(ref, conf)
 
 
 # -- busca --------------------------------------------------------------------------
@@ -334,8 +332,9 @@ def origem_permitida(endereco, permitidos):
 
 # -- estado do culto ------------------------------------------------------------------
 
-ESTADOS = ("preparacao", "culto", "pos")
-NOMES_DOS_ESTADOS = {"preparacao": "Preparação", "culto": "Culto em andamento", "pos": "Pós-culto"}
+ESTADOS = ("preparacao", "culto", "pos", "finalizado")
+NOMES_DOS_ESTADOS = {"preparacao": "Preparação", "culto": "Culto em andamento", "pos": "Pós-culto",
+                     "finalizado": "Finalizado"}
 
 
 class EstadoDoCulto:
@@ -387,6 +386,8 @@ ACOES = (
     "musica", "versiculo", "telao_preta",
     "luz_cena", "luz_apagar",
     "canal_conferir", "canal_corrigir",
+    "voltar_anterior", "encerramento_passo", "luz_ajustar", "luz_desfazer", "luz_salvar_cena",
+    "lista_adicionar", "lista_remover", "lista_mover", "lista_projetar", "lista_limpar",
 )
 
 # Acoes que ja existiam no painel ao vivo e que o operador reaproveita como
@@ -395,4 +396,6 @@ DO_PAINEL = (
     "telao_slide", "telao_tirar", "imagem", "pix", "recado", "slides_palavra",
     "palavra_slide", "palavra_tirar", "palavra_assumir",
     "louvor_tirar", "louvor_voltar", "louvor_slide", "louvor_parte",
+    "modo_luz", "luz_suave",
+    "pregador_link", "musico_link", "live", "visibilidade",
 )

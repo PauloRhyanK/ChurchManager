@@ -1,0 +1,282 @@
+"""Imagens e apresentacoes para o telao.
+
+PowerPoint NUNCA abre no Holyrics (relato da igreja: causa falhas). A Ponte
+converte a apresentacao em imagens ANTES, numa subpasta da pasta de imagens
+do Holyrics, e o telao mostra imagem por imagem (ShowImage). O mesmo vale
+para PDF de apresentacao.
+
+Conversores, do preferido ao ultimo (o primeiro que existir no PC):
+  PowerPoint (Windows, pelo proprio PowerPoint em segundo plano, via COM)
+  LibreOffice (soffice --headless: pptx/odp -> pdf)
+  PDF -> PNG: PyMuPDF (se instalado), pdftoppm (Poppler) ou Ghostscript
+Nenhum deles vai no requirements.txt: e opcional, e a tela diz o que falta.
+NADA DISTO FOI TESTADO NO PC DA IGREJA.
+"""
+
+import datetime
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+IMAGENS = {b"\x89PNG": ".png", b"\xff\xd8\xff": ".jpg", b"GIF8": ".gif", b"BM": ".bmp"}
+APRESENTACOES = (".pptx", ".ppt", ".odp", ".key")
+LIMITE_BYTES = 80 * 1024 * 1024
+SUBPASTA = "Ponte"
+
+
+class ErroMidia(Exception):
+    pass
+
+
+def tipo_da_imagem(dados):
+    for assinatura, ext in IMAGENS.items():
+        if dados[:len(assinatura)] == assinatura:
+            return ext
+    if dados[:4] == b"RIFF" and dados[8:12] == b"WEBP":
+        return ".webp"
+    return None
+
+
+def nome_seguro(nome, padrao="arquivo"):
+    base = os.path.basename(str(nome or "")).strip()
+    base = re.sub(r"[^\w.\- ]+", "", base, flags=re.UNICODE).strip(" .")
+    base = re.sub(r"\s+", "-", base)
+    return (base or padrao)[:80]
+
+
+def pasta_do_dia(raiz_imagens, hoje=None):
+    """(pasta no disco, prefixo para o ShowImage) da subpasta de hoje."""
+    dia = hoje or datetime.date.today().isoformat()
+    relativo = SUBPASTA + "/" + dia
+    return os.path.join(raiz_imagens, SUBPASTA, dia), relativo
+
+
+def importar_imagem(dados, nome, raiz_imagens, hoje=None):
+    """Grava a imagem na pasta do Holyrics. Devolve o nome para o ShowImage."""
+    if not raiz_imagens or not os.path.isdir(raiz_imagens):
+        raise ErroMidia("não sei onde fica a pasta de imagens do Holyrics (palavra.pasta_no_disco)")
+    if len(dados) > LIMITE_BYTES:
+        raise ErroMidia("a imagem é grande demais")
+    ext = tipo_da_imagem(dados)
+    if ext is None:
+        raise ErroMidia("isso não parece uma imagem (PNG, JPG, GIF, BMP ou WEBP)")
+    pasta, relativo = pasta_do_dia(raiz_imagens, hoje)
+    os.makedirs(pasta, exist_ok=True)
+    base = os.path.splitext(nome_seguro(nome, "imagem"))[0]
+    final = base + ext
+    n = 2
+    while os.path.exists(os.path.join(pasta, final)):
+        final = "{}-{}{}".format(base, n, ext)
+        n += 1
+    temp = os.path.join(pasta, "." + final + ".tmp")
+    with open(temp, "wb") as arq:
+        arq.write(dados)
+    os.replace(temp, os.path.join(pasta, final))
+    return relativo + "/" + final
+
+
+# -- conversores -------------------------------------------------------------------
+
+def _no_windows():
+    return sys.platform.startswith("win")
+
+
+def _achar(programa, extras=()):
+    caminho = shutil.which(programa)
+    if caminho:
+        return caminho
+    for c in extras:
+        if os.path.exists(c):
+            return c
+    return None
+
+
+def _soffice():
+    return _achar("soffice", (r"C:\Program Files\LibreOffice\program\soffice.exe",
+                              r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
+                              "/Applications/LibreOffice.app/Contents/MacOS/soffice"))
+
+
+def _tem_pymupdf():
+    try:
+        import fitz  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+def conversores():
+    """O que este PC tem para converter. Nao abre nada: so procura."""
+    return {
+        "powerpoint": _no_windows() and bool(_achar("powershell")),
+        "libreoffice": bool(_soffice()),
+        "pymupdf": _tem_pymupdf(),
+        "pdftoppm": bool(_achar("pdftoppm")),
+        "ghostscript": bool(_achar("gswin64c") or _achar("gs")),
+    }
+
+
+_PS_EXPORTAR = r"""
+$ErrorActionPreference = 'Stop'
+$ppt = New-Object -ComObject PowerPoint.Application
+try {
+  $pres = $ppt.Presentations.Open($env:PONTE_ENTRADA, $true, $false, $false)
+  $i = 1
+  foreach ($s in $pres.Slides) {
+    $s.Export((Join-Path $env:PONTE_SAIDA ('{0:D3}.png' -f $i)), 'PNG', 1920, 1080)
+    $i++
+  }
+  $pres.Close()
+} finally { $ppt.Quit() }
+"""
+
+
+def _rodar(comando, env=None, tempo=180):
+    resultado = subprocess.run(comando, capture_output=True, timeout=tempo, env=env,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if resultado.returncode != 0:
+        raise ErroMidia((resultado.stderr or resultado.stdout or b"").decode("utf-8", "replace")[-300:] or "falhou")
+
+
+def _pptx_por_powerpoint(entrada, saida):
+    env = dict(os.environ, PONTE_ENTRADA=os.path.abspath(entrada), PONTE_SAIDA=os.path.abspath(saida))
+    _rodar(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", _PS_EXPORTAR], env=env)
+
+
+def _para_pdf_por_libreoffice(entrada, pasta):
+    _rodar([_soffice(), "--headless", "--convert-to", "pdf", "--outdir", pasta, entrada])
+    pdf = os.path.join(pasta, os.path.splitext(os.path.basename(entrada))[0] + ".pdf")
+    if not os.path.exists(pdf):
+        raise ErroMidia("o LibreOffice não gerou o PDF")
+    return pdf
+
+
+def _pdf_para_png(pdf, saida, largura=1920):
+    disp = conversores()
+    if disp["pymupdf"]:
+        import fitz
+        doc = fitz.open(pdf)
+        for n, pagina in enumerate(doc, start=1):
+            escala = largura / float(pagina.rect.width or largura)
+            pagina.get_pixmap(matrix=fitz.Matrix(escala, escala)).save(os.path.join(saida, "{:03d}.png".format(n)))
+        return
+    if disp["pdftoppm"]:
+        _rodar([_achar("pdftoppm"), "-png", "-scale-to-x", str(largura), "-scale-to-y", "-1", pdf, os.path.join(saida, "p")])
+        for n, nome in enumerate(sorted(f for f in os.listdir(saida) if f.startswith("p") and f.endswith(".png")), start=1):
+            os.replace(os.path.join(saida, nome), os.path.join(saida, "{:03d}.png".format(n)))
+        return
+    if disp["ghostscript"]:
+        gs = _achar("gswin64c") or _achar("gs")
+        _rodar([gs, "-dSAFER", "-dBATCH", "-dNOPAUSE", "-sDEVICE=png16m", "-r144",
+                "-sOutputFile=" + os.path.join(saida, "%03d.png"), pdf])
+        return
+    raise ErroMidia("não há conversor de PDF neste PC (instale o PyMuPDF, o Poppler ou o Ghostscript)")
+
+
+def converter(dados, nome, raiz_imagens, hoje=None):
+    """Apresentacao (pptx/ppt/odp/pdf) -> imagens na pasta do Holyrics.
+
+    Devolve {"pasta": relativo, "arquivos": ["Ponte/<dia>/<nome>/001.png", ...]}.
+    Converte numa pasta temporaria e so copia no fim: se falhar no meio,
+    nada pela metade fica na pasta do Holyrics."""
+    if not raiz_imagens or not os.path.isdir(raiz_imagens):
+        raise ErroMidia("não sei onde fica a pasta de imagens do Holyrics (palavra.pasta_no_disco)")
+    if len(dados) > LIMITE_BYTES:
+        raise ErroMidia("o arquivo é grande demais")
+    seguro = nome_seguro(nome, "apresentacao")
+    ext = os.path.splitext(seguro)[1].lower()
+    eh_pdf = dados[:5] == b"%PDF-"
+    if not eh_pdf and ext not in APRESENTACOES:
+        raise ErroMidia("formato não suportado: envie PPTX, PPT, ODP ou PDF")
+    trabalho = tempfile.mkdtemp(prefix="ponte-conv-")
+    try:
+        entrada = os.path.join(trabalho, "entrada" + (".pdf" if eh_pdf else ext))
+        with open(entrada, "wb") as arq:
+            arq.write(dados)
+        saida = os.path.join(trabalho, "png")
+        os.makedirs(saida)
+        disp = conversores()
+        if eh_pdf:
+            _pdf_para_png(entrada, saida)
+        elif disp["powerpoint"]:
+            try:
+                _pptx_por_powerpoint(entrada, saida)
+            except Exception as erro:
+                if not disp["libreoffice"]:
+                    raise ErroMidia("o PowerPoint não converteu: {}".format(str(erro)[:160]))
+                _pdf_para_png(_para_pdf_por_libreoffice(entrada, trabalho), saida)
+        elif disp["libreoffice"]:
+            _pdf_para_png(_para_pdf_por_libreoffice(entrada, trabalho), saida)
+        else:
+            raise ErroMidia("este PC não tem PowerPoint nem LibreOffice para converter a apresentação")
+        imagens = sorted(f for f in os.listdir(saida) if f.lower().endswith(".png"))
+        if not imagens:
+            raise ErroMidia("a conversão não gerou nenhuma imagem")
+        pasta_dia, relativo_dia = pasta_do_dia(raiz_imagens, hoje)
+        base = os.path.splitext(seguro)[0]
+        final, n = base, 2
+        while os.path.exists(os.path.join(pasta_dia, final)):
+            final = "{}-{}".format(base, n)
+            n += 1
+        destino = os.path.join(pasta_dia, final)
+        os.makedirs(os.path.dirname(destino), exist_ok=True)
+        shutil.copytree(saida, destino)
+        relativo = relativo_dia + "/" + final
+        return {"pasta": relativo, "arquivos": [relativo + "/" + f for f in imagens]}
+    finally:
+        shutil.rmtree(trabalho, ignore_errors=True)
+
+
+# -- texto de PDF (mapa musical) ------------------------------------------------------
+
+def texto_do_pdf(dados):
+    """Texto de um PDF de mapa musical. (texto, aviso).
+
+    PyPDF/PyMuPDF quando instalados; senao, uma leitura simples dos textos
+    do PDF (funciona com PDF gerado por Word/Docs com fonte comum). PDF
+    digitalizado (foto) nao tem texto: a tela pede para colar a letra."""
+    if dados[:5] != b"%PDF-":
+        raise ErroMidia("isso não é um PDF")
+    if _tem_pymupdf():
+        import fitz
+        doc = fitz.open(stream=dados, filetype="pdf")
+        texto = "\n".join(p.get_text() for p in doc)
+        return texto, None if texto.strip() else "o PDF não tem texto (digitalizado?): cole a letra"
+    try:
+        import pypdf
+        import io
+        leitor = pypdf.PdfReader(io.BytesIO(dados))
+        texto = "\n".join((p.extract_text() or "") for p in leitor.pages)
+        return texto, None if texto.strip() else "o PDF não tem texto (digitalizado?): cole a letra"
+    except ImportError:
+        pass
+    texto = _texto_simples(dados)
+    if not texto.strip():
+        return "", "não consegui ler o texto deste PDF aqui. Cole a letra, ou instale o PyMuPDF neste PC."
+    return texto, "leitura simples do PDF: confira as quebras de linha"
+
+
+def _texto_simples(dados):
+    import zlib
+    saida = []
+    for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", dados, re.S):
+        bloco = m.group(1)
+        try:
+            bloco = zlib.decompress(bloco)
+        except zlib.error:
+            pass
+        for linha in re.finditer(rb"(\[(?:.*?)\]\s*TJ|\((?:\\.|[^\\)])*\)\s*Tj|T\*|Td|TD|ET)", bloco, re.S):
+            pedaco = linha.group(1)
+            if pedaco in (b"T*", b"ET") or pedaco.endswith((b"Td", b"TD")):
+                saida.append("\n")
+                continue
+            for s in re.finditer(rb"\(((?:\\.|[^\\)])*)\)", pedaco):
+                bruto = re.sub(rb"\\([nrt()\\])", lambda x: {b"n": b"\n", b"r": b"", b"t": b" "}.get(x.group(1), x.group(1)), s.group(1))
+                bruto = re.sub(rb"\\(\d{3})", lambda x: bytes([int(x.group(1), 8)]), bruto)
+                saida.append(bruto.decode("latin-1"))
+    texto = "".join(saida)
+    texto = re.sub(r"\n{3,}", "\n\n", texto)
+    return texto

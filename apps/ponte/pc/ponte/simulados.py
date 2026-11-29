@@ -105,8 +105,9 @@ class ObsSimulado:
                 self.gravando_desde = self.gravando_desde or agora
                 return {}
             if tipo == "StopRecord":
+                estava = self.gravando_desde is not None
                 self.gravando_desde = None
-                return {}
+                return {"outputPath": "C:/Videos/culto-simulado.mkv"} if estava else {}
             if tipo == "GetStreamStatus":
                 if self.transmitindo_desde is None:
                     return {"outputActive": False}
@@ -189,6 +190,15 @@ class HolyricsSimulado:
         self.pasta_de_imagens = None
         self.alerta = {"text": "PIX: igreja@exemplo.com.br", "show": False}
         self.verso = None            # ShowVerse: a referencia no telao
+        self.plano = "none"          # GetHolyricsPlanInfo: a igreja nao tem Holyrics Plan
+        self.editor_aberto = None    # popup-createsong: o que o editor abriu
+        self.ACERVO = [dict(m) for m in HolyricsSimulado.ACERVO]
+
+    ACEITAS = {"SetF10", "SetAlert", "ActionNext", "ActionPrevious", "ActionGoToIndex",
+               "CloseCurrentPresentation", "ShowLyrics", "ShowImage", "ShowVerse",
+               "ShowQuickPresentation", "ShowText", "SetTextCommunicationPanel",
+               "AddLyricsToPlaylist", "RemoveFromLyricsPlaylist", "AddToPlaylist"}
+    ESCRITA_NO_ACERVO = {"CreateItem", "EditItem", "CreateLyrics", "EditLyrics", "CreateSong", "EditSong"}
 
     # Um acervo pequeno, para a busca do painel do operador ter o que achar.
     ACERVO = [{"id": str(100 + i), "title": t, "artist": a} for i, (t, a) in enumerate((
@@ -230,8 +240,26 @@ class HolyricsSimulado:
                 return {"status": "ok", "data": dict(self.alerta)}
             if acao == "GetSongs":
                 return {"status": "ok", "data": [dict(m) for m in self.ACERVO]}
+            if acao == "SearchSong":
+                alvo = str(payload.get("text") or "").lower()
+                return {"status": "ok", "data": [dict(m) for m in self.ACERVO if alvo and alvo in m["title"].lower()]}
+            if acao == "GetHolyricsPlanInfo":
+                return {"status": "ok", "data": {"type": self.plano}}
+            if acao == "GetVersion":
+                return {"status": "ok", "data": {"version": "2.30.0 (simulado)", "baseDir": ""}}
+            if acao == "GetTokenInfo":
+                return {"status": "ok", "data": {"permissions": sorted(self.ACEITAS)}}
+            if acao == "popup-createsong":
+                self.editor_aberto = dict(payload)
+                return {"status": "ok"}
+            if acao in self.ESCRITA_NO_ACERVO and self.plano != "none":
+                novo = str(900 + len(self.ACERVO))
+                if acao == "CreateItem":
+                    self.ACERVO.append({"id": novo, "title": payload.get("title"), "artist": payload.get("artist") or ""})
+                    return {"status": "ok", "data": {"id": novo}}
+                return {"status": "ok"}
             if acao == "ShowVerse":
-                self.verso = str(payload.get("references") or payload.get("ids") or "")
+                self.verso = str(payload.get("references") or payload.get("ids") or payload.get("id") or "")
                 self.musica = self.pasta = self.imagem = None
                 self.slide = 0
                 return {"status": "ok"}
@@ -292,7 +320,17 @@ class HolyricsSimulado:
                 self.musica = self.verso = None
                 self.pasta = self.imagem = None
                 return {"status": "ok"}
-            return {"status": "ok"}
+            if acao.startswith("Get"):
+                return {"status": "ok", "data": None}
+            if acao in self.ESCRITA_NO_ACERVO:
+                # Como o Holyrics da igreja respondeu em 12/11: escrita no
+                # acervo so com assinatura. A simulacao nao finge que gravou.
+                return {"status": "error", "error": "Esta funcionalidade está disponível através de uma assinatura Holyrics Plan"}
+            if acao in self.ACEITAS:
+                return {"status": "ok"}
+            # O Holyrics falso aceitava QUALQUER acao (contexto §4.10): um
+            # nome errado passava no teste e falhava no culto. Agora nao.
+            raise RuntimeError("acao desconhecida no Holyrics simulado: {}".format(acao))
 
 
 class TvSimulada:
