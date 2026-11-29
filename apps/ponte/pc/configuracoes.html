@@ -42,7 +42,7 @@
     <div id="aparelhos"></div>
     <h3>Parear um aparelho</h3>
     <div class="linha-botoes"><select id="perfil" style="width:auto"></select><button class="bt forte" id="gerar">Gerar código</button></div>
-    <div id="codigo-box" hidden><p class="nota" style="margin-top:8px">No aparelho, abra <b id="end-parear"></b> e digite (vale 10 minutos):</p><div class="codigo" id="codigo"></div></div>
+    <div id="codigo-box" hidden><p class="nota" style="margin-top:8px">No aparelho, abra <b id="end-parear"></b> e digite (vale 10 minutos):</p><div class="codigo" id="codigo"></div><img id="qr-parear" alt="QR da página de parear" style="display:block;margin:10px auto;width:170px;height:170px;background:#fff;border-radius:8px"></div>
     <h3>Intervenção do supervisor</h3>
     <p class="nota" id="interv-txt"></p>
     <div class="linha-botoes"><button class="bt" data-interv="30">Liberar 30 min</button><button class="bt" data-interv="180">Liberar até o fim do culto (3 h)</button><button class="bt" data-interv="0">Encerrar</button></div>
@@ -147,7 +147,8 @@ $('aparelhos').addEventListener('click', async ev => {
 $('gerar').onclick = async () => {
   const r = await post('/api/acesso/codigo', {perfil: $('perfil').value});
   if (r.status !== 200) return;
-  $('codigo').textContent = r.j.codigo; $('end-parear').textContent = location.origin.replace('localhost', '<endereço deste PC>') + '/parear'; $('codigo-box').hidden = false;
+  $('codigo').textContent = r.j.codigo; $('end-parear').textContent = 'a página /parear (aponte a câmera para o QR)'; $('codigo-box').hidden = false;
+  $('qr-parear').src = '/api/qr?quem=parear&tamanho=170&t=' + Date.now();
 };
 document.querySelectorAll('[data-interv]').forEach(b => b.onclick = async () => { await post('/api/acesso/intervencao', {minutos: Number(b.dataset.interv)}); carregarAparelhos(); });
 carregar();

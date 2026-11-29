@@ -442,7 +442,7 @@ function ctxPalavra(p) {
   return h;
 }
 
-const ROTULO_ITEM = {musica: 'Música', versiculo: 'Versículo', imagem: 'Imagem', apresentacao: 'Apresentação', texto: 'Texto'};
+const ROTULO_ITEM = {musica: 'Música', versiculo: 'Versículo', imagem: 'Imagem', apresentacao: 'Apresentação', video: 'Vídeo', texto: 'Texto'};
 function ctxLista(o) {
   const L = o.lista || {itens: []};
   if (!L.itens.length) return '<p class="vazio-ctx">A lista do culto está vazia. Monte em <a href="/conteudo">Conteúdo</a>, ou projete direto pela busca.</p>';
@@ -472,7 +472,8 @@ function linhaDeLink(quem, nome, ativo) {
   const l = links[quem];
   if (ativo && !l) lerLink(quem);
   let h = '<div class="checa ' + (ativo ? 'ok' : 'neutro') + '"><span class="ic"></span><div><div class="t">' + nome + '</div>' +
-    (ativo && l && l.ativo ? '<div class="d"><code class="endereco">' + esc(l.local) + '</code>' + (l.web ? '<br>pela internet: <code class="endereco">' + esc(l.web) + '</code>' : '') + '</div>'
+    (ativo && l && l.ativo ? '<div class="d"><img class="qr" alt="QR do link" src="/api/qr?quem=' + quem + '&tamanho=150&v=' + encodeURIComponent(l.local.slice(-6)) + '">' +
+      '<code class="endereco">' + esc(l.local) + '</code>' + (l.web ? '<br>pela internet: <code class="endereco">' + esc(l.web) + '</code>' : '') + '</div>'
       : '<div class="d">' + (ativo ? 'carregando…' : 'sem link: só a equipe passa') + '</div>') + '</div><div class="linha-botoes">';
   if (ativo) h += '<button type="button" class="bt peq" data-copiar="' + quem + '">Copiar</button>' + botao('Encerrar', {tipo: quem + '_link', acao: 'encerrar'}, 'peq');
   else h += '<button type="button" class="bt peq forte" data-gerar="' + quem + '">Gerar link</button>';
