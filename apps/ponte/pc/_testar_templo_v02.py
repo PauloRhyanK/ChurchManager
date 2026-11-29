@@ -392,6 +392,25 @@ conferir("so o PC local calibra", r.status_code in (401, 403))
 hash_depois = hashlib.sha256(open(looks, "rb").read()).hexdigest() if os.path.exists(looks) else None
 conferir("cenas salvas intactas (mesmo hash)", hash_antes == hash_depois)
 
+print("\n== o modelo da igreja chega sozinho como rascunho")
+ponte._templo = templo.Repositorio(tempfile.mkdtemp(), lambda: ponte._config)
+marca = os.path.join(ponte.DADOS, "templo", "_modelo_da_igreja.txt")
+if os.path.exists(marca):
+    os.remove(marca)
+r = cli.get("/api/templo").get_json()
+conferir("PC com o provisorio: o desenho da igreja aparece no rascunho", r["rascunho"].get("id") == "templo-paraiso" and r["tem_rascunho"], r["rascunho"].get("id"))
+conferir("e nao vira ativo sozinho", r["ativo"].get("provisorio") and r["ativo"].get("id") == "templo")
+cli.post("/api/templo/descartar", json={}, headers=H)
+r = cli.get("/api/templo").get_json()
+conferir("descartado, nao volta (a mesma versao do modelo)", not r["tem_rascunho"])
+os.remove(marca)
+outro = copy.deepcopy(V02)
+outro["provisorio"] = False
+ponte._templo.salvar_rascunho(outro)
+ponte._templo.ativar()
+r = cli.get("/api/templo").get_json()
+conferir("com um modelo proprio ativo, nada e semeado", not r["tem_rascunho"])
+
 r = cli.get("/api/templo/modelo-da-igreja")
 conferir("o modelo da igreja vem com a Ponte (e entra na atualizacao)", r.status_code == 200 and r.get_json().get("id") == "templo-paraiso")
 from ponte import versao as _versao   # noqa: E402
