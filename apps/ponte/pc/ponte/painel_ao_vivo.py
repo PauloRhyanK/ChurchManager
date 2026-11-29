@@ -407,13 +407,14 @@ class PainelAoVivo:
                 if louvor is not None:
                     ir_para_cue(louvor)
             if condutor is not None:
-                corpo, codigo = condutor.ir_musica(item["id"])
+                musica_id = item["musica"]["id"]
+                corpo, codigo = condutor.ir_musica(musica_id)
                 if codigo != 200:
                     ok, detalhe = False, corpo.get("erro") or "a música não entrou"
                 elif corpo.get("ok") is False:
                     ok, detalhe = False, corpo.get("detalhe") or ""
                 elif soltar_vs and transporte is not None:
-                    transporte.tocar(item["id"], 0.0, item["nome"])
+                    transporte.tocar(musica_id, 0.0, item["nome"])
         else:
             if condutor is not None and condutor.tem_musica():
                 condutor.encerrar()

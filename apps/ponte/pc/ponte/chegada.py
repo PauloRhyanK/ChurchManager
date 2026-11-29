@@ -125,6 +125,7 @@ class Chegada:
         self._obs = None
         self._holyrics = None
         self._agindo = set()
+        self._abrindo_retorno = threading.Lock()
         self._ler_roteiro()
         self._ler_estado()
 
@@ -501,18 +502,15 @@ class Chegada:
         return achado.group(0) if achado else None
 
     def reabrir_retorno(self, do_vigia=False):
-        """(ok, texto). Passa pelo MESMO caminho do botao da chegada, com a
-        mesma guarda: o vigia e uma pessoa nunca mandam as teclas juntos."""
-        passo_id = None
-        with self._tranca:
-            for passo in self._roteiro["passos"]:
-                if passo.get("acao") == "retorno_tv":
-                    passo_id = passo["id"]
-                    break
-        if passo_id is None:
-            return False, "o chegada.yaml nao tem o passo de abrir o retorno na TV"
-        feito = self.agir(passo_id, {"do_vigia": bool(do_vigia)})
-        return feito["ok"], feito["texto"]
+        """(ok, texto). Abre o retorno agora, pelo script de `rede.tv`. Nao
+        depende de nenhum passo do chegada.yaml: o botao de la pode mudar de
+        nome sem o vigia perder o comando."""
+        try:
+            return self._faz_retorno_tv({"do_vigia": bool(do_vigia)})
+        except ErroChegada as erro:
+            return False, str(erro)
+        except Exception as erro:
+            return False, "nao deu certo: {}".format(erro)
 
     def _mede_lista_do_dia(self):
         cliente = self._cliente_holyrics()
@@ -578,6 +576,16 @@ class Chegada:
         return True, "abrindo o Holyrics — fica verde quando ele responder, uns 30 segundos"
 
     def _faz_retorno_tv(self, dados):
+        # Uma guarda so para o botao e o vigia: duas aberturas juntas mandam as
+        # teclas em dobro para a TV, que para na tela errada.
+        if not self._abrindo_retorno.acquire(blocking=False):
+            return False, "ja estou fazendo isso — espere terminar"
+        try:
+            return self._mandar_retorno(dados)
+        finally:
+            self._abrindo_retorno.release()
+
+    def _mandar_retorno(self, dados):
         conf = self._roteiro["rede"].get("tv") or {}
         script = conf.get("script")
         if not script or not os.path.exists(script):
