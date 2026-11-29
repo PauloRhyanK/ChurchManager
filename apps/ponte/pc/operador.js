@@ -167,7 +167,30 @@ function desenhar() {
   desenharTransmissao(p, o);
   desenharLuz(p, o);
   desenharAlertas(p, o);
+  desenharAtualizacao(p);
 }
+
+// Atualizacao da Ponte: o painel novo tambem avisa (antes so o painel antigo
+// tinha o botao). O servidor recusa com culto, gravacao ou transmissao no ar.
+let atualizarAntes = '';
+function desenharAtualizacao(p) {
+  const at = p.atualizacao || {}, el = $('faixa-atualizar');
+  let h = '';
+  if (at.aplicando) h = '<span><b>Atualizando a Ponte.</b> A tela some por alguns segundos e volta sozinha.</span>';
+  else if (at.disponivel) h = '<span><b>Há uma atualização da Ponte.</b> Leva menos de um minuto; a tela some e volta sozinha. Faça fora do culto.</span>' +
+    '<button type="button" class="bt peq forte" id="bt-atualizar">Atualizar agora</button>';
+  else if (at.erro) h = '<span>Atualização não deu certo: ' + esc(at.erro) + '</span>';
+  if (h !== atualizarAntes) { atualizarAntes = h; el.innerHTML = h; el.hidden = !h; }
+}
+document.addEventListener('click', async ev => {
+  if (!ev.target.closest('#bt-atualizar')) return;
+  if (!(await perguntar({titulo: 'Atualizar a Ponte agora?', texto: 'A tela some por alguns segundos e volta sozinha. Não faça isso no meio do culto.', sim: 'Atualizar'}))) return;
+  try {
+    const r = await fetch('/api/painel/atualizar', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Ponte-Operador': '1'}, body: '{}'});
+    const j = await r.json().catch(() => ({}));
+    mostrarUltima(r.ok ? 'Atualizando a Ponte…' : (j.erro || 'não deu para atualizar'), r.ok);
+  } catch (e) { mostrarUltima('Sem resposta da Ponte', false); }
+});
 
 function desenharLinha(p, o) {
   const prog = o.programacao;
