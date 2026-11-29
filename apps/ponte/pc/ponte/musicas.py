@@ -230,14 +230,26 @@ def slides_da_parte(parte, linhas_por_slide=2, max_chars=40):
                 blocos.append(bloco)
             bloco = []
             continue
-        bloco.extend(_quebrar_linha(linha, max_chars))
+        # "//recado" e instrucao para a banda: nao quebra nem conta como linha do telao.
+        bloco.extend([linha] if _recado(linha) else _quebrar_linha(linha, max_chars))
     if bloco:
         blocos.append(bloco)
     slides = []
     for b in blocos:
-        for i in range(0, len(b), linhas_por_slide):
-            slides.append(b[i:i + linhas_por_slide])
+        atual, letra = [], 0
+        for linha in b:
+            if not _recado(linha) and letra == linhas_por_slide:
+                slides.append(atual)
+                atual, letra = [], 0
+            atual.append(linha)
+            letra += 0 if _recado(linha) else 1
+        if atual:
+            slides.append(atual)
     return slides
+
+
+def _recado(linha):
+    return linha.lstrip().startswith("//")
 
 
 def montar_slides(mapa, linhas_por_slide=2, max_chars=40, expandir=True):
