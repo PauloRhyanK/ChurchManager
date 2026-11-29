@@ -4311,7 +4311,18 @@ def api_configuracoes():
                     "versoes": _ajustes.versoes()[:15], "pode_mudar": bool(getattr(g, "local", False)),
                     "momentos": [{"id": m["id"], "nome": m["nome"]} for m in (ordem.get("momentos") or [])],
                     "tipos": list(mod_ajustes.TIPOS_DE_MOMENTO),
-                    "cenas_obs": list(((_estado.get("obs") or {}).get("cenas")) or [])})
+                    "cenas_obs": list(((_estado.get("obs") or {}).get("cenas")) or []),
+                    "cenas_luz": sorted(str(n) for n in (_contexto.get("looks") or {}) if str(n) != "apagar"),
+                    "acoes_atuais": {m["id"]: {"resumo": _resumo_do_momento(_cues_por_id.get(m["id"]) or {}),
+                                               "da_tela": bool((_cues_por_id.get(m["id"]) or {}).get("_da_tela"))}
+                                     for m in (ordem.get("momentos") or [])}})
+
+
+def _reindexar_cues():
+    """As acoes dos momentos mudaram pela tela: o motor de cues passa a usar
+    as novas na proxima vez que alguem PEDIR (nada roda aqui)."""
+    global _cues_por_id
+    _cues_por_id = indexar_cues(_config)
 
 
 @app.post("/api/configuracoes")
@@ -4335,6 +4346,7 @@ def api_configuracoes_salvar():
                         "confirmar": True, "sensiveis": sensiveis}), 409
     novos = _ajustes.salvar(limpos)
     _config = mod_ajustes.aplicar(_config_base["valor"], novos)
+    _reindexar_cues()
     _anotar("Configurações salvas", True, ", ".join(sorted(limpos)) or "nada mudou", _autor() if hasattr(g, "autor") else "PC da projeção")
     return jsonify({"ok": True, "campos": mod_ajustes.descrever(_config_base["valor"], novos)})
 
@@ -4350,6 +4362,7 @@ def api_configuracoes_restaurar():
     except (ValueError, OSError) as erro:
         return jsonify({"erro": "não consegui voltar a essa versão: " + str(erro)[:80]}), 400
     _config = mod_ajustes.aplicar(_config_base["valor"], novos)
+    _reindexar_cues()
     _anotar("Configurações restauradas", True, "", "PC da projeção")
     return jsonify({"ok": True})
 
