@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guia impresso da multimídia</title>
+<style>
+  :root { color-scheme: light; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; color: #111; background: #fff; margin: 0; padding: 24px; font-size: 13px; line-height: 1.4; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 15px; border-bottom: 2px solid #111; padding-bottom: 2px; margin: 18px 0 6px; break-after: avoid; }
+  h3 { font-size: 13px; margin: 12px 0 4px; }
+  ol { margin: 0; padding-left: 22px; }
+  li { margin: 3px 0; break-inside: avoid; }
+  .caixa { display: inline-block; width: 12px; height: 12px; border: 1.5px solid #111; vertical-align: -2px; margin-right: 6px; }
+  .como { color: #333; font-size: 12px; }
+  .falha { color: #7a2900; font-size: 12px; }
+  .barra { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .contingencia td { padding: 4px 8px; border: 1px solid #999; vertical-align: top; }
+  table { border-collapse: collapse; width: 100%; }
+  @media print { .nao-imprimir { display: none; } body { padding: 0; } h2 { break-before: auto; } }
+</style>
+</head>
+<body>
+<div class="barra"><div><h1>Guia da multimídia</h1><span id="data"></span> · gerado pela Ponte do Culto</div>
+  <button class="nao-imprimir" onclick="print()">Imprimir</button></div>
+<div id="corpo">Carregando…</div>
+<h2>Se algo falhar</h2>
+<table class="contingencia">
+  <tr><td><b>A Ponte travou ou não abre</b></td><td>Opere direto: OBS no notebook, Holyrics no PC da projeção, luz pelo programa da Lumikit. Depois tente o painel antigo (<code>/painel-antigo</code>).</td></tr>
+  <tr><td><b>Painel novo estranho</b></td><td>Abra o painel anterior (<code>/</code>). Os dois mexem no mesmo culto.</td></tr>
+  <tr><td><b>Internet caiu</b></td><td>A gravação no notebook continua. Projeção, luz e som não dependem da internet. Não pare a gravação.</td></tr>
+  <tr><td><b>Telão com coisa errada</b></td><td>Tela preta (F10 no Holyrics, ou "Tela preta" no painel) e depois corrija.</td></tr>
+  <tr><td><b>Luz apagou ou ficou estranha</b></td><td>Escolha uma cena pronta no painel. Se não responder, use o programa da Lumikit no PC do som.</td></tr>
+  <tr><td><b>TV do altar sem letra</b></td><td>Painel › Retorno na TV › Tentar de novo. Se não voltar, ligue e desligue a TV pelo controle.</td></tr>
+  <tr><td><b>Transmissão no canal errado</b></td><td>Não mude a chave com a live no ar. Pare, corrija a chave (Preparação › Canal) e transmita de novo.</td></tr>
+</table>
+<script>
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+fetch('/api/guia-impresso', {cache: 'no-store'}).then(r => r.json()).then(j => {
+  document.getElementById('data').textContent = j.igreja;
+  let h = '<h2>Antes do culto</h2>';
+  j.ilhas.forEach(i => {
+    const dela = j.passos.filter(p => p.ilha === i.id);
+    if (!dela.length) return;
+    h += '<h3>' + esc(i.nome) + (i.onde ? ' — ' + esc(i.onde) : '') + '</h3><ol>' + dela.map(p => '<li><span class="caixa"></span><b>' + esc(p.titulo) + '.</b> ' +
+      (p.como.length ? '<div class="como">' + p.como.map(esc).join(' · ') + '</div>' : '') +
+      (p.se_falhar ? '<div class="falha">Se não der: ' + esc(p.se_falhar) + '</div>' : '') + '</li>').join('') + '</ol>';
+  });
+  h += '<h2>Depois do culto</h2><ol>' + j.encerramento.map(p => '<li><span class="caixa"></span><b>' + esc(p.titulo) + '.</b>' + (p.como ? ' <span class="como">' + esc(p.como) + '</span>' : '') + '</li>').join('') + '</ol>';
+  document.getElementById('corpo').innerHTML = h;
+});
+</script>
+</body>
+</html>

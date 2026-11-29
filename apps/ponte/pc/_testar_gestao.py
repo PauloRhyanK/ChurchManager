@@ -136,6 +136,7 @@ ponte._cues_por_id = ponte.indexar_cues(ponte._config)
 ponte._ordens_por_id = ponte.indexar_ordens(ponte._config)
 ponte._retomar_ordem(ponte._config)
 ponte._ao_vivo["valor"] = ponte._montar_ao_vivo()
+ponte._chegada = ponte._montar_chegada()
 ponte._estado["obs"] = ponte._ler_estado_obs()
 ponte._pedir_estado_ja = lambda: ponte._estado.update(obs=ponte._ler_estado_obs())
 cli = ponte.app.test_client()
@@ -190,6 +191,18 @@ ponte._estado_do_culto.ir("preparacao")
 
 conferir("minutos invalidos da 400", cli.post("/api/acesso/intervencao", json={"minutos": "abc"}, headers=H).status_code == 400)
 conferir("mudancas em lista da 400", cli.post("/api/configuracoes", json={"mudancas": ["x"]}, headers=H).status_code == 400)
+
+print("\n== rotas antigas e outra origem")
+conferir("outro site nao comanda (Origin)", cli.post("/api/luz/apagar", headers={"Origin": "http://malicioso.example"}).status_code == 403)
+conferir("Origin null recusada", cli.post("/api/luz/apagar", headers={"Origin": "null"}).status_code == 403)
+conferir("mesma origem passa", cli.post("/api/luz/apagar", headers={"Origin": "http://localhost"}).status_code == 200)
+conferir("protecao desligada: painel antigo como sempre", cli.post("/api/luz/apagar", environ_base=FORA).status_code == 200)
+ponte._config.setdefault("operador", {})["proteger_rotas_antigas"] = True
+conferir("protecao ligada: aparelho sem parear nao comanda", cli.post("/api/luz/apagar", environ_base=FORA).status_code == 403)
+conferir("protecao ligada: o proprio PC comanda", cli.post("/api/luz/apagar").status_code == 200)
+conferir("protecao ligada: link do pregador continua", cli.post("/api/pregador/qualquer", json={}, environ_base=FORA).status_code != 403)
+ponte._config["operador"]["proteger_rotas_antigas"] = False
+conferir("guia impresso", cli.get("/guia-impresso").status_code == 200 and "encerramento" in cli.get("/api/guia-impresso").get_json())
 
 print("\n== atualizador e cofre nao mexem nos dados novos")
 from ponte import cofre, versao   # noqa: E402

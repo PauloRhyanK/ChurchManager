@@ -2231,7 +2231,7 @@ def aqui_imagem():
 # viaja se alguem escrever o nome dele abaixo.
 PACOTE = (
     "app.py", "requirements.txt", "INSTALAR.md",
-    "painel.html", "ao-vivo.html", "ao-vivo.css", "ao-vivo.js", "operador.html", "operador.css", "operador.js", "conteudo.html", "conteudo.js", "parear.html", "historico.html", "configuracoes.html", "templo.html", "templo.js", "pregador.html", "musico.html", "louvor.html", "luzes.html", "cenas.html", "youtube.html",
+    "painel.html", "ao-vivo.html", "ao-vivo.css", "ao-vivo.js", "operador.html", "operador.css", "operador.js", "conteudo.html", "conteudo.js", "parear.html", "historico.html", "configuracoes.html", "templo.html", "templo.js", "guia-impresso.html", "pregador.html", "musico.html", "louvor.html", "luzes.html", "cenas.html", "youtube.html",
     "chegada.html", "aqui.html", "letras.html", "guia.js", "guia.css",
     "estudio.html",
     "chegada.yaml", "looks_salvas.yaml", "patch.yaml",
@@ -3011,6 +3011,42 @@ def _acao_do_painel(dados, origem):
         return {"erro": "não deu certo: " + str(erro)[:160]}, 502
     _anotar(resultado["titulo"], resultado["ok"], resultado["detalhe"], origem)
     return resultado, 200
+
+
+# Rotas antigas que COMANDAM (painel /, luz, cues, YouTube...). Com
+# operador.proteger_rotas_antigas: true, so o proprio PC ou um aparelho
+# pareado que pode comandar. Desligado de fabrica: o painel antigo e os
+# celulares de hoje continuam funcionando ate a igreja parear os aparelhos.
+ROTAS_ANTIGAS = ("/api/cue/", "/api/ordem/", "/api/louvor/", "/api/luz/", "/api/youtube/", "/api/letras/",
+                 "/api/retorno/", "/api/painel/", "/api/seguir/", "/api/relogio", "/api/atualizacao/")
+ROTAS_DO_GUIA = ("/api/chegada/", "/api/aqui/")
+
+
+@app.before_request
+def _proteger_rotas():
+    if request.method != "POST":
+        return None
+    # Outro site aberto no navegador deste PC nao pode mandar comando para a
+    # Ponte (CSRF): se o navegador diz de onde veio, tem que ser daqui mesmo.
+    origem = request.headers.get("Origin")
+    if origem is not None:
+        import urllib.parse
+        if origem == "null" or urllib.parse.urlsplit(origem).netloc != request.host:
+            return jsonify({"erro": "pedido de outra origem recusado"}), 403
+    conf = _config.get("operador") or {}
+    caminho = request.path
+    protegidas = ROTAS_ANTIGAS + (ROTAS_DO_GUIA if conf.get("proteger_guia") else ())
+    if not conf.get("proteger_rotas_antigas") or not caminho.startswith(protegidas):
+        return None
+    if request.headers.get("X-Ponte-Maquina") and caminho.startswith(ROTAS_DO_GUIA):
+        return None      # PC secundario repassando o guia
+    if _e_local():
+        return None
+    aparelho = _acesso.quem(request.cookies.get(mod_acesso.COOKIE))
+    if aparelho is not None and _acesso.pode_comandar(aparelho):
+        return None
+    return jsonify({"erro": "Este aparelho não pode comandar. Pareie em /parear (o PC da projeção gera o código).",
+                    "nao_autorizado": True}), 403
 
 
 @app.before_request
@@ -4393,6 +4429,28 @@ def api_templo_exportar():
     resposta = jsonify(_templo.exportar())
     resposta.headers["Content-Disposition"] = "attachment; filename=templo-v{}.json".format(_templo.ativo().get("versao", 0))
     return resposta
+
+
+@app.get("/guia-impresso")
+def pagina_guia_impresso():
+    return send_from_directory(RAIZ, "guia-impresso.html")
+
+
+@app.get("/api/guia-impresso")
+def api_guia_impresso():
+    """O que vai no papel: a rotina de chegada (chegada.yaml), o depois do
+    culto e a contingencia. So leitura; nada de segredo (sem MAC nem
+    caminho de script)."""
+    try:
+        guia = _chegada.retrato()
+    except Exception:
+        guia = {"ilhas": [], "passos": []}
+    passos = [{"ilha": p["ilha"], "titulo": p["titulo"], "frase": p["frase"], "como": p["como"],
+               "se_falhar": p.get("se_falhar")} for p in guia.get("passos") or []]
+    return jsonify({"ilhas": [{"id": i["id"], "nome": i["nome"], "onde": i.get("onde")} for i in guia.get("ilhas") or []],
+                    "passos": passos,
+                    "encerramento": [{"titulo": p["titulo"], "como": p.get("como") or ""} for p in mod_encerramento.PADRAO],
+                    "igreja": time.strftime("%d/%m/%Y")})
 
 
 @app.get("/historico")
