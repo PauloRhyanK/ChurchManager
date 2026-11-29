@@ -50,11 +50,29 @@ def _num(valor, padrao=0.0):
     return n if math.isfinite(n) else None
 
 
+def forma_valida(m):
+    """A ESTRUTURA basica (antes de validar o conteudo): listas de objetos e
+    dimensoes num objeto. Sem isto, um JSON torto derrubava a rota."""
+    if not isinstance(m, dict) or not isinstance(m.get("dimensoes", {}), dict):
+        return False
+    for chave in ("elementos", "tipos_de_equipamento", "equipamentos", "grupos", "vinculos", "vistas"):
+        lista = m.get(chave, [])
+        if not isinstance(lista, list) or any(not isinstance(x, dict) for x in lista):
+            return False
+    for g in m.get("grupos") or []:
+        if not isinstance(g.get("membros", []), list):
+            return False
+    for t in m.get("tipos_de_equipamento") or []:
+        if not isinstance(t.get("canais", {}), dict) or not isinstance(t.get("capacidades", []), list):
+            return False
+    return True
+
+
 def validar(m):
     """Lista de problemas (vazia = pode ativar). Nao altera o modelo."""
     p = []
-    if not isinstance(m, dict):
-        return ["o modelo não é um objeto"]
+    if not forma_valida(m):
+        return ["a estrutura do modelo é inválida"]
     if m.get("formato") != FORMATO:
         p.append("formato desconhecido (esperava {})".format(FORMATO))
     dim = m.get("dimensoes") or {}

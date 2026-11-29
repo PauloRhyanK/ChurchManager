@@ -168,6 +168,14 @@ class AdaptadorHolyricsAPI:
         self.pedir("mostrar_musica", pedido)
 
     def mostrar_versiculo(self, ref, conf=None):
+        acao = (conf or {}).get("acao")
+        if acao:
+            # operador.versiculo.acao (como antes do redesenho) vale primeiro.
+            cliente = self._cliente()
+            if cliente is None:
+                raise RuntimeError("o Holyrics está desligado neste PC")
+            cliente.pedir(str(acao), pedido_de_versiculo(ref, conf))
+            return
         self.pedir("mostrar_versiculo", pedido_de_versiculo(ref, conf))
 
     def mostrar_imagem(self, arquivo):
@@ -278,7 +286,9 @@ def pedido_de_versiculo(ref, conf=None):
     conf (operador.versiculo): formato = auto | referencia | texto | ids,
     versao ("pt_acf"), rapido (quick_presentation: mostra sem fechar o atual)."""
     conf = conf or {}
-    formato = str(conf.get("formato") or "auto")
+    # Padrao: pela REFERENCIA, como ja funcionava. "auto" (pelo numero
+    # BBCCCVVV, que nao depende das siglas) so depois de testar na igreja.
+    formato = str(conf.get("formato") or "referencia")
     if formato == "auto":
         if ref.get("versiculo") is None:
             pedido = {"references": ref["referencia"]}

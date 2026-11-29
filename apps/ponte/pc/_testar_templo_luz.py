@@ -157,6 +157,20 @@ conferir("a cena foi gravada so na copia de treino", "louvor-mais-suave" not in 
 agir({"tipo": "luz_ajustar", "grupo": "cortina", "intensidade": 10})
 agir({"tipo": "luz_desfazer"})
 conferir("desfazer volta a cena salva", not cli.get("/api/operador").get_json()["operador"]["luz_ajustes"]["ajustado"])
+# A luz mudou por outro caminho (painel antigo / cue): o ajuste nao traz a
+# cena antiga de volta; ajusta a que esta no ar.
+agir({"tipo": "luz_ajustar", "grupo": "cortina", "intensidade": 30})
+ponte._acao_do_painel({"tipo": "cena_luz", "cena": "pregacao"}, "local")
+agir({"tipo": "luz_ajustar", "grupo": "barra", "intensidade": 50})
+conferir("ajuste segue a cena que esta no ar", ponte._luz_ajuste["cena"] == "pregacao" and "cortina" not in ponte._luz_ajuste["ajustes"], ponte._luz_ajuste["cena"])
+# Cena desconhecida (luz acesa pela mesa ou quadro que nao bate): recusa.
+ponte._contexto["luzes"].aplicar({1: 200, 2: 150, 3: 90})
+ponte._luz_escolhida["cena"] = None
+ponte._luz_ajuste.update({"cena": None, "ajustes": {}, "quadro": None})
+cod, corpo = agir({"tipo": "luz_ajustar", "grupo": "cortina", "intensidade": 40})
+conferir("sem saber a cena, recusa (nao apaga o palco)", cod == 409 and ponte._contexto["luzes"].retrato()["canais"].get("1") == 200, corpo)
+r = cli.post("/api/templo/rascunho", json={"modelo": {"equipamentos": "x"}}, headers=H)
+conferir("modelo torto da 400", r.status_code == 400)
 conferir("estrobo nao entra pelo operador", agir({"tipo": "modo_luz", "modo": "estrobo"})[0] in (403, 404))
 t = cli.get("/api/templo").get_json()
 conferir("templo pela rota", t["ativo"]["equipamentos"] and "cor_por_grupo" in t["virtual"])

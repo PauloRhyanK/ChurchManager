@@ -188,6 +188,9 @@ r = cli.post("/api/operador/acao", json={"tipo": "visibilidade", "valor": "publi
 conferir("tornar a live publica pede confirmacao", r.status_code == 409 and r.get_json().get("confirmar"))
 ponte._estado_do_culto.ir("preparacao")
 
+conferir("minutos invalidos da 400", cli.post("/api/acesso/intervencao", json={"minutos": "abc"}, headers=H).status_code == 400)
+conferir("mudancas em lista da 400", cli.post("/api/configuracoes", json={"mudancas": ["x"]}, headers=H).status_code == 400)
+
 print("\n== atualizador e cofre nao mexem nos dados novos")
 from ponte import cofre, versao   # noqa: E402
 for rel in ("historico/2026-11-29.jsonl", "templo/atual.json", "templo/versoes/a.json", "ajustes_versoes/x.json", "_treino/looks_salvas.yaml"):
