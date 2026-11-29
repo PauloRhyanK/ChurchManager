@@ -32,6 +32,7 @@ ACOES_PADRAO = {
     "mostrar_versiculo": "ShowVerse",
     "mostrar_imagem": "ShowImage",
     "mostrar_texto": "ShowQuickPresentation",
+    "mostrar_video": "PlayVideo",
     "proximo": "ActionNext",
     "anterior": "ActionPrevious",
     "ir_slide": "ActionGoToIndex",
@@ -180,6 +181,9 @@ class AdaptadorHolyricsAPI:
 
     def mostrar_imagem(self, arquivo):
         self.pedir("mostrar_imagem", {"file": str(arquivo)})
+
+    def mostrar_video(self, arquivo):
+        self.pedir("mostrar_video", {"file": str(arquivo)})
 
     def mostrar_texto(self, texto):
         self.pedir("mostrar_texto", {"text": str(texto)})
@@ -360,6 +364,8 @@ def item_de_playlist(item):
         return {"type": "verse", "references": str(ref)}
     if tipo == "imagem":
         return {"type": "image", "name": str(ref)}
+    if tipo == "video":
+        return {"type": "video", "name": str(ref)}
     if tipo == "apresentacao":
         return {"type": "image", "name": str((ref or {}).get("pasta") or "")} if (ref or {}).get("pasta") else None
     if tipo == "texto":
@@ -440,6 +446,9 @@ class Projecao:
                 raise ValueError("a apresentação não tem imagens")
             slide = int(item.get("slide") or 0)
             self.adaptador.mostrar_imagem(arquivos[max(0, min(slide, len(arquivos) - 1))])
+            nome = None
+        elif tipo == "video":
+            self.adaptador.mostrar_video(ref)
             nome = None
         elif tipo == "texto":
             self.adaptador.mostrar_texto(ref)

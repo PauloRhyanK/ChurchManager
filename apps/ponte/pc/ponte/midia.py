@@ -24,6 +24,7 @@ import tempfile
 IMAGENS = {b"\x89PNG": ".png", b"\xff\xd8\xff": ".jpg", b"GIF8": ".gif", b"BM": ".bmp"}
 APRESENTACOES = (".pptx", ".ppt", ".odp", ".key")
 LIMITE_BYTES = 80 * 1024 * 1024
+LIMITE_VIDEO = 300 * 1024 * 1024
 SUBPASTA = "Ponte"
 
 
@@ -54,18 +55,72 @@ def pasta_do_dia(raiz_imagens, hoje=None):
     return os.path.join(raiz_imagens, SUBPASTA, dia), relativo
 
 
-def importar_imagem(dados, nome, raiz_imagens, hoje=None):
-    """Grava a imagem na pasta do Holyrics. Devolve o nome para o ShowImage."""
-    if not raiz_imagens or not os.path.isdir(raiz_imagens):
-        raise ErroMidia("não sei onde fica a pasta de imagens do Holyrics (palavra.pasta_no_disco)")
-    if len(dados) > LIMITE_BYTES:
-        raise ErroMidia("a imagem é grande demais")
-    ext = tipo_da_imagem(dados)
+VIDEOS = (".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".wmv", ".mpg", ".mpeg")
+
+
+def tipo_do_video(dados, nome=""):
+    """A extensao certa do video, olhando o conteudo (nao so o nome)."""
+    if dados[4:8] == b"ftyp":
+        return ".mov" if dados[8:10] == b"qt" else ".mp4"
+    if dados[:4] == b"\x1a\x45\xdf\xa3":
+        return ".webm" if str(nome).lower().endswith(".webm") else ".mkv"
+    if dados[:4] == b"RIFF" and dados[8:12] == b"AVI ":
+        return ".avi"
+    if dados[:4] == b"\x30\x26\xb2\x75":
+        return ".wmv"
+    if dados[:4] in (b"\x00\x00\x01\xba", b"\x00\x00\x01\xb3"):
+        return ".mpg"
+    return None
+
+
+def pasta_de_videos(raiz_imagens):
+    """files/media/video ao lado de files/media/image."""
+    if not raiz_imagens:
+        return None
+    irma = os.path.join(os.path.dirname(os.path.normpath(raiz_imagens)), "video")
+    return irma if os.path.isdir(irma) else None
+
+
+def importar_video(dados, nome, raiz_videos, hoje=None):
+    if not raiz_videos or not os.path.isdir(raiz_videos):
+        raise ErroMidia("não achei a pasta de vídeos do Holyrics (files/media/video)")
+    if len(dados) > LIMITE_VIDEO:
+        raise ErroMidia("o vídeo é grande demais para importar por aqui (copie direto na pasta do Holyrics)")
+    ext = tipo_do_video(dados, nome)
     if ext is None:
-        raise ErroMidia("isso não parece uma imagem (PNG, JPG, GIF, BMP ou WEBP)")
-    pasta, relativo = pasta_do_dia(raiz_imagens, hoje)
+        raise ErroMidia("isso não parece um vídeo")
+    return _gravar(dados, nome, raiz_videos, ext, "video", hoje)
+
+
+def biblioteca(raiz_imagens, dias=14):
+    """O que a Ponte ja importou (Ponte/<dia>/...), dos ultimos dias."""
+    saida = []
+    for raiz, tipo in ((raiz_imagens, "imagem"), (pasta_de_videos(raiz_imagens), "video")):
+        base = os.path.join(raiz, SUBPASTA) if raiz else None
+        if not base or not os.path.isdir(base):
+            continue
+        for dia in sorted(os.listdir(base), reverse=True)[:dias]:
+            pasta = os.path.join(base, dia)
+            if not os.path.isdir(pasta):
+                continue
+            for nome in sorted(os.listdir(pasta)):
+                caminho = os.path.join(pasta, nome)
+                relativo = SUBPASTA + "/" + dia + "/" + nome
+                if os.path.isdir(caminho):
+                    arquivos = sorted(f for f in os.listdir(caminho) if f.lower().endswith(".png"))
+                    if arquivos:
+                        saida.append({"tipo": "apresentacao", "dia": dia, "titulo": nome,
+                                      "ref": {"pasta": relativo, "arquivos": [relativo + "/" + f for f in arquivos]},
+                                      "detalhe": "{} imagens".format(len(arquivos))})
+                elif not nome.startswith("."):
+                    saida.append({"tipo": tipo, "dia": dia, "titulo": nome, "ref": relativo, "detalhe": ""})
+    return saida
+
+
+def _gravar(dados, nome, raiz, ext, padrao, hoje):
+    pasta, relativo = pasta_do_dia(raiz, hoje)
     os.makedirs(pasta, exist_ok=True)
-    base = os.path.splitext(nome_seguro(nome, "imagem"))[0]
+    base = os.path.splitext(nome_seguro(nome, padrao))[0]
     final = base + ext
     n = 2
     while os.path.exists(os.path.join(pasta, final)):
@@ -76,6 +131,18 @@ def importar_imagem(dados, nome, raiz_imagens, hoje=None):
         arq.write(dados)
     os.replace(temp, os.path.join(pasta, final))
     return relativo + "/" + final
+
+
+def importar_imagem(dados, nome, raiz_imagens, hoje=None):
+    """Grava a imagem na pasta do Holyrics. Devolve o nome para o ShowImage."""
+    if not raiz_imagens or not os.path.isdir(raiz_imagens):
+        raise ErroMidia("não sei onde fica a pasta de imagens do Holyrics (palavra.pasta_no_disco)")
+    if len(dados) > LIMITE_BYTES:
+        raise ErroMidia("a imagem é grande demais")
+    ext = tipo_da_imagem(dados)
+    if ext is None:
+        raise ErroMidia("isso não parece uma imagem (PNG, JPG, GIF, BMP ou WEBP)")
+    return _gravar(dados, nome, raiz_imagens, ext, "imagem", hoje)
 
 
 # -- conversores -------------------------------------------------------------------

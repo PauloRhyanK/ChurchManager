@@ -18,7 +18,7 @@ import os
 import threading
 import uuid
 
-TIPOS = ("musica", "versiculo", "imagem", "apresentacao", "texto")
+TIPOS = ("musica", "versiculo", "imagem", "apresentacao", "video", "texto")
 LIMITE = 80
 
 

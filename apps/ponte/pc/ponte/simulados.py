@@ -197,7 +197,7 @@ class HolyricsSimulado:
     ACEITAS = {"SetF10", "SetAlert", "ActionNext", "ActionPrevious", "ActionGoToIndex",
                "CloseCurrentPresentation", "ShowLyrics", "ShowImage", "ShowVerse",
                "ShowQuickPresentation", "ShowText", "SetTextCommunicationPanel",
-               "AddLyricsToPlaylist", "RemoveFromLyricsPlaylist", "AddToPlaylist"}
+               "AddLyricsToPlaylist", "RemoveFromLyricsPlaylist", "AddToPlaylist", "PlayVideo"}
     ESCRITA_NO_ACERVO = {"CreateItem", "EditItem", "CreateLyrics", "EditLyrics", "CreateSong", "EditSong"}
 
     # Um acervo pequeno, para a busca do painel do operador ter o que achar.

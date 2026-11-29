@@ -36,6 +36,7 @@ from ponte import ajustes as mod_ajustes
 from ponte import luz_ajustes as mod_luz_ajustes
 from ponte import templo as mod_templo
 from ponte import luz_memoria as mod_luz_memoria
+from ponte import qr as mod_qr
 from ponte import lista_do_culto as mod_lista
 from ponte import midia as mod_midia
 from ponte import musicas as mod_musicas
@@ -3864,6 +3865,9 @@ def _montar_ao_vivo():
             conf_rep["url"], conf_rep["slug"], conf_rep.get("chave"),
             os.path.join(DADOS, "_culto_do_dia.json"), ao_vivo.tabela, _achar_no_holyrics)
     if fonte_cultos is not None:
+        # Durante o culto, versao nova do ChurchManager fica pendente: o
+        # operador aplica quando quiser (spec §4 / §8).
+        fonte_cultos.congelar = lambda: _estado_do_culto.retrato()["estado"] == "culto"
         fonte_cultos.comecar()
         _pecas["repertorio"] = fonte_cultos
         print("  [louvor] musicas vindas do ChurchManager")
@@ -4428,6 +4432,34 @@ def api_templo_exportar():
         return barrado
     resposta = jsonify(_templo.exportar())
     resposta.headers["Content-Disposition"] = "attachment; filename=templo-v{}.json".format(_templo.ativo().get("versao", 0))
+    return resposta
+
+
+@app.get("/api/qr")
+def api_qr():
+    """QR (SVG) de um endereco que a PROPRIA Ponte gera: o link do celular do
+    pregador ou do musico, ou a pagina de parear. Nao gera QR de texto
+    qualquer. So para quem ja pode ver o painel do operador."""
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    quem = request.args.get("quem", "")
+    endereco = None
+    if quem in ("pregador", "musico"):
+        if quem == "pregador":
+            peca = _pecas.get("palavra")
+            codigo = peca.codigo() if peca is not None else None
+        else:
+            peca = _pecas.get("musico")
+            codigo = peca.link.codigo() if peca is not None and hasattr(peca.link, "codigo") else None
+        if codigo:
+            endereco = "http://{}:{}/{}/{}".format(_ip_da_rede(), _porta["valor"], quem, codigo)
+    elif quem == "parear":
+        endereco = "http://{}:{}/parear".format(_ip_da_rede(), _porta["valor"])
+    if not endereco:
+        return jsonify({"erro": "não há link ativo para esse QR"}), 404
+    resposta = Response(mod_qr.svg(endereco, int(request.args.get("tamanho") or 220)), mimetype="image/svg+xml")
+    resposta.headers["Cache-Control"] = "no-store"
     return resposta
 
 
@@ -5360,6 +5392,100 @@ def conteudo_salvar():
     return jsonify({"ok": True, "assistido": False, "holyrics_id": feito["id"], "titulo": mapa["titulo"]})
 
 
+def _fonte_cultos():
+    fonte = _pecas.get("repertorio")
+    return fonte if isinstance(fonte, mod_repertorio.FonteCultos) else None
+
+
+@app.get("/api/conteudo/churchmanager")
+def conteudo_churchmanager():
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    fonte = _fonte_cultos()
+    if fonte is None:
+        return jsonify({"ligado": False, "texto": "Esta Ponte não lê o ChurchManager (repertorio.fonte: cultos no config)."})
+    corpo = fonte.estado()
+    corpo["ligado"] = True
+    return jsonify(corpo)
+
+
+def _itens_do_culto(fonte):
+    """Itens da lista a partir do culto do ChurchManager: as musicas na ordem
+    do roteiro (ou da lista de musicas), com o id do Holyrics quando achado."""
+    musicas = {m["id"]: m for m in fonte.musicas()}
+    itens, faltam = [], []
+    roteiro = fonte.roteiro() or []
+    ids = [i["musica"]["id"] for i in roteiro if i.get("tipo") == "musica" and i.get("musica")] if roteiro else list(musicas)
+    for mid in ids:
+        m = musicas.get(mid)
+        if m is None:
+            continue
+        if m.get("holyrics_id"):
+            itens.append({"tipo": "musica", "ref": str(m["holyrics_id"]), "titulo": m["titulo"], "origem": "dia",
+                          "detalhe": "ChurchManager"})
+        else:
+            faltam.append(m["titulo"])
+    return itens, faltam
+
+
+@app.post("/api/conteudo/churchmanager")
+def conteudo_churchmanager_agir():
+    barrado = _barrar_operador(True)
+    if barrado:
+        return barrado
+    fonte = _fonte_cultos()
+    if fonte is None:
+        return jsonify({"erro": "esta Ponte não lê o ChurchManager"}), 400
+    dados = request.get_json(silent=True) or {}
+    acao = str(dados.get("acao") or "")
+    try:
+        if acao == "atualizar":
+            fonte.atualizar()
+        elif acao in ("escolher", "proximo"):
+            if _estado_do_culto.retrato()["estado"] == "culto" and not dados.get("confirmado"):
+                return jsonify({"erro": "o culto está em andamento: trocar o culto muda músicas e roteiro agora",
+                                "confirmar": True}), 409
+            fonte.escolher(str(dados.get("id") or "").strip() if acao == "escolher" else None)
+        elif acao == "aplicar":
+            if not fonte.aplicar_pendente():
+                return jsonify({"erro": "não há atualização esperando"}), 409
+        elif acao == "importar":
+            itens, faltam = _itens_do_culto(fonte)
+            if not itens:
+                return jsonify({"erro": "nenhuma música do culto tem letra no Holyrics" if faltam else "o culto não tem músicas"}), 409
+            atual = _lista_do_culto.retrato()
+            substituir = dados.get("modo") == "substituir"
+            if substituir and atual["itens"] and not dados.get("confirmado"):
+                return jsonify({"erro": "a lista do culto já tem {} itens: substituir?".format(len(atual["itens"])),
+                                "confirmar": True}), 409
+            if substituir:
+                _lista_do_culto.limpar()
+            for item in itens:
+                _lista_do_culto.adicionar(item)
+            _anotar("Músicas do ChurchManager na lista", True,
+                    "{} músicas{}".format(len(itens), "; sem letra no Holyrics: " + ", ".join(faltam[:5]) if faltam else ""), _autor())
+            return jsonify({"ok": True, "importadas": len(itens), "faltam": faltam})
+        else:
+            return jsonify({"erro": "não sei fazer isso"}), 400
+    except (ValueError, RuntimeError, mod_lista.ErroLista) as erro:
+        return jsonify({"erro": str(erro)[:160]}), 400
+    corpo = fonte.estado()
+    corpo["ok"] = True
+    _anotar("ChurchManager: " + acao, not fonte.erro, fonte.erro or "", _autor())
+    return jsonify(corpo)
+
+
+@app.get("/api/conteudo/biblioteca")
+def conteudo_biblioteca():
+    """O que a Ponte ja importou nos ultimos dias (imagens, apresentacoes,
+    videos), para pôr de novo na lista sem importar outra vez."""
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    return jsonify({"itens": mod_midia.biblioteca(_pasta_imagens())})
+
+
 @app.get("/api/conteudo/diagnostico")
 def conteudo_diagnostico():
     """Versao, plano e permissoes do token do Holyrics. So leitura (nunca
@@ -5397,12 +5523,15 @@ def conteudo_midia():
     arquivo = request.files.get("arquivo")
     if arquivo is None:
         return jsonify({"erro": "nenhum arquivo"}), 400
-    dados = arquivo.read(mod_midia.LIMITE_BYTES + 1)
+    dados = arquivo.read(mod_midia.LIMITE_VIDEO + 1)
     raiz = _pasta_imagens()
     try:
         if mod_midia.tipo_da_imagem(dados):
             nome = mod_midia.importar_imagem(dados, arquivo.filename, raiz)
             item = {"tipo": "imagem", "ref": nome, "titulo": os.path.basename(nome), "origem": "importado"}
+        elif mod_midia.tipo_do_video(dados, arquivo.filename):
+            nome = mod_midia.importar_video(dados, arquivo.filename, mod_midia.pasta_de_videos(raiz))
+            item = {"tipo": "video", "ref": nome, "titulo": os.path.basename(nome), "origem": "importado"}
         else:
             convertido = mod_midia.converter(dados, arquivo.filename, raiz)
             item = {"tipo": "apresentacao", "ref": convertido, "origem": "importado",

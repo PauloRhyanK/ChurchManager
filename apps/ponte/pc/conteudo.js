@@ -78,11 +78,50 @@ async function carregarLista() {
   if (r.status === 200) { LISTA = r.j; if (aba === 'lista') desenharLista(); }
 }
 
-const ROTULO = {musica: 'Música', versiculo: 'Versículo', imagem: 'Imagem', apresentacao: 'Apresentação', texto: 'Texto'};
+const ROTULO = {musica: 'Música', versiculo: 'Versículo', imagem: 'Imagem', apresentacao: 'Apresentação', video: 'Vídeo', texto: 'Texto'};
+
+let CM = null;
+async function carregarCM() {
+  const r = await api('/api/conteudo/churchmanager');
+  CM = r.status === 200 ? r.j : null;
+  if (aba === 'lista') desenharLista();
+}
+function htmlCM() {
+  if (!CM) return '';
+  if (!CM.ligado) return '<p class="nota" style="margin-bottom:10px">' + esc(CM.texto) + '</p>';
+  const c = CM.culto;
+  let h = '<div class="chamada" style="margin:0 0 12px;flex-wrap:wrap"><div><div style="font-weight:700">ChurchManager: ' +
+    (c ? esc(c.nome || 'culto') + ' · ' + esc((c.data || '').split('-').reverse().join('/')) + (c.inicio ? ' ' + esc(c.inicio) : '') : (CM.sem_culto ? 'nenhum culto marcado' : 'sem dados')) +
+    '</div><div class="nota">' + (CM.fixo ? 'culto escolhido (id ' + esc(CM.fixo) + ')' : 'próximo culto') + ' · ' + CM.musicas + ' músicas' +
+    (CM.erro ? ' · <span style="color:var(--ambar)">' + esc(CM.erro) + '</span>' : '') + '</div>' +
+    (CM.pendente ? '<div class="aviso">Há uma atualização do ChurchManager esperando (o culto está em andamento).</div>' : '') + '</div>' +
+    '<div class="linha-botoes">' + (CM.pendente ? '<button class="bt peq forte" data-cm="aplicar">Aplicar atualização</button>' : '') +
+    '<button class="bt peq" data-cm="atualizar">Buscar agora</button><button class="bt peq" data-cm="escolher">Outro culto…</button>' +
+    (CM.fixo ? '<button class="bt peq" data-cm="proximo">Voltar ao próximo</button>' : '') +
+    '<button class="bt peq forte" data-cm="importar">Músicas para a lista</button></div></div>';
+  return h;
+}
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-cm]'); if (!b) return;
+  const corpo = {acao: b.dataset.cm};
+  if (corpo.acao === 'escolher') {
+    const id = prompt('Id do culto no ChurchManager (aparece no endereço do culto no painel do ChurchManager):');
+    if (!id) return; corpo.id = id.trim();
+  }
+  if (corpo.acao === 'importar') corpo.modo = (LISTA && LISTA.itens.length && confirm('Substituir a lista atual pelas músicas do culto?\n\nOK = substituir · Cancelar = acrescentar no fim')) ? 'substituir' : 'acrescentar';
+  let r = await api('/api/conteudo/churchmanager', corpo);
+  if (r.status === 409 && r.j.confirmar) {
+    if (!(await perguntar('Confirmar?', r.j.erro, 'Confirmar'))) return;
+    r = await api('/api/conteudo/churchmanager', Object.assign(corpo, {confirmado: true}));
+  }
+  if (r.status !== 200) { ultima(r.j.erro || 'não deu certo', false); return; }
+  ultima(corpo.acao === 'importar' ? r.j.importadas + ' músicas na lista' + (r.j.faltam.length ? ' (sem letra no Holyrics: ' + r.j.faltam.join(', ') + ')' : '') : 'ChurchManager atualizado', true);
+  carregarCM(); carregarLista();
+});
 
 function desenharLista() {
   const L = LISTA || {itens: []};
-  let h = '<div class="cab"><h2 class="titulo-area">Lista do culto · ' + L.itens.length + ' itens</h2>' +
+  let h = htmlCM() + '<div class="cab"><h2 class="titulo-area">Lista do culto · ' + L.itens.length + ' itens</h2>' +
     (L.itens.length ? '<button class="bt peq" id="limpar">Limpar lista</button>' : '') + '</div>';
   if (L.anterior) h += '<p class="nota">Antes da última projeção estava: <b>' + esc(L.anterior.titulo) + '</b> (o painel do operador tem "Voltar ao anterior").</p>';
   if (!L.itens.length) h += '<p class="vazio-ctx">A lista está vazia. Adicione pela busca ao lado, pelo Acervo ou importe imagens.</p>';
@@ -311,10 +350,11 @@ function desenharMidia() {
   $('dir').dataset.busca = '';
   const c = (window.CAP || {}).conversores || {};
   $('esq').innerHTML = '<h2 class="titulo-area">Imagens e apresentações</h2>' +
-    '<div class="soltar" id="soltar">Arraste aqui imagens, PowerPoint (PPTX) ou PDF de apresentação<br><br>' +
-    '<label class="bt forte" style="display:inline-flex;align-items:center">Escolher arquivos…<input type="file" id="arquivos" multiple hidden accept="image/*,.pptx,.ppt,.odp,.pdf"></label></div>' +
+    '<div class="soltar" id="soltar">Arraste aqui imagens, vídeos, PowerPoint (PPTX) ou PDF de apresentação<br><br>' +
+    '<label class="bt forte" style="display:inline-flex;align-items:center">Escolher arquivos…<input type="file" id="arquivos" multiple hidden accept="image/*,video/*,.pptx,.ppt,.odp,.pdf"></label></div>' +
     '<p class="nota" style="margin-top:10px">PowerPoint nunca é aberto no Holyrics: a Ponte converte em imagens antes e põe na lista do culto.</p>' +
-    '<div id="enviando"></div>';
+    '<div id="enviando"></div><h2 class="titulo-area" style="margin-top:16px">Já importados</h2><div id="biblioteca"><p class="nota">Carregando…</p></div>';
+  carregarBiblioteca();
   $('dir').innerHTML = '<h2 class="titulo-area">Conversores neste PC</h2><div class="grupo-checa" style="margin-top:8px">' +
     [['powerpoint', 'PowerPoint (Windows)'], ['libreoffice', 'LibreOffice'], ['pymupdf', 'PyMuPDF (PDF)'], ['pdftoppm', 'Poppler (PDF)'], ['ghostscript', 'Ghostscript (PDF)']]
       .map(([k, n]) => '<div class="checa ' + (c[k] ? 'ok' : 'neutro') + '"><span class="ic"></span><div class="t">' + n + '</div><div class="d">' + (c[k] ? 'disponível' : 'não encontrado') + '</div></div>').join('') + '</div>' +
@@ -324,6 +364,16 @@ function desenharMidia() {
   zona.ondragleave = () => zona.classList.remove('sobre');
   zona.ondrop = ev => { ev.preventDefault(); zona.classList.remove('sobre'); enviar([...ev.dataTransfer.files]); };
   $('arquivos').onchange = () => enviar([...$('arquivos').files]);
+}
+
+async function carregarBiblioteca() {
+  const r = await api('/api/conteudo/biblioteca');
+  const el = $('biblioteca'); if (!el) return;
+  if (r.status !== 200) { el.innerHTML = '<p class="aviso falha">' + esc(r.j.erro) + '</p>'; return; }
+  el.innerHTML = r.j.itens.length ? '<ul class="lista">' + r.j.itens.map(it => '<li class="item"><span class="det" style="width:90px">' + (ROTULO[it.tipo] || it.tipo) +
+    '</span><span class="nome">' + esc(it.titulo) + ' <small class="nota">' + esc(it.dia.split('-').reverse().join('/')) + (it.detalhe ? ' · ' + esc(it.detalhe) : '') + '</small></span>' +
+    '<button class="bt peq forte" data-add="' + esc(JSON.stringify({tipo: it.tipo, ref: it.ref, titulo: it.titulo, detalhe: it.detalhe, origem: 'importado'})) + '">+ Lista</button></li>').join('') + '</ul>'
+    : '<p class="vazio-ctx">Nada importado nos últimos dias.</p>';
 }
 
 async function enviar(arquivos) {
@@ -336,10 +386,12 @@ async function enviar(arquivos) {
     else ultima('Na lista: ' + j.item.titulo, true);
   }
   $('enviando').innerHTML = '';
-  carregarLista();
+  carregarLista(); carregarBiblioteca();
 }
 
 capacidades();
+carregarCM();
+setInterval(carregarCM, 30000);
 carregarLista();
 desenhar();
 setInterval(carregarLista, 4000);

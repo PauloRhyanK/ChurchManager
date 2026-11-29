@@ -435,7 +435,12 @@ class FonteCultos:
         base = str(url).rstrip("/")
         if not base.endswith("/api"):
             base += "/api"
-        self._endereco = "{}/public/tenants/{}/worship/services/next".format(base, slug)
+        self._base_cultos = "{}/public/tenants/{}/worship/services".format(base, slug)
+        self._endereco = self._base_cultos + "/next"
+        self.fixo = None              # id de um culto escolhido (segundo culto do dia, outra data)
+        self.congelar = None          # funcao: True durante o culto (nao troca o conteudo no meio)
+        self._pendente = None         # versao nova que chegou durante o culto
+        self.sem_culto = False        # o ChurchManager respondeu que nao ha culto (nao e erro)
         self._chave = str(chave or "")
         self._caminho = caminho
         self._tabela = tabela
@@ -448,27 +453,57 @@ class FonteCultos:
         self._lido_em = None
         self.erro = None
 
-    def _pela_rede(self):
+    def _pela_rede(self, endereco=None):
         import requests
-        resposta = requests.get(self._endereco, headers={"x-ponte-key": self._chave}, timeout=8)
+        endereco = endereco or (self._base_cultos + "/" + self.fixo if self.fixo else self._endereco)
+        resposta = requests.get(endereco, headers={"x-ponte-key": self._chave}, timeout=8)
         if resposta.status_code == 401:
             raise RuntimeError("o ChurchManager recusou a chave da integração (bloco cultos do config.yaml)")
         if resposta.status_code != 200:
             raise RuntimeError("o ChurchManager respondeu {}".format(resposta.status_code))
         return resposta.json()
 
+    @staticmethod
+    def _dia_do(resposta):
+        return str(((resposta or {}).get("service") or {}).get("date") or "")[:10]
+
+    def _vale(self, resposta):
+        """Resposta com culto de hoje em diante (cache de outro dia nao serve)."""
+        if resposta is None:
+            return False
+        dia = self._dia_do(resposta)
+        return not dia or dia >= time.strftime("%Y-%m-%d")
+
     def atualizar(self):
-        """Busca de novo. Se falhar, fica com o que ja tinha (ou com o disco)."""
+        """Busca de novo. Se falhar, fica com o que ja tinha (ou com o disco).
+
+        * "sem culto" do ChurchManager nao apaga o cache que ainda serve;
+        * durante o culto (congelar), uma versao nova fica PENDENTE: o
+          operador decide quando aplicar;
+        * cache de outro dia nao e usado."""
         try:
             resposta = self._buscar()
             if not isinstance(resposta, dict):
                 raise RuntimeError("resposta inesperada")
             self.erro = None
-            try:
-                with open(self._caminho, "w", encoding="utf-8") as arquivo:
-                    json.dump(resposta, arquivo, ensure_ascii=False)
-            except OSError:
-                pass
+            # "Sem culto" e o ChurchManager dizendo que nao ha nada marcado
+            # (sem culto, sem musicas, sem roteiro); nao e erro.
+            self.sem_culto = (not resposta.get("service") and not resposta.get("songs")
+                              and not resposta.get("roteiro") and not resposta.get("sermon"))
+            if self.sem_culto:
+                resposta = self._resposta if self._vale(self._resposta) else None
+            elif (self.congelar is not None and self._resposta is not None and self.congelar()
+                  and resposta.get("version") != self._resposta.get("version")):
+                self._pendente = resposta
+                self._lido_em = self._agora()
+                return
+            else:
+                self._pendente = None
+                try:
+                    with open(self._caminho, "w", encoding="utf-8") as arquivo:
+                        json.dump(resposta, arquivo, ensure_ascii=False)
+                except OSError:
+                    pass
         except Exception as erro:
             # A chave nunca aparece numa mensagem: so o tipo e o texto do erro.
             self.erro = (type(erro).__name__ + ": " + str(erro)[:120]).replace(self._chave or "\0", "***")
@@ -479,10 +514,52 @@ class FonteCultos:
                         resposta = json.load(arquivo)
                 except (OSError, ValueError):
                     resposta = None
+                if resposta is not None and not self._vale(resposta):
+                    resposta = None
         self._lido_em = self._agora()
-        if resposta is not None and resposta is not self._resposta:
+        if resposta is not self._resposta:
             self._resposta = resposta
             self._musicas = None
+
+    # -- escolha do culto e o que chegou durante o culto ---------------------
+    def escolher(self, culto_id):
+        """Fixa um culto pelo id (None = volta ao proximo). Busca na hora."""
+        if culto_id is not None and not all(c.isalnum() or c in "-_" for c in str(culto_id)):
+            raise ValueError("id de culto inválido")
+        anterior = self.fixo
+        self.fixo = str(culto_id) if culto_id else None
+        self._pendente = None
+        congelar, self.congelar = self.congelar, None    # escolher e decisao do operador: aplica ja
+        try:
+            self.atualizar()
+        finally:
+            self.congelar = congelar
+        if self.erro and culto_id:
+            self.fixo = anterior
+            raise RuntimeError(self.erro)
+
+    def aplicar_pendente(self):
+        if self._pendente is None:
+            return False
+        self._resposta, self._pendente, self._musicas = self._pendente, None, None
+        try:
+            with open(self._caminho, "w", encoding="utf-8") as arquivo:
+                json.dump(self._resposta, arquivo, ensure_ascii=False)
+        except OSError:
+            pass
+        return True
+
+    def estado(self):
+        culto = (self._resposta or {}).get("service") or {}
+        pendente = (self._pendente or {}).get("service") or {}
+        return {"origem": "ChurchManager", "fixo": self.fixo, "erro": self.erro, "sem_culto": self.sem_culto,
+                "culto": {"id": culto.get("id"), "nome": culto.get("name"), "data": culto.get("date"),
+                          "inicio": culto.get("startTime")} if culto else None,
+                "versao": (self._resposta or {}).get("version"),
+                "pendente": bool(self._pendente), "pendente_versao": (self._pendente or {}).get("version"),
+                "pendente_nome": pendente.get("name"),
+                "musicas": len((self._resposta or {}).get("songs") or []),
+                "itens_roteiro": len((self._resposta or {}).get("roteiro") or [])}
 
     def comecar(self):
         """Uma thread que rele de 5 em 5 minutos. As leituras nunca esperam a rede."""
