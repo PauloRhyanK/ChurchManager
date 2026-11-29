@@ -257,3 +257,5 @@ dialog p { color: var(--suave); margin-bottom: 14px; white-space: pre-line; }
 }
 
 .saida .bt { height: 32px; }
+
+.estado-culto[data-estado="finalizado"] .estado-ponto { background: var(--fraco); }

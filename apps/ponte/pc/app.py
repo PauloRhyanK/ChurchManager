@@ -17,7 +17,7 @@ import threading
 import time
 
 import yaml
-from flask import Flask, Response, jsonify, request, send_from_directory
+from flask import Flask, Response, g, jsonify, request, send_from_directory
 
 from ponte import agenda as mod_agenda
 from ponte import achar_principal as mod_achar
@@ -29,6 +29,10 @@ from ponte import obs_ouvinte as mod_obs_ouvinte
 from ponte import painel_ao_vivo as mod_ao_vivo
 from ponte import operador as mod_operador
 from ponte import isolamento as mod_isolamento
+from ponte import acesso as mod_acesso
+from ponte import historico as mod_historico
+from ponte import encerramento as mod_encerramento
+from ponte import ajustes as mod_ajustes
 from ponte import lista_do_culto as mod_lista
 from ponte import midia as mod_midia
 from ponte import musicas as mod_musicas
@@ -101,6 +105,10 @@ def _morrer(mensagem):
     sys.exit(1)
 
 
+_config_base = {"valor": {}}
+_ajustes = mod_ajustes.Ajustes(DADOS)
+
+
 def carregar_config():
     if not os.path.exists(CAMINHO_CONFIG):
         _morrer("Nao encontrei o config.yaml em:\n  {}".format(CAMINHO_CONFIG))
@@ -110,7 +118,10 @@ def carregar_config():
         # Simulacao/treino: nada que alcance luz, web ou YouTube de verdade.
         if os.environ.get("PONTE_SIMULAR") == "1":
             lido = mod_isolamento.isolar(lido)
-        return lido
+        # Ajustes feitos pela tela (ponte/ajustes.py) por cima do arquivo,
+        # sem reescrever o YAML comentado.
+        _config_base["valor"] = lido
+        return mod_ajustes.aplicar(lido, _ajustes.atuais())
     except yaml.YAMLError as erro:
         _morrer(
             "O config.yaml tem um erro de formatacao. Costuma ser indentacao\n"
@@ -2206,13 +2217,13 @@ def aqui_imagem():
 # viaja se alguem escrever o nome dele abaixo.
 PACOTE = (
     "app.py", "requirements.txt", "INSTALAR.md",
-    "painel.html", "ao-vivo.html", "ao-vivo.css", "ao-vivo.js", "operador.html", "operador.css", "operador.js", "conteudo.html", "conteudo.js", "pregador.html", "musico.html", "louvor.html", "luzes.html", "cenas.html", "youtube.html",
+    "painel.html", "ao-vivo.html", "ao-vivo.css", "ao-vivo.js", "operador.html", "operador.css", "operador.js", "conteudo.html", "conteudo.js", "parear.html", "historico.html", "configuracoes.html", "pregador.html", "musico.html", "louvor.html", "luzes.html", "cenas.html", "youtube.html",
     "chegada.html", "aqui.html", "letras.html", "guia.js", "guia.css",
     "estudio.html",
     "chegada.yaml", "looks_salvas.yaml", "patch.yaml",
     "config.exemplo.yaml", "maquina.exemplo.yaml", "config.secundaria.yaml",
     "configurar-este-pc.bat", "configurar-este-pc.ps1",
-    "iniciar-ponte.bat", "iniciar-ponte.ps1", "iniciar.py", "instalar-do-zero.ps1",
+    "iniciar-ponte.bat", "iniciar-ponte.ps1", "iniciar-treino.bat", "iniciar.py", "instalar-do-zero.ps1",
     "ligar-web.py", "ligar-web.bat",
     "gerar_click.py",
     "verificar.py", "verificar_obs.py", "verificar_palavra.py", "descobrir_passador.py", "descobrir_holyrics.py", "descobrir_luzes.py",
@@ -2675,6 +2686,23 @@ def _retrato_do_painel():
 def _anotar(titulo, ok, detalhe, origem):
     _historico.appendleft({"hora": time.strftime("%H:%M"), "titulo": titulo, "ok": bool(ok),
                            "detalhe": detalhe, "origem": origem})
+    # E vai para o arquivo do dia (ponte/historico.py), que sobrevive a reinicio.
+    try:
+        _historico_do_culto.anotar(titulo, ok, detalhe, origem)
+    except Exception:
+        pass
+
+
+def _contexto_do_historico():
+    try:
+        estado = _estado_do_culto.retrato()["estado"]
+    except Exception:
+        estado = None
+    return {"estado": estado, "momento": _ordem.get("momentos")[_ordem["atual"]]
+            if _ordem.get("atual") is not None and _ordem["atual"] < len(_ordem.get("momentos") or []) else None}
+
+
+_historico_do_culto = mod_historico.Historico(os.path.join(DADOS, "historico"), _contexto_do_historico)
 
 
 def _o_que_falhou(passos):
@@ -4173,17 +4201,169 @@ def _conf_operador():
     return _config.get("operador") or {}
 
 
+_acesso = mod_acesso.Acesso(os.path.join(DADOS, "_aparelhos.json"))
+
+
+def _e_local():
+    return mod_operador.origem_permitida(request.remote_addr, _conf_operador().get("permitir"))
+
+
+def _autor():
+    return getattr(g, "autor", None) or "operador"
+
+
 def _barrar_operador(escrita):
-    """None quando pode; senao a resposta de recusa."""
-    if not mod_operador.origem_permitida(request.remote_addr, _conf_operador().get("permitir")):
-        return jsonify({"erro": "Este aparelho não está autorizado a usar o painel do operador. "
-                                "Use o PC da projeção, ou peça ao responsável para liberar este "
-                                "endereço em operador.permitir.", "nao_autorizado": True}), 403
+    """None quando pode; senao a resposta de recusa. Guarda em g.autor quem
+    pediu (vai para o historico)."""
+    local = _e_local()
+    aparelho = None if local else _acesso.quem(request.cookies.get(mod_acesso.COOKIE))
+    if not local and aparelho is None:
+        return jsonify({"erro": "Este aparelho não está autorizado. No PC da projeção, gere um código em "
+                                "Configurações › Aparelhos e digite-o em /parear.", "nao_autorizado": True}), 403
     # Um formulario de outro site nao consegue mandar este cabecalho sem
     # pedir licenca ao navegador antes (CORS). E o que barra o CSRF.
     if escrita and request.headers.get("X-Ponte-Operador") != "1":
         return jsonify({"erro": "pedido sem a marca do painel do operador"}), 403
+    if escrita and not local and not _acesso.pode_comandar(aparelho):
+        texto = ("este aparelho só acompanha" if aparelho["perfil"] == "acompanhar"
+                 else "a intervenção do supervisor não está liberada no PC da projeção")
+        return jsonify({"erro": texto, "so_acompanha": True}), 403
+    g.autor = "PC da projeção" if local else "{} ({})".format(aparelho["nome"], aparelho["perfil"])
+    g.local = local
     return None
+
+
+def _barrar_nao_local():
+    if not _e_local():
+        return jsonify({"erro": "isso só pode ser feito no PC da projeção"}), 403
+    if request.method == "POST" and request.headers.get("X-Ponte-Operador") != "1":
+        return jsonify({"erro": "pedido sem a marca do painel do operador"}), 403
+    return None
+
+
+@app.get("/configuracoes")
+def pagina_configuracoes():
+    return send_from_directory(RAIZ, "configuracoes.html")
+
+
+@app.get("/api/configuracoes")
+def api_configuracoes():
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    ordem = _ordem_agora()
+    return jsonify({"campos": mod_ajustes.descrever(_config_base["valor"], _ajustes.atuais()),
+                    "versoes": _ajustes.versoes()[:15], "pode_mudar": bool(getattr(g, "local", False)),
+                    "momentos": [{"id": m["id"], "nome": m["nome"]} for m in (ordem.get("momentos") or [])],
+                    "tipos": list(mod_ajustes.TIPOS_DE_MOMENTO),
+                    "cenas_obs": list(((_estado.get("obs") or {}).get("cenas")) or [])})
+
+
+@app.post("/api/configuracoes")
+def api_configuracoes_salvar():
+    global _config
+    barrado = _barrar_nao_local()
+    if barrado:
+        return barrado
+    if _estado_do_culto.retrato()["estado"] == "culto" and not (request.get_json(silent=True) or {}).get("durante_culto"):
+        return jsonify({"erro": "o culto está em andamento: salve depois, ou confirme que quer mudar agora",
+                        "confirmar": True, "durante_culto": True}), 409
+    dados = request.get_json(silent=True) or {}
+    limpos, erros = _ajustes.validar(dados.get("mudancas") or {})
+    if erros:
+        return jsonify({"erro": "alguns valores não valem", "campos": erros}), 400
+    sensiveis = [c for c in limpos if mod_ajustes.CAMPOS[c][4]]
+    if sensiveis and not dados.get("confirmado"):
+        return jsonify({"erro": "estas mudanças mexem em acesso ou no acervo: confirme",
+                        "confirmar": True, "sensiveis": sensiveis}), 409
+    novos = _ajustes.salvar(limpos)
+    _config = mod_ajustes.aplicar(_config_base["valor"], novos)
+    _anotar("Configurações salvas", True, ", ".join(sorted(limpos)) or "nada mudou", _autor() if hasattr(g, "autor") else "PC da projeção")
+    return jsonify({"ok": True, "campos": mod_ajustes.descrever(_config_base["valor"], novos)})
+
+
+@app.post("/api/configuracoes/restaurar")
+def api_configuracoes_restaurar():
+    global _config
+    barrado = _barrar_nao_local()
+    if barrado:
+        return barrado
+    try:
+        novos = _ajustes.restaurar(str((request.get_json(silent=True) or {}).get("versao") or ""))
+    except (ValueError, OSError) as erro:
+        return jsonify({"erro": "não consegui voltar a essa versão: " + str(erro)[:80]}), 400
+    _config = mod_ajustes.aplicar(_config_base["valor"], novos)
+    _anotar("Configurações restauradas", True, "", "PC da projeção")
+    return jsonify({"ok": True})
+
+
+@app.get("/historico")
+def pagina_historico():
+    return send_from_directory(RAIZ, "historico.html")
+
+
+@app.get("/api/historico")
+def api_historico():
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    dias = _historico_do_culto.dias()
+    dia = request.args.get("dia") or (dias[0] if dias else time.strftime("%Y-%m-%d"))
+    try:
+        corpo = _historico_do_culto.do_dia(dia)
+    except ValueError:
+        return jsonify({"erro": "dia inválido"}), 400
+    corpo["dias"] = dias[:60]
+    return jsonify(corpo)
+
+
+@app.get("/parear")
+def pagina_parear():
+    return send_from_directory(RAIZ, "parear.html")
+
+
+@app.post("/api/parear")
+def api_parear():
+    dados = request.get_json(silent=True) or {}
+    try:
+        token, aparelho = _acesso.parear(dados.get("codigo"), dados.get("nome"), request.remote_addr or "")
+    except ValueError as erro:
+        return jsonify({"erro": str(erro)}), 403
+    _anotar("Aparelho pareado: " + aparelho["nome"], True, aparelho["perfil"], "acesso")
+    resposta = jsonify({"ok": True, "aparelho": aparelho})
+    resposta.set_cookie(mod_acesso.COOKIE, token, max_age=180 * 86400, httponly=True, samesite="Strict")
+    return resposta
+
+
+@app.get("/api/acesso")
+def api_acesso():
+    barrado = _barrar_nao_local()
+    if barrado:
+        return barrado
+    return jsonify(_acesso.retrato())
+
+
+@app.post("/api/acesso/<oque>")
+def api_acesso_mudar(oque):
+    barrado = _barrar_nao_local()
+    if barrado:
+        return barrado
+    dados = request.get_json(silent=True) or {}
+    if oque == "codigo":
+        try:
+            codigo = _acesso.gerar_codigo(str(dados.get("perfil") or ""))
+        except ValueError as erro:
+            return jsonify({"erro": str(erro)}), 400
+        return jsonify({"codigo": codigo, "validade_s": mod_acesso.VALIDADE_CODIGO})
+    if oque == "revogar":
+        ok = _acesso.revogar(str(dados.get("id") or ""))
+        _anotar("Aparelho revogado", ok, str(dados.get("id") or ""), "acesso")
+        return jsonify({"ok": ok})
+    if oque == "intervencao":
+        ate = _acesso.liberar_intervencao(dados.get("minutos") or 0)
+        _anotar("Intervenção do supervisor " + ("liberada" if ate else "encerrada"), True, "", "acesso")
+        return jsonify({"ok": True, "ate": ate or None})
+    return jsonify({"erro": "não sei fazer isso"}), 400
 
 
 @app.get("/operador")
@@ -4240,6 +4420,10 @@ def _retrato_do_operador():
             "canal": canal,
             "luz_driver": str((_config.get("luzes") or {}).get("driver") or "nenhum"),
             "lista": _lista_do_culto.retrato(),
+            "encerramento": _encerramento.retrato(gravando=bool(obs.get("gravando"))),
+            "autor": _autor(),
+            "so_acompanha": not getattr(g, "local", True) and not _acesso.pode_comandar(
+                _acesso.quem(request.cookies.get(mod_acesso.COOKIE))),
             "anterior": _projecao.anterior(),
         },
     }
@@ -4280,6 +4464,28 @@ def operador_busca():
     corpo = mod_operador.buscar(consulta, acervo, do_dia)
     corpo["aviso"] = aviso
     return jsonify(corpo)
+
+
+_encerramento = mod_encerramento.Encerramento(os.path.join(DADOS, "_encerramento.json"))
+
+
+def _parar_gravacao_guardando_arquivo():
+    """StopRecord, guardando o caminho do arquivo (o OBS 28+ devolve
+    outputPath). 'Ja estava parada' nao e erro."""
+    obs = _contexto.get("obs")
+    if obs is None:
+        return {"rotulo": "Gravação", "estado": "erro", "detalhe": "a transmissão está desligada neste PC"}
+    try:
+        resposta = obs.pedir("StopRecord") or {}
+        arquivo = resposta.get("outputPath") if isinstance(resposta, dict) else None
+        _encerramento.guardar_gravacao(arquivo, True, "parada")
+        return {"rotulo": "Gravação", "estado": "ok", "detalhe": "parada" + (": " + arquivo if arquivo else "")}
+    except Exception as erro:
+        if getattr(erro, "codigo", None) == 501:
+            _encerramento.guardar_gravacao(None, True, "já estava parada")
+            return {"rotulo": "Gravação", "estado": "ok", "detalhe": "já estava parada"}
+        _encerramento.guardar_gravacao(None, False, str(erro)[:120])
+        return {"rotulo": "Gravação", "estado": "erro", "detalhe": str(erro)[:120]}
 
 
 def _passos_de_obs(*tipos):
@@ -4393,7 +4599,7 @@ def _acao_do_operador(dados):
     if tipo in mod_operador.DO_PAINEL:
         if tipo == "recado" and not str(dados.get("id") or "").startswith("recado_"):
             return {"erro": "recado desconhecido"}, 400
-        return _acao_do_painel(dados, "local")
+        return _acao_do_painel(dados, _autor())
     if tipo not in mod_operador.ACOES:
         return {"erro": "o painel do operador não sabe fazer isso"}, 400
     titulo = tipo
@@ -4475,10 +4681,17 @@ def _acao_do_operador(dados):
             _pedir_estado_ja()
         elif tipo == "encerrar_culto":
             # Transmissao e gravacao juntas, cada uma com seu resultado. A luz
-            # e o telao ficam como estao.
+            # e o telao ficam como estao. A musica ambiente tenta tocar.
             if not dados.get("confirmado"):
                 return {"erro": "confirme antes", "confirmar": True}, 409
-            passos = _passos_de_obs("StopStream", "StopRecord")
+            passos = _passos_de_obs("StopStream")
+            passos.append(_parar_gravacao_guardando_arquivo())
+            ok_musica, texto_musica = mod_encerramento.abrir_playlist(
+                (_config.get("spotify") or {}).get("playlist") if (_config.get("spotify") or {}).get("ativo", True) else None,
+                isolado=bool(_config.get("_isolado")))
+            passos.append({"rotulo": "Música ambiente", "estado": "ok" if ok_musica else "pulado", "detalhe": texto_musica})
+            if ok_musica:
+                _encerramento.marcar("musica", True, texto_musica)
             resultado = _resultado_de(passos, "Culto encerrado")
             _estado_do_culto.ir("pos")
             _yt_painel["pedir"] = True
@@ -4539,7 +4752,7 @@ def _acao_do_operador(dados):
             resultado = {"ok": True, "titulo": "Telão preto" if ligar else "Telão de volta",
                          "detalhe": "aceito pelo Holyrics"}
         elif tipo == "luz_cena":
-            corpo, codigo = _acao_do_painel({"tipo": "cena_luz", "cena": dados.get("cena")}, "local")
+            corpo, codigo = _acao_do_painel({"tipo": "cena_luz", "cena": dados.get("cena")}, _autor())
             if codigo != 200:
                 return corpo, codigo
             corpo["detalhe"] = "enviado; a luz não confirma se acendeu"
@@ -4547,7 +4760,7 @@ def _acao_do_operador(dados):
         elif tipo == "luz_apagar":
             if not dados.get("confirmado"):
                 return {"erro": "apagar a luz precisa de confirmação", "confirmar": True}, 409
-            return _acao_do_painel({"tipo": "apagar_luz"}, "local")
+            return _acao_do_painel({"tipo": "apagar_luz"}, _autor())
         elif tipo == "canal_conferir":
             valor = _conferir_canal()
             resultado = {"ok": valor["estado"] == "certo", "titulo": "Canal da transmissão",
@@ -4557,6 +4770,32 @@ def _acao_do_operador(dados):
             if codigo != 200:
                 return corpo, codigo
             resultado = corpo
+        elif tipo == "encerramento_passo":
+            passo = _encerramento.passo(str(dados.get("id") or ""))
+            if passo is None:
+                return {"erro": "passo desconhecido"}, 404
+            if passo["tipo"] == "acao" and dados.get("fazer"):
+                if passo.get("acao") == "apagar_luz":
+                    if not dados.get("confirmado"):
+                        return {"erro": "apagar a luz precisa de confirmação", "confirmar": True}, 409
+                    corpo, codigo = _acao_do_painel({"tipo": "apagar_luz"}, _autor())
+                    ok, texto = codigo == 200, corpo.get("detalhe") or corpo.get("erro") or ""
+                elif passo.get("acao") == "tela_preta":
+                    cliente = _contexto.get("holyrics")
+                    if cliente is None:
+                        return {"erro": "o telão está desligado neste PC"}, 400
+                    cliente.pedir("SetF10", {"enable": True})
+                    ok, texto = True, "aceito pelo Holyrics"
+                elif passo.get("acao") == "playlist":
+                    conf_sp = _config.get("spotify") or {}
+                    ok, texto = mod_encerramento.abrir_playlist(conf_sp.get("playlist") if conf_sp.get("ativo", True) else None,
+                                                                isolado=bool(_config.get("_isolado")))
+                else:
+                    return {"erro": "a Ponte não sabe fazer esse passo"}, 400
+            else:
+                ok, texto = bool(dados.get("ok", True)), "marcado à mão"
+            _encerramento.marcar(passo["id"], ok, texto)
+            resultado = {"ok": ok, "titulo": passo["titulo"], "detalhe": texto}
         elif tipo == "voltar_anterior":
             condutor = _pecas.get("condutor")
             if condutor is not None and condutor.tem_musica():
@@ -4577,9 +4816,9 @@ def _acao_do_operador(dados):
         else:
             return {"erro": "o painel do operador não sabe fazer isso"}, 400
     except Exception as erro:
-        _anotar(titulo, False, str(erro)[:160], "operador")
+        _anotar(titulo, False, str(erro)[:160], _autor())
         return {"erro": "não deu certo: " + str(erro)[:160]}, 502
-    _anotar(resultado["titulo"], resultado["ok"], resultado.get("detalhe") or "", "operador")
+    _anotar(resultado["titulo"], resultado["ok"], resultado.get("detalhe") or "", _autor())
     return resultado, 200
 
 
@@ -4602,7 +4841,7 @@ def operador_acao():
 # =============================================================================
 _projecao = mod_projecao.Projecao(
     mod_projecao.AdaptadorHolyricsAPI(lambda: _contexto.get("holyrics"), lambda: _config),
-    anotar=lambda titulo, ok, detalhe: _anotar(titulo, ok, detalhe, "operador"))
+    anotar=lambda titulo, ok, detalhe: _anotar(titulo, ok, detalhe, _autor()))
 _lista_do_culto = mod_lista.ListaDoCulto(os.path.join(DADOS, "_lista_do_culto.json"))
 
 
@@ -4824,16 +5063,16 @@ def conteudo_salvar():
         else:
             feito = adaptador.criar_musica(mapa, texto)
     except mod_projecao.NaoSuportado as erro:
-        _anotar("Música: " + mapa["titulo"], True, "preparada para colar no Holyrics", "operador")
+        _anotar("Música: " + mapa["titulo"], True, "preparada para colar no Holyrics", _autor())
         return jsonify({"ok": True, "assistido": True, "texto": texto, "titulo": mapa["titulo"],
                         "motivo": str(erro), "instrucao": erro.alternativa}), 200
     except Exception as erro:
         return jsonify({"erro": "o Holyrics não gravou: " + str(erro)[:160]}), 502
     if feito["via"] == "editor":
-        _anotar("Música aberta no editor do Holyrics: " + mapa["titulo"], True, "falta salvar no Holyrics", "operador")
+        _anotar("Música aberta no editor do Holyrics: " + mapa["titulo"], True, "falta salvar no Holyrics", _autor())
         return jsonify({"ok": True, "assistido": False, "editor": True, "texto": texto, "titulo": mapa["titulo"],
                         "instrucao": "O Holyrics abriu o editor de música já preenchido. Confira e clique em Salvar lá."})
-    _anotar("Música gravada: " + mapa["titulo"], True, modo, "operador")
+    _anotar("Música gravada: " + mapa["titulo"], True, modo, _autor())
     return jsonify({"ok": True, "assistido": False, "holyrics_id": feito["id"], "titulo": mapa["titulo"]})
 
 
@@ -4860,7 +5099,7 @@ def conteudo_enviar_lista():
         return jsonify({"erro": str(erro) + ". " + erro.alternativa}), 409
     except Exception as erro:
         return jsonify({"erro": "o Holyrics não aceitou: " + str(erro)[:120]}), 502
-    _anotar("Lista enviada ao Holyrics", True, "{} itens".format(n), "operador")
+    _anotar("Lista enviada ao Holyrics", True, "{} itens".format(n), _autor())
     return jsonify({"ok": True, "itens": n})
 
 
@@ -4890,7 +5129,7 @@ def conteudo_midia():
         return jsonify({"erro": str(erro)}), 400
     except Exception as erro:
         return jsonify({"erro": "não consegui importar: " + str(erro)[:160]}), 502
-    _anotar("Importado: " + novo["titulo"], True, "na lista do culto", "operador")
+    _anotar("Importado: " + novo["titulo"], True, "na lista do culto", _autor())
     return jsonify({"ok": True, "item": novo})
 
 
