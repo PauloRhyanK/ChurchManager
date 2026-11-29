@@ -1284,7 +1284,8 @@ erros:
 
 # --- etapa 2 do redesenho (tudo opcional; também dá para mudar em /configuracoes) ---
 # conteudo:
-#   musicas: { linhas_por_slide: 2, caracteres_por_linha: 40 }
+#   musicas: { linhas_por_slide: 2, caracteres_por_linha: 40 }   # só sem ChurchManager: com repertorio.fonte: cultos,
+#                                                                # vale o padrão da igreja (Configurações › Louvor)
 # holyrics:
 #   permitir_escrita_no_acervo: false   # CreateItem/EditItem só com Holyrics Plan
 #   acoes: {}                           # renomear ações se a versão do Holyrics mudar
