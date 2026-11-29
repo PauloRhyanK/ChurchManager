@@ -165,6 +165,40 @@ conferir("ativar o modelo pede confirmacao", r.status_code in (400, 409))
 conferir("de fora nao mexe no modelo", cli.post("/api/templo/rascunho", json={"modelo": t["ativo"]}, headers=H,
                                                  environ_base={"REMOTE_ADDR": "192.168.0.50"}).status_code == 403)
 
+print("\n== USB-DMX (adaptador isolado, nao validado)")
+import json as _json   # noqa: E402
+import time as _time   # noqa: E402
+from ponte import dmx_usb, luzes   # noqa: E402
+try:
+    luzes.montar({"driver": "usb_dmx"})
+    conferir("usb_dmx exige a trava de teste", False)
+except luzes.ErroLuzes:
+    conferir("usb_dmx exige a trava de teste", True)
+arq = os.path.join(tempfile.mkdtemp(), "q.json")
+cli_usb = luzes.montar({"driver": "usb_dmx", "teste_usb_dmx": True, "protocolo": "arquivo", "arquivo": arq})
+cli_usb.aplicar({1: 255, 49: 128, 600: 9})
+conferir("modo ensaio grava o quadro em arquivo", _json.load(open(arq))["canais"] == {"1": 255, "49": 128})
+cli_usb.parar()
+
+
+class _Porta:
+    def __init__(self):
+        self.escrito = []
+
+    def write(self, dados):
+        self.escrito.append(dados)
+
+
+porta = _Porta()
+u = dmx_usb.ClienteUsbDmx("enttec_pro", abrir=lambda: porta, reenvio_segundos=0.1)
+u.aplicar({1: 10})
+_time.sleep(0.35)
+u.parar()
+pac = porta.escrito[0]
+conferir("pacote Enttec Pro (label 6, 512 canais)", pac[:2] == b"\x7e\x06" and len(pac) == 518 and pac[-1] == 0xE7 and pac[5] == 10)
+conferir("reenvia o quadro inteiro sozinho", len(porta.escrito) >= 3)
+conferir("simulacao nunca usa USB-DMX", ponte._config["luzes"]["driver"] == "agente")
+
 print("\n" + "-" * 58)
 print("FALHAS: {}".format(len(FALHAS)))
 for f in FALHAS:

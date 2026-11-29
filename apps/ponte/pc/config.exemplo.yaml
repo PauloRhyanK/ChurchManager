@@ -1281,3 +1281,15 @@ erros:
 #   # "Jo 3:16" não abrir, teste formato: texto ("João 3:16") ou
 #   # campo: ids + formato: ids ("43003016").
 #   versiculo: { acao: ShowVerse, campo: references, formato: referencia }
+
+# --- etapa 2 do redesenho (tudo opcional; também dá para mudar em /configuracoes) ---
+# conteudo:
+#   musicas: { linhas_por_slide: 2, caracteres_por_linha: 40 }
+# holyrics:
+#   permitir_escrita_no_acervo: false   # CreateItem/EditItem só com Holyrics Plan
+#   acoes: {}                           # renomear ações se a versão do Holyrics mudar
+# spotify:
+#   ativo: true
+#   playlist: https://open.spotify.com/playlist/...   # abre no navegador ao encerrar
+# encerramento: os passos padrão estão em ponte/encerramento.py
+# luzes (SL3000, SÓ EM TESTE ISOLADO): driver: usb_dmx + teste_usb_dmx: true — ver docs/LUZ-USB-DMX.md
