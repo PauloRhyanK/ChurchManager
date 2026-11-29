@@ -2855,12 +2855,11 @@ def _acao_do_painel(dados, origem):
                     return {"erro": "essa cena de luz não existe mais"}, 404
                 for canal, valor in look.items():
                     canais[int(canal)] = int(valor)
+            _parar_percurso()          # antes de escrever: o percurso nao pode gravar por cima
             cliente.aplicar(canais)
             _luz_escolhida["cena"] = nome
-            # A cena mudou: o ajuste/estudio anterior deixa de valer, e um
-            # percurso que estivesse andando para.
+            # A cena mudou: o ajuste/estudio anterior deixa de valer.
             _luz_ajuste.update({"cena": nome, "ajustes": {}, "quadro": None, "estudio": False})
-            _parar_percurso()
             if _ao_vivo["valor"] is not None:
                 _ao_vivo["valor"].luz_mexida()
             titulo = "Luz apagada" if tipo == "apagar_luz" else "Luz: " + _nome_de_luz(nome)
@@ -4522,16 +4521,46 @@ def _estudio_real():
 
 
 # -- percurso tocando no palco (so no modo real, so refletor calibrado) ------------
-_percurso = {"parar": None, "id": None}
+#
+# Regras (achados da revisao de 29/11):
+#   * o percurso so escreve os canais de pan/tilt dos refletores dele, nunca o
+#     quadro inteiro (nao desfaz cena, apagao nem ajuste de ninguem);
+#   * QUALQUER outra escrita na luz para o percurso ANTES de escrever (a guarda
+#     fica no proprio cliente de luz: cues, painel antigo, /api/luz/*, seguir);
+#   * parar espera a thread terminar; a thread so limpa o registro se ainda
+#     for o dela.
+_percurso = {"parar": None, "id": None, "thread": None}
+_tranca_percurso = threading.Lock()
 PERCURSO_MAX_S = 600
 PERCURSO_HZ = 10.0
 
 
 def _parar_percurso():
-    evento = _percurso.get("parar")
-    if evento is not None:
-        evento.set()
-    _percurso.update({"parar": None, "id": None})
+    with _tranca_percurso:
+        evento, thread = _percurso.get("parar"), _percurso.get("thread")
+        if evento is not None:
+            evento.set()
+        _percurso.update({"parar": None, "id": None, "thread": None})
+    if thread is not None and thread is not threading.current_thread():
+        thread.join(timeout=0.5)
+
+
+def _guardar_luz_do_percurso(cliente):
+    """Envolve o aplicar() do cliente de luz: quem nao e o percurso, para o
+    percurso antes de escrever. Instalado uma vez, quando um percurso comeca."""
+    if cliente is None or getattr(cliente, "_guarda_percurso", False):
+        return
+    original = cliente.aplicar
+
+    def aplicar(canais):
+        if _percurso.get("thread") is not threading.current_thread():
+            if _percurso.get("parar") is not None:
+                _parar_percurso()
+        return original(canais)
+
+    cliente.aplicar = aplicar
+    cliente._aplicar_do_percurso = original
+    cliente._guarda_percurso = True
 
 
 def _ponto_do_percurso(pontos, fracao):
@@ -4542,18 +4571,28 @@ def _ponto_do_percurso(pontos, fracao):
             "y": pontos[i]["y"] + (pontos[i + 1]["y"] - pontos[i]["y"]) * f}
 
 
-def _tocar_percurso(percurso, modelo, base, parar):
+def _tocar_percurso(percurso, modelo, parar):
     inicio = time.time()
     duracao = float(percurso.get("segundos") or 8)
-    while not parar.is_set() and _estudio_real() and time.time() - inicio < PERCURSO_MAX_S:
-        alvo = _ponto_do_percurso(percurso["pontos"], (time.time() - inicio) / duracao)
-        try:
-            canais, _avisos = mod_adaptador_luz.quadro(modelo, base, {e: {"alvo": alvo} for e in percurso["equipamentos"]})
-            _contexto["luzes"].aplicar(canais)
-        except Exception:
-            break
-        parar.wait(1.0 / PERCURSO_HZ)
-    _percurso.update({"parar": None, "id": None})
+    canais_pos = mod_adaptador_luz.canais_de_posicao(modelo, percurso["equipamentos"])
+    cliente = _contexto.get("luzes")
+    try:
+        while time.time() - inicio < PERCURSO_MAX_S and _estudio_real():
+            alvo = _ponto_do_percurso(percurso["pontos"], (time.time() - inicio) / duracao)
+            quadro, _avisos = mod_adaptador_luz.quadro(modelo, {}, {e: {"alvo": alvo} for e in percurso["equipamentos"]})
+            so_posicao = {c: quadro[c] for c in canais_pos}
+            with _tranca_percurso:
+                if parar.is_set():
+                    break
+                cliente.aplicar(so_posicao)
+            if parar.wait(1.0 / PERCURSO_HZ):
+                break
+    except Exception as erro:
+        _anotar("Percurso parou", False, str(erro)[:120], "ponte")
+    finally:
+        with _tranca_percurso:
+            if _percurso.get("parar") is parar:
+                _percurso.update({"parar": None, "id": None, "thread": None})
 
 
 @app.post("/api/templo/estudio/<oque>")
@@ -4581,13 +4620,18 @@ def api_templo_estudio(oque):
                if not (por_id.get(e, {}).get("calibracao") or {}).get("pan") or por_id.get(e, {}).get("fixo")]
         if sem:
             return jsonify({"erro": "sem calibração (ou fixo): " + ", ".join(sem)}), 409
-        base = _quadro_no_ar()
-        if base is None:
-            return jsonify({"erro": "não sei o que está aceso: escolha uma cena antes"}), 409
+        if _estado_do_culto.retrato()["estado"] == "culto" and not dados.get("durante_culto"):
+            return jsonify({"erro": "o culto está em andamento: mover as luzes agora?", "confirmar": True,
+                            "durante_culto": True}), 409
+        if not mod_adaptador_luz.canais_de_posicao(modelo, pc.get("equipamentos") or []):
+            return jsonify({"erro": "esses refletores não têm canais de posição"}), 409
         _parar_percurso()
+        _guardar_luz_do_percurso(_contexto.get("luzes"))
         parar = threading.Event()
-        _percurso.update({"parar": parar, "id": pc["id"]})
-        threading.Thread(target=_tocar_percurso, args=(pc, modelo, base, parar), daemon=True).start()
+        thread = threading.Thread(target=_tocar_percurso, args=(pc, modelo, parar), daemon=True)
+        with _tranca_percurso:
+            _percurso.update({"parar": parar, "id": pc["id"], "thread": thread})
+        thread.start()
         _anotar("Percurso no palco: " + str(pc.get("nome") or pc["id"]), True, "até parar (máx. 10 min)", _autor())
         return jsonify({"ok": True, "tocando": pc["id"]})
     if oque == "real":

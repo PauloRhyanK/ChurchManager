@@ -152,6 +152,47 @@ conferir("o pan muda ao longo do percurso", len(vistos) >= 3, vistos)
 ponte._acao_do_painel({"tipo": "cena_luz", "cena": "pregacao"}, "local")
 _time.sleep(0.25)
 conferir("trocar a cena para o percurso", ponte._percurso["id"] is None)
+esperado = {int(c): int(v) for c, v in (ponte._contexto["looks"].get("pregacao") or {}).items()}
+agora = {int(c): v for c, v in ponte._contexto["luzes"].retrato()["canais"].items()}
+conferir("depois de trocar a cena, fica a cena nova (o percurso nao grava por cima)",
+         all(agora.get(c, 0) == v for c, v in esperado.items()) and all(c in esperado or v == 0 for c, v in agora.items()),
+         {c: (agora.get(c), v) for c, v in esperado.items() if agora.get(c, 0) != v})
+
+# Tocar duas vezes e depois Parar: nenhuma thread fica viva.
+import threading as _th   # noqa: E402
+cli.post("/api/templo/estudio/percurso", json={"id": "p1"}, headers=H)
+cli.post("/api/templo/estudio/percurso", json={"id": "p1"}, headers=H)
+_time.sleep(0.25)
+cli.post("/api/templo/estudio/percurso", json={"acao": "parar"}, headers=H)
+_time.sleep(0.3)
+vivas = [t for t in _th.enumerate() if t.name != "MainThread" and getattr(t, "_target", None) is ponte._tocar_percurso]
+conferir("tocar duas vezes e parar: nenhuma thread de percurso viva", not vivas and ponte._percurso["id"] is None, vivas)
+
+# Apagao durante o percurso: a luz fica apagada.
+cli.post("/api/templo/estudio/percurso", json={"id": "p1"}, headers=H)
+_time.sleep(0.2)
+r = cli.post("/api/luz/apagar")
+_time.sleep(0.35)
+conferir("apagao para o percurso e a luz fica apagada", r.status_code == 200 and ponte._percurso["id"] is None
+         and not ponte._contexto["luzes"].retrato()["canais"], ponte._contexto["luzes"].retrato()["canais"])
+
+# O percurso so escreve pan/tilt: o resto da cena fica.
+ponte._acao_do_painel({"tipo": "cena_luz", "cena": "louvor"}, "local")
+cena = dict(ponte._contexto["luzes"].retrato()["canais"])
+cli.post("/api/templo/estudio/percurso", json={"id": "p1"}, headers=H)
+_time.sleep(0.3)
+depois = ponte._contexto["luzes"].retrato()["canais"]
+pos = {str(c) for c in adaptador_luz.canais_de_posicao(modelo, [teto["id"]])}
+conferir("o percurso so mexe na posicao", all(depois.get(c) == v for c, v in cena.items() if c not in pos), pos)
+cli.post("/api/templo/estudio/percurso", json={"acao": "parar"}, headers=H)
+
+# USB-DMX: aplicar parcial mantem o resto (como os outros drivers).
+from ponte import dmx_usb   # noqa: E402
+u = dmx_usb.ClienteUsbDmx("arquivo", reenvio_segundos=5)
+u.aplicar({1: 200, 2: 100})
+u.aplicar({2: 50})
+conferir("USB-DMX: canal nao enviado fica como estava", u._quadro[0] == 200 and u._quadro[1] == 50)
+u.parar()
 cli.post("/api/templo/estudio/percurso", json={"id": "p1"}, headers=H)
 cli.post("/api/templo/estudio/real", json={"ligar": False}, headers=H)
 _time.sleep(0.25)

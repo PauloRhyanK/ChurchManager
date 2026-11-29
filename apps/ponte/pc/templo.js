@@ -414,7 +414,8 @@ document.addEventListener('click', async ev => {
   }
   const pr = ev.target.closest('[data-percurso-real]');
   if (pr) {
-    const r = await post('/api/templo/estudio/percurso', {id: pr.dataset.percursoReal});
+    let r = await post('/api/templo/estudio/percurso', {id: pr.dataset.percursoReal});
+    if (r.status === 409 && r.j.durante_culto) { if (!confirm(r.j.erro)) return; r = await post('/api/templo/estudio/percurso', {id: pr.dataset.percursoReal, durante_culto: true}); }
     avisoEstudio(r.status === 200 ? 'Percurso andando no palco (até parar, máx. 10 min)' : r.j.erro, r.status === 200);
     if (r.status === 200) { R.estudio.percurso = r.j.tocando; desenharEstudio(); }
     return;

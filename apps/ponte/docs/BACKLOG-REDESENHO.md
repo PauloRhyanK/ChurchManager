@@ -1,7 +1,7 @@
 # Checklist do redesenho da Ponte
 
 Rastreado contra `ponte-do-culto-especificacao.md` v1.0 (§ = seção). Situação
-em 29/11/2026, branch `feat/ponte-etapa4-qa`.
+em 29/11/2026, branch `feat/ponte-etapa5-qa`.
 
 **Legenda**
 - **Feito (sim):** implementado e testado sem equipamento (simulação e testes automáticos).
@@ -13,8 +13,8 @@ em 29/11/2026, branch `feat/ponte-etapa4-qa`.
 
 Nenhum item conta como validado com equipamento real.
 
-**Em produção (VPS `2d65de68e02d`):** etapas 1 a 3 (até o PR #102).
-**Nesta branch (só QA):** etapa 4.
+**Em produção (VPS `7464d1fe8bd3`, API com a rota nova):** etapas 1 a 4 (até o PR #104).
+**Nesta branch (só QA):** etapa 5.
 
 ## §1 e §2 — Princípios e ambiente
 
@@ -52,18 +52,18 @@ Nenhum item conta como validado com equipamento real.
 | Faixa de momentos com setas; ação coordenada opcional com seleção | Feito (prod) | — | — |
 | Ligar ações ao momento pela interface | Feito (sim) | `/configuracoes` › Ações de cada momento | — |
 | Importar do ChurchManager por escolha, congelar no culto, avisar atualização | Feito (sim) | `/conteudo` › Lista | Validar com o ChurchManager real |
-| Identidade estável do item (não casar por nome) | Parcial | Tipo do momento por `tipo:`/tela/id | Juntar ordem local e roteiro num modelo só |
+| Identidade estável do item (não casar por nome) | Feito (sim) | Faixa pelo roteiro do ChurchManager (id do item, tipo pelo kind; a cue local só liga as ações); sem roteiro, a ordem local | Validar com um culto real |
 | Recuperar o estado sem repetir comando | Feito (sim) | Estado em disco; id por comando | — |
 
 ## §5 — Telas
 
 | Requisito | Situação | Onde | Falta / validar |
 |---|---|---|---|
-| Painel ao vivo numa tela, contextual, status, alertas | Feito (prod) | `/operador` | Ajuste fino no monitor real |
+| Painel ao vivo numa tela, contextual, status, alertas; celular em uma coluna | Feito (prod/sim) | `/operador` | Ajuste fino no monitor real |
 | Busca de música e versículo; buscar não projeta | Feito (prod) | — | Validar o formato do `ShowVerse` |
 | Lista do culto: montar, reordenar, projetar | Feito (sim) | `/conteudo`; aba Lista | — |
 | Acervo: ver letra e slides | Feito (sim) | `/conteudo` › Acervo | Permissões do token |
-| Assistente: mapa em texto/PDF, partes, repetições, slides, revisão | Feito (sim) | `/conteudo` › Nova/mapa | Testar com mapas reais da banda; mapa vindo do Drive: pendente |
+| Assistente: mapa em texto, PDF ou link do Drive/Docs; partes, repetições, slides, revisão | Feito (sim) | `/conteudo` › Nova/mapa | Testar com mapas reais da banda (link público) |
 | Duplicidade (título e letra) e comparação | Feito (sim) | — | — |
 | Criar música | Feito (sim) | Editor do Holyrics, pesquisa web, arquivo, `CreateItem` com Plan | Validar os três caminhos |
 | Atualizar música e versão alternativa | Parcial | Com Plan, `EditItem`; sem Plan, texto, editor ou nova versão | Holyrics Plan é decisão da igreja |
@@ -79,7 +79,7 @@ Nenhum item conta como validado com equipamento real.
 | Movimento padrão por cena | Feito (sim) | Estúdio › Salvar cena | — |
 | Estúdio 2.5D: prévia virtual, modo real explícito e com prazo | Feito (sim) | `/templo` | Validar no palco |
 | Alvo das cabeças móveis | Parcial | Calibração afim (3+ pontos), limites, refletor fixo | Calibração na igreja |
-| Percursos com velocidade | Parcial | Desenho e prévia animada | Percurso nas luzes reais: pendente (motor de movimento) |
+| Percursos com velocidade | Feito (sim) | Prévia animada; no palco só com modo real e refletor calibrado (para ao trocar cena, sair do modo real ou em 10 min) | Calibração na igreja; com o agente, a suavidade depende do PC do som buscar 4×/s |
 | Último quadro seguro no reinício | Feito (sim) | `ponte/luz_memoria.py` | Validar com o PC do som |
 | Configurações pela Ponte, versões, restauração, sem reescrever o YAML | Feito (sim) | `/configuracoes` | — |
 | Histórico por culto com autoria; planilha | Feito (sim) | `/historico` | Retenção de 120 dias (ajustável no código) |
@@ -91,9 +91,9 @@ Nenhum item conta como validado com equipamento real.
 |---|---|---|---|
 | Computadores autorizados com pareamento offline | Feito (sim) | `/parear` (código e QR) | — |
 | Perfis operador, supervisor e acompanhar; revogar | Feito (sim) | `/configuracoes` | — |
-| Controle pela web: só o PC local liga, com prazo | Feito (sim) | Aba Celulares e live | Resultado do comando visível na web: pendente |
+| Controle pela web: só o PC local liga, com prazo; resultado volta para a web | Feito (sim) | Aba Celulares e live; `resultados_web` | — |
 | Guia pela web respeita "só acompanha" | Feito (sim) | `_pedido_da_web` | — |
-| Rotas antigas com pareamento (opcional) | Feito (prod), desligado | `operador.proteger_rotas_antigas` | Ligar depois de parear os celulares |
+| Rotas antigas com pareamento (opcional), inclusive os links dos celulares | Feito (prod/sim), desligado | `operador.proteger_rotas_antigas` | Ligar depois de parear os celulares |
 | Pedido de outro site recusado (CSRF) | Feito (prod) | Checagem de `Origin` | — |
 | Confirmações (live pública, parar, apagar, sobrescrever, modo real, desligar) | Feito (sim) | — | — |
 
@@ -112,7 +112,7 @@ Nenhum item conta como validado com equipamento real.
 | Requisito | Situação | Onde | Falta / validar |
 |---|---|---|---|
 | Sem mudança de API como pré-requisito | Feito | — | — |
-| Escolher culto (inclusive o segundo do dia) | Feito (sim) | API `GET …/services?dias=` (só QA) e por id | Publicar a API |
+| Escolher culto (inclusive o segundo do dia) | Feito (prod) | API `GET …/services?dias=` e por id | Validar com o ChurchManager real |
 | Cache não sobrescrito por "sem culto" nem por cache de outro dia | Feito (sim) | `FonteCultos` | — |
 | Escrita de volta no ChurchManager | Fora do escopo (§8) | — | — |
 
@@ -121,7 +121,7 @@ Nenhum item conta como validado com equipamento real.
 | Requisito | Situação | Onde |
 |---|---|---|
 | Simulador isolado que rejeita comando inválido | Feito (sim) | `ponte/isolamento.py`, `HolyricsSimulado` |
-| Testes offline com executor | Feito | `rodar_testes_offline.py` (24 testes) |
+| Testes offline com executor | Feito | `rodar_testes_offline.py` (25 testes) |
 | Checklist na igreja | Feito | `PAINEL-DO-OPERADOR.md`, `HOLYRICS-INTEGRACAO.md`, `LUZ-USB-DMX.md` |
 
 ## Fora do escopo agora (§1, §12)
@@ -135,4 +135,4 @@ teatro, PTZ, Blackmagic, mesa de som e recuperação editorial de gravações.
 2. Holyrics Plan (gravar e editar música direto pela API).
 3. Instalar a SL3000 num PC fora do culto e anotar o VID/PID.
 4. Testes com equipamento real (checklists dos documentos acima).
-5. Publicar a nova rota da API do ChurchManager (só está na QA).
+5. Fotos/medidas também liberam a calibração dos alvos e dos percursos.

@@ -242,7 +242,8 @@ function desenharFaixas(d) {
 
 function desenharMenu(d) {
   const local = d.local !== false;
-  let m = '<a href="' + (local ? '/aqui' : '/chegada') + '">Chegada: preparar o culto</a>';
+  let m = (local ? '<a href="/operador"><b>Painel novo do operador</b></a>' : '') +
+    '<a href="' + (local ? '/aqui' : '/chegada') + '">Chegada: preparar o culto</a>';
   if (local) {
     m += '<a href="/letras">Letras do dia</a><a href="/louvor">Marcar o tempo das músicas</a>' +
       '<a href="/youtube">Transmissão no YouTube</a>' +
@@ -1131,7 +1132,11 @@ async function agir(acao) {
   if (!rapida) { ocupado = true; redesenhar(); }
   try {
     const j = await pedir('/api/painel/acao', acao);
-    if (j.enviado) { avisar('Pedido enviado para a igreja…'); if (j.id_pedido) esperarResultado(j.id_pedido); }
+    if (j.enviado) {
+      // So espera o resultado se o PC da igreja e de versao que o devolve.
+      if (j.id_pedido && D && Array.isArray(D.resultados_web)) { avisar('Pedido enviado para a igreja…'); esperarResultado(j.id_pedido); }
+      else avisar('Pedido enviado para a igreja. Acompanhe na tela.');
+    }
     else if (j.ok === false) avisar(j.titulo + ': ' + j.detalhe, true);
     else if (!rapida) avisar(j.titulo || 'Feito');
   } catch (erro) {
