@@ -21,6 +21,7 @@ import yaml
 from flask import Flask, Response, g, jsonify, request, send_from_directory
 
 from ponte import agenda as mod_agenda
+from ponte import letras_cm as mod_letras_cm
 from ponte import achar_principal as mod_achar
 from ponte import atualizar as mod_atualizar
 from ponte import condutor as mod_condutor
@@ -3939,6 +3940,8 @@ def _montar_ao_vivo():
         fonte_cultos = mod_repertorio.FonteCultos(
             conf_rep["url"], conf_rep["slug"], conf_rep.get("chave"),
             os.path.join(DADOS, "_culto_do_dia.json"), ao_vivo.tabela, _achar_no_holyrics)
+        # Letras e slides: o padrao de slide da igreja vem do ChurchManager (ponte/letras_cm.py).
+        _pecas["letras_cm"] = mod_letras_cm.LetrasChurchManager(conf_rep["url"], conf_rep["slug"], conf_rep.get("chave"))
     if fonte_cultos is not None:
         # Durante o culto, versao nova do ChurchManager fica pendente: o
         # operador aplica quando quiser (spec §4 / §8).
@@ -6210,13 +6213,40 @@ def _parecidas_com_letra(mapa, acervo):
 _preparadas = mod_preparadas.Preparadas(os.path.join(DADOS, "_musicas_preparadas.json"))
 
 
-def _guardar_preparada(mapa, texto, substitui=None):
-    slides, _ordem = mod_projecao.slides_unicos(mapa, _conf_musicas())
+def _guardar_preparada(mapa, texto, substitui=None, conf=None):
+    slides, _ordem = mod_projecao.slides_unicos(mapa, conf or _conf_musicas())
     return _preparadas.guardar(mapa, slides, texto, substitui)
 
 
-def _analisar(mapa):
+def _letras_cm():
+    cm = _pecas.get("letras_cm")
+    return cm if isinstance(cm, mod_letras_cm.LetrasChurchManager) else None
+
+
+def _padronizar(mapa):
+    """(mapa, conf, padrao): com o ChurchManager ligado, as linhas de cada
+    parte saem no padrao de slide da igreja (o mesmo do painel). Sem ele, ou
+    sem rede, fica o padrao local do config.yaml, e `padrao` diz por que."""
     conf = _conf_musicas()
+    local = {"origem": "local", "linhas": int(conf.get("linhas_por_slide") or 2),
+             "caracteres": int(conf.get("caracteres_por_linha") or 40)}
+    cm = _letras_cm()
+    if cm is None:
+        return mapa, conf, local
+    try:
+        novo, formato = cm.padronizar(mapa)
+    except (mod_letras_cm.ErroCM, ValueError) as erro:
+        local["aviso"] = "Slides no padrão local deste PC: " + str(erro)[:160]
+        return mapa, conf, local
+    if not formato:
+        return mapa, conf, local
+    return novo, mod_letras_cm.conf_do_padrao(formato, conf), {
+        "origem": "churchmanager", "linhas": int(formato.get("maxLines") or 3),
+        "caracteres": int(formato.get("maxChars") or 28)}
+
+
+def _analisar(mapa):
+    mapa, conf, padrao = _padronizar(mapa)
     lps, cpl = int(conf.get("linhas_por_slide") or 2), int(conf.get("caracteres_por_linha") or 40)
     try:
         acervo = _projecao.adaptador.acervo()
@@ -6226,7 +6256,8 @@ def _analisar(mapa):
             "slides": mod_musicas.montar_slides(mapa, lps, cpl, expandir=True),
             "texto": mod_projecao.texto_da_musica(mapa, conf),
             "parecidas": _parecidas_com_letra(mapa, acervo),
-            "problemas": mod_musicas.validar_mapa(mapa)}
+            "problemas": mod_musicas.validar_mapa(mapa),
+            "padrao": padrao}
 
 
 @app.post("/api/conteudo/mapa")
@@ -6319,7 +6350,7 @@ def conteudo_comparar():
         atual = _projecao.adaptador.musica(str(dados.get("holyrics_id") or ""))
     except Exception as erro:
         return jsonify({"erro": "não consegui ler a música no Holyrics: " + str(erro)[:120]}), 502
-    conf = _conf_musicas()
+    mapa, conf, _padrao = _padronizar(mapa)
     novos = ["\n".join(s["linhas"]) for s in mod_musicas.montar_slides(
         mapa, int(conf.get("linhas_por_slide") or 2), int(conf.get("caracteres_por_linha") or 40),
         expandir=bool(conf.get("expandir_repeticoes")))]
@@ -6347,26 +6378,27 @@ def conteudo_salvar():
         return jsonify({"erro": "Antes de salvar: " + "; ".join(problemas)}), 400
     if modo not in ("nova", "atualizar", "versao", "guardar"):
         return jsonify({"erro": "modo desconhecido"}), 400
+    mapa, conf, _padrao = _padronizar(mapa)
     if modo == "guardar":
         # So prepara na Ponte (nada vai ao Holyrics agora).
-        item = _guardar_preparada(mapa, mod_projecao.texto_da_musica(mapa, _conf_musicas()), dados.get("holyrics_id"))
+        item = _guardar_preparada(mapa, mod_projecao.texto_da_musica(mapa, conf), dados.get("holyrics_id"), conf)
         return jsonify({"ok": True, "preparada": item["id"], "titulo": item["titulo"]})
     if not dados.get("confirmado"):
         return jsonify({"erro": "confirme antes de gravar no acervo do Holyrics", "confirmar": True}), 409
     if modo == "versao":
         mapa["titulo"] = "{} ({})".format(mapa["titulo"], str(dados.get("nome_versao") or "versão " + time.strftime("%d/%m")))[:120]
-    texto = mod_projecao.texto_da_musica(mapa, _conf_musicas())
+    texto = mod_projecao.texto_da_musica(mapa, conf)
     adaptador = _projecao.adaptador
     try:
         if modo == "atualizar":
             alvo = str(dados.get("holyrics_id") or "")
             if not alvo:
                 return jsonify({"erro": "qual música atualizar?"}), 400
-            feito = adaptador.editar_musica(alvo, mapa, texto)
+            feito = adaptador.editar_musica(alvo, mapa, texto, conf=conf)
         else:
-            feito = adaptador.criar_musica(mapa, texto)
+            feito = adaptador.criar_musica(mapa, texto, conf=conf)
     except mod_projecao.NaoSuportado as erro:
-        _guardar_preparada(mapa, texto, dados.get("holyrics_id") if modo == "atualizar" else None)
+        _guardar_preparada(mapa, texto, dados.get("holyrics_id") if modo == "atualizar" else None, conf)
         _anotar("Música: " + mapa["titulo"], True, "preparada para colar no Holyrics", _autor())
         return jsonify({"ok": True, "assistido": True, "texto": texto, "titulo": mapa["titulo"],
                         "motivo": str(erro), "instrucao": erro.alternativa + " Ela também ficou em Conteúdo › Preparadas "
@@ -6374,7 +6406,7 @@ def conteudo_salvar():
     except Exception as erro:
         return jsonify({"erro": "o Holyrics não gravou: " + str(erro)[:160]}), 502
     if feito["via"] == "editor":
-        _guardar_preparada(mapa, texto, None)
+        _guardar_preparada(mapa, texto, None, conf)
         _anotar("Música aberta no editor do Holyrics: " + mapa["titulo"], True, "falta salvar no Holyrics", _autor())
         return jsonify({"ok": True, "assistido": False, "editor": True, "texto": texto, "titulo": mapa["titulo"],
                         "instrucao": "O Holyrics abriu o editor de música já preenchido. Confira e clique em Salvar lá."})
@@ -6479,6 +6511,84 @@ def conteudo_churchmanager_agir():
     corpo["ok"] = True
     _anotar("ChurchManager: " + acao, not fonte.erro, fonte.erro or "", _autor())
     return jsonify(corpo)
+
+
+def _cm_letras_ou_erro():
+    cm = _letras_cm()
+    if cm is None:
+        return None, (jsonify({"ligado": False, "erro": "Esta Ponte não lê o ChurchManager (repertorio.fonte: cultos no config)."}), 200)
+    return cm, None
+
+
+@app.get("/api/conteudo/churchmanager/letras")
+def conteudo_cm_letras():
+    """Busca de letras no ChurchManager (por titulo ou artista)."""
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    cm, erro = _cm_letras_ou_erro()
+    if erro:
+        return erro
+    try:
+        return jsonify({"ligado": True, "musicas": cm.buscar(request.args.get("q", ""))})
+    except mod_letras_cm.ErroCM as falha:
+        return jsonify({"ligado": True, "erro": str(falha), "musicas": []}), 502
+
+
+@app.get("/api/conteudo/churchmanager/letras/<musica_id>")
+def conteudo_cm_letra(musica_id):
+    """Abre uma letra do ChurchManager como mapa, pronta para o editor."""
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    cm, erro = _cm_letras_ou_erro()
+    if erro:
+        return erro
+    try:
+        musica = cm.abrir(musica_id)
+    except ValueError as falha:
+        return jsonify({"erro": str(falha)}), 400
+    except mod_letras_cm.ErroCM as falha:
+        return jsonify({"erro": str(falha)}), 404 if falha.status == 404 else 502
+    corpo = _analisar(mod_letras_cm.mapa_da_musica(musica))
+    corpo["churchmanager"] = {"id": musica.get("id"), "situacao": musica.get("status"),
+                              "tem_tempos": bool(musica.get("hasTimes")), "holyrics_id": musica.get("holyricsId")}
+    return jsonify(corpo)
+
+
+@app.post("/api/conteudo/churchmanager/letras")
+def conteudo_cm_letra_salvar():
+    """Grava a letra no ChurchManager: nova (sem `id`) ou trocando a de uma
+    musica existente. Musica com tempos marcados la so com `confirmado`."""
+    barrado = _barrar_operador(True)
+    if barrado:
+        return barrado
+    cm, erro = _cm_letras_ou_erro()
+    if erro:
+        return erro
+    dados = request.get_json(silent=True) or {}
+    mapa = _mapa_seguro(dados.get("mapa"))
+    if mapa is None:
+        return jsonify({"erro": "mapa inválido"}), 400
+    problemas = mod_musicas.validar_mapa(mapa)
+    if problemas:
+        return jsonify({"erro": "Antes de salvar: " + "; ".join(problemas)}), 400
+    alvo = str(dados.get("id") or "").strip()
+    holyrics_id = str(dados.get("holyrics_id") or "").strip() or None
+    try:
+        if alvo:
+            musica = cm.atualizar(alvo, mapa, bool(dados.get("confirmado")), holyrics_id)
+        else:
+            musica = cm.criar(mapa, holyrics_id)
+    except ValueError as falha:
+        return jsonify({"erro": str(falha)}), 400
+    except mod_letras_cm.ErroCM as falha:
+        if falha.status == 409:
+            return jsonify({"erro": str(falha), "confirmar": True}), 409
+        return jsonify({"erro": str(falha)}), 400 if falha.status in (400, 404) else 502
+    _anotar("Letra no ChurchManager: " + mapa["titulo"], True, "atualizada" if alvo else "nova", _autor())
+    return jsonify({"ok": True, "id": musica.get("id"), "titulo": musica.get("title"),
+                    "situacao": musica.get("status"), "mapa": mod_letras_cm.mapa_da_musica(musica)})
 
 
 @app.get("/holyrics/busca")
