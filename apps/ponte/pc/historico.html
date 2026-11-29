@@ -18,7 +18,8 @@
 <body>
 <header class="barra" style="grid-template-columns:1fr auto">
   <strong style="font-size:16px">Histórico do culto</strong>
-  <a class="bt" href="/operador" style="display:inline-flex;align-items:center">Painel do operador</a>
+  <nav class="linha-botoes"><a class="bt" id="csv" href="/api/historico.csv" style="display:inline-flex;align-items:center">Baixar planilha</a>
+  <a class="bt" href="/operador" style="display:inline-flex;align-items:center">Painel do operador</a></nav>
 </header>
 <main>
   <nav class="dias area" id="dias"></nav>
@@ -35,6 +36,7 @@ async function abrir(dia) {
   if (!r.ok) { document.getElementById('titulo').textContent = j.erro; return; }
   document.getElementById('dias').innerHTML = (j.dias.length ? j.dias : [j.dia]).map(d => '<button class="aba" aria-selected="' + (d === j.dia) + '" data-dia="' + d + '">' + d.split('-').reverse().join('/') + '</button>').join('');
   document.getElementById('titulo').textContent = j.dia.split('-').reverse().join('/');
+  document.getElementById('csv').href = '/api/historico.csv?dia=' + j.dia;
   const s = j.resumo;
   document.getElementById('resumo').textContent = s.acoes ? s.acoes + ' registros, ' + s.falhas + ' falhas, das ' + s.inicio + ' às ' + s.fim : 'nada registrado';
   document.getElementById('linhas').innerHTML = j.linhas.slice().reverse().map(l => '<tr><td>' + esc(l.hora) + '</td><td>' + esc(l.titulo) + '</td><td class="' + (l.ok ? '' : 'falha') + '">' +

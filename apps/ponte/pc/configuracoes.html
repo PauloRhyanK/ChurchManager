@@ -46,7 +46,11 @@
     <h3>Intervenção do supervisor</h3>
     <p class="nota" id="interv-txt"></p>
     <div class="linha-botoes"><button class="bt" data-interv="30">Liberar 30 min</button><button class="bt" data-interv="180">Liberar até o fim do culto (3 h)</button><button class="bt" data-interv="0">Encerrar</button></div>
+    <h3>Interface de luz USB (SL3000)</h3>
+    <p class="nota">Lista as portas USB/série deste PC para identificar a interface. Só lê; não troca a luz do culto.</p>
+    <button class="bt" id="usb">Procurar interfaces</button><div id="usb-res"></div>
     <h3>Treinamento</h3>
+    <div id="treino-zerar" hidden><button class="bt perigo" id="zerar">Zerar o treino</button></div>
     <p class="nota">Para treinar sem tocar em nada real, abra a Ponte pelo atalho <b>Ponte - Treinamento</b> (ou <code>iniciar-treino.bat</code>): OBS, Holyrics, luz, YouTube e Spotify são de mentira, e o estado fica separado do culto de verdade.</p>
   </section>
 </main>
@@ -212,6 +216,16 @@ $('gerar').onclick = async () => {
   $('qr-parear').src = '/api/qr?quem=parear&tamanho=170&t=' + Date.now();
 };
 document.querySelectorAll('[data-interv]').forEach(b => b.onclick = async () => { await post('/api/acesso/intervencao', {minutos: Number(b.dataset.interv)}); carregarAparelhos(); });
+$('usb').onclick = async () => {
+  const r = await fetch('/api/luz/usb', {cache: 'no-store'}); const j = await r.json();
+  $('usb-res').innerHTML = j.erro ? '<p class="nota">' + esc(j.erro) + '</p>' : (j.portas.length ? '<ul class="lista" style="margin-top:6px">' + j.portas.map(p => '<li class="item"><span class="nome">' + esc(p.porta) + ' · ' + esc(p.descricao) +
+    '</span><span class="det">' + esc((p.vid || '?') + ':' + (p.pid || '?')) + (p.pista ? ' · ' + esc(p.pista) : '') + '</span></li>').join('') + '</ul>' : '<p class="nota">Nenhuma porta encontrada.</p>');
+};
+fetch('/api/conteudo/capacidades', {cache: 'no-store'}).then(r => r.json()).then(j => { if (j.simulacao) $('treino-zerar').hidden = false; }).catch(() => {});
+$('zerar').onclick = async () => {
+  if (!(await perguntar('Zerar o treino?', 'Apaga a lista, o histórico e o estado do treino. Nada real é tocado.'))) return;
+  const r = await post('/api/treino/zerar', {}); $('msg').textContent = r.j.texto || r.j.erro;
+};
 carregar();
 </script>
 </body>
