@@ -251,7 +251,7 @@ function desenharTelao(p) {
     botao('Avançar →', {tipo: 'telao_slide', para: 'proximo'}, 'grande forte', vazio || (total && i + 1 >= total) ? ' disabled' : '') +
     botao('Tirar', {tipo: 'telao_tirar'}, '', vazio ? ' disabled' : '') +
     botao(preta ? 'Voltar imagem' : 'Tela preta', {tipo: 'telao_preta', ligar: !preta}, preta ? 'forte' : '', !p.telao ? ' disabled' : '') +
-    '</div>' + (D.operador.anterior ? botao('↩ Voltar a: ' + esc(String(D.operador.anterior.titulo || '').slice(0, 28)), {tipo: 'voltar_anterior'}, 'peq', D.operador.anterior.ref ? '' : ' disabled title="não dá para reabrir daqui"') : '') +
+    '</div>' + htmlProximoDaLista() + (D.operador.anterior ? botao('↩ Voltar a: ' + esc(String(D.operador.anterior.titulo || '').slice(0, 28)), {tipo: 'voltar_anterior'}, 'peq', D.operador.anterior.ref ? '' : ' disabled title="não dá para reabrir daqui"') : '') +
     '</div>';
   if (!vazio && slides.length > 1) {
     h += '<div class="tira">' + slides.map((s, n) => '<button type="button" class="mini' + (n === i ? ' atual' : '') + '" data-a="' +
@@ -264,6 +264,16 @@ function desenharTelao(p) {
     const at = $('telao').querySelector('.mini.atual');
     if (at) at.scrollIntoView({block: 'nearest', inline: 'center'});
   }
+}
+
+// O proximo da lista do culto, um toque (projetar e sempre um pedido).
+function htmlProximoDaLista() {
+  const L = (D.operador || {}).lista || {itens: []};
+  if (!L.itens.length) return '';
+  const i = L.atual ? L.itens.findIndex(x => x.uid === L.atual) : -1;
+  const prox = L.itens[i + 1];
+  if (!prox) return '';
+  return botao('▶ Próximo da lista: ' + esc(String(prox.titulo).slice(0, 26)), {tipo: 'lista_projetar', uid: prox.uid}, 'peq');
 }
 
 function abaAtual(o) {
@@ -588,7 +598,8 @@ function desenharTransmissao(p, o) {
       (t.gravando ? '● ' + relogio(n.gravacao_ms) : 'parada') + '</span></div>' +
       '<div class="sub">' + (n.disco_gb != null ? n.disco_gb + ' GB livres' + (n.disco_cor && n.disco_cor !== 'normal' ? ' — pouco espaço' : '') : '') + '</div>' +
       botao(t.gravando ? 'Parar gravação' : 'Gravar', {tipo: 'gravar', ligar: !t.gravando}, t.gravando ? '' : 'forte') + '</div>';
-    let sub = t.no_ar ? (rec.texto || 'enviando') : '';
+    const qual = (n.qualidade || {}).palavra;
+    let sub = t.no_ar ? (rec.texto || 'enviando') + (qual ? ' · envio ' + qual.toLowerCase() : '') : '';
     if (!t.no_ar && canal) sub = canal.estado === 'certo' ? 'chave do canal da igreja ✓' : (canal.estado === 'outro' ? '✕ chave de outro canal' : 'canal não conferido');
     if (!t.no_ar && !canal) sub = 'canal não conferido';
     saidas += '<div class="saida' + (t.no_ar ? ' ativa-ar' : '') + '"><div class="topo-s"><span class="rot">YouTube</span><span class="val">' +
