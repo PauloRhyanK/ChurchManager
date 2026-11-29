@@ -1,7 +1,7 @@
 # Modelo do templo, mesa de luz e calibração (v0.2)
 
 Implementa o pacote `pacote-templo-paraiso-v02` (LEIA-ME-INTEGRACAO-TEMPLO-v02). O modelo fica em
-`pc/modelos/templo/templo-paraiso.json`. Na v0.3 (foto de 29/11), a ordem do fundo para a plateia
+`pc/modelos/templo-paraiso.json` (no modo Modelo, "Carregar o modelo da igreja" importa como rascunho). Na v0.3 (foto de 29/11), a ordem do fundo para a plateia
 ficou: cortina e telão, cabeças móveis, fixas (na treliça da borda do forro) e 3 canhões
 suspensos sobre a plateia. Tudo aqui foi
 testado **só em simulação**. Nenhuma luz real foi movida e nenhuma calibração física foi feita.
