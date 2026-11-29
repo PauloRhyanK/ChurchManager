@@ -4548,6 +4548,12 @@ def api_templo():
                     "virtual": {"cena": cena, "cor_por_grupo": luz},
                     "estudio": {"real": _estudio_real(), "ate": _estudio["real_ate"] or None, "percurso": _percurso.get("id")},
                     "cenas_luz": sorted(str(n) for n in looks if str(n) != "apagar"),
+                    # Os grupos do config (cortina, teto, barra...): a mesa edita a
+                    # cena por eles. `no_modelo` so quando o modelo tem um grupo com
+                    # o MESMO id: o desenho pinta o grupo inteiro, sem dizer qual
+                    # endereco e qual aparelho.
+                    "grupos_luz": [dict(c, no_modelo=c["id"] if any(x.get("id") == c["id"] for x in rascunho.get("grupos") or []) else None)
+                                   for c in mod_luz_ajustes.capacidades(grupos)],
                     "cenas_meta": _cenas_meta(),
                     "movimentos": [{"id": m["id"], "nome": m["nome"]} for m in
                                    ((_contexto.get("movimento").catalogo() if _contexto.get("movimento") else []))
@@ -4608,6 +4614,7 @@ def api_templo_cena(nome):
     modelo = _templo.rascunho() if request.args.get("modelo") != "ativo" else _templo.ativo()
     meta = _cenas_meta().get(nome) or {}
     return jsonify({"cena": nome, "estado": mod_luz_virtual.estado_do_quadro(modelo, look),
+                    "grupos": mod_luz_ajustes.ler(look, _config.get("grupos_de_luz") or {}),
                     "intencoes": meta.get("intencoes") or {}, "movimento": meta.get("movimento") or ""})
 
 
@@ -4991,12 +4998,23 @@ def api_templo_estudio(oque):
     if oque == "salvar-cena":
         nome = str(dados.get("nome") or "").strip()
         base = str(dados.get("base") or "")
-        look = (_contexto.get("looks") or {}).get(base) if base else _quadro_no_ar()
+        if nome == "apagar":
+            return jsonify({"erro": "\"apagar\" é a cena do apagão: escolha outro nome"}), 400
+        # do_zero: cena nova a partir de tudo apagado (nunca do quadro no ar).
+        look = {} if dados.get("do_zero") else ((_contexto.get("looks") or {}).get(base) if base else _quadro_no_ar())
         if look is None:
             return jsonify({"erro": "escolha a cena de partida"}), 400
         try:
+            # 1) ajustes por grupo do config (mudam os canais de verdade);
+            # 2) intencoes do modelo (so valem em aparelho com endereco DMX).
+            ajustes = dados.get("ajustes") or {}
+            if not isinstance(ajustes, dict):
+                raise TypeError("ajustes precisa ser um objeto")
+            grupos = _config.get("grupos_de_luz") or {}
+            if ajustes:
+                look = mod_luz_ajustes.quadro(look, grupos, mod_luz_ajustes.completar(look, grupos, ajustes))
             canais, avisos = mod_adaptador_luz.quadro(_templo.ativo(), look, dados.get("intencoes") or {})
-        except (mod_adaptador_luz.ErroAdaptador, TypeError, ValueError, AttributeError) as erro:
+        except (mod_adaptador_luz.ErroAdaptador, mod_luz_ajustes.ErroAjuste, TypeError, ValueError, AttributeError) as erro:
             return jsonify({"erro": "pedido inválido: " + str(erro)[:120]}), 400
         movimento = str(dados.get("movimento") or "")
         motor = _contexto.get("movimento")

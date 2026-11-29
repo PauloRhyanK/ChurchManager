@@ -107,3 +107,62 @@ def diferente(look, quadro_atual):
         if salvo != quadro_atual.get(c, 0):
             return True
     return False
+
+
+def ler(look, grupos):
+    """Le uma cena POR GRUPO, para a mesa mostrar e editar: [{id, nome,
+    quantos, cor ("#rrggbb" na forca cheia, ou None), intensidade (0-100),
+    pode_cor, so_cores}]. `so_cores` = grupo sem canal de brilho (a barra):
+    ali a forca e a propria cor. A cor e a media dos refletores acesos do
+    grupo; a tela pinta o GRUPO, nunca diz qual refletor e qual."""
+    canais = {}
+    for c, v in (look or {}).items():
+        try:
+            canais[int(c)] = _limitar(int(v))
+        except (TypeError, ValueError):
+            continue
+    saida = []
+    for cap in capacidades(grupos):
+        g = grupos[cap["id"]]
+        cores = _offsets(g)
+        bases = [b for b in g.get("bases") or [] if isinstance(b, int)]
+        brilho = g.get("brilho") if isinstance(g.get("brilho"), int) else None
+        soma, acesos, forcas = [0.0, 0.0, 0.0], 0, []
+        for base in bases:
+            v = {n: canais.get(base + o, 0) for n, o in cores.items()}
+            w, a = v.get("w", 0), v.get("a", 0)
+            rgb = [v.get("r", 0) + w + a, v.get("g", 0) + w + a * 0.75, v.get("b", 0) + w]
+            maior = max(rgb) if cap["cor"] else 0
+            forca = canais.get(base + brilho, 0) / 255.0 if brilho is not None else min(255.0, maior) / 255.0
+            forcas.append(forca)
+            if maior >= 12 and forca > 0:
+                acesos += 1
+                soma = [s + x * 255.0 / maior for s, x in zip(soma, rgb)]
+        cor = None
+        if acesos:
+            media = [s / acesos for s in soma]
+            topo = max(media) or 1
+            cor = "#{:02x}{:02x}{:02x}".format(*(_limitar(x * 255 / topo) for x in media))
+        saida.append({"id": cap["id"], "nome": cap["nome"], "quantos": len(bases), "cor": cor,
+                      "intensidade": int(round(100 * max(forcas))) if forcas else 0,
+                      "pode_cor": cap["cor"], "so_cores": brilho is None})
+    return saida
+
+
+def completar(look, grupos, ajustes):
+    """Nos grupos sem canal de brilho, a forca escala a cor ja gravada: pedir
+    50% duas vezes daria 25%. Para a forca pedida ser a forca final, manda a
+    cor junto (na forca cheia), lida da propria cena quando nao veio."""
+    lidas = {x["id"]: x for x in ler(look, grupos)}
+    saida = {}
+    for nome, aj in (ajustes or {}).items():
+        if not isinstance(aj, dict):
+            raise ErroAjuste("ajuste inválido para {}".format(nome))
+        if nome not in (grupos or {}):
+            raise ErroAjuste("grupo de luz desconhecido: {}".format(nome))
+        novo = {k: aj[k] for k in ("cor", "intensidade", "pan", "tilt") if aj.get(k) is not None}
+        info = lidas.get(nome) or {}
+        if info.get("so_cores") and "intensidade" in novo and "cor" not in novo:
+            novo["cor"] = info.get("cor") or "#ffffff"
+        saida[nome] = novo
+    return saida

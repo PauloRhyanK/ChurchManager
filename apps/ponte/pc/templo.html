@@ -23,11 +23,9 @@
 </header>
 
 <main class="t-grade">
-  <aside class="area t-esq" aria-label="Cenas e luzes">
-    <div class="cab"><h2 class="titulo-area">Cenas</h2><span class="nota" id="cena-base"></span></div>
-    <div class="t-cenas" id="cenas"></div>
-    <div class="cab" style="margin-top:6px"><h2 class="titulo-area">Luzes</h2><button type="button" class="bt peq" id="limpar-sel">Limpar seleção</button></div>
-    <div id="arvore" class="t-arvore"></div>
+  <aside class="area t-esq" aria-label="Cenas salvas">
+    <h2 class="titulo-area">Cenas</h2>
+    <ul class="t-cenas" id="cenas"></ul>
   </aside>
 
   <section class="t-centro" aria-label="Templo">
@@ -37,8 +35,7 @@
         <button type="button" role="radio" data-vista="geral" aria-checked="false">Templo</button>
         <button type="button" role="radio" data-vista="superior" aria-checked="false">De cima</button>
       </div>
-      <span class="nota" id="dica-vista">Toque numa luz para escolher; Shift soma. Arraste o ⊕ para mirar. Roda do mouse aproxima.</span>
-      <span style="flex:1"></span>
+      <span class="nota t-dica" id="dica-vista"></span>
       <button type="button" class="bt peq" id="zoom-menos" aria-label="Afastar">−</button>
       <button type="button" class="bt peq" id="zoom-0">Enquadrar</button>
       <button type="button" class="bt peq" id="zoom-mais" aria-label="Aproximar">+</button>
@@ -63,6 +60,8 @@
   <form method="dialog">
     <h3 id="conf-titulo"></h3>
     <p id="conf-texto"></p>
+    <label class="conf-campo" id="conf-rotulo" hidden>Nome da cena<input class="campo-t" id="conf-campo" maxlength="40" autocomplete="off"></label>
+    <p class="conf-erro" id="conf-erro" hidden></p>
     <div class="dlg-botoes">
       <button value="nao" class="bt">Cancelar</button>
       <button value="sim" class="bt forte" id="conf-sim">Confirmar</button>
