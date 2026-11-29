@@ -19,7 +19,11 @@ import os
 # O que e de cada igreja / de cada maquina. Uma atualizacao NUNCA troca estes.
 DA_IGREJA = ("config.yaml", "maquina.yaml", "chegada.yaml", "looks_salvas.yaml", "patch.yaml")
 PASTAS_FORA = ("__pycache__", ".venv", "venv", "obs", "_versao_anterior", "_do_instalador",
-               ".git", "acervo")
+               ".git", "acervo",
+               # dados que a Ponte cria (redesenho, etapa 2): historico por dia,
+               # modelo do templo, versoes dos ajustes e o estado do treino.
+               # Uma atualizacao nunca pode apagar nem contar estes.
+               "historico", "templo", "ajustes_versoes", "_treino")
 FINAIS_FORA = (".log", ".wav", ".mp3", ".m4a", ".pyc", ".pem", ".key")
 
 

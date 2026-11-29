@@ -35,6 +35,7 @@ from ponte import encerramento as mod_encerramento
 from ponte import ajustes as mod_ajustes
 from ponte import luz_ajustes as mod_luz_ajustes
 from ponte import templo as mod_templo
+from ponte import luz_memoria as mod_luz_memoria
 from ponte import lista_do_culto as mod_lista
 from ponte import midia as mod_midia
 from ponte import musicas as mod_musicas
@@ -4696,6 +4697,9 @@ def _acao_do_operador(dados):
     if tipo in mod_operador.DO_PAINEL:
         if tipo == "recado" and not str(dados.get("id") or "").startswith("recado_"):
             return {"erro": "recado desconhecido"}, 400
+        # Abrir a live ao publico e uma mudanca sensivel (spec §6).
+        if tipo == "visibilidade" and dados.get("valor") == "public" and not dados.get("confirmado"):
+            return {"erro": "abrir a transmissão para o público precisa de confirmação", "confirmar": True}, 409
         return _acao_do_painel(dados, _autor())
     if tipo not in mod_operador.ACOES:
         return {"erro": "o painel do operador não sabe fazer isso"}, 400
@@ -4731,6 +4735,10 @@ def _acao_do_operador(dados):
             novo = str(dados.get("estado") or "")
             if novo not in mod_operador.ESTADOS:
                 return {"erro": "estado desconhecido"}, 400
+            # Reabrir um culto encerrado: so com confirmacao, e sem religar
+            # transmissao nem gravacao (isso continua sendo botao proprio).
+            if novo == "culto" and _estado_do_culto.retrato()["estado"] in ("pos", "finalizado") and not dados.get("confirmado"):
+                return {"erro": "reabrir o culto encerrado? A transmissão e a gravação não voltam sozinhas", "confirmar": True}, 409
             culto = _estado_do_culto.ir(novo)
             resultado = {"ok": True, "titulo": culto["nome"], "detalhe": "nenhum equipamento foi acionado"}
         elif tipo == "obs_cena":
@@ -4965,12 +4973,38 @@ def _acao_do_operador(dados):
     return resultado, 200
 
 
+_comandos_vistos = collections.OrderedDict()   # id do comando -> (instante, corpo, codigo)
+_tranca_comandos = threading.Lock()
+
+
 @app.post("/api/operador/acao")
 def operador_acao():
+    """Cada toque leva um id (operador.js). O mesmo id de novo (clique duplo,
+    rede que repetiu o pedido) devolve o resultado do primeiro e NAO executa
+    outra vez. Sem fila: o que chegar atrasado e repetido e ignorado."""
     barrado = _barrar_operador(True)
     if barrado:
         return barrado
-    corpo, codigo = _acao_do_operador(request.get_json(silent=True) or {})
+    dados = request.get_json(silent=True) or {}
+    ident = str(dados.pop("id_comando", "") or "")[:40]
+    if ident:
+        with _tranca_comandos:
+            agora = time.time()
+            while _comandos_vistos and agora - next(iter(_comandos_vistos.values()))[0] > 120:
+                _comandos_vistos.popitem(last=False)
+            visto = _comandos_vistos.get(ident)
+            if visto is not None:
+                corpo = dict(visto[1], repetido=True)
+                return jsonify(corpo), visto[2]
+            _comandos_vistos[ident] = (agora, {"erro": "este comando ainda está rodando"}, 409)
+    corpo, codigo = _acao_do_operador(dados)
+    if ident:
+        with _tranca_comandos:
+            # Pedido de confirmacao nao "gasta" o id: o mesmo toque volta confirmado.
+            if codigo == 409 and corpo.get("confirmar"):
+                _comandos_vistos.pop(ident, None)
+            else:
+                _comandos_vistos[ident] = (time.time(), corpo, codigo)
     return jsonify(corpo), codigo
 
 
@@ -5288,6 +5322,13 @@ def main():
                        mod_versao.calcular(RAIZ)):
         print("  Erros vao para o GlitchTip.")
     _contexto = montar_contexto(_config)
+    # A luz nao apaga ao reiniciar (ponte/luz_memoria.py). So no agente, que
+    # e o modo da igreja, e nunca na simulacao.
+    if hasattr(_contexto.get("luzes"), "retrato") and not _config.get("_isolado"):
+        voltaram = mod_luz_memoria.ligar(_contexto["luzes"], mod_luz_memoria.MemoriaDaLuz(
+            os.path.join(DADOS, "_luz_ultimo_quadro.json")))
+        if voltaram:
+            print("  [luz] o ultimo quadro voltou ({} canais): o palco nao apaga no reinicio".format(voltaram))
     if SIMULAR:
         from ponte import simulados
         _contexto["obs"] = _contexto["obs_saude"] = simulados.ObsSimulado()

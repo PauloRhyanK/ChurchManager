@@ -176,6 +176,37 @@ r = cli.post("/api/configuracoes", json={"mudancas": {"conteudo.musicas.linhas_p
 conferir("durante o culto pede confirmacao", r.status_code == 409 and r.get_json().get("durante_culto"))
 ponte._estado_do_culto.ir("preparacao")
 
+print("\n== comandos repetidos, reabrir culto, live publica")
+r1 = cli.post("/api/operador/acao", json={"tipo": "momento", "momento": "louvor", "id_comando": "abc-1"}, headers=H)
+v1 = ponte._ordem["versao"]
+r2 = cli.post("/api/operador/acao", json={"tipo": "momento", "momento": "louvor", "id_comando": "abc-1"}, headers=H)
+conferir("mesmo id nao executa duas vezes", r2.get_json().get("repetido") and ponte._ordem["versao"] == v1)
+ponte._estado_do_culto.ir("pos")
+r = cli.post("/api/operador/acao", json={"tipo": "estado", "estado": "culto"}, headers=H)
+conferir("reabrir culto encerrado pede confirmacao", r.status_code == 409 and r.get_json().get("confirmar"))
+r = cli.post("/api/operador/acao", json={"tipo": "visibilidade", "valor": "public"}, headers=H)
+conferir("tornar a live publica pede confirmacao", r.status_code == 409 and r.get_json().get("confirmar"))
+ponte._estado_do_culto.ir("preparacao")
+
+print("\n== atualizador e cofre nao mexem nos dados novos")
+from ponte import cofre, versao   # noqa: E402
+for rel in ("historico/2026-11-29.jsonl", "templo/atual.json", "templo/versoes/a.json", "ajustes_versoes/x.json", "_treino/looks_salvas.yaml"):
+    conferir("fora do projeto: " + rel, not versao.e_do_projeto(rel))
+conferir("codigo continua no projeto", versao.e_do_projeto("ponte/templo.py") and versao.e_do_projeto("templo.js"))
+for nome in ("_lista_do_culto.json", "_aparelhos.json", "_encerramento.json", "_luz_ultimo_quadro.json"):
+    conferir("fora do cofre: " + nome, nome in cofre.SO_DAQUI)
+
+print("\n== luz nao apaga ao reiniciar")
+from ponte import luz_memoria, luzes   # noqa: E402
+caminho_q = os.path.join(tempfile.mkdtemp(), "_q.json")
+a = luzes.ClienteAgente()
+luz_memoria.ligar(a, luz_memoria.MemoriaDaLuz(caminho_q))
+a.aplicar({1: 255, 49: 100})
+b = luzes.ClienteAgente()
+conferir("depois de reiniciar o quadro volta", luz_memoria.ligar(b, luz_memoria.MemoriaDaLuz(caminho_q)) == 2
+         and b.retrato()["canais"] == {"1": 255, "49": 100})
+conferir("quadro velho nao volta", luz_memoria.MemoriaDaLuz(caminho_q, agora=lambda: 10 ** 10).ultimo() is None)
+
 print("\n" + "-" * 58)
 print("FALHAS: {}".format(len(FALHAS)))
 for f in FALHAS:
