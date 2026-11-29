@@ -27,6 +27,7 @@ from ponte import obs_imagem as mod_obs_imagem
 from ponte import rastreio as mod_rastreio
 from ponte import obs_ouvinte as mod_obs_ouvinte
 from ponte import painel_ao_vivo as mod_ao_vivo
+from ponte import operador as mod_operador
 from ponte import palavra as mod_palavra
 from ponte import slides_da_palavra as mod_slides
 from ponte import musico as mod_musico
@@ -2184,7 +2185,7 @@ def aqui_imagem():
 # viaja se alguem escrever o nome dele abaixo.
 PACOTE = (
     "app.py", "requirements.txt", "INSTALAR.md",
-    "painel.html", "ao-vivo.html", "ao-vivo.css", "ao-vivo.js", "pregador.html", "musico.html", "louvor.html", "luzes.html", "cenas.html", "youtube.html",
+    "painel.html", "ao-vivo.html", "ao-vivo.css", "ao-vivo.js", "operador.html", "operador.css", "operador.js", "pregador.html", "musico.html", "louvor.html", "luzes.html", "cenas.html", "youtube.html",
     "chegada.html", "aqui.html", "letras.html", "guia.js", "guia.css",
     "estudio.html",
     "chegada.yaml", "looks_salvas.yaml", "patch.yaml",
@@ -4063,6 +4064,14 @@ def painel_atualizar():
     if not _tranca_de_cue.acquire(blocking=False):
         return jsonify({"erro": "uma ação do culto está rodando. Espere e tente de novo."}), 409
     _tranca_de_cue.release()
+    # Atualizar reinicia a Ponte: nunca com gravacao ou transmissao no ar, nem
+    # com o culto marcado como em andamento no painel do operador.
+    with _tranca_estado:
+        obs_agora = _estado.get("obs") or {}
+    if obs_agora.get("gravando") or obs_agora.get("transmitindo"):
+        return jsonify({"erro": "o OBS está gravando ou transmitindo. Atualize depois do culto."}), 409
+    if _estado_do_culto.retrato()["estado"] == "culto":
+        return jsonify({"erro": "o culto está em andamento. Atualize depois de encerrar."}), 409
     _atualizacao["aplicando"] = True
 
     def trabalhar():
@@ -4114,6 +4123,431 @@ def _vigiar_youtube():
                 dados = _yt_painel["dados"]
             _yt_painel.update({"dados": dados, "em": time.time()})
         time.sleep(5)
+
+
+
+# =============================================================================
+#  PAINEL DO OPERADOR (/operador) — P0 do redesenho
+#
+#  Convive com o painel ao vivo (/) e o antigo (/painel-antigo), que seguem
+#  iguais: se este falhar no culto, a equipe volta para eles.
+#
+#  O que muda aqui, de proposito:
+#    * trocar de momento NAO mexe em equipamento (so o contexto da tela);
+#      aplicar as acoes do momento e outro pedido, com a lista do que faz;
+#    * a camera do OBS vai direto ao ar ou para a previa, como o operador
+#      escolher na tela;
+#    * a luz nao apaga ao encerrar o culto;
+#    * so o proprio PC comanda (operador.permitir acrescenta enderecos), e a
+#      versao web nao repassa nada disto.
+# =============================================================================
+CAMINHO_OPERADOR = os.path.join(RAIZ, "_operador.json")
+_estado_do_culto = mod_operador.EstadoDoCulto(CAMINHO_OPERADOR)
+_canal = {"valor": None}
+_tranca_canal = threading.Lock()
+
+
+def _conf_operador():
+    return _config.get("operador") or {}
+
+
+def _barrar_operador(escrita):
+    """None quando pode; senao a resposta de recusa."""
+    if not mod_operador.origem_permitida(request.remote_addr, _conf_operador().get("permitir")):
+        return jsonify({"erro": "Este aparelho não está autorizado a usar o painel do operador. "
+                                "Use o PC da projeção, ou peça ao responsável para liberar este "
+                                "endereço em operador.permitir.", "nao_autorizado": True}), 403
+    # Um formulario de outro site nao consegue mandar este cabecalho sem
+    # pedir licenca ao navegador antes (CORS). E o que barra o CSRF.
+    if escrita and request.headers.get("X-Ponte-Operador") != "1":
+        return jsonify({"erro": "pedido sem a marca do painel do operador"}), 403
+    return None
+
+
+@app.get("/operador")
+def pagina_operador():
+    return send_from_directory(RAIZ, "operador.html")
+
+
+@app.get("/operador.css")
+def operador_css():
+    return send_from_directory(RAIZ, "operador.css")
+
+
+@app.get("/operador.js")
+def operador_js():
+    return send_from_directory(RAIZ, "operador.js")
+
+
+def _momentos_do_operador(ordem):
+    lista = []
+    for indice, momento in enumerate(ordem.get("momentos") or []):
+        cue = _cues_por_id.get(momento["id"]) or {}
+        passos = [p for p in (cue.get("passos") or []) if isinstance(p, dict)]
+        lista.append({
+            "indice": indice, "id": momento["id"], "nome": momento["nome"],
+            "tipo": mod_operador.tipo_do_momento(momento["id"], cue, _config),
+            "resumo": _resumo_do_momento(cue),
+            "acoes": [{"indice": i, "texto": _resumo_do_momento({"passos": [p]}) or "passo " + str(i + 1),
+                       "critico": mod_operador.passo_critico(p)} for i, p in enumerate(passos)],
+        })
+    return lista
+
+
+def _retrato_do_operador():
+    painel = _retrato_do_painel()
+    ordem = painel.get("ordem") or {}
+    momentos = _momentos_do_operador(ordem)
+    atual = next((m for m in momentos if m["id"] == ordem.get("atual_id")), None)
+    with _tranca_estado:
+        obs = dict(_estado.get("obs") or {})
+    conf = _conf_operador()
+    with _tranca_canal:
+        canal = dict(_canal["valor"]) if _canal["valor"] else None
+    return {
+        "painel": painel,
+        "operador": {
+            "culto": _estado_do_culto.retrato(),
+            "momentos": momentos,
+            "contexto": atual["tipo"] if atual else "preparacao",
+            "cenas_obs": [{"id": c, "nome": _nome_de_cena(c), "no_ar": c == obs.get("no_ar"),
+                           "previa": c == obs.get("preview") and c != obs.get("no_ar"),
+                           "audio": str((conf.get("audio_das_cenas") or {}).get(c) or "")}
+                          for c in (obs.get("cenas") or [])],
+            "modo_estudio": obs.get("preview") is not None,
+            "canal": canal,
+            "luz_driver": str((_config.get("luzes") or {}).get("driver") or "nenhum"),
+        },
+    }
+
+
+@app.get("/api/operador")
+def operador_retrato():
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    return jsonify(_retrato_do_operador())
+
+
+@app.get("/api/operador/busca")
+def operador_busca():
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    consulta = request.args.get("q", "")
+    acervo, aviso = [], None
+    cliente = _contexto.get("holyrics")
+    if cliente is not None and len(consulta.strip()) >= 2:
+        if time.time() - _acervo["em"] > 120:
+            try:
+                _acervo["lista"] = _desembrulhar(cliente.pedir("GetSongs", {})) or []
+                _acervo["em"] = time.time()
+            except Exception as erro:
+                aviso = "o acervo do Holyrics não respondeu: " + str(erro)[:80]
+        acervo = _acervo["lista"]
+    elif cliente is None:
+        aviso = "o Holyrics está desligado neste PC"
+    repertorio = _pecas.get("repertorio")
+    do_dia = []
+    try:
+        do_dia = repertorio.musicas() if repertorio is not None else []
+    except Exception:
+        do_dia = []
+    corpo = mod_operador.buscar(consulta, acervo, do_dia)
+    corpo["aviso"] = aviso
+    return jsonify(corpo)
+
+
+def _passos_de_obs(*tipos):
+    """Roda pedidos ao OBS como passos de cue: herda o 'ja estava assim'."""
+    if _contexto.get("obs") is None:
+        return [{"estado": "erro", "detalhe": "a transmissão está desligada neste PC"}]
+    return executar({"passos": [{"obs": {"requestType": t}} for t in tipos]}, _contexto)
+
+
+def _resultado_de(passos, titulo):
+    ok = all(p.get("estado") != "erro" for p in passos)
+    return {"ok": ok, "titulo": titulo, "detalhe": _o_que_falhou(passos),
+            "passos": [{"rotulo": p.get("rotulo"), "estado": p.get("estado"),
+                        "detalhe": str(p.get("detalhe") or "")[:120]} for p in passos]}
+
+
+def _marcar_momento(momento_id, versao=None):
+    """Muda o momento do culto SEM mexer em equipamento. Move o mesmo
+    ponteiro da ordem (o painel antigo e o atual acompanham)."""
+    with _tranca_ordem:
+        if momento_id not in _ordem["momentos"]:
+            return {"erro": "esse momento não está na ordem de hoje"}, 404
+        if versao is not None and versao != _ordem["versao"]:
+            return {"erro": "alguém mudou o momento agora há pouco. Confira e toque de novo.",
+                    "conflito": True}, 409
+        _ordem["atual"] = _ordem["momentos"].index(momento_id)
+        _ordem["versao"] += 1
+        _ordem.setdefault("entradas", {})[momento_id] = time.time()
+    _salvar_ponteiro()
+    # Saindo do louvor, o condutor larga a musica (senao uma musica com tempo
+    # marcado seguiria trocando a luz no meio da pregacao). Nao manda nada
+    # ao Holyrics: a letra no telao fica como esta.
+    if _ao_vivo["valor"] is not None:
+        try:
+            _ao_vivo["valor"].momento_mudou(momento_id)
+        except Exception:
+            pass
+    nome = (_cues_por_id.get(momento_id) or {}).get("nome", momento_id)
+    return {"ok": True, "titulo": "Momento: " + str(nome),
+            "detalhe": "nenhum equipamento foi acionado"}, 200
+
+
+def _canal_da_igreja():
+    """(id, canal) do canal do YouTube da igreja, ou (None, None)."""
+    canais = _contexto.get("youtube") or {}
+    escolhido = str(_conf_operador().get("canal_youtube") or "")
+    if escolhido and escolhido in canais:
+        return escolhido, canais[escolhido]
+    for cid, canal in canais.items():
+        return cid, canal
+    return None, None
+
+
+def _conferir_canal():
+    cid, canal = _canal_da_igreja()
+    with _tranca_estado:
+        transmitindo = bool((_estado.get("obs") or {}).get("transmitindo"))
+    if canal is None:
+        valor = {"estado": "desconhecido", "canal": None, "transmitindo": transmitindo, "em": time.time(),
+                 "texto": "Nenhum canal do YouTube configurado neste PC: confira a chave no OBS à mão."}
+    elif not canal["cliente"].autorizado():
+        valor = {"estado": "desconhecido", "canal": canal["nome"], "transmitindo": transmitindo,
+                 "em": time.time(), "texto": "O canal da igreja não está autorizado neste PC (tela YouTube)."}
+    else:
+        chaves = None
+        try:
+            chaves = [{"id": k["id"], "nome": k.get("nome") or k.get("titulo") or k["id"],
+                       "valor": canal["cliente"].chave_de(k["id"])["chave"]}
+                      for k in canal["cliente"].chaves()]
+        except Exception:
+            chaves = None
+        valor = mod_operador.conferir_canal(_chave_que_esta_no_obs(), chaves, canal["nome"], transmitindo)
+        valor["canal_id"] = cid
+    with _tranca_canal:
+        _canal["valor"] = valor
+    return valor
+
+
+def _corrigir_canal():
+    with _tranca_estado:
+        obs_estado = _estado.get("obs") or {}
+    if obs_estado.get("transmitindo"):
+        return {"erro": "O OBS está transmitindo. Pare a transmissão antes de trocar a chave."}, 409
+    obs = _contexto.get("obs")
+    cid, canal = _canal_da_igreja()
+    if obs is None or canal is None or not canal["cliente"].autorizado():
+        return {"erro": "não dá para corrigir daqui: confira a chave no OBS à mão"}, 409
+    cliente = canal["cliente"]
+    try:
+        ids = [k["id"] for k in cliente.chaves()]
+        agendada = cliente.transmissao("upcoming") or {}
+        ultima = cliente.ultima_concluida() or {}
+        alvo = mod_operador.escolher_chave_certa(
+            ids, _conf_operador().get("chave_youtube"),
+            agendada.get("chave_presa") or ((agendada.get("contentDetails") or {}).get("boundStreamId")),
+            (ultima.get("contentDetails") or {}).get("boundStreamId"))
+        if alvo is None:
+            return {"erro": "o canal tem mais de uma chave e não sei qual usar. "
+                            "Escolha na tela YouTube ou em operador.chave_youtube."}, 409
+        _gravar_chave_no_obs(obs, cliente.chave_de(alvo))
+    except Exception as erro:
+        return {"erro": "não consegui trocar a chave: " + str(erro)[:120]}, 502
+    valor = _conferir_canal()
+    return {"ok": valor.get("estado") == "certo", "titulo": "Chave do canal da igreja no OBS",
+            "detalhe": valor.get("texto") or ""}, 200
+
+
+def _acao_do_operador(dados):
+    dados = dados if isinstance(dados, dict) else {}
+    tipo = str(dados.get("tipo") or "")
+    if tipo in mod_operador.DO_PAINEL:
+        if tipo == "recado" and not str(dados.get("id") or "").startswith("recado_"):
+            return {"erro": "recado desconhecido"}, 400
+        return _acao_do_painel(dados, "local")
+    if tipo not in mod_operador.ACOES:
+        return {"erro": "o painel do operador não sabe fazer isso"}, 400
+    titulo = tipo
+    try:
+        if tipo == "momento":
+            corpo, codigo = _marcar_momento(str(dados.get("momento") or ""), dados.get("versao"))
+            if codigo != 200:
+                return corpo, codigo
+            resultado = corpo
+        elif tipo == "momento_aplicar":
+            momento = str(dados.get("momento") or "")
+            cue = _cues_por_id.get(momento)
+            if cue is None:
+                return {"erro": "esse momento não existe"}, 404
+            passos = [p for p in (cue.get("passos") or []) if isinstance(p, dict)]
+            escolhidos = dados.get("passos")
+            if isinstance(escolhidos, list):
+                passos = [p for i, p in enumerate(passos) if i in {int(x) for x in escolhidos if str(x).isdigit()}]
+            if not passos:
+                return {"erro": "nenhuma ação escolhida"}, 400
+            if any(mod_operador.passo_critico(p) for p in passos) and not dados.get("confirmado"):
+                return {"erro": "estas ações tiram algo do ar ou apagam a luz: confirme antes",
+                        "confirmar": True}, 409
+            if not _tranca_de_cue.acquire(blocking=False):
+                return {"erro": "outra ação ainda está rodando. Espere um instante.", "ocupado": True}, 409
+            try:
+                feitos = executar({"passos": passos}, _contexto)
+            finally:
+                _tranca_de_cue.release()
+            resultado = _resultado_de(feitos, "Ações de " + str(cue.get("nome", momento)))
+        elif tipo == "estado":
+            novo = str(dados.get("estado") or "")
+            if novo not in mod_operador.ESTADOS:
+                return {"erro": "estado desconhecido"}, 400
+            culto = _estado_do_culto.ir(novo)
+            resultado = {"ok": True, "titulo": culto["nome"], "detalhe": "nenhum equipamento foi acionado"}
+        elif tipo == "obs_cena":
+            cliente = _contexto.get("obs")
+            if cliente is None:
+                return {"erro": "a transmissão está desligada neste PC"}, 400
+            cena = str(dados.get("cena") or "")
+            with _tranca_estado:
+                cenas = (_estado.get("obs") or {}).get("cenas") or []
+            if cena not in cenas:
+                return {"erro": "essa cena não existe no OBS"}, 404
+            previa = dados.get("destino") == "previa"
+            if previa:
+                cliente.pedir("SetCurrentPreviewScene", {"sceneName": cena})
+            else:
+                cliente.pedir("SetCurrentProgramScene", {"sceneName": cena})
+            _pedir_estado_ja()
+            titulo = ("Prévia: " if previa else "No ar: ") + (_nome_de_cena(cena) or cena)
+            resultado = {"ok": True, "titulo": titulo, "detalhe": "confirmado pelo OBS"}
+        elif tipo == "obs_cortar":
+            cliente = _contexto.get("obs")
+            if cliente is None:
+                return {"erro": "a transmissão está desligada neste PC"}, 400
+            cliente.pedir("TriggerStudioModeTransition")
+            _pedir_estado_ja()
+            resultado = {"ok": True, "titulo": "Prévia posta no ar", "detalhe": "confirmado pelo OBS"}
+        elif tipo == "gravar":
+            ligar = bool(dados.get("ligar"))
+            if not ligar and not dados.get("confirmado"):
+                return {"erro": "parar a gravação precisa de confirmação", "confirmar": True}, 409
+            resultado = _resultado_de(_passos_de_obs("StartRecord" if ligar else "StopRecord"),
+                                      "Gravação iniciada" if ligar else "Gravação parada")
+            _pedir_estado_ja()
+        elif tipo == "transmitir":
+            ligar = bool(dados.get("ligar"))
+            if not dados.get("confirmado"):
+                return {"erro": "confirme antes", "confirmar": True}, 409
+            if ligar:
+                canal = _conferir_canal()
+                if canal.get("estado") == "outro" and not dados.get("mesmo_assim"):
+                    return {"erro": canal["texto"], "canal_errado": True}, 409
+            resultado = _resultado_de(_passos_de_obs("StartStream" if ligar else "StopStream"),
+                                      "Transmissão iniciada" if ligar else "Transmissão parada")
+            _yt_painel["pedir"] = True
+            _pedir_estado_ja()
+        elif tipo == "encerrar_culto":
+            # Transmissao e gravacao juntas, cada uma com seu resultado. A luz
+            # e o telao ficam como estao.
+            if not dados.get("confirmado"):
+                return {"erro": "confirme antes", "confirmar": True}, 409
+            passos = _passos_de_obs("StopStream", "StopRecord")
+            resultado = _resultado_de(passos, "Culto encerrado")
+            _estado_do_culto.ir("pos")
+            _yt_painel["pedir"] = True
+            _pedir_estado_ja()
+        elif tipo == "musica":
+            cliente = _contexto.get("holyrics")
+            if cliente is None:
+                return {"erro": "o telão está desligado neste PC"}, 400
+            condutor = _pecas.get("condutor")
+            do_dia = str(dados.get("do_dia") or "")
+            if do_dia and condutor is not None:
+                # Musica do dia: entra pelo condutor (o resto do painel sabe
+                # qual e), mas a luz continua na mao do operador.
+                corpo, codigo = condutor.ir_musica(do_dia)
+                if codigo != 200:
+                    return corpo, codigo
+                try:
+                    condutor.luz_na_mao()
+                except Exception:
+                    pass
+                # Musica do dia e louvor: o contexto acompanha, sem acionar nada.
+                if _ao_vivo["valor"] is not None:
+                    louvor = next((c for c in _ao_vivo["valor"].momentos_do_louvor()
+                                   if c in _ordem["momentos"]), None)
+                    if louvor is not None and _ordem_agora().get("atual_id") != louvor:
+                        _marcar_momento(louvor)
+                resultado = {"ok": corpo.get("ok", True) is not False, "titulo": corpo.get("titulo") or "Música",
+                             "detalhe": corpo.get("detalhe") or "no telão"}
+            else:
+                hid = str(dados.get("holyrics_id") or "")
+                if not hid:
+                    return {"erro": "essa música não tem letra no Holyrics"}, 400
+                if condutor is not None and condutor.tem_musica():
+                    condutor.encerrar()
+                cliente.pedir("ShowLyrics", {"id": hid})
+                resultado = {"ok": True, "titulo": "Música: " + str(dados.get("titulo") or hid)[:60],
+                             "detalhe": "aceito pelo Holyrics"}
+        elif tipo == "versiculo":
+            cliente = _contexto.get("holyrics")
+            if cliente is None:
+                return {"erro": "o telão está desligado neste PC"}, 400
+            ref = mod_operador.ler_referencia(dados.get("referencia"))
+            if ref is None:
+                return {"erro": "não entendi a referência. Ex.: Jo 3:16, Sl 23, 1Co 13:4-7"}, 400
+            condutor = _pecas.get("condutor")
+            if condutor is not None and condutor.tem_musica():
+                condutor.encerrar()
+            acao, payload = mod_operador.pedido_de_versiculo(ref, _conf_operador().get("versiculo"))
+            cliente.pedir(acao, payload)
+            resultado = {"ok": True, "titulo": "Versículo: " + ref["texto"], "detalhe": "aceito pelo Holyrics"}
+        elif tipo == "telao_preta":
+            cliente = _contexto.get("holyrics")
+            if cliente is None:
+                return {"erro": "o telão está desligado neste PC"}, 400
+            ligar = bool(dados.get("ligar"))
+            cliente.pedir("SetF10", {"enable": ligar})
+            resultado = {"ok": True, "titulo": "Telão preto" if ligar else "Telão de volta",
+                         "detalhe": "aceito pelo Holyrics"}
+        elif tipo == "luz_cena":
+            corpo, codigo = _acao_do_painel({"tipo": "cena_luz", "cena": dados.get("cena")}, "local")
+            if codigo != 200:
+                return corpo, codigo
+            corpo["detalhe"] = "enviado; a luz não confirma se acendeu"
+            return corpo, 200
+        elif tipo == "luz_apagar":
+            if not dados.get("confirmado"):
+                return {"erro": "apagar a luz precisa de confirmação", "confirmar": True}, 409
+            return _acao_do_painel({"tipo": "apagar_luz"}, "local")
+        elif tipo == "canal_conferir":
+            valor = _conferir_canal()
+            resultado = {"ok": valor["estado"] == "certo", "titulo": "Canal da transmissão",
+                         "detalhe": valor.get("texto") or ""}
+        elif tipo == "canal_corrigir":
+            corpo, codigo = _corrigir_canal()
+            if codigo != 200:
+                return corpo, codigo
+            resultado = corpo
+        else:
+            return {"erro": "o painel do operador não sabe fazer isso"}, 400
+    except Exception as erro:
+        _anotar(titulo, False, str(erro)[:160], "operador")
+        return {"erro": "não deu certo: " + str(erro)[:160]}, 502
+    _anotar(resultado["titulo"], resultado["ok"], resultado.get("detalhe") or "", "operador")
+    return resultado, 200
+
+
+@app.post("/api/operador/acao")
+def operador_acao():
+    barrado = _barrar_operador(True)
+    if barrado:
+        return barrado
+    corpo, codigo = _acao_do_operador(request.get_json(silent=True) or {})
+    return jsonify(corpo), codigo
 
 
 

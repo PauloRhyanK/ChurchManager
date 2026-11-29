@@ -1253,3 +1253,31 @@ web:
 # do Windows, que ganha deste campo), nunca no repositório.
 erros:
   dsn: ""
+
+
+# ===========================================================================
+#  PAINEL DO OPERADOR (/operador) — tudo opcional
+#
+#  Trocar de momento ali NÃO aciona equipamento; as ações do momento (as
+#  `passos` das cues acima) só rodam pelo botão "Ações do momento".
+#  O tipo do momento (que ferramentas a tela destaca) sai de `tipo:` na cue
+#  (preparacao, louvor, avisos, ofertorio, palavra, encerramento, geral); sem
+#  ele, de painel.momento_do_louvor / momento_da_palavra e do id da cue.
+# ===========================================================================
+# operador:
+#   # Só o próprio PC comanda pelo painel do operador. Acrescente aqui outro
+#   # computador autorizado (endereço ou rede). Celular de membro NÃO.
+#   permitir: ["192.168.0.20"]
+#   # Canal do YouTube da igreja (id em youtube.canais) e a chave que o OBS
+#   # deve usar (id da chave, ver /youtube). Sem isso: o primeiro canal, e a
+#   # chave da transmissão agendada ou da última.
+#   canal_youtube: igreja
+#   chave_youtube: ""
+#   # Cena do OBS -> aviso de áudio mostrado no botão da câmera.
+#   audio_das_cenas:
+#     "2. Louvor": "áudio de música"
+#     "3. Pregação": "áudio de voz"
+#   # Como o versículo vai ao Holyrics. AINDA NÃO CONFERIDO NA IGREJA: se
+#   # "Jo 3:16" não abrir, teste formato: texto ("João 3:16") ou
+#   # campo: ids + formato: ids ("43003016").
+#   versiculo: { acao: ShowVerse, campo: references, formato: referencia }
