@@ -123,7 +123,8 @@ async function consultar() {
     const r = await fetch('/api/operador', {cache: 'no-store'});
     const json = await r.json();
     if (r.status === 403) {
-      $('faixa-negado').textContent = json.erro;
+      // Aparelho nao pareado: o painel de sempre continua aberto para ele.
+      $('faixa-negado').innerHTML = esc(json.erro) + ' <a href="/painel-ao-vivo" style="color:#fff;text-decoration:underline">Abrir o painel de sempre</a>';
       $('faixa-negado').hidden = false;
       document.body.classList.add('travado');
       return;

@@ -286,8 +286,17 @@ def indexar_cues(config):
 
 @app.get("/")
 def painel():
-    """O painel do culto ao vivo. O antigo continua em /painel-antigo, para o
-    domingo em que este der problema."""
+    """No PC principal, o painel do operador (redesenho, 29/11/2026). O painel
+    ao vivo de antes continua em /painel-ao-vivo e o mais antigo em
+    /painel-antigo, para o domingo em que este der problema. Num PC
+    secundario (notebook, PC do som) a raiz continua sendo o painel ao vivo."""
+    if _maquina.get("principal") is None:
+        return send_from_directory(RAIZ, "operador.html")
+    return send_from_directory(RAIZ, "ao-vivo.html")
+
+
+@app.get("/painel-ao-vivo")
+def painel_ao_vivo():
     return send_from_directory(RAIZ, "ao-vivo.html")
 
 
