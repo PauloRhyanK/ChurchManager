@@ -390,6 +390,55 @@ corpo, codigo = acao({"tipo": "telas_restaurar"})
 conferir("restaurar pelo painel", codigo == 200 and corpo["ok"] is True and olhar()["telas"]["estado"] == "ok", corpo)
 conferir("as chaves antigas do retrato continuam", {"retorno_tv", "ordem", "sistemas", "transmissao", "telao", "luz"} <= set(d))
 
+print("\nReabrir o retorno com o chegada.yaml do repositorio")
+# O vigia e o botao "Reabrir" do painel passam por Chegada.reabrir_retorno. Os
+# testes acima trocam essa chamada pela TV de mentira, por isso nao pegavam o
+# caso do passo ter passado a se chamar retorno_protocolo.
+modulo_chegada = sys.modules["ponte.chegada"]
+roteiro_da_chegada = ponte._chegada._roteiro
+script = os.path.join(PASTA, "tv-control.ps1")
+open(script, "w").close()
+roteiro_da_chegada["rede"]["tv"] = dict(roteiro_da_chegada["rede"].get("tv") or {}, script=script)
+ponte._chegada._ip_da_tv = lambda: "tv-de-teste"
+comandos, durante = [], []
+
+
+def powershell_de_mentira(comando, **_):
+    comandos.append(comando[comando.index("-Action") + 1])
+    while durante:
+        durante.pop()()
+    return type("Resultado", (), {"returncode": 0, "stdout": b"ok"})()
+
+
+run_de_verdade = modulo_chegada.subprocess.run
+modulo_chegada.subprocess.run = powershell_de_mentira
+try:
+    ok, texto = ponte._chegada.reabrir_retorno()
+    conferir("reabrir manda o script abrir o retorno", ok is True and comandos == ["Retorno"], (ok, texto, comandos))
+    ok, texto = ponte._chegada.reabrir_retorno(do_vigia=True)
+    conferir("o vigia tambem consegue", ok is True and comandos == ["Retorno", "Retorno"], (ok, texto, comandos))
+
+    # Enquanto um comando esta indo, ninguem manda as teclas de novo.
+    del comandos[:]
+    segundos = []
+    durante.append(lambda: segundos.append(ponte._chegada.reabrir_retorno(do_vigia=True)))
+    ok, texto = ponte._chegada.reabrir_retorno()
+    conferir("dois pedidos juntos: as teclas vao uma vez so",
+             ok is True and comandos == ["Retorno"] and [s[0] for s in segundos] == [False], (comandos, segundos))
+    # Um chegada.yaml antigo tem o botao com acao: retorno_tv. A guarda vale
+    # entre ele e o vigia.
+    roteiro_da_chegada["passos"].append({"id": "p_antigo", "acao": "retorno_tv"})
+    del comandos[:], segundos[:]
+    durante.append(lambda: segundos.append(ponte._chegada.agir("p_antigo")["ok"]))
+    ok, texto = ponte._chegada.reabrir_retorno()
+    conferir("o botao antigo nao atropela o vigia",
+             ok is True and comandos == ["Retorno"] and segundos == [False], (comandos, segundos))
+    conferir("e sozinho o botao antigo continua funcionando",
+             ponte._chegada.agir("p_antigo")["ok"] is True and comandos == ["Retorno", "Retorno"], comandos)
+finally:
+    modulo_chegada.subprocess.run = run_de_verdade
+    roteiro_da_chegada["passos"] = [p for p in roteiro_da_chegada["passos"] if p.get("id") != "p_antigo"]
+
 print("\nA janela do culto")
 import time   # noqa: E402
 
