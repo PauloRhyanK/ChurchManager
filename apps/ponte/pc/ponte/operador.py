@@ -386,7 +386,7 @@ ACOES = (
     "musica", "versiculo", "telao_preta",
     "luz_cena", "luz_apagar",
     "canal_conferir", "canal_corrigir",
-    "voltar_anterior", "encerramento_passo",
+    "voltar_anterior", "encerramento_passo", "luz_ajustar", "luz_desfazer", "luz_salvar_cena",
     "lista_adicionar", "lista_remover", "lista_mover", "lista_projetar", "lista_limpar",
 )
 
@@ -396,4 +396,5 @@ DO_PAINEL = (
     "telao_slide", "telao_tirar", "imagem", "pix", "recado", "slides_palavra",
     "palavra_slide", "palavra_tirar", "palavra_assumir",
     "louvor_tirar", "louvor_voltar", "louvor_slide", "louvor_parte",
+    "modo_luz", "luz_suave",
 )
