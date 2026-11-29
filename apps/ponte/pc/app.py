@@ -37,6 +37,7 @@ from ponte import luz_ajustes as mod_luz_ajustes
 from ponte import templo as mod_templo
 from ponte import luz_memoria as mod_luz_memoria
 from ponte import qr as mod_qr
+from ponte import preparadas as mod_preparadas
 from ponte import lista_do_culto as mod_lista
 from ponte import midia as mod_midia
 from ponte import musicas as mod_musicas
@@ -5255,6 +5256,34 @@ def conteudo_musica(identificador):
         return jsonify({"erro": "o Holyrics não entregou a música: " + str(erro)[:120]}), 502
 
 
+def _parecidas_com_letra(mapa, acervo):
+    """Pelo titulo (acervo em cache) e, quando o token deixa, pela LETRA:
+    um trecho do refrao/primeiro verso procurado no Holyrics (SearchSong)."""
+    achadas = mod_musicas.parecidas(mapa.get("titulo"), mod_musicas.letra_corrida(mapa), acervo)
+    vistos = {a["id"] for a in achadas}
+    trechos = []
+    for parte in sorted(mapa.get("partes") or [], key=lambda p: p.get("tipo") != "refrao"):
+        linha = next((l for l in parte.get("linhas") or [] if len(l.strip()) >= 12), None)
+        if linha:
+            trechos.append(linha.strip()[:60])
+        if len(trechos) >= 2:
+            break
+    for trecho in trechos:
+        for m in _projecao.adaptador.buscar_letra(trecho)[:5]:
+            if m["id"] not in vistos:
+                vistos.add(m["id"])
+                achadas.append({"id": m["id"], "titulo": m["titulo"], "nota": 0.8, "motivo": "trecho da letra igual"})
+    return achadas[:8]
+
+
+_preparadas = mod_preparadas.Preparadas(os.path.join(DADOS, "_musicas_preparadas.json"))
+
+
+def _guardar_preparada(mapa, texto, substitui=None):
+    slides, _ordem = mod_projecao.slides_unicos(mapa, _conf_musicas())
+    return _preparadas.guardar(mapa, slides, texto, substitui)
+
+
 def _analisar(mapa):
     conf = _conf_musicas()
     lps, cpl = int(conf.get("linhas_por_slide") or 2), int(conf.get("caracteres_por_linha") or 40)
@@ -5265,7 +5294,7 @@ def _analisar(mapa):
     return {"mapa": mapa,
             "slides": mod_musicas.montar_slides(mapa, lps, cpl, expandir=True),
             "texto": mod_projecao.texto_da_musica(mapa, conf),
-            "parecidas": mod_musicas.parecidas(mapa.get("titulo"), mod_musicas.letra_corrida(mapa), acervo),
+            "parecidas": _parecidas_com_letra(mapa, acervo),
             "problemas": mod_musicas.validar_mapa(mapa)}
 
 
@@ -5362,8 +5391,12 @@ def conteudo_salvar():
     problemas = mod_musicas.validar_mapa(mapa)
     if problemas:
         return jsonify({"erro": "Antes de salvar: " + "; ".join(problemas)}), 400
-    if modo not in ("nova", "atualizar", "versao"):
+    if modo not in ("nova", "atualizar", "versao", "guardar"):
         return jsonify({"erro": "modo desconhecido"}), 400
+    if modo == "guardar":
+        # So prepara na Ponte (nada vai ao Holyrics agora).
+        item = _guardar_preparada(mapa, mod_projecao.texto_da_musica(mapa, _conf_musicas()), dados.get("holyrics_id"))
+        return jsonify({"ok": True, "preparada": item["id"], "titulo": item["titulo"]})
     if not dados.get("confirmado"):
         return jsonify({"erro": "confirme antes de gravar no acervo do Holyrics", "confirmar": True}), 409
     if modo == "versao":
@@ -5379,12 +5412,15 @@ def conteudo_salvar():
         else:
             feito = adaptador.criar_musica(mapa, texto)
     except mod_projecao.NaoSuportado as erro:
+        _guardar_preparada(mapa, texto, dados.get("holyrics_id") if modo == "atualizar" else None)
         _anotar("Música: " + mapa["titulo"], True, "preparada para colar no Holyrics", _autor())
         return jsonify({"ok": True, "assistido": True, "texto": texto, "titulo": mapa["titulo"],
-                        "motivo": str(erro), "instrucao": erro.alternativa}), 200
+                        "motivo": str(erro), "instrucao": erro.alternativa + " Ela também ficou em Conteúdo › Preparadas "
+                        "(pesquisa web do Holyrics ou arquivo de importação)."}), 200
     except Exception as erro:
         return jsonify({"erro": "o Holyrics não gravou: " + str(erro)[:160]}), 502
     if feito["via"] == "editor":
+        _guardar_preparada(mapa, texto, None)
         _anotar("Música aberta no editor do Holyrics: " + mapa["titulo"], True, "falta salvar no Holyrics", _autor())
         return jsonify({"ok": True, "assistido": False, "editor": True, "texto": texto, "titulo": mapa["titulo"],
                         "instrucao": "O Holyrics abriu o editor de música já preenchido. Confira e clique em Salvar lá."})
@@ -5474,6 +5510,109 @@ def conteudo_churchmanager_agir():
     corpo["ok"] = True
     _anotar("ChurchManager: " + acao, not fonte.erro, fonte.erro or "", _autor())
     return jsonify(corpo)
+
+
+@app.get("/holyrics/busca")
+def holyrics_busca():
+    """Chamado pelo PROPRIO Holyrics (script de pesquisa web, mesmo PC)."""
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    return jsonify([{"id": i["id"], "title": i["titulo"], "artist_or_author": i["artista"]}
+                    for i in _preparadas.buscar(request.args.get("q", ""))][:50])
+
+
+@app.get("/holyrics/musica/<ident>")
+def holyrics_musica(ident):
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    item = _preparadas.item(ident)
+    if item is None:
+        return jsonify({"erro": "não existe"}), 404
+    return jsonify(mod_preparadas.para_pesquisa_web(item))
+
+
+@app.get("/holyrics/script.js")
+def holyrics_script():
+    """O script para colar no Holyrics (pesquisa web). Aponta para este PC."""
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    resposta = Response(mod_preparadas.script("http://127.0.0.1:{}".format(_porta["valor"])), mimetype="text/plain")
+    resposta.headers["Content-Disposition"] = "attachment; filename=ponte-pesquisa-holyrics.js"
+    return resposta
+
+
+@app.get("/api/conteudo/preparadas")
+def conteudo_preparadas():
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    return jsonify({"itens": _preparadas.listar()})
+
+
+@app.post("/api/conteudo/preparadas")
+def conteudo_preparadas_marcar():
+    barrado = _barrar_operador(True)
+    if barrado:
+        return barrado
+    dados = request.get_json(silent=True) or {}
+    try:
+        ok = _preparadas.marcar(str(dados.get("id") or ""), str(dados.get("estado") or ""))
+    except ValueError as erro:
+        return jsonify({"erro": str(erro)}), 400
+    return jsonify({"ok": ok})
+
+
+@app.post("/api/conteudo/preparadas/editor")
+def conteudo_preparada_editor():
+    """Abre a preparada no editor de musica do Holyrics (popup-createsong)."""
+    barrado = _barrar_operador(True)
+    if barrado:
+        return barrado
+    item = _preparadas.item(str((request.get_json(silent=True) or {}).get("id") or ""))
+    if item is None:
+        return jsonify({"erro": "essa música não está mais nas preparadas"}), 404
+    try:
+        _projecao.adaptador.abrir_editor(None, mod_preparadas.para_editor(item))
+    except mod_projecao.NaoSuportado as erro:
+        return jsonify({"erro": str(erro) + ". " + erro.alternativa}), 409
+    return jsonify({"ok": True})
+
+
+@app.get("/api/conteudo/exportar-holyrics")
+def conteudo_exportar_holyrics():
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    itens = _preparadas.listar(True)
+    resposta = Response(json.dumps(mod_preparadas.para_json_do_holyrics(itens), ensure_ascii=False, indent=1),
+                        mimetype="application/json")
+    resposta.headers["Content-Disposition"] = "attachment; filename=ponte-musicas-{}.json".format(time.strftime("%Y%m%d-%H%M"))
+    return resposta
+
+
+@app.post("/api/conteudo/sincronizar-holyrics")
+def conteudo_sincronizar_holyrics():
+    """A lista de MUSICAS do Holyrics fica igual as musicas da lista do culto."""
+    barrado = _barrar_operador(True)
+    if barrado:
+        return barrado
+    if not (request.get_json(silent=True) or {}).get("confirmado"):
+        return jsonify({"erro": "isso troca a lista de músicas aberta no Holyrics pela ordem da lista do culto",
+                        "confirmar": True}), 409
+    ids = [i["ref"] for i in _lista_do_culto.retrato()["itens"] if i["tipo"] == "musica"]
+    if not ids:
+        return jsonify({"erro": "a lista do culto não tem músicas"}), 409
+    try:
+        n = _projecao.adaptador.sincronizar_lista_de_musicas(ids)
+    except mod_projecao.NaoSuportado as erro:
+        return jsonify({"erro": str(erro) + ". " + erro.alternativa}), 409
+    except Exception as erro:
+        return jsonify({"erro": "o Holyrics não aceitou: " + str(erro)[:120]}), 502
+    _anotar("Lista de músicas do Holyrics organizada", True, "{} músicas".format(n), _autor())
+    return jsonify({"ok": True, "musicas": n})
 
 
 @app.get("/api/conteudo/biblioteca")

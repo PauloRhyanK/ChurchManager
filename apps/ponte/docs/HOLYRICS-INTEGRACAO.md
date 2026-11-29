@@ -18,7 +18,8 @@ adaptador entra sem mexer nas telas.
 | API oficial (`POST :8091/api/<Ação>?token=`) | **sim, sempre que existir a ação** | Documentada, com permissão por ação |
 | `popup-createsong` (abre o editor de música preenchido) | **sim, para criar música sem Holyrics Plan** | Oficial, sem Plan, só do próprio PC; a pessoa confere e salva no Holyrics |
 | Texto com `##(Parte)` para colar | sim, como último recurso | Sintaxe oficial da letra (descrição do slide) |
-| Importação de arquivo (TXT, JSON "Holyrics File") | futuro | Precisa de passo manual no menu; formato JSON não oficial |
+| **Pesquisa web do Holyrics** com script da Ponte | **sim** | Contrato oficial (`WebSearch_JavaScript`): o Holyrics busca, no mesmo PC, as músicas preparadas na Ponte; o operador salva pelo próprio Holyrics |
+| Arquivo de importação (JSON "Holyrics File") | sim, como alternativa | Gerado pela Ponte com as preparadas; formato tirado de uma exportação real, não documentado oficialmente |
 | Escrita direta no banco (`files/database.db`) | **não** | Formato não documentado (relatos de conteúdo cifrado) e os termos de uso proíbem engenharia reversa |
 | Automação da interface (Swing/Java) | **não** | Frágil; a API já cobre o necessário (`RunActions`, `SetInterfaceInput`) |
 
@@ -46,6 +47,27 @@ que mostra o versículo sem fechar a apresentação atual.
 aceitava qualquer uma) e responde "precisa de assinatura" para as ações de
 escrita no acervo, como o da igreja respondeu em 12/11/2026.
 
+## Músicas preparadas (sem Holyrics Plan)
+
+O que é revisado em Conteúdo › Nova/mapa e não pode ser gravado pela API fica
+em **Conteúdo › Preparadas**. Dali ela chega ao acervo por três caminhos
+oficiais, e o Holyrics é quem grava:
+
+1. **Abrir no Holyrics:** `popup-createsong` abre o editor de música
+   preenchido. Confira e salve lá.
+2. **Pesquisa web:** baixe `/holyrics/script.js` e instale no Holyrics como
+   script de pesquisa web de letras (o menu exato fica a conferir). A
+   pesquisa do Holyrics passa a achar as preparadas em `127.0.0.1`.
+3. **Arquivo de importação:** `/api/conteudo/exportar-holyrics` baixa todas
+   as que estão esperando, para Músicas › Importar.
+
+Além disso:
+- **Organizar a lista de músicas do Holyrics:** deixa a lista selecionada na
+  mesma ordem das músicas da lista do culto. Como a API não tem ação de mover,
+  a Ponte remove tudo e adiciona de novo, sem `event_id`.
+- **Duplicidade pela letra:** além do título, a Ponte procura no acervo um
+  trecho do refrão ou do primeiro verso (`SearchSong` com `lyrics`).
+
 ## Mídia e PowerPoint
 
 - PowerPoint **nunca** é aberto no Holyrics. A Ponte converte em imagens
@@ -72,6 +94,11 @@ escrita no acervo, como o da igreja respondeu em 12/11/2026.
    reiniciar o Holyrics?
 7. Se `##(Refrão)` colado vira a descrição do slide.
 8. Conversão real de um PPTX e de um PDF no PC da projeção.
+9. O menu onde se instala o script de pesquisa web e se ele acha as músicas
+   em `http://127.0.0.1:8700`.
+10. Se Músicas › Importar aceita o JSON gerado pela Ponte e o que faz com o
+    título repetido.
+11. `PlayVideo` com vídeo importado para `files/media/video/Ponte/<dia>/`.
 
 ## Fontes
 
@@ -82,3 +109,4 @@ escrita no acervo, como o da igreja respondeu em 12/11/2026.
 - Plano e preços: <https://holyrics.com.br/holyrics_plan.html>
 - Termos de uso: <https://www.holyrics.com.br/terms>
 - Rótulo de slide: <https://holyrics.com.br/tips/slide_label.html>
+- Pesquisa web por JavaScript: <https://github.com/holyrics/Scripts/blob/main/WebSearch_JavaScript.md>

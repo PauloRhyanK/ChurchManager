@@ -134,6 +134,41 @@ ponte._estado_do_culto.ir("preparacao")
 r = cli.post("/api/conteudo/churchmanager", json={"acao": "proximo"}, headers=H).get_json()
 conferir("voltar ao proximo", r["fixo"] is None and r["culto"]["id"] == "c-hoje")
 
+print("\n== musicas preparadas e o caminho oficial ate o Holyrics")
+from ponte import musicas, preparadas   # noqa: E402
+conferir("cifra no meio da linha sai", musicas.ler_mapa("Tit\n\nVerso 1\n[G]Te amo [D/F#]Deus")["partes"][0]["linhas"] == ["Te amo Deus"])
+mapa = musicas.ler_mapa("Nova Canção - Banda X\n\nVerso 1\nLinha um da canção\nLinha dois\n\nRefrão\nGlória ao Rei dos reis\nAleluia\n\nRefrão")
+r = cli.post("/api/conteudo/salvar", json={"mapa": mapa, "modo": "guardar"}, headers=H).get_json()
+conferir("guardar para depois", r.get("ok") and r.get("preparada"), r)
+busca = cli.get("/holyrics/busca?q=nova").get_json()
+conferir("pesquisa web acha a preparada", busca and busca[0]["title"] == "Nova Canção" and busca[0]["artist_or_author"] == "Banda X", busca)
+musica = cli.get("/holyrics/musica/" + busca[0]["id"]).get_json()
+conferir("pesquisa web entrega a letra com as partes", "##(Refrão)" in musica["lyrics"] and musica["title"] == "Nova Canção", musica)
+conferir("pesquisa web de fora e recusada", cli.get("/holyrics/busca?q=x", environ_base={"REMOTE_ADDR": "10.0.0.2"}).status_code == 403)
+js = cli.get("/holyrics/script.js").get_data(as_text=True)
+conferir("script com as quatro funcoes do contrato e o endereco local",
+         all(f in js for f in ("createUrlToSearch", "parseSearchResponseToList", "createUrlToGetById", "parseGetResponseToSong"))
+         and "http://127.0.0.1:" in js)
+exp = json.loads(cli.get("/api/conteudo/exportar-holyrics").get_data(as_text=True))
+conferir("arquivo de importacao no formato do Holyrics", exp and exp[0]["title"] == "Nova Canção"
+         and exp[0]["lyrics"]["paragraphs"][0]["text"] and "streaming" in exp[0], exp[0]["lyrics"]["paragraphs"][:1])
+r = cli.post("/api/conteudo/preparadas/editor", json={"id": busca[0]["id"]}, headers=H).get_json()
+conferir("abrir a preparada no editor do Holyrics", r.get("ok") and holy.editor_aberto["title"] == "Nova Canção")
+cli.post("/api/conteudo/preparadas", json={"id": busca[0]["id"], "estado": "importada"}, headers=H)
+conferir("marcada como importada sai da pesquisa", cli.get("/holyrics/busca?q=nova").get_json() == [])
+r = cli.post("/api/conteudo/salvar", json={"mapa": mapa, "modo": "nova", "confirmado": True}, headers=H).get_json()
+conferir("salvar sem Plan tambem deixa nas preparadas", r.get("editor") and any(i["estado"] == "aguardando" for i in cli.get("/api/conteudo/preparadas").get_json()["itens"]))
+
+ponte._lista_do_culto.adicionar({"tipo": "musica", "ref": "105", "titulo": "B"}, posicao=0)
+holy.playlist = ["999", "105"]
+r = cli.post("/api/conteudo/sincronizar-holyrics", json={}, headers=H)
+conferir("organizar a lista do Holyrics pede confirmacao", r.status_code == 409 and r.get_json().get("confirmar"))
+r = cli.post("/api/conteudo/sincronizar-holyrics", json={"confirmado": True}, headers=H).get_json()
+esperado = [i["ref"] for i in ponte._lista_do_culto.retrato()["itens"] if i["tipo"] == "musica"]
+conferir("lista do Holyrics na ordem da lista do culto", holy.playlist == esperado and r.get("ok"), (holy.playlist, esperado))
+an = cli.post("/api/conteudo/mapa", json={"texto": "Outra\n\nRefrão\nBondade de Deus"}, headers=H).get_json()
+conferir("duplicidade pela letra (SearchSong)", any(p["motivo"] == "trecho da letra igual" for p in an["parecidas"]), an["parecidas"])
+
 print("\n" + "-" * 58)
 print("FALHAS: {}".format(len(FALHAS)))
 for f in FALHAS:

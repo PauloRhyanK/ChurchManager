@@ -55,6 +55,7 @@ function desenhar() {
   if (aba === 'lista') desenharLista();
   else if (aba === 'acervo') desenharAcervo();
   else if (aba === 'nova') desenharNova();
+  else if (aba === 'preparadas') desenharPreparadas();
   else desenharMidia();
 }
 
@@ -301,6 +302,7 @@ function desenharLado() {
   const pode = !a.problemas.length;
   h += '<div class="chamada"><div class="nota">Gravar no acervo do Holyrics. Se o Holyrics não deixar, a Ponte entrega o texto pronto para colar.</div><div class="linha-botoes">' +
     '<button class="bt" id="copiar"' + '>Só copiar</button>' +
+    '<button class="bt" id="guardar"' + (pode ? '' : ' disabled') + ' title="Fica em Preparadas para entrar no Holyrics depois">Guardar para depois</button>' +
     (alvoAtualizar ? '<button class="bt" id="atualizar"' + (pode ? '' : ' disabled') + '>Atualizar "' + esc(alvoAtualizar.titulo) + '"</button>' +
       '<button class="bt" id="versao"' + (pode ? '' : ' disabled') + '>Criar versão</button>' : '') +
     '<button class="bt forte" id="salvar-nova"' + (pode ? '' : ' disabled') + '>Salvar como nova</button></div></div>';
@@ -308,6 +310,11 @@ function desenharLado() {
   $('dir').onclick = ev => { const b = ev.target.closest('[data-comp]'); if (b) { alvoAtualizar = {id: b.dataset.comp, titulo: b.dataset.tit}; desenharLado(); comparar(b.dataset.comp); } };
   $('copiar').onclick = () => mostrarTexto({texto: a.texto, titulo: mapa.titulo, motivo: 'Cole numa música nova do Holyrics. Uma linha em branco separa os slides.'});
   if ($('salvar-nova')) $('salvar-nova').onclick = () => salvar('nova');
+  if ($('guardar')) $('guardar').onclick = async () => {
+    lerEditor();
+    const r = await api('/api/conteudo/salvar', {mapa, modo: 'guardar', holyrics_id: alvoAtualizar ? alvoAtualizar.id : null});
+    ultima(r.status === 200 ? 'Guardada em Preparadas: ' + r.j.titulo : (r.j.erro || 'não deu certo'), r.status === 200);
+  };
   if ($('atualizar')) $('atualizar').onclick = () => salvar('atualizar');
   if ($('versao')) $('versao').onclick = () => salvar('versao');
 }
@@ -344,6 +351,46 @@ $('txt-copiar').onclick = async () => {
   try { await navigator.clipboard.writeText($('txt-corpo').value); ultima('Texto copiado', true); }
   catch (e) { $('txt-corpo').select(); document.execCommand('copy'); ultima('Texto copiado', true); }
 };
+
+// -- preparadas: o caminho oficial ate o acervo sem Holyrics Plan --------------------
+async function desenharPreparadas() {
+  $('dir').dataset.busca = '';
+  const r = await api('/api/conteudo/preparadas');
+  const itens = r.status === 200 ? r.j.itens : [];
+  const aguardando = itens.filter(i => i.estado === 'aguardando');
+  $('esq').innerHTML = '<div class="cab"><h2 class="titulo-area">Preparadas · ' + aguardando.length + ' esperando o Holyrics</h2></div>' +
+    (itens.length ? '<ul class="lista">' + itens.map(i => '<li class="item' + (i.estado === 'aguardando' ? '' : '" style="opacity:.55') + '"><span class="nome">' + esc(i.titulo) +
+      (i.artista ? ' <small class="nota">' + esc(i.artista) + '</small>' : '') + ' <small class="nota">' + i.slides.length + ' slides · ' + esc(i.estado) + (i.substitui ? ' · atualiza uma existente' : '') + '</small></span>' +
+      (i.estado === 'aguardando' ? '<button class="bt peq forte" data-prep-editor="' + i.id + '">Abrir no Holyrics</button><button class="bt peq" data-prep-copiar="' + i.id + '">Copiar</button>' +
+        '<button class="bt peq" data-prep-estado="importada" data-id="' + i.id + '">Já entrou</button><button class="bt peq" data-prep-estado="descartada" data-id="' + i.id + '">Descartar</button>' : '') + '</li>').join('') + '</ul>'
+      : '<p class="vazio-ctx">Nada preparado. Em "Nova / mapa", revise uma música e use "Guardar para depois".</p>');
+  $('dir').innerHTML = '<h2 class="titulo-area">Três jeitos de pôr no Holyrics (sem assinatura)</h2>' +
+    '<div class="grupo-checa" style="margin-top:8px">' +
+    '<div class="checa neutro"><span class="ic"></span><div><div class="t">1. Abrir no editor do Holyrics</div><div class="d">O Holyrics abre a música preenchida; confira e salve lá. Precisa estar no PC da projeção.</div></div></div>' +
+    '<div class="checa neutro"><span class="ic"></span><div><div class="t">2. Pesquisa do próprio Holyrics</div><div class="d">Instale uma vez o script de pesquisa web e procure as músicas preparadas pela pesquisa do Holyrics.</div></div><div><a class="bt peq" href="/holyrics/script.js">Baixar script</a></div></div>' +
+    '<div class="checa neutro"><span class="ic"></span><div><div class="t">3. Arquivo de importação</div><div class="d">Um arquivo com todas as que estão esperando, para Músicas › Importar no Holyrics.</div></div><div><a class="bt peq" href="/api/conteudo/exportar-holyrics">Baixar arquivo</a></div></div>' +
+    '</div><h2 class="titulo-area" style="margin-top:16px">Lista de músicas do Holyrics</h2>' +
+    '<p class="nota">Deixa a lista de músicas aberta no Holyrics na mesma ordem das músicas da lista do culto.</p>' +
+    '<button class="bt" id="sincronizar">Organizar a lista do Holyrics</button>' +
+    '<p class="nota" style="margin-top:12px">Nada disto escreve no banco do Holyrics por fora: os termos de uso proíbem, e o formato não é documentado.</p>';
+  $('sincronizar').onclick = async () => {
+    let r2 = await api('/api/conteudo/sincronizar-holyrics', {});
+    if (r2.status === 409 && r2.j.confirmar) {
+      if (!(await perguntar('Organizar a lista do Holyrics?', r2.j.erro, 'Organizar'))) return;
+      r2 = await api('/api/conteudo/sincronizar-holyrics', {confirmado: true});
+    }
+    ultima(r2.status === 200 ? r2.j.musicas + ' músicas na lista do Holyrics' : (r2.j.erro || 'não deu certo'), r2.status === 200);
+  };
+  window._PREP = itens;
+}
+document.addEventListener('click', async ev => {
+  const ed = ev.target.closest('[data-prep-editor]');
+  if (ed) { const r = await api('/api/conteudo/preparadas/editor', {id: ed.dataset.prepEditor}); ultima(r.status === 200 ? 'O Holyrics abriu o editor: confira e salve lá' : r.j.erro, r.status === 200); return; }
+  const cp = ev.target.closest('[data-prep-copiar]');
+  if (cp) { const i = (window._PREP || []).find(x => x.id === cp.dataset.prepCopiar); if (i) mostrarTexto({texto: i.texto, titulo: i.titulo, motivo: 'Cole numa música nova do Holyrics.'}); return; }
+  const est = ev.target.closest('[data-prep-estado]');
+  if (est) { await api('/api/conteudo/preparadas', {id: est.dataset.id, estado: est.dataset.prepEstado}); desenharPreparadas(); }
+});
 
 // -- midia ------------------------------------------------------------------------
 function desenharMidia() {
