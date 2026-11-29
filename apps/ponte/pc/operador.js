@@ -592,10 +592,55 @@ function desenharLuz(p, o) {
     }).join('') + '<button type="button" class="luz apagar' + (l.cena === 'apagar' ? ' atual' : '') + '" data-a="' + acao({tipo: 'luz_apagar'}) + '">' +
       '<span class="amostra"></span><span class="rot">Apagar tudo</span></button>';
   }
+  h += htmlAjustesDeLuz(p, o);
   if (h !== luzAntes) { luzAntes = h; $('luzes').innerHTML = h; }
-  $('luz-nota').textContent = l ? (l.cena ? 'cena: ' + ((l.cenas || []).find(c => c.id === l.cena) || {nome: l.cena}).nome : 'cena desconhecida') +
+  const aj = o.luz_ajustes || {};
+  const cenaId = aj.ajustado ? aj.cena : l && l.cena;
+  $('luz-nota').textContent = l ? (cenaId ? 'cena: ' + ((l.cenas || []).find(c => c.id === cenaId) || {nome: cenaId}).nome + (aj.ajustado ? ' (ajustada)' : '') : 'cena desconhecida') +
     ' · enviado, sem confirmação física' : '';
 }
+
+// Ajustes rapidos (discretos: so abrem a pedido). Movem um grupo por cima da
+// cena salva; os outros grupos ficam como estao. Salvar e outro botao.
+let ajustesAbertos = false;
+const CORES_RAPIDAS = [['vermelho', '#ff0000'], ['laranja', '#ff5a00'], ['ambar', '#ffa000'], ['amarelo', '#ffdc00'],
+  ['verde', '#00ff28'], ['ciano', '#00dcff'], ['azul', '#0028ff'], ['roxo', '#8c00ff'], ['rosa', '#ff28a0'], ['branco', '#ffffff']];
+function htmlAjustesDeLuz(p, o) {
+  if (!p.luz) return '';
+  const aj = o.luz_ajustes || {ajustes: {}}, modos = p.luz.modos || [];
+  let h = '<div style="grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px">' +
+    '<span class="nota">Movimento:</span>' + [{id: 'parado', nome: 'Parado'}].concat(modos).map(m => botao(esc(m.nome), {tipo: 'modo_luz', modo: m.id},
+      'peq' + ((p.luz.modo || 'parado') === m.id ? ' forte' : ''))).join('') +
+    '<span style="flex:1"></span><button type="button" class="bt peq" id="bt-ajustes">' + (ajustesAbertos ? 'Fechar ajustes' : 'Ajustes') + '</button></div>';
+  if (aj.ajustado) h += '<div style="grid-column:1/-1" class="chamada"><span class="nota">Ajustado: difere da cena salva "' + esc(aj.cena) + '".</span><span>' +
+    botao('Desfazer', {tipo: 'luz_desfazer'}, 'peq') + ' <button type="button" class="bt peq" id="bt-salvar-cena">Salvar como cena…</button></span></div>';
+  if (!ajustesAbertos) return h;
+  h += '<div style="grid-column:1/-1;display:flex;flex-direction:column;gap:8px;margin-top:6px">' + (o.luz_grupos || []).map(g => {
+    const a = (aj.ajustes || {})[g.id] || {};
+    let linha = '<div class="item" style="flex-wrap:wrap"><span class="nome" style="flex:0 0 90px">' + esc(g.nome) + '</span>' +
+      '<input type="range" min="0" max="100" step="5" value="' + (a.intensidade != null ? a.intensidade : 100) + '" data-ajuste="' + esc(g.id) + '" data-campo="intensidade" title="Intensidade" style="flex:1">';
+    if (g.cor) linha += '<span style="display:flex;gap:3px">' + CORES_RAPIDAS.map(([n, hex]) => '<button type="button" title="' + n + '" data-a="' +
+      acao({tipo: 'luz_ajustar', grupo: g.id, cor: n}) + '" style="width:18px;height:18px;border-radius:4px;border:' + (a.cor === n ? '2px solid #fff' : '1px solid #333') + ';background:' + hex + '"></button>').join('') + '</span>';
+    if (g.posicao) linha += '<label class="nota" style="display:flex;gap:4px;align-items:center;width:100%">Horizontal<input type="range" min="0" max="255" value="' + (a.pan != null ? a.pan : 128) +
+      '" data-ajuste="' + esc(g.id) + '" data-campo="pan" style="flex:1">Vertical<input type="range" min="0" max="255" value="' + (a.tilt != null ? a.tilt : 128) + '" data-ajuste="' + esc(g.id) + '" data-campo="tilt" style="flex:1"></label>';
+    return linha + '</div>';
+  }).join('') + '<p class="nota">O estrobo não aparece aqui. <a href="/templo">Editor do templo →</a></p></div>';
+  return h;
+}
+document.addEventListener('click', ev => {
+  if (ev.target.id === 'bt-ajustes') { ajustesAbertos = !ajustesAbertos; luzAntes = ''; desenhar(); }
+  if (ev.target.id === 'bt-salvar-cena') {
+    const nome = prompt('Nome da cena (uma que já existe será sobrescrita, com confirmação):', '');
+    if (nome && nome.trim()) agir({tipo: 'luz_salvar_cena', nome: nome.trim()});
+  }
+});
+document.addEventListener('change', ev => {
+  const el = ev.target.closest('[data-ajuste]');
+  if (!el) return;
+  const corpo = {tipo: 'luz_ajustar', grupo: el.dataset.ajuste};
+  corpo[el.dataset.campo] = Number(el.value);
+  agir(corpo);
+});
 
 // -- alertas -------------------------------------------------------------------
 

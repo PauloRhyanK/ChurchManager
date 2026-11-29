@@ -33,6 +33,8 @@ from ponte import acesso as mod_acesso
 from ponte import historico as mod_historico
 from ponte import encerramento as mod_encerramento
 from ponte import ajustes as mod_ajustes
+from ponte import luz_ajustes as mod_luz_ajustes
+from ponte import templo as mod_templo
 from ponte import lista_do_culto as mod_lista
 from ponte import midia as mod_midia
 from ponte import musicas as mod_musicas
@@ -104,6 +106,17 @@ def _morrer(mensagem):
     input("Pressione Enter para fechar...")
     sys.exit(1)
 
+
+# Simulacao/treino: as cenas de luz e os rotulos de canal sao LIDOS da copia
+# da igreja, mas gravados numa copia em _treino. Treinar nao muda cena real.
+if DADOS != RAIZ:
+    import shutil as _shutil
+    for _nome in ("looks_salvas.yaml", "patch.yaml"):
+        _copia = os.path.join(DADOS, _nome)
+        if not os.path.exists(_copia) and os.path.exists(os.path.join(RAIZ, _nome)):
+            _shutil.copyfile(os.path.join(RAIZ, _nome), _copia)
+    mod_mesa.CAMINHO_LOOKS = os.path.join(DADOS, "looks_salvas.yaml")
+    mod_mesa.CAMINHO_PATCH = os.path.join(DADOS, "patch.yaml")
 
 _config_base = {"valor": {}}
 _ajustes = mod_ajustes.Ajustes(DADOS)
@@ -2217,7 +2230,7 @@ def aqui_imagem():
 # viaja se alguem escrever o nome dele abaixo.
 PACOTE = (
     "app.py", "requirements.txt", "INSTALAR.md",
-    "painel.html", "ao-vivo.html", "ao-vivo.css", "ao-vivo.js", "operador.html", "operador.css", "operador.js", "conteudo.html", "conteudo.js", "parear.html", "historico.html", "configuracoes.html", "pregador.html", "musico.html", "louvor.html", "luzes.html", "cenas.html", "youtube.html",
+    "painel.html", "ao-vivo.html", "ao-vivo.css", "ao-vivo.js", "operador.html", "operador.css", "operador.js", "conteudo.html", "conteudo.js", "parear.html", "historico.html", "configuracoes.html", "templo.html", "templo.js", "pregador.html", "musico.html", "louvor.html", "luzes.html", "cenas.html", "youtube.html",
     "chegada.html", "aqui.html", "letras.html", "guia.js", "guia.css",
     "estudio.html",
     "chegada.yaml", "looks_salvas.yaml", "patch.yaml",
@@ -4297,6 +4310,86 @@ def api_configuracoes_restaurar():
     return jsonify({"ok": True})
 
 
+_templo = mod_templo.Repositorio(os.path.join(DADOS, "templo"), lambda: _config)
+
+
+@app.get("/templo")
+def pagina_templo():
+    return send_from_directory(RAIZ, "templo.html")
+
+
+@app.get("/templo.js")
+def templo_js():
+    return send_from_directory(RAIZ, "templo.js")
+
+
+@app.get("/api/templo")
+def api_templo():
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    rascunho = _templo.rascunho()
+    luz = {}
+    looks, grupos = _contexto.get("looks") or {}, _config.get("grupos_de_luz") or {}
+    cena = _luz_ajuste.get("cena") or _luz_escolhida.get("cena")
+    if cena and cena in looks:
+        for item in mod_repertorio.cores_da_cena(looks[cena], grupos):
+            luz[item["grupo"]] = item["cor"]
+    return jsonify({"ativo": _templo.ativo(), "rascunho": rascunho, "tem_rascunho": _templo.tem_rascunho(),
+                    "problemas": mod_templo.validar(rascunho), "versoes": _templo.versoes()[:20],
+                    "pode_mudar": bool(getattr(g, "local", False)),
+                    "virtual": {"cena": cena, "cor_por_grupo": luz},
+                    "catalogo": {"elementos": list(mod_templo.TIPOS_DE_ELEMENTO), "capacidades": list(mod_templo.CAPACIDADES),
+                                 "categorias": list(mod_templo.CATEGORIAS)}})
+
+
+@app.post("/api/templo/<oque>")
+def api_templo_mudar(oque):
+    """Mexer no MODELO nunca manda luz: so grava arquivo."""
+    barrado = _barrar_nao_local()
+    if barrado:
+        return barrado
+    dados = request.get_json(silent=True) or {}
+    try:
+        if oque == "rascunho":
+            problemas = _templo.salvar_rascunho(dados.get("modelo") or {})
+            return jsonify({"ok": True, "problemas": problemas})
+        if oque == "importar":
+            problemas = _templo.importar(dados.get("modelo"))
+            _anotar("Modelo do templo importado (rascunho)", True, "{} problemas".format(len(problemas)), _autor())
+            return jsonify({"ok": True, "problemas": problemas})
+        if oque == "descartar":
+            _templo.descartar_rascunho()
+            return jsonify({"ok": True})
+        if oque == "ativar":
+            if not dados.get("confirmado"):
+                return jsonify({"erro": "ativar substitui o modelo em uso (a versão atual fica guardada)", "confirmar": True}), 409
+            novo = _templo.ativar()
+            _anotar("Modelo do templo ativado", True, "versão {}".format(novo["versao"]), _autor())
+            return jsonify({"ok": True, "versao": novo["versao"]})
+        if oque == "versao":
+            return jsonify({"ok": True, "problemas": _templo.versao_para_rascunho(dados.get("versao"))})
+        if oque == "duplicar":
+            modelo = mod_templo.duplicar_equipamento(_templo.rascunho(), str(dados.get("id") or ""), str(dados.get("novo_id") or ""))
+            return jsonify({"ok": True, "problemas": _templo.salvar_rascunho(modelo)})
+        if oque == "remover":
+            modelo = mod_templo.remover_equipamento(_templo.rascunho(), str(dados.get("id") or ""), bool(dados.get("apagar_vinculo")))
+            return jsonify({"ok": True, "problemas": _templo.salvar_rascunho(modelo)})
+    except mod_templo.ErroModelo as erro:
+        return jsonify({"erro": str(erro)}), 400
+    return jsonify({"erro": "não sei fazer isso"}), 400
+
+
+@app.get("/api/templo/exportar")
+def api_templo_exportar():
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    resposta = jsonify(_templo.exportar())
+    resposta.headers["Content-Disposition"] = "attachment; filename=templo-v{}.json".format(_templo.ativo().get("versao", 0))
+    return resposta
+
+
 @app.get("/historico")
 def pagina_historico():
     return send_from_directory(RAIZ, "historico.html")
@@ -4420,6 +4513,9 @@ def _retrato_do_operador():
             "canal": canal,
             "luz_driver": str((_config.get("luzes") or {}).get("driver") or "nenhum"),
             "lista": _lista_do_culto.retrato(),
+            "luz_grupos": mod_luz_ajustes.capacidades(_config.get("grupos_de_luz") or {}),
+            "luz_ajustes": {"cena": _luz_ajuste.get("cena"), "ajustes": _luz_ajuste.get("ajustes") or {},
+                            "ajustado": bool(_luz_ajuste.get("ajustes"))},
             "encerramento": _encerramento.retrato(gravando=bool(obs.get("gravando"))),
             "autor": _autor(),
             "so_acompanha": not getattr(g, "local", True) and not _acesso.pode_comandar(
@@ -4467,6 +4563,7 @@ def operador_busca():
 
 
 _encerramento = mod_encerramento.Encerramento(os.path.join(DADOS, "_encerramento.json"))
+_luz_ajuste = {"cena": None, "ajustes": {}, "quadro": None}
 
 
 def _parar_gravacao_guardando_arquivo():
@@ -4755,6 +4852,7 @@ def _acao_do_operador(dados):
             corpo, codigo = _acao_do_painel({"tipo": "cena_luz", "cena": dados.get("cena")}, _autor())
             if codigo != 200:
                 return corpo, codigo
+            _luz_ajuste.update({"cena": str(dados.get("cena") or ""), "ajustes": {}})
             corpo["detalhe"] = "enviado; a luz não confirma se acendeu"
             return corpo, 200
         elif tipo == "luz_apagar":
@@ -4770,6 +4868,51 @@ def _acao_do_operador(dados):
             if codigo != 200:
                 return corpo, codigo
             resultado = corpo
+        elif tipo in ("luz_ajustar", "luz_desfazer"):
+            cliente = _contexto.get("luzes")
+            if cliente is None:
+                return {"erro": "a luz está desligada neste PC"}, 400
+            cena = _luz_ajuste.get("cena") or _cena_de_luz_atual() or _luz_escolhida.get("cena")
+            look = (_contexto.get("looks") or {}).get(cena) if cena and cena != "apagar" else {}
+            if look is None:
+                return {"erro": "não sei qual cena está acesa: escolha uma cena antes de ajustar"}, 409
+            ajustes = dict(_luz_ajuste.get("ajustes") or {}) if _luz_ajuste.get("cena") == cena else {}
+            if tipo == "luz_desfazer":
+                ajustes = {}
+            else:
+                grupo = str(dados.get("grupo") or "")
+                novo = dict(ajustes.get(grupo) or {})
+                for chave in ("intensidade", "cor", "pan", "tilt"):
+                    if chave in dados:
+                        novo[chave] = dados[chave]
+                ajustes[grupo] = novo
+            try:
+                canais = mod_luz_ajustes.quadro(look, _config.get("grupos_de_luz") or {}, ajustes)
+            except mod_luz_ajustes.ErroAjuste as erro:
+                return {"erro": str(erro)}, 400
+            cliente.aplicar(canais)
+            _luz_ajuste.update({"cena": cena, "ajustes": ajustes, "quadro": canais})
+            _luz_escolhida["cena"] = cena
+            if _ao_vivo["valor"] is not None:
+                _ao_vivo["valor"].luz_mexida()
+            resultado = {"ok": True, "titulo": "Luz: cena salva de volta" if tipo == "luz_desfazer" else
+                         "Luz ajustada: " + str(dados.get("grupo") or ""), "detalhe": "enviado; a luz não confirma se acendeu"}
+        elif tipo == "luz_salvar_cena":
+            nome = str(dados.get("nome") or "").strip()
+            canais = _luz_ajuste.get("quadro")
+            if not canais or not _luz_ajuste.get("ajustes"):
+                return {"erro": "não há ajuste para salvar"}, 409
+            existe = nome in (_contexto.get("looks") or {})
+            if existe and not dados.get("confirmado"):
+                return {"erro": "já existe a cena \"{}\": confirme para sobrescrever".format(nome), "confirmar": True}, 409
+            try:
+                mod_mesa.salvar_look(nome, {c: v for c, v in canais.items() if v})
+            except mod_mesa.ErroMesa as erro:
+                return {"erro": str(erro)}, 400
+            _contexto["looks"] = dict(_config.get("looks") or {})
+            _contexto["looks"].update(mod_mesa.carregar_looks())
+            _luz_ajuste.update({"cena": nome, "ajustes": {}})
+            resultado = {"ok": True, "titulo": "Cena salva: " + nome, "detalhe": "sobrescrita" if existe else "nova"}
         elif tipo == "encerramento_passo":
             passo = _encerramento.passo(str(dados.get("id") or ""))
             if passo is None:

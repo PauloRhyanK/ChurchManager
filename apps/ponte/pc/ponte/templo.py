@@ -1,0 +1,352 @@
+"""Modelo digital configuravel do templo (spec §7).
+
+Um modelo e um JSON versionado: o espaco (dimensoes, elementos fisicos), a
+biblioteca de TIPOS de equipamento (com capacidades e canais), as INSTANCIAS
+(onde cada refletor/camera esta), os GRUPOS (membros configuraveis) e os
+VINCULOS de controle (id logico -> adaptador/universo/endereco). Nada aqui
+fixa quantidade de luz, camera ou grupo: o modelo diz.
+
+Contratos:
+  * o modelo nao conhece DMX alem do endereco no vinculo; quem traduz
+    intencao em canal e o adaptador (ponte/luz_ajustes.py, luzes.py);
+  * o renderizador (templo.js) desenha o modelo e um estado VIRTUAL; nunca
+    manda comando;
+  * mexer no modelo (mover, duplicar, apagar objeto) nunca acende luz real
+    nem altera cena salva;
+  * edicao em RASCUNHO; so vira ATIVO depois de validar; cada ativacao
+    guarda a versao anterior; exportar nao leva segredo.
+
+O modelo FIEL depende das fotos, medidas e calibracao na igreja (pendente).
+O que existe hoje e um modelo PROVISORIO montado a partir de grupos_de_luz.
+"""
+
+import copy
+import datetime
+import json
+import math
+import os
+import re
+import threading
+
+FORMATO = 1
+TIPOS_DE_ELEMENTO = ("palco", "parede", "teto", "telao", "pulpito", "tela", "porta", "plateia", "outro")
+CATEGORIAS = ("luz", "camera", "outro")
+CAPACIDADES = ("dimmer", "rgb", "branco", "ambar", "pan_tilt", "estrobo", "zoom", "foco")
+ADAPTADORES = ("dmx", "nenhum")
+_ID = re.compile(r"^[a-z0-9][a-z0-9_\-]{0,39}$")
+CHAVES = ("formato", "id", "nome", "versao", "provisorio", "unidades", "dimensoes", "elementos",
+          "tipos_de_equipamento", "equipamentos", "grupos", "vinculos", "vistas", "observacoes", "atualizado_em")
+
+
+class ErroModelo(Exception):
+    pass
+
+
+def _num(valor, padrao=0.0):
+    try:
+        n = float(valor)
+    except (TypeError, ValueError):
+        return None
+    return n if math.isfinite(n) else None
+
+
+def validar(m):
+    """Lista de problemas (vazia = pode ativar). Nao altera o modelo."""
+    p = []
+    if not isinstance(m, dict):
+        return ["o modelo não é um objeto"]
+    if m.get("formato") != FORMATO:
+        p.append("formato desconhecido (esperava {})".format(FORMATO))
+    dim = m.get("dimensoes") or {}
+    for k in ("largura", "profundidade", "altura"):
+        v = _num(dim.get(k))
+        if v is None or not 0 < v <= 200:
+            p.append("dimensão {} inválida".format(k))
+
+    def ids(lista, nome):
+        vistos = set()
+        for item in lista:
+            i = item.get("id") if isinstance(item, dict) else None
+            if not i or not _ID.match(str(i)):
+                p.append("{}: id inválido ({!r})".format(nome, i))
+            elif i in vistos:
+                p.append("{}: id repetido ({})".format(nome, i))
+            vistos.add(i)
+        return vistos
+
+    elementos = m.get("elementos") or []
+    tipos = m.get("tipos_de_equipamento") or []
+    equips = m.get("equipamentos") or []
+    grupos = m.get("grupos") or []
+    vinculos = m.get("vinculos") or []
+    ids(elementos, "elemento")
+    ids_tipos = ids(tipos, "tipo de equipamento")
+    ids_equip = ids(equips, "equipamento")
+    ids(grupos, "grupo")
+    ids_vinc = ids(vinculos, "vínculo")
+
+    for e in elementos:
+        if e.get("tipo") not in TIPOS_DE_ELEMENTO:
+            p.append("elemento {}: tipo desconhecido".format(e.get("id")))
+        for k in ("x", "y", "z", "largura", "profundidade", "altura"):
+            if e.get(k) is not None and _num(e.get(k)) is None:
+                p.append("elemento {}: {} não é número".format(e.get("id"), k))
+    canais_por_tipo = {}
+    for t in tipos:
+        if t.get("categoria") not in CATEGORIAS:
+            p.append("tipo {}: categoria desconhecida".format(t.get("id")))
+        caps = t.get("capacidades") or []
+        if any(c not in CAPACIDADES for c in caps):
+            p.append("tipo {}: capacidade desconhecida".format(t.get("id")))
+        canais = t.get("canais") or {}
+        if any(not isinstance(v, int) or not 0 <= v < 64 for v in canais.values()):
+            p.append("tipo {}: canal relativo fora de 0..63".format(t.get("id")))
+        canais_por_tipo[t.get("id")] = (max(canais.values()) + 1) if canais else 1
+    tipo_de = {}
+    for e in equips:
+        if e.get("tipo") not in ids_tipos:
+            p.append("equipamento {}: tipo {} não existe".format(e.get("id"), e.get("tipo")))
+        tipo_de[e.get("id")] = e.get("tipo")
+        for k in ("x", "y", "z"):
+            if _num(e.get(k)) is None:
+                p.append("equipamento {}: posição {} inválida".format(e.get("id"), k))
+        if e.get("vinculo") and e["vinculo"] not in ids_vinc:
+            p.append("equipamento {}: vínculo {} não existe".format(e.get("id"), e["vinculo"]))
+    for g in grupos:
+        faltam = [x for x in (g.get("membros") or []) if x not in ids_equip]
+        if faltam:
+            p.append("grupo {}: membros que não existem ({})".format(g.get("id"), ", ".join(map(str, faltam))))
+    ocupados = {}
+    for v in vinculos:
+        if v.get("adaptador") not in ADAPTADORES:
+            p.append("vínculo {}: adaptador desconhecido".format(v.get("id")))
+            continue
+        if v.get("adaptador") == "dmx":
+            end = v.get("endereco")
+            if not isinstance(end, int) or not 1 <= end <= 512:
+                p.append("vínculo {}: endereço DMX fora de 1..512".format(v.get("id")))
+                continue
+            usados = [e for e in equips if e.get("vinculo") == v.get("id")]
+            largura = max([canais_por_tipo.get(tipo_de.get(e["id"]), 1) for e in usados] or [1])
+            if end + largura - 1 > 512:
+                p.append("vínculo {}: os canais passam de 512".format(v.get("id")))
+            chave = (v.get("universo", 1),)
+            for c in range(end, end + largura):
+                dono = ocupados.get(chave + (c,))
+                if dono and dono != v.get("id"):
+                    p.append("vínculos {} e {} usam o mesmo canal {}".format(dono, v.get("id"), c))
+                    break
+                ocupados[chave + (c,)] = v.get("id")
+    return p
+
+
+def limpar(m):
+    """So as chaves conhecidas (exportar/importar nao carrega lixo nem segredo)."""
+    m = copy.deepcopy(m or {})
+    limpo = {k: m[k] for k in CHAVES if k in m}
+    for v in limpo.get("vinculos") or []:
+        for k in list(v):
+            if k not in ("id", "adaptador", "universo", "endereco", "nome"):
+                v.pop(k, None)
+    return limpo
+
+
+def provisorio(config):
+    """Modelo inicial a partir de grupos_de_luz (posicoes genericas!).
+
+    Um equipamento por endereco base de cada grupo, espalhados na largura,
+    na altura de um teto de 6 m. Serve para a tela funcionar ate chegarem as
+    fotos e as medidas; o modelo diz que e provisorio."""
+    grupos_luz = (config or {}).get("grupos_de_luz") or {}
+    largura, profundidade, altura = 14.0, 22.0, 7.0
+    modelo = {
+        "formato": FORMATO, "id": "templo", "nome": "Templo (provisório)", "versao": 0, "provisorio": True,
+        "unidades": "m", "dimensoes": {"largura": largura, "profundidade": profundidade, "altura": altura},
+        "elementos": [
+            {"id": "palco", "tipo": "palco", "nome": "Palco", "x": 2.0, "y": 0.0, "z": 0.0, "largura": 10.0, "profundidade": 5.0, "altura": 0.6},
+            {"id": "telao", "tipo": "telao", "nome": "Telão", "x": 4.5, "y": 0.0, "z": 2.5, "largura": 5.0, "profundidade": 0.1, "altura": 2.8},
+            {"id": "pulpito", "tipo": "pulpito", "nome": "Púlpito", "x": 6.6, "y": 3.2, "z": 0.6, "largura": 0.8, "profundidade": 0.6, "altura": 1.1},
+            {"id": "plateia", "tipo": "plateia", "nome": "Nave", "x": 1.0, "y": 7.0, "z": 0.0, "largura": 12.0, "profundidade": 14.0, "altura": 0.0},
+        ],
+        "tipos_de_equipamento": [], "equipamentos": [], "grupos": [], "vinculos": [],
+        "vistas": [{"id": "perspectiva", "tipo": "2.5d", "angulo": 32, "escala_profundidade": 0.45}],
+        "observacoes": "Posições genéricas. Substituir pelas medidas e fotos reais do templo.",
+    }
+    linha = 0
+    for nome_grupo, g in grupos_luz.items():
+        if not isinstance(g, dict):
+            continue
+        canais = {}
+        for chave, cap in (("brilho", "dimmer"), ("obturador", "estrobo"), ("pan", "pan"), ("tilt", "tilt")):
+            if isinstance(g.get(chave), int):
+                canais[cap] = g[chave]
+        cores = g.get("cores") or g.get("paleta") or []
+        for nome_c, offset in zip(("r", "g", "b", "w", "a"), cores):
+            canais[nome_c] = int(offset)
+        caps = []
+        if "dimmer" in canais:
+            caps.append("dimmer")
+        if all(c in canais for c in ("r", "g", "b")):
+            caps.append("rgb")
+        if "w" in canais:
+            caps.append("branco")
+        if "a" in canais:
+            caps.append("ambar")
+        if "pan" in canais and "tilt" in canais:
+            caps.append("pan_tilt")
+        if "estrobo" in canais:
+            caps.append("estrobo")
+        tipo_id = re.sub(r"[^a-z0-9_\-]", "-", str(nome_grupo).lower())[:30] + "-tipo"
+        modelo["tipos_de_equipamento"].append({"id": tipo_id, "nome": "Refletor de " + str(nome_grupo), "categoria": "luz",
+                                               "capacidades": caps, "canais": canais})
+        bases = [b for b in (g.get("bases") or []) if isinstance(b, int)]
+        membros = []
+        for n, base in enumerate(bases):
+            eid = "{}-{}".format(re.sub(r"[^a-z0-9_\-]", "-", str(nome_grupo).lower())[:30], n + 1)
+            vid = "dmx-{}".format(base)
+            x = 1.5 + (largura - 3.0) * ((n + 0.5) / max(1, len(bases)))
+            modelo["vinculos"].append({"id": vid, "adaptador": "dmx", "universo": 1, "endereco": base})
+            modelo["equipamentos"].append({"id": eid, "tipo": tipo_id, "nome": "{} {}".format(str(nome_grupo).capitalize(), n + 1),
+                                           "x": round(x, 2), "y": round(1.0 + linha * 2.5, 2), "z": 6.0,
+                                           "mira": {"x": round(x, 2), "y": 2.5}, "vinculo": vid})
+            membros.append(eid)
+        modelo["grupos"].append({"id": re.sub(r"[^a-z0-9_\-]", "-", str(nome_grupo).lower())[:40],
+                                 "nome": str(nome_grupo).capitalize(), "membros": membros})
+        linha += 1
+    return modelo
+
+
+class Repositorio:
+    """atual.json (ativo), rascunho.json e versoes/ numa pasta propria."""
+
+    VERSOES = 40
+
+    def __init__(self, pasta, config=None):
+        self._pasta = pasta
+        self._config = config or (lambda: {})
+        self._tranca = threading.Lock()
+
+    def _caminho(self, nome):
+        return os.path.join(self._pasta, nome)
+
+    def _ler(self, nome):
+        try:
+            with open(self._caminho(nome), "r", encoding="utf-8") as arq:
+                return json.load(arq)
+        except (OSError, ValueError):
+            return None
+
+    def _escrever(self, nome, dados):
+        os.makedirs(self._pasta, exist_ok=True)
+        temp = self._caminho(nome + ".tmp")
+        with open(temp, "w", encoding="utf-8") as arq:
+            json.dump(dados, arq, ensure_ascii=False, indent=1)
+        os.replace(temp, self._caminho(nome))
+
+    def ativo(self):
+        with self._tranca:
+            return self._ler("atual.json") or provisorio(self._config())
+
+    def rascunho(self):
+        with self._tranca:
+            return self._ler("rascunho.json") or self._ler("atual.json") or provisorio(self._config())
+
+    def tem_rascunho(self):
+        return os.path.exists(self._caminho("rascunho.json"))
+
+    def salvar_rascunho(self, modelo):
+        modelo = limpar(modelo)
+        modelo["formato"] = FORMATO
+        with self._tranca:
+            self._escrever("rascunho.json", modelo)
+        return validar(modelo)
+
+    def descartar_rascunho(self):
+        with self._tranca:
+            try:
+                os.remove(self._caminho("rascunho.json"))
+            except OSError:
+                pass
+
+    def ativar(self):
+        """Rascunho -> ativo, se valido. Guarda o ativo anterior."""
+        with self._tranca:
+            rascunho = self._ler("rascunho.json")
+            if rascunho is None:
+                raise ErroModelo("não há rascunho para ativar")
+            problemas = validar(rascunho)
+            if problemas:
+                raise ErroModelo("o rascunho tem problemas: " + "; ".join(problemas[:5]))
+            anterior = self._ler("atual.json")
+            if anterior is not None:
+                os.makedirs(self._caminho("versoes"), exist_ok=True)
+                nome = "versoes/{}-v{}.json".format(datetime.datetime.now().strftime("%Y%m%d-%H%M%S"), anterior.get("versao", 0))
+                self._escrever(nome, anterior)
+                self._podar()
+            rascunho["versao"] = int((anterior or {}).get("versao") or 0) + 1
+            rascunho["atualizado_em"] = datetime.datetime.now().isoformat(timespec="seconds")
+            self._escrever("atual.json", rascunho)
+            os.remove(self._caminho("rascunho.json"))
+            return rascunho
+
+    def _podar(self):
+        pasta = self._caminho("versoes")
+        for velha in sorted(os.listdir(pasta))[:-self.VERSOES]:
+            try:
+                os.remove(os.path.join(pasta, velha))
+            except OSError:
+                pass
+
+    def versoes(self):
+        try:
+            return sorted((n[:-5] for n in os.listdir(self._caminho("versoes")) if n.endswith(".json")), reverse=True)
+        except OSError:
+            return []
+
+    def versao_para_rascunho(self, versao):
+        if not re.fullmatch(r"\d{8}-\d{6}-v\d+", str(versao)):
+            raise ErroModelo("versão inválida")
+        antigo = self._ler("versoes/{}.json".format(versao))
+        if antigo is None:
+            raise ErroModelo("versão não encontrada")
+        return self.salvar_rascunho(antigo)
+
+    def importar(self, dados):
+        """Importa como RASCUNHO (nunca direto no ativo). Devolve problemas."""
+        if not isinstance(dados, dict):
+            raise ErroModelo("arquivo de modelo inválido")
+        return self.salvar_rascunho(dados)
+
+    def exportar(self):
+        return limpar(self.ativo())
+
+
+def duplicar_equipamento(modelo, equip_id, novo_id):
+    """Copia uma instancia (sem vinculo: o novo refletor ainda nao tem endereco)."""
+    m = copy.deepcopy(modelo)
+    original = next((e for e in m.get("equipamentos") or [] if e["id"] == equip_id), None)
+    if original is None:
+        raise ErroModelo("equipamento não existe")
+    if any(e["id"] == novo_id for e in m["equipamentos"]):
+        raise ErroModelo("já existe um equipamento com esse id")
+    novo = dict(original, id=novo_id, nome=original["nome"] + " (cópia)", vinculo=None)
+    novo["x"] = round(float(novo["x"]) + 0.8, 2)
+    m["equipamentos"].append(novo)
+    return m
+
+
+def remover_equipamento(modelo, equip_id, apagar_vinculo=False):
+    """Tira o objeto do mapa. O VINCULO (endereco real) so some se pedido
+    explicitamente — remover do desenho nao e desligar o refletor."""
+    m = copy.deepcopy(modelo)
+    alvo = next((e for e in m.get("equipamentos") or [] if e["id"] == equip_id), None)
+    if alvo is None:
+        raise ErroModelo("equipamento não existe")
+    m["equipamentos"] = [e for e in m["equipamentos"] if e["id"] != equip_id]
+    for g in m.get("grupos") or []:
+        g["membros"] = [x for x in g.get("membros") or [] if x != equip_id]
+    if apagar_vinculo and alvo.get("vinculo"):
+        ainda = any(e.get("vinculo") == alvo["vinculo"] for e in m["equipamentos"])
+        if not ainda:
+            m["vinculos"] = [v for v in m.get("vinculos") or [] if v["id"] != alvo["vinculo"]]
+    return m
