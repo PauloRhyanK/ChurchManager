@@ -7,6 +7,7 @@ Rode pelo INICIAR.bat. Para parar, feche a janela.
 """
 
 import collections
+import hashlib
 import json
 import os
 import re
@@ -4534,6 +4535,7 @@ def api_templo():
     barrado = _barrar_operador(False)
     if barrado:
         return barrado
+    _semear_modelo_da_igreja()
     rascunho = _templo.rascunho()
     luz = {}
     looks, grupos = _contexto.get("looks") or {}, _config.get("grupos_de_luz") or {}
@@ -4599,6 +4601,43 @@ def api_templo_mudar(oque):
     except mod_templo.ErroModelo as erro:
         return jsonify({"erro": str(erro)}), 400
     return jsonify({"erro": "não sei fazer isso"}), 400
+
+
+def _semear_modelo_da_igreja():
+    """Depois de uma atualizacao, o desenho da igreja (modelos/) aparece
+    sozinho como RASCUNHO no /templo. So quando o PC ainda usa o modelo
+    provisorio e nao ha rascunho em edicao; nunca vira ativo sozinho.
+    Uma marca (sha do arquivo) impede reimportar o que alguem descartou;
+    uma versao nova do modelo e oferecida de novo."""
+    caminho = os.path.join(RAIZ, "modelos", "templo-paraiso.json")
+    marca = os.path.join(DADOS, "templo", "_modelo_da_igreja.txt")
+    try:
+        with open(caminho, "rb") as arq:
+            bruto = arq.read()
+    except OSError:
+        return False
+    sha = hashlib.sha256(bruto).hexdigest()[:16]
+    try:
+        with open(marca, "r", encoding="utf-8") as arq:
+            if arq.read().strip() == sha:
+                return False
+    except OSError:
+        pass
+    ativo = _templo.ativo()
+    if _templo.tem_rascunho() or not (ativo.get("provisorio") and ativo.get("id") == "templo"):
+        return False
+    try:
+        problemas, _ = _templo.importar_mesclando(json.loads(bruto.decode("utf-8")))
+    except (ValueError, mod_templo.ErroModelo):
+        return False
+    try:
+        os.makedirs(os.path.dirname(marca), exist_ok=True)
+        with open(marca, "w", encoding="utf-8") as arq:
+            arq.write(sha)
+    except OSError:
+        pass
+    _anotar("Modelo da igreja posto no rascunho do templo", not problemas, "veio com a atualização; ative em /templo", "ponte")
+    return True
 
 
 @app.get("/api/templo/modelo-da-igreja")
@@ -4739,6 +4778,7 @@ def api_calibracao():
     barrado = _barrar_operador(False)
     if barrado:
         return barrado
+    _semear_modelo_da_igreja()
     modelo = _templo.rascunho()
     med = _medicoes().ler()
     tipos = {t["id"]: t for t in modelo.get("tipos_de_equipamento") or []}
