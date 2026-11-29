@@ -1,6 +1,9 @@
 # Modelo do templo, mesa de luz e calibração (v0.2)
 
-Implementa o pacote `pacote-templo-paraiso-v02` (LEIA-ME-INTEGRACAO-TEMPLO-v02). Tudo aqui foi
+Implementa o pacote `pacote-templo-paraiso-v02` (LEIA-ME-INTEGRACAO-TEMPLO-v02). O modelo fica em
+`pc/modelos/templo/templo-paraiso.json`. Na v0.3 (foto de 29/11), a ordem do fundo para a plateia
+ficou: cortina e telão, cabeças móveis, fixas (na treliça da borda do forro) e 3 canhões
+suspensos sobre a plateia. Tudo aqui foi
 testado **só em simulação**. Nenhuma luz real foi movida e nenhuma calibração física foi feita.
 
 ## Telas
@@ -34,7 +37,7 @@ do mouse dá zoom e arrastar o fundo desloca a vista.
 - O v0.2 importa como **rascunho** e não troca o ativo.
 - Reimportar preserva os vínculos, a calibração e os limites que o ativo já tinha.
 - Com o ativo provisório, a importação não leva nada (os ids não batem e nada é inventado).
-- Quantidades são dados do modelo: o grupo de fixas 4+2 e a troca de 4 para 6 canhões continuam válidos.
+- Quantidades são dados do modelo: o grupo de fixas 4+2 e a troca de 3 para 6 canhões continuam válidos.
 
 **Pares e mira**
 - As duas cabeças de um par recebem sempre os mesmos valores.
@@ -82,5 +85,5 @@ Nenhuma bloqueia o modo virtual. Tudo fora do culto e com o salão vazio.
 4. **Medidas.** Posições reais das cabeças, das marcas, do palco e do telão (hoje são estimativas das fotos).
 5. **Canais desconhecidos.** Teto +2 a +8, cortina +2 a +8 e frente 1 a 4: um canal por vez em `/luzes`. Até lá, esses aparelhos ficam como "perfil pendente" e só no desenho.
 6. **Fixas e B1–B6.** Confirmar se as fixas do teto são as barras B1–B4/B5–B6. Não há duplicação no desenho.
-7. **Canhões frontais.** Confirmar se são 4 ou 6 (basta duplicar no modelo).
+7. **Canhões frontais.** Confirmado: são 3, suspensos sobre a plateia e apontados para o palco. Falta medir a posição e o perfil de canais.
 8. **Pontos e validação.** Passos 3 e 4, de 4 a 6 pontos por cabeça, e depois ativar o rascunho.

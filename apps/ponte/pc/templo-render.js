@@ -131,7 +131,7 @@ const TemploRender = (() => {
     // Faces de uma caixa, com profundidade para ordenar (pintor).
     function facesDaCaixa(e) {
       const x = +e.x, y = +e.y, z = +e.z || 0, w = +e.largura || 0, p = +e.profundidade || 0, h = +e.altura || 0;
-      const base = COR_EL[e.tipo] || '#333';
+      const base = e.estrutura ? '#3d4350' : (COR_EL[e.tipo] || '#333');
       const P = (a, b, c) => [a, b, c];
       const faces = [
         {pts: [P(x, y, z + h), P(x + w, y, z + h), P(x + w, y + p, z + h), P(x, y + p, z + h)], luz: 1.25},     // topo
@@ -290,6 +290,17 @@ const TemploRender = (() => {
         if (pts.length < 2) return;
         ctx.save(); ctx.setLineDash([3, 5]); ctx.strokeStyle = sel ? 'rgba(91,140,255,.9)' : 'rgba(140,151,171,.28)'; ctx.lineWidth = sel ? 1.5 : 1;
         ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.stroke(); ctx.restore();
+      });
+      // Prumo (linha leve ate o chao) e haste ate a estrutura: mostram que a
+      // luz esta pendurada e a que altura, nas vistas em perspectiva.
+      if (!cam.orto) equips.forEach(e => {
+        if (papelDe(R.M, e) === 'camera') return;
+        const p = proj(+e.x, +e.y, +e.z), chao = proj(+e.x, +e.y, palcoZ({x: +e.x, y: +e.y})), topo = proj(+e.x, +e.y, +e.z + 0.25);
+        if (!p) return;
+        ctx.save();
+        if (chao) { ctx.setLineDash([2, 6]); ctx.strokeStyle = 'rgba(140,151,171,.18)'; ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(chao[0], chao[1]); ctx.stroke(); }
+        if (topo) { ctx.setLineDash([]); ctx.strokeStyle = '#4a5262'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(topo[0], topo[1]); ctx.stroke(); }
+        ctx.restore();
       });
       equips.forEach(e => {
         const papel = papelDe(R.M, e), p = proj(+e.x, +e.y, +e.z);

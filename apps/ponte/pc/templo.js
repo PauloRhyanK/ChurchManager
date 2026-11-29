@@ -524,6 +524,7 @@ function desenharPainelModelo() {
     h += '<div class="f"><span>Nome</span>' + inp('eq.nome', q.nome) +
       '<span>Tipo</span><select class="campo-t" data-campo="eq.tipo">' + (M.tipos_de_equipamento || []).map(t => '<option value="' + esc(t.id) + '"' + (t.id === q.tipo ? ' selected' : '') + '>' + esc(t.nome) + '</option>').join('') + '</select>' +
       '<span>x · y · altura</span><div class="xyz">' + inp('eq.x', q.x, 'number') + inp('eq.y', q.y, 'number') + inp('eq.z', q.z, 'number') + '</div>' +
+      (papel(q) !== 'camera' && papel(q) !== 'movel' ? '<span>Mira (x · y)</span><div class="xyz">' + inp('eq.mira.x', (q.mira || {}).x, 'number') + inp('eq.mira.y', (q.mira || {}).y, 'number') + '<span class="nota">para onde aponta</span></div>' : '') +
       '<span>Par</span>' + inp('eq.par', q.par || '') +
       '<span>Endereço DMX</span><span class="nota">' + (v ? v.endereco + ' (universo ' + (v.universo || 1) + ')' : 'sem vínculo: só desenho (associe na calibração)') + '</span>' +
       '<span>Posição</span><label class="nota"><input type="checkbox" data-campo="eq.posicao_estimada"' + (q.posicao_estimada ? ' checked' : '') + '> estimada (falta medir)</label>' +
@@ -641,6 +642,7 @@ $('painel').addEventListener('change', async ev => {
   const q = equip(selEq);
   if (c === 'nome') M.nome = v;
   else if (c.startsWith('dimensoes.')) M.dimensoes[c.split('.')[1]] = v;
+  else if (q && c.startsWith('eq.mira.')) { q.mira = Object.assign({x: +q.x, y: 2.5}, q.mira); if (t.value !== '') q.mira[c.slice(8)] = v; }
   else if (q && c.startsWith('eq.')) { const k = c.slice(3); if (v === '' || v === false) delete q[k]; else q[k] = v; }
   else if (c.startsWith('el.')) { const e = (M.elementos || []).find(x => x.id === selEl); if (e) e[c.slice(3)] = v; }
   salvarRascunho(); desenharTudo();

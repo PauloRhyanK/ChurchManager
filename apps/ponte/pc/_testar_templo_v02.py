@@ -33,20 +33,32 @@ def conferir(nome, condicao, detalhe=""):
         FALHAS.append(nome)
 
 
-V02 = json.load(open(os.path.join(AQUI, "modelos", "templo", "templo-paraiso-v02.json"), encoding="utf-8"))
+V02 = json.load(open(os.path.join(AQUI, "modelos", "templo", "templo-paraiso.json"), encoding="utf-8"))
 
 print("\n== modelo v0.2")
 conferir("v0.2 passa no validar()", templo.validar(V02) == [], templo.validar(V02))
-conferir("21 aparelhos, 17 elementos, nenhum vinculo inventado",
-         len(V02["equipamentos"]) == 21 and len(V02["elementos"]) == 17 and V02["vinculos"] == [])
+conferir("20 aparelhos (3 canhoes), nenhum vinculo inventado",
+         len(V02["equipamentos"]) == 20 and V02["vinculos"] == [], len(V02["equipamentos"]))
+P = {e["id"]: e for e in V02["equipamentos"]}
+y_cortina = max(e["y"] for e in V02["equipamentos"] if e["id"].startswith("cortina"))
+y_cab = [e["y"] for e in V02["equipamentos"] if e["id"].startswith("teto-")]
+y_fix = [e["y"] for e in V02["equipamentos"] if e["id"].startswith("fixa-")]
+y_can = [e["y"] for e in V02["equipamentos"] if e["id"].startswith("frente-")]
+conferir("ordem do fundo para a plateia: cortina < cabecas < fixas < canhoes",
+         y_cortina < min(y_cab) and max(y_cab) < min(y_fix) and max(y_fix) < min(y_can), (y_cortina, y_cab, y_fix, y_can))
+conferir("3 canhoes suspensos sobre a plateia, apontados para o palco",
+         len(y_can) == 3 and all(P[i]["z"] > 5 and P[i]["mira"]["y"] < 5.5 for i in ("frente-1", "frente-2", "frente-3")))
+conferir("fixas miram o palco", all(P["fixa-%d" % n]["mira"]["y"] < P["fixa-%d" % n]["y"] for n in range(1, 7)))
+conferir("pares preservados", {e["id"]: e["par"] for e in V02["equipamentos"] if e.get("par")} ==
+         {"teto-1": "A", "teto-6": "A", "teto-2": "B", "teto-3": "B", "teto-4": "C", "teto-5": "C"})
 av = templo.avisos(V02)
 conferir("avisos: posicao estimada, perfil pendente, sem calibracao validada",
          any("estimada" in a for a in av) and any("perfil" in a for a in av) and any("validada" in a for a in av), av)
 seis = copy.deepcopy(V02)
-for n in (5, 6):
+for n in (4, 5, 6):
     seis["equipamentos"].append(dict(seis["equipamentos"][-1], id="frente-{}".format(n), nome="Canhão frontal {}".format(n), x=1.0 + n))
     next(g for g in seis["grupos"] if g["id"] == "frente-grupo")["membros"].append("frente-{}".format(n))
-conferir("4 -> 6 canhoes continua valido (quantidade e dado, nao codigo)", templo.validar(seis) == [], templo.validar(seis))
+conferir("3 -> 6 canhoes continua valido (quantidade e dado, nao codigo)", templo.validar(seis) == [], templo.validar(seis))
 quatro_dois = {g["id"]: len(g["membros"]) for g in V02["grupos"]}
 conferir("fixas em grupos de 4 e 2", quatro_dois["fixas-a"] == 4 and quatro_dois["fixas-b"] == 2)
 ruim = copy.deepcopy(V02)
