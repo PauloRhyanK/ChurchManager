@@ -4601,6 +4601,20 @@ def api_templo_mudar(oque):
     return jsonify({"erro": "não sei fazer isso"}), 400
 
 
+@app.get("/api/templo/modelo-da-igreja")
+def api_templo_modelo_da_igreja():
+    """O desenho da Igreja Paraiso que vem com a Ponte (modelos/), para a
+    tela importar como RASCUNHO com um toque. So le."""
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    try:
+        with open(os.path.join(RAIZ, "modelos", "templo-paraiso.json"), "r", encoding="utf-8") as arq:
+            return jsonify(json.load(arq))
+    except (OSError, ValueError):
+        return jsonify({"erro": "o modelo da igreja não veio com esta Ponte"}), 404
+
+
 @app.get("/api/templo/cena/<nome>")
 def api_templo_cena(nome):
     """Uma cena salva lida pelo modelo, para DESENHAR (miniaturas e prévia).

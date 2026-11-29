@@ -33,7 +33,7 @@ def conferir(nome, condicao, detalhe=""):
         FALHAS.append(nome)
 
 
-V02 = json.load(open(os.path.join(AQUI, "modelos", "templo", "templo-paraiso.json"), encoding="utf-8"))
+V02 = json.load(open(os.path.join(AQUI, "modelos", "templo-paraiso.json"), encoding="utf-8"))
 
 print("\n== modelo v0.2")
 conferir("v0.2 passa no validar()", templo.validar(V02) == [], templo.validar(V02))
@@ -391,6 +391,11 @@ r = cli.post("/api/calibracao/iniciar", json={"confirmacoes": OK3}, headers=H, e
 conferir("so o PC local calibra", r.status_code in (401, 403))
 hash_depois = hashlib.sha256(open(looks, "rb").read()).hexdigest() if os.path.exists(looks) else None
 conferir("cenas salvas intactas (mesmo hash)", hash_antes == hash_depois)
+
+r = cli.get("/api/templo/modelo-da-igreja")
+conferir("o modelo da igreja vem com a Ponte (e entra na atualizacao)", r.status_code == 200 and r.get_json().get("id") == "templo-paraiso")
+from ponte import versao as _versao   # noqa: E402
+conferir("o arquivo do modelo esta na lista que os PCs baixam", _versao.e_do_projeto("modelos/templo-paraiso.json"))
 
 print("\n" + "-" * 58)
 print("FALHAS: {}".format(len(FALHAS)))
