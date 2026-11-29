@@ -12,7 +12,7 @@
   .campo-l .r { font-weight: 600; }
   .campo-l .a { color: var(--suave); font-size: 12px; }
   .campo-l .ajustado { color: var(--azul); font-size: 11px; font-weight: 700; }
-  input[type=text], select { width: 100%; height: 34px; background: var(--area-2); border: 1px solid var(--borda-forte); border-radius: 8px; color: var(--texto); padding: 0 8px; font: inherit; }
+  input[type=text], input[type=password], select { width: 100%; height: 34px; background: var(--area-2); border: 1px solid var(--borda-forte); border-radius: 8px; color: var(--texto); padding: 0 8px; font: inherit; }
   .mini-l { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; align-items: center; font-size: 13px; }
   .erro-c { color: #FFB3B4; font-size: 12px; }
   .codigo { font-size: 34px; font-weight: 800; letter-spacing: .25em; text-align: center; padding: 10px; background: #000; border-radius: 10px; }
@@ -30,7 +30,10 @@
 </header>
 <main>
   <section class="area">
-    <div class="cab"><h2 class="titulo-area">Ajustes</h2><span class="nota">O config.yaml não é alterado; isto vai por cima dele.</span></div>
+    <div class="cab"><h2 class="titulo-area">Como está agora</h2><button class="bt peq" id="reabrir" hidden>Reabrir a Ponte</button></div>
+    <div id="equipamentos" class="grupo-checa" style="margin:8px 0 14px"></div>
+    <div id="aviso-reinicio" class="chamada" hidden><span class="nota">Mudanças de conexão valem quando a Ponte reabrir.</span><button class="bt peq forte" id="reabrir2">Reabrir a Ponte agora</button></div>
+    <div class="cab"><h2 class="titulo-area">Configurar</h2><span class="nota">Campos já preenchidos vêm do config.yaml. O que mudar aqui vai por cima dele, sem apagar o arquivo.</span></div>
     <div id="campos"></div>
     <div class="linha-botoes" style="margin-top:12px"><button class="bt forte" id="salvar">Salvar mudanças</button><span class="nota" id="msg"></span></div>
     <h3>Versões anteriores</h3>
@@ -127,6 +130,22 @@ document.addEventListener('change', ev => {
 function editor(c) {
   if (c.caminho === 'operador.acoes_dos_momentos') return editorDeAcoes(c);
   const id = 'c-' + c.caminho.replace(/\./g, '-'), v = c.valor;
+  if (c.segredo) {
+    return '<div class="linha-botoes"><span class="nota">' + (v ? '✓ definida' : '✕ não definida') + '</span>' +
+      '<input type="password" autocomplete="new-password" id="' + id + '" data-c="' + c.caminho + '" placeholder="' + (v ? 'trocar…' : 'digite') + '" style="flex:1"></div>';
+  }
+  if (c.caminho === 'operador.canal_youtube') {
+    const canais = (C.equipamentos || {}).youtube || [];
+    if (!canais.length) return '<span class="nota">Nenhum canal configurado neste PC.</span>';
+    return '<select id="' + id + '" data-c="' + c.caminho + '"><option value="">(o primeiro autorizado)</option>' +
+      canais.map(k => '<option value="' + esc(k.id) + '"' + (v === k.id ? ' selected' : '') + '>' + esc(k.nome) + (k.autorizado ? '' : ' — não autorizado') + '</option>').join('') + '</select>';
+  }
+  if (c.caminho === 'operador.chave_youtube') {
+    return '<div class="linha-botoes"><select id="' + id + '" data-c="' + c.caminho + '" style="flex:1"><option value="">' + (v ? 'atual: ' + esc(v) : '(a da transmissão agendada)') + '</option></select>' +
+      '<button type="button" class="bt peq" id="carregar-chaves">Ver chaves do canal</button></div>';
+  }
+  if (c.caminho === 'repertorio.fonte') return '<select id="' + id + '" data-c="' + c.caminho + '">' + [['local', 'do config.yaml (local)'], ['cultos', 'do ChurchManager']]
+    .map(([o, n]) => '<option value="' + o + '"' + ((v || 'local') === o ? ' selected' : '') + '>' + n + '</option>').join('') + '</select>';
   if (c.caminho === 'operador.tipos_dos_momentos') {
     return '<div class="mini-l">' + C.momentos.map(m => '<span>' + esc(m.nome) + '</span><select data-mapa="' + c.caminho + '" data-k="' + esc(m.id) + '"><option value="">(automático)</option>' +
       C.tipos.map(t => '<option' + ((v || {})[m.id] === t ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>').join('') + '</div>';
@@ -142,11 +161,65 @@ function editor(c) {
   return '<input type="text" id="' + id + '" data-c="' + c.caminho + '" value="' + esc(txt) + '">';
 }
 
+function desenharEquipamentos() {
+  const e = C.equipamentos || {};
+  const linha = (estado, titulo, detalhe) => '<div class="checa ' + estado + '"><span class="ic"></span><div><div class="t">' + esc(titulo) + '</div><div class="d">' + esc(detalhe) + '</div></div></div>';
+  const v = caminho => (C.campos.find(c => c.caminho === caminho) || {}).valor;
+  let h = '';
+  h += linha(!e.obs || !e.obs.ligado ? 'neutro' : (e.obs.responde ? 'ok' : 'falha'), 'OBS (transmissão)',
+    !e.obs || !e.obs.ligado ? 'desligado no config.yaml' : (e.obs.responde ? 'conectado em ' + (v('obs.host') || '?') + ':' + (v('obs.porta') || '') + ' · ' + e.obs.cenas + ' cenas'
+      : 'não responde em ' + (v('obs.host') || '?') + ':' + (v('obs.porta') || '') + ' — confira o endereço, a porta e a senha abaixo'));
+  h += linha(!e.holyrics || !e.holyrics.ligado ? 'neutro' : (e.holyrics.responde ? 'ok' : 'falha'), 'Holyrics (telão)',
+    !e.holyrics || !e.holyrics.ligado ? 'desligado no config.yaml' : (e.holyrics.responde ? 'conectado em ' + (v('holyrics.host') || '?') + ':' + (v('holyrics.porta') || '')
+      : 'não responde — o Holyrics está aberto, com o API Server ligado? Confira o token abaixo'));
+  const l = e.luz || {};
+  h += linha(l.driver === 'nenhum' ? 'neutro' : (l.pc_do_som_busca === false ? 'falha' : 'ok'), 'Luz',
+    l.driver === 'agente' ? (l.pc_do_som_busca ? 'o PC do som está buscando a luz' : 'o PC do som NÃO está buscando a luz (ligado, com a Ponte aberta?)')
+      : (l.descricao || l.driver));
+  const yt = e.youtube || [];
+  h += linha(!yt.length ? 'neutro' : (yt.some(k => k.autorizado) ? 'ok' : 'atencao'), 'YouTube',
+    !yt.length ? 'nenhum canal configurado' : yt.map(k => k.nome + (k.autorizado ? ' (autorizado)' : ' (falta autorizar na tela YouTube)')).join(', '));
+  const cm = e.cultos || {};
+  const ce = cm.estado;
+  h += linha(cm.fonte !== 'cultos' ? 'neutro' : (ce && !ce.erro ? 'ok' : 'atencao'), 'ChurchManager',
+    cm.fonte !== 'cultos' ? 'as músicas vêm do config.yaml (local)' : (ce ? (ce.culto ? 'culto: ' + (ce.culto.nome || '') + ' ' + (ce.culto.data || '') : 'sem culto marcado') + (ce.erro ? ' · ' + ce.erro : '') : 'ainda não leu'));
+  h += linha(e.pasta_imagens ? 'ok' : 'atencao', 'Pasta de imagens do Holyrics', e.pasta_imagens || 'não encontrada — preencha abaixo para importar imagens e apresentações');
+  $('equipamentos').innerHTML = h;
+  $('reabrir').hidden = !(e.pode_reabrir && C.pode_mudar);
+}
+
+async function reabrir() {
+  let r = await post('/api/ponte/reabrir', {});
+  if (r.status === 409 && r.j.confirmar) {
+    if (!(await perguntar('Reabrir a Ponte?', r.j.erro))) return;
+    r = await post('/api/ponte/reabrir', {confirmado: true});
+  }
+  if (r.status !== 200) { $('msg').textContent = r.j.erro || 'não deu'; return; }
+  $('msg').textContent = 'Reabrindo… a página volta sozinha.';
+  setTimeout(() => location.reload(), 12000);
+}
+$('reabrir').onclick = reabrir;
+$('reabrir2').onclick = reabrir;
+
+document.addEventListener('click', async ev => {
+  if (ev.target.id !== 'carregar-chaves') return;
+  const canal = (mudancas['operador.canal_youtube'] !== undefined ? mudancas['operador.canal_youtube'] : (C.campos.find(c => c.caminho === 'operador.canal_youtube') || {}).valor)
+    || (((C.equipamentos || {}).youtube || []).find(k => k.autorizado) || {}).id;
+  if (!canal) { $('msg').textContent = 'Escolha um canal autorizado antes.'; return; }
+  const r = await fetch('/api/configuracoes/chaves-youtube?canal=' + encodeURIComponent(canal), {cache: 'no-store'});
+  const j = await r.json();
+  const sel = $('c-operador-chave_youtube');
+  if (j.erro) { $('msg').textContent = j.erro; return; }
+  const atual = (C.campos.find(c => c.caminho === 'operador.chave_youtube') || {}).valor;
+  sel.innerHTML = '<option value="">(a da transmissão agendada)</option>' + j.chaves.map(k => '<option value="' + esc(k.id) + '"' + (k.id === atual ? ' selected' : '') + '>' + esc(k.nome) + '</option>').join('');
+});
+
 function desenharCampos(erros) {
+  desenharEquipamentos();
   const grupos = {};
   C.campos.forEach(c => (grupos[c.grupo] = grupos[c.grupo] || []).push(c));
   $('campos').innerHTML = Object.entries(grupos).map(([g, cs]) => '<h3>' + esc(g) + '</h3>' + cs.map(c => '<div class="campo-l"><div><div class="r">' + esc(c.rotulo) +
-    (c.ajustado ? ' <span class="ajustado">AJUSTADO</span>' : '') + '</div><div class="a">' + esc(c.ajuda) + '</div>' +
+    (c.ajustado ? ' <span class="ajustado">MUDADO AQUI</span>' : '') + (c.reinicio ? ' <span class="nota">· vale ao reabrir</span>' : '') + '</div><div class="a">' + esc(c.ajuda) + '</div>' +
     ((erros || {})[c.caminho] ? '<div class="erro-c">' + esc(erros[c.caminho]) + '</div>' : '') + '</div><div>' + editor(c) +
     (c.ajustado ? '<button class="bt peq" style="margin-top:4px" data-voltar="' + c.caminho + '">Voltar ao config.yaml</button>' : '') + '</div></div>').join('')).join('');
   $('versoes').innerHTML = C.versoes.length ? C.versoes.map(v => '<button class="bt peq" data-versao="' + v + '">' + v.slice(6, 8) + '/' + v.slice(4, 6) + ' ' + v.slice(9, 11) + ':' + v.slice(11, 13) + '</button>').join('') : '<span class="nota">nenhuma</span>';
@@ -162,7 +235,8 @@ $('campos').addEventListener('change', ev => {
     if (el.value === '') delete atual[el.dataset.k]; else atual[el.dataset.k] = el.value;
     mudancas[el.dataset.mapa] = atual;
   } else if (el.dataset.c) {
-    mudancas[el.dataset.c] = el.type === 'checkbox' ? el.checked : el.value;
+    if (el.type === 'password' && !el.value) delete mudancas[el.dataset.c];
+    else mudancas[el.dataset.c] = el.type === 'checkbox' ? el.checked : el.value;
   }
   $('msg').textContent = Object.keys(mudancas).length + ' mudança(s) por salvar';
 });
@@ -175,7 +249,9 @@ async function salvar(confirmado, duranteCulto) {
     return salvar(true, duranteCulto || !!r.j.durante_culto);
   }
   if (r.status !== 200) { $('msg').textContent = r.j.erro || 'não salvou'; desenharCampos(r.j.campos); return; }
+  const precisaReabrir = Object.keys(mudancas).some(k => ((C.campos.find(c => c.caminho === k) || {}).reinicio));
   mudancas = {}; acoesEdit = null; $('msg').textContent = 'Salvo.'; carregar();
+  if (precisaReabrir) $('aviso-reinicio').hidden = false;
 }
 $('salvar').onclick = () => salvar(false, false);
 $('versoes').addEventListener('click', async ev => {

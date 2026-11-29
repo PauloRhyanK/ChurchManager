@@ -153,8 +153,58 @@ def passos_da_cue(passos):
     return saida
 
 
+def _host(valor):
+    texto = str(valor or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9.\-:\[\]]{1,100}", texto):
+        raise ValueError("endereço inválido (ex.: 192.168.1.36 ou nome-do-pc)")
+    return texto
+
+
+def _segredo(valor):
+    texto = str(valor or "")
+    if not texto.strip() or len(texto) > 300:
+        raise ValueError("vazio ou longo demais")
+    return texto
+
+
+def _url(valor):
+    texto = str(valor or "").strip()
+    if not re.match(r"^https?://[A-Za-z0-9.\-:]+(/.*)?$", texto) or len(texto) > 200:
+        raise ValueError("endereço inválido (ex.: https://api.igrejaparaiso.com.br)")
+    return texto
+
+
+def _pasta(valor):
+    texto = str(valor or "").strip()
+    if not texto or len(texto) > 300 or "\0" in texto:
+        raise ValueError("pasta inválida")
+    return texto
+
+
+# Senhas, tokens e chaves: a tela so ve "definida" e pode trocar; o valor
+# nunca volta para o navegador.
+SEGREDOS = {"obs.senha", "holyrics.token", "cultos.chave"}
+# Conexoes: so valem ao reabrir a Ponte (os clientes nascem na partida).
+REINICIO = {"obs.host", "obs.porta", "obs.senha", "holyrics.host", "holyrics.porta", "holyrics.token",
+            "luzes.host", "cultos.url", "cultos.slug", "cultos.chave", "repertorio.fonte", "palavra.pasta_no_disco"}
+
 # caminho -> (rotulo, grupo, validador, ajuda, sensivel)
 CAMPOS = {
+    "obs.host": ("Endereço do notebook do OBS", "Equipamentos", _host, "IP do notebook da transmissão na rede.", False),
+    "obs.porta": ("Porta do OBS", "Equipamentos", _inteiro(1, 65535), "No OBS: Ferramentas › Configurações do servidor WebSocket (padrão 4455).", False),
+    "obs.senha": ("Senha do OBS", "Equipamentos", _segredo, "A senha do servidor WebSocket do OBS.", True),
+    "holyrics.host": ("Endereço do Holyrics", "Equipamentos", _host, "Normalmente 127.0.0.1 (este PC).", False),
+    "holyrics.porta": ("Porta do Holyrics", "Equipamentos", _inteiro(1, 65535), "No Holyrics: Arquivo › Configurações › API Server (padrão 8091).", False),
+    "holyrics.token": ("Token do Holyrics", "Equipamentos", _segredo, "O token do API Server do Holyrics.", True),
+    "luzes.host": ("Endereço da interface de luz", "Equipamentos", _host, "IP da Lumikit (só no modo Art-Net direto).", True),
+    "palavra.pasta_no_disco": ("Pasta de imagens do Holyrics", "Equipamentos", _pasta,
+                               "Ex.: C:\\Holyrics\\Holyrics\\files\\media\\image. Vazio = a Ponte procura sozinha.", False),
+    "repertorio.fonte": ("De onde vêm as músicas do dia", "ChurchManager", _escolha("local", "cultos"),
+                         "cultos = do ChurchManager; local = do config.yaml.", False),
+    "cultos.url": ("Endereço da API do ChurchManager", "ChurchManager", _url, "Ex.: https://api.igrejaparaiso.com.br", False),
+    "cultos.slug": ("Igreja no ChurchManager", "ChurchManager", _texto(60, r"^[a-z0-9\-]+$"), "Ex.: igreja-paraiso", False),
+    "cultos.chave": ("Chave da Ponte no ChurchManager", "ChurchManager", _segredo,
+                     "Gerada em ChurchManager › Cultos › Roteiro › Ponte do Culto.", True),
     "operador.permitir": ("Computadores autorizados por endereço", "Acesso", _lista_de_redes,
                           "Endereços ou redes extras que comandam sem parear (ex.: 192.168.0.20). Prefira parear.", True),
     "operador.proteger_rotas_antigas": ("Painel antigo só com aparelho pareado", "Acesso", _booleano,
@@ -163,9 +213,9 @@ CAMPOS = {
     "operador.proteger_guia": ("Guia de chegada só com aparelho pareado", "Acesso", _booleano,
                                "Os celulares dos voluntários precisam estar pareados.", True),
     "operador.canal_youtube": ("Canal do YouTube da igreja", "Transmissão", _texto(60),
-                               "O id do canal em youtube.canais. Vazio = o primeiro.", False),
+                               "Escolha o canal da igreja. Vazio = o primeiro autorizado.", False),
     "operador.chave_youtube": ("Chave de transmissão da igreja (id)", "Transmissão", _texto(80),
-                               "O id da chave (não o valor). Vazio = a da transmissão agendada.", False),
+                               "Escolha a chave de transmissão da igreja. Vazio = a da transmissão agendada.", False),
     "operador.audio_das_cenas": ("Aviso de áudio por cena do OBS", "Transmissão", _mapa_texto,
                                  "Cena → texto curto mostrado no botão (ex.: \"áudio de voz\").", False),
     "operador.tipos_dos_momentos": ("Tipo de cada momento", "Culto", _tipos_dos_momentos,
@@ -313,14 +363,24 @@ class Ajustes:
             return copy.deepcopy(self._dados)
 
 
+def _sem_segredo(caminho, valor):
+    if caminho not in SEGREDOS:
+        return valor
+    texto = str(valor or "")
+    return bool(texto) and not texto.startswith(("TROQUE", "COLE-AQUI"))
+
+
 def descrever(config_base, ajustes):
-    """Os campos para a tela: valor do config.yaml, valor ajustado, efetivo."""
+    """Os campos para a tela: valor do config.yaml, valor ajustado, efetivo.
+    Segredo vira so True/False ("definida")."""
     efetivo = aplicar(config_base, ajustes)
     saida = []
     for caminho, (rotulo, grupo, _v, ajuda, sensivel) in CAMPOS.items():
         saida.append({"caminho": caminho, "rotulo": rotulo, "grupo": grupo, "ajuda": ajuda, "sensivel": sensivel,
-                      "do_arquivo": ler_caminho(config_base, caminho), "ajustado": caminho in (ajustes or {}),
-                      "valor": ler_caminho(efetivo, caminho)})
+                      "segredo": caminho in SEGREDOS, "reinicio": caminho in REINICIO,
+                      "do_arquivo": _sem_segredo(caminho, ler_caminho(config_base, caminho)),
+                      "ajustado": caminho in (ajustes or {}),
+                      "valor": _sem_segredo(caminho, ler_caminho(efetivo, caminho))})
     return saida
 
 

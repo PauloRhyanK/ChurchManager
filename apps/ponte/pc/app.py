@@ -4343,6 +4343,7 @@ def api_configuracoes():
         return barrado
     ordem = _ordem_agora()
     return jsonify({"campos": mod_ajustes.descrever(_config_base["valor"], _ajustes.atuais()),
+                    "equipamentos": _estado_dos_equipamentos(),
                     "versoes": _ajustes.versoes()[:15], "pode_mudar": bool(getattr(g, "local", False)),
                     "momentos": [{"id": m["id"], "nome": m["nome"]} for m in (ordem.get("momentos") or [])],
                     "tipos": list(mod_ajustes.TIPOS_DE_MOMENTO),
@@ -4358,6 +4359,76 @@ def _reindexar_cues():
     as novas na proxima vez que alguem PEDIR (nada roda aqui)."""
     global _cues_por_id
     _cues_por_id = indexar_cues(_config)
+
+
+def _estado_dos_equipamentos():
+    """Como cada conexao esta AGORA (para a tela de configuracoes)."""
+    with _tranca_estado:
+        obs, holy = _estado.get("obs"), _estado.get("holyrics")
+    conf = _config
+    luz_cliente = _contexto.get("luzes")
+    visto = _luz_vista.get("em")
+    fonte = _pecas.get("repertorio")
+    cultos = None
+    if isinstance(fonte, mod_repertorio.FonteCultos):
+        try:
+            cultos = fonte.estado()
+        except Exception:
+            cultos = None
+    return {
+        "obs": {"ligado": bool((conf.get("obs") or {}).get("ativo")), "responde": obs is not None,
+                "cenas": len((obs or {}).get("cenas") or [])},
+        "holyrics": {"ligado": bool((conf.get("holyrics") or {}).get("ativo")), "responde": holy is not None},
+        "luz": {"driver": str((conf.get("luzes") or {}).get("driver") or "nenhum"),
+                "pc_do_som_busca": bool(visto and time.time() - visto < 12) if hasattr(luz_cliente, "retrato") else None,
+                "descricao": luz_cliente.descrever() if luz_cliente is not None else "desligada"},
+        "youtube": [{"id": cid, "nome": c["nome"], "autorizado": bool(c["cliente"].autorizado())}
+                    for cid, c in (_contexto.get("youtube") or {}).items()],
+        "cultos": {"fonte": str((conf.get("repertorio") or {}).get("fonte") or "local"), "estado": cultos},
+        "pasta_imagens": _pasta_imagens(),
+        "pode_reabrir": bool(os.environ.get("PONTE_INICIADA_PELO_LANCADOR")),
+    }
+
+
+@app.get("/api/configuracoes/chaves-youtube")
+def api_configuracoes_chaves():
+    """As chaves de transmissao de um canal, SEM o valor (para escolher numa lista)."""
+    barrado = _barrar_nao_local()
+    if barrado:
+        return barrado
+    canal = (_contexto.get("youtube") or {}).get(request.args.get("canal") or "")
+    if canal is None or not canal["cliente"].autorizado():
+        return jsonify({"chaves": [], "erro": "canal não autorizado neste PC (tela YouTube)"})
+    try:
+        return jsonify({"chaves": [{"id": k["id"], "nome": k.get("nome") or k["id"]} for k in canal["cliente"].chaves()]})
+    except Exception as erro:
+        return jsonify({"chaves": [], "erro": "o YouTube não respondeu: " + str(erro)[:80]})
+
+
+@app.post("/api/ponte/reabrir")
+def api_ponte_reabrir():
+    """Fecha e abre a Ponte (para valer uma conexao nova). Nunca com gravacao
+    ou transmissao no ar, nem com o culto em andamento."""
+    barrado = _barrar_nao_local()
+    if barrado:
+        return barrado
+    if not os.environ.get("PONTE_INICIADA_PELO_LANCADOR"):
+        return jsonify({"erro": "esta Ponte foi aberta do jeito antigo e não sabe se reabrir: feche a janela preta e abra pelo atalho"}), 409
+    with _tranca_estado:
+        obs_agora = _estado.get("obs") or {}
+    if obs_agora.get("gravando") or obs_agora.get("transmitindo"):
+        return jsonify({"erro": "o OBS está gravando ou transmitindo: reabra depois"}), 409
+    if _estado_do_culto.retrato()["estado"] == "culto":
+        return jsonify({"erro": "o culto está em andamento: reabra depois"}), 409
+    if not (request.get_json(silent=True) or {}).get("confirmado"):
+        return jsonify({"erro": "a Ponte fecha e abre de novo (uns 10 segundos)", "confirmar": True}), 409
+    _anotar("Ponte reaberta pela tela de configurações", True, "", "PC da projeção")
+
+    def sair():
+        time.sleep(1.0)
+        os._exit(42)           # o iniciar.py entende 42 como "suba de novo"
+    threading.Thread(target=sair, daemon=True).start()
+    return jsonify({"ok": True})
 
 
 @app.post("/api/configuracoes")
