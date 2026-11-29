@@ -1131,7 +1131,7 @@ async function agir(acao) {
   if (!rapida) { ocupado = true; redesenhar(); }
   try {
     const j = await pedir('/api/painel/acao', acao);
-    if (j.enviado) avisar('Pedido enviado para a igreja. Acompanhe na tela.');
+    if (j.enviado) { avisar('Pedido enviado para a igreja…'); if (j.id_pedido) esperarResultado(j.id_pedido); }
     else if (j.ok === false) avisar(j.titulo + ': ' + j.detalhe, true);
     else if (!rapida) avisar(j.titulo || 'Feito');
   } catch (erro) {
@@ -1140,6 +1140,19 @@ async function agir(acao) {
   }
   ocupado = false;
   await consultar();
+}
+
+// Pela web, o pedido vai numa fila; a igreja executa e devolve o resultado
+// pelo retrato (resultados_web). Mostra quando chegar, ou avisa se nao veio.
+function esperarResultado(id) {
+  const ate = Date.now() + 20000;
+  const olhar = () => {
+    const r = ((D && D.resultados_web) || []).find(x => x.id === id);
+    if (r) { avisar((r.ok ? 'Feito na igreja: ' : 'Não deu certo na igreja: ') + r.titulo + (r.detalhe && r.detalhe !== 'tudo certo' ? ' — ' + r.detalhe : ''), !r.ok); return; }
+    if (Date.now() > ate) { avisar('A igreja não confirmou o pedido. Confira na tela antes de pedir de novo.', true); return; }
+    setTimeout(olhar, 1000);
+  };
+  setTimeout(olhar, 1000);
 }
 
 function redesenhar() {

@@ -1,0 +1,128 @@
+"""Testes da etapa 5 (sem equipamento):
+
+    python _testar_etapa5.py
+
+Faixa de momentos a partir do roteiro do ChurchManager (identidade estavel,
+tipo vindo do item), e o que vier depois.
+"""
+
+import os
+import sys
+import tempfile
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, AQUI)
+os.environ["PONTE_SIMULAR"] = "1"
+os.environ["PONTE_CONFIG"] = os.path.join(AQUI, "config.exemplo.yaml")
+os.environ["PONTE_ESTADO"] = tempfile.mkdtemp()
+
+from ponte import repertorio, roteiro, simulados   # noqa: E402
+
+FALHAS = []
+
+
+def conferir(nome, condicao, detalhe=""):
+    print("  {}  {}{}".format("OK    " if condicao else "FALHA ", nome, "  " + str(detalhe) if detalhe else ""))
+    if not condicao:
+        FALHAS.append(nome)
+
+
+import app as ponte   # noqa: E402
+ponte._config = ponte.carregar_config()
+ponte._contexto = ponte.montar_contexto(ponte._config)
+ponte._contexto["obs"] = ponte._contexto["obs_saude"] = obs = simulados.ObsSimulado()
+holy = simulados.HolyricsSimulado()
+ponte._contexto["holyrics"] = ponte._contexto["holyrics_saude"] = holy
+ponte._cues_por_id = ponte.indexar_cues(ponte._config)
+ponte._ordens_por_id = ponte.indexar_ordens(ponte._config)
+ponte._retomar_ordem(ponte._config)
+ponte._estado["obs"] = ponte._ler_estado_obs()
+
+CULTO = {"version": "v1", "service": {"id": "c1", "date": "2099-01-01", "startTime": "19:30", "name": "Culto"}, "sermon": None,
+         "songs": [{"id": "s1", "title": "Aleluia", "holyricsId": "101", "parts": [], "slides": []}],
+         "roteiro": [
+             {"ordem": 1, "tipo": "momento", "id": "i-pre", "nome": "Recepção", "inicio": "19:15", "momento": {"kind": "PRE_SERVICE"}},
+             {"ordem": 2, "tipo": "momento", "id": "i-louvor", "nome": "Adoração", "inicio": "19:30", "momento": {"kind": "WORSHIP"}},
+             {"ordem": 3, "tipo": "musica", "id": "i-s1", "nome": "Aleluia", "musica": {"id": "s1", "titulo": "Aleluia", "holyricsId": "101"}},
+             {"ordem": 4, "tipo": "momento", "id": "i-avisos", "nome": "Avisos", "momento": {"kind": "GENERIC"}},
+             {"ordem": 5, "tipo": "momento", "id": "i-oracao", "nome": "Oração pelos enfermos", "momento": {"kind": "GENERIC"}},
+             {"ordem": 6, "tipo": "momento", "id": "i-palavra", "nome": "Mensagem", "momento": {"kind": "SERMON"}},
+         ]}
+fonte = repertorio.FonteCultos("arquivo", "local", None, os.path.join(tempfile.mkdtemp(), "c.json"), lambda: {},
+                               lambda titulo: None, buscar=lambda: CULTO)
+fonte.atualizar()
+ponte._ao_vivo["valor"] = ponte._montar_ao_vivo()
+ponte._pecas["repertorio"] = fonte          # depois: o _montar_ao_vivo poe a fonte local do config
+ponte._pecas["roteiro"] = roteiro.Roteiro()
+cli = ponte.app.test_client()
+H = {"X-Ponte-Operador": "1"}
+
+print("\n== programacao pelo roteiro do ChurchManager")
+op = cli.get("/api/operador").get_json()["operador"]
+prog = op["programacao"]
+conferir("a faixa vem do roteiro (so os momentos)", prog and [i["id"] for i in prog["itens"]] == ["i-pre", "i-louvor", "i-avisos", "i-oracao", "i-palavra"], prog)
+tipos = {i["id"]: i["tipo"] for i in prog["itens"]}
+conferir("tipo vem do item (kind), nao do nome", tipos["i-pre"] == "preparacao" and tipos["i-louvor"] == "louvor" and tipos["i-palavra"] == "palavra", tipos)
+conferir("momento generico casa pela cue local quando existe", tipos["i-avisos"] == "avisos")
+conferir("sem par: geral, sem acoes", tipos["i-oracao"] == "geral" and not [i for i in prog["itens"] if i["id"] == "i-oracao"][0]["cue"])
+conferir("louvor e palavra ligados as cues locais", [i["cue"] for i in prog["itens"] if i["id"] in ("i-louvor", "i-palavra")] == ["louvor", "pregacao"])
+
+antes_holy, antes_obs = len(holy.historico), (obs.pedidos[:] if hasattr(obs, "pedidos") else None)
+r = cli.post("/api/operador/acao", json={"tipo": "momento", "item": "i-louvor"}, headers=H)
+conferir("marcar pelo item do roteiro", r.status_code == 200, r.get_json())
+conferir("nao manda comando ao Holyrics", all(a.startswith("Get") for a, _ in holy.historico[antes_holy:]))
+op = cli.get("/api/operador").get_json()["operador"]
+conferir("o contexto vira louvor", op["contexto"] == "louvor" and op["programacao"]["atual"] == 1)
+conferir("a ordem local acompanha (paineis antigos)", ponte._ordem_agora().get("atual_id") == "louvor")
+cli.post("/api/operador/acao", json={"tipo": "momento", "item": "i-oracao"}, headers=H)
+op = cli.get("/api/operador").get_json()["operador"]
+conferir("item sem cue tambem vira o atual", op["programacao"]["atual"] == 3 and op["contexto"] == "geral")
+ponte._pecas["roteiro"].ir(2)     # a musica do louvor
+op = cli.get("/api/operador").get_json()["operador"]
+conferir("musica atual: vale o momento de antes", op["programacao"]["atual"] in (1, 3))
+conferir("item que sumiu: 404", cli.post("/api/operador/acao", json={"tipo": "momento", "item": "nao-existe"}, headers=H).status_code == 404)
+
+print("\n== mapa por link do Drive/Docs e links protegidos")
+from ponte import midia   # noqa: E402
+pedidos = []
+def _falso(endereco):
+    pedidos.append(endereco)
+    return b"%PDF-1.4 ..." if "drive.google.com" in endereco else "Verso 1\nTe amo".encode()
+dados, tipo = midia.baixar_do_drive("https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view?usp=sharing", _falso)
+conferir("Drive vira download direto do PDF", tipo == "pdf" and "uc?export=download&id=1AbCdEfGhIjKlMnOpQrStUvWxYz" in pedidos[-1])
+dados, tipo = midia.baixar_do_drive("https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit", _falso)
+conferir("Docs vira texto exportado", tipo == "texto" and pedidos[-1].endswith("/export?format=txt"))
+for ruim in ("http://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz", "https://malicioso.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz",
+             "https://drive.google.com.evil.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz", "https://drive.google.com/semid"):
+    try:
+        midia.baixar_do_drive(ruim, _falso)
+        conferir("recusa " + ruim, False)
+    except midia.ErroMidia:
+        conferir("recusa " + ruim, True)
+try:
+    midia.baixar_do_drive("https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz", lambda e: b"<html>login</html>")
+    conferir("pagina de login do Google nao passa como PDF", False)
+except midia.ErroMidia:
+    conferir("pagina de login do Google nao passa como PDF", True)
+FORA = {"REMOTE_ADDR": "192.168.0.88"}
+conferir("protecao desligada: link do pregador como antes", cli.get("/api/painel/pregador", environ_base=FORA).status_code == 200)
+ponte._config.setdefault("operador", {})["proteger_rotas_antigas"] = True
+conferir("protecao ligada: aparelho sem parear nao ve o link", cli.get("/api/painel/pregador", environ_base=FORA).status_code == 403)
+conferir("protecao ligada: o PC ve", cli.get("/api/painel/pregador").status_code == 200)
+ponte._config["operador"]["proteger_rotas_antigas"] = False
+
+print("\n== resultado dos pedidos feitos pela web")
+ponte._remoto.update({"aceita": True, "ate": None})
+ponte._pedido_da_web({"tipo": "painel", "corpo": {"tipo": "tela_preta", "ligar": True, "id_pedido": "p123"}})
+res = cli.get("/api/painel").get_json().get("resultados_web") or []
+conferir("o resultado do pedido volta no retrato", res and res[0]["id"] == "p123" and res[0]["ok"], res[:1])
+ponte._remoto.update({"aceita": False, "ate": None})
+ponte._pedido_da_web({"tipo": "painel", "corpo": {"tipo": "tela_preta", "ligar": False, "id_pedido": "p124"}})
+res = cli.get("/api/painel").get_json()["resultados_web"]
+conferir("recusa tambem volta, como falha", res[0]["id"] == "p124" and not res[0]["ok"], res[0])
+
+print("\n" + "-" * 58)
+print("FALHAS: {}".format(len(FALHAS)))
+for f in FALHAS:
+    print("  - " + f)
+sys.exit(1 if FALHAS else 0)
