@@ -22,8 +22,25 @@ Abra no PC da projeção (o principal): `http://localhost:8700/operador`.
 | Música do dia | Projetar uma música do dia marca o momento de louvor (sem acionar nada) e mantém a luz na mão do operador |
 
 Contexto (abas): segue o tipo do momento — Preparação, Louvor (músicas do
-dia), Avisos (recados ao palco), Ofertório (Pix), Palavra (slides da
-pregação), Encerrar. Trocar de aba à mão não envia nada.
+dia; "Editar letra" e "+ Nova letra" abrem o editor de letra), Avisos
+(texto digitado na hora ou pré-set salvo, para o palco ou para o telão),
+Ofertório (Pix e as cenas do OBS, com a de "Ofertório" primeiro), Palavra
+(slides da pregação), Encerrar. Trocar de aba à mão não envia nada.
+
+Transmissão: a prévia (Modo Estúdio) e o que está no ar aparecem lado a lado,
+pelo mesmo botão "Ver imagem" (`/api/painel/video-previa`). Cenas do OBS,
+cenas de luz e movimentos ficam numa linha só, que rola para o lado.
+
+Luz › Detalhes: cada cena salva no desenho do templo visto de cima (modelo de
+`/templo`) e a cor de cada grupo. Só mostra; "Aplicar esta cena" é o único
+botão que manda para a luz. Os pré-sets de aviso ficam em `_avisos.json`.
+
+Editor de letra (`letra.js`): cria ou edita uma letra sem sair do painel.
+A letra vem colada, do acervo do Holyrics, de um PDF ou de um link do Drive;
+a Ponte separa as partes e monta os slides (`/api/conteudo/mapa`, que só
+calcula). Partes coloridas à esquerda, slides do telão à direita. Gravar no
+Holyrics sempre pede confirmação; sem Holyrics Plan, abre o editor do Holyrics
+preenchido ou entrega o texto pronto para colar. Também abre pela busca.
 
 ## Configuração (opcional)
 

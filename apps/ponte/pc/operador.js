@@ -223,6 +223,8 @@ function desenharStatus(p, o) {
     else s.push(sinal(o.culto.estado === 'culto' ? 'atencao' : '', 'SEM GRAVAÇÃO'));
   }
   const tl = p.telao;
+  if (tl && tl.alerta && tl.alerta.mostrando) s.push('<button type="button" class="sinal atencao" title="O Pix está no telão. Toque para tirar." data-a="' +
+    acao({tipo: 'pix', ligar: false}) + '"><i></i>PIX NO TELÃO · TIRAR</button>');
   if (!tl) s.push(sinal('falha', 'TELÃO', 'O Holyrics não responde'));
   else if (tl.preta) s.push(sinal('atencao', 'TELÃO PRETO'));
   else s.push(sinal('ok', 'TELÃO'));
@@ -330,7 +332,11 @@ function desenharContexto(p, o) {
   else if (aba === 'lista') h = ctxLista(o);
   else if (aba === 'celulares') h = ctxCelulares(p);
   else h = ctxAvisos(p);
-  if (h !== contextoHtml) { contextoHtml = h; $('contexto').innerHTML = h; }
+  if (h !== contextoHtml) {
+    contextoHtml = h; $('contexto').innerHTML = h;
+    const ta = $('aviso-texto');
+    if (ta) ta.value = avisoRascunho;
+  }
 }
 
 function ctxPreparacao(p, o) {
@@ -441,14 +447,17 @@ document.addEventListener('click', async ev => {
 function ctxLouvor(p) {
   const musicas = (C && C.musicas) || [];
   const atual = p.louvor && p.louvor.musica ? p.louvor.musica.id : null;
-  if (!musicas.length) return '<p class="vazio-ctx">Nenhuma música para hoje. Use a busca acima para achar no acervo do Holyrics.</p>';
+  const criar = '<div class="linha-botoes" style="margin-top:8px"><button type="button" class="bt peq" data-letra-nova="">+ Nova letra</button>' +
+    '<button type="button" class="bt peq" data-letra-acervo>Editar letra do acervo…</button></div>';
+  if (!musicas.length) return '<p class="vazio-ctx">Nenhuma música para hoje. Use a busca acima para achar no acervo do Holyrics.</p>' + criar;
   return '<ul class="lista">' + musicas.map((m, n) => '<li class="item' + (m.id === atual ? ' atual' : '') + '">' +
     '<span class="ord">' + (n + 1) + '</span><span class="nome">' + esc(m.titulo) + '</span>' +
     (m.tom ? '<span class="det">' + esc(m.tom) + '</span>' : '') +
     (m.id === atual ? '<span class="marca-ar">NO TELÃO</span>' : '') +
-    (m.holyrics_id ? botao(m.id === atual ? 'Do início' : 'Projetar', {tipo: 'musica', do_dia: m.id}, 'peq' + (m.id === atual ? '' : ' forte'))
-      : '<span class="det" title="Cole a letra no Holyrics pela tela Letras">sem letra no Holyrics</span>') +
-    '</li>').join('') + '</ul>';
+    (m.holyrics_id ? '<button type="button" class="bt peq" data-letra-editar="' + esc(m.holyrics_id) + '" data-tit="' + esc(m.titulo) + '">Editar letra</button>' +
+      botao(m.id === atual ? 'Do início' : 'Projetar', {tipo: 'musica', do_dia: m.id}, 'peq' + (m.id === atual ? '' : ' forte'))
+      : '<button type="button" class="bt peq forte" data-letra-nova="' + esc(m.titulo) + '" title="Ainda não tem letra no Holyrics">Criar letra</button>') +
+    '</li>').join('') + '</ul>' + criar;
 }
 
 function ctxPalavra(p) {
@@ -537,23 +546,76 @@ function ctxCelulares(p) {
   return h;
 }
 
+const semAcento = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function ctxOfertorio(p) {
   const al = p.telao && p.telao.alerta;
   const mostrando = al && al.mostrando;
-  return '<div class="grupo-checa">' + checa(mostrando ? 'ok' : 'neutro', 'Pix no telão',
-    mostrando ? 'aparecendo para o público' : (al && !al.tem_texto ? 'o alerta do Holyrics está vazio' : 'escondido'),
-    botao(mostrando ? 'Tirar Pix' : 'Mostrar Pix', {tipo: 'pix', ligar: !mostrando}, mostrando ? 'peq' : 'peq forte', !p.telao ? ' disabled' : '')) + '</div>';
-}
-
-function ctxAvisos(p) {
-  const recados = p.recados || [];
-  let h = '<p class="nota" style="margin-bottom:8px">Mídia dos avisos: abra pelo Holyrics ou pela busca. Recados aparecem só no retorno do palco.</p>';
-  if (recados.length) {
-    h += '<div class="linha-botoes">' + recados.map(r => botao(esc(r.nome), {tipo: 'recado', id: r.id}, 'peq')).join('') +
-      (p.tem_recado_limpar ? botao('Limpar recado', {tipo: 'recado', id: 'recado_limpar'}, 'peq') : '') + '</div>';
-  }
+  // Sem o estado do alerta (Holyrics antigo ou token sem permissao), os dois
+  // botoes ficam: tirar o Pix nunca pode depender de a Ponte saber que ele esta la.
+  const sabe = !!al, sem = !p.telao ? ' disabled' : '';
+  const bts = sabe ? botao(mostrando ? 'Tirar Pix' : 'Mostrar Pix', {tipo: 'pix', ligar: !mostrando}, mostrando ? 'peq forte' : 'peq forte', sem)
+    : botao('Mostrar Pix', {tipo: 'pix', ligar: true}, 'peq forte', sem) + botao('Tirar Pix', {tipo: 'pix', ligar: false}, 'peq', sem);
+  let h = '<div class="grupo-checa">' + checa(mostrando ? 'ok' : (sabe ? 'neutro' : 'atencao'), 'Pix no telão',
+    mostrando ? 'aparecendo para o público' : (!sabe ? 'o Holyrics não diz se está aparecendo' : (!al.tem_texto ? 'o alerta do Holyrics está vazio' : 'escondido')), bts) + '</div>';
+  // A cena do OBS do ofertorio: as que tem "ofert", "dizimo" ou "oferta" no nome primeiro.
+  const cenas = (D.operador.cenas_obs || []);
+  const doOfertorio = cenas.filter(c => /ofert|dizim/.test(semAcento(c.id + ' ' + c.nome)));
+  h += '<div class="titulo-area" style="margin:14px 0 6px">Câmera (OBS) · ' + (modoCamera === 'previa' ? 'vai para a prévia' : 'vai direto ao ar') + '</div>';
+  if (!p.transmissao) return h + '<p class="nota">O OBS não responde.</p>';
+  if (!cenas.length) return h + '<p class="nota">O OBS não tem cenas.</p>';
+  const resto = cenas.filter(c => !doOfertorio.includes(c));
+  h += '<div class="fila">' + doOfertorio.map(htmlCena).join('') + (doOfertorio.length ? '<span class="separa"></span>' : '') + resto.map(htmlCena).join('') + '</div>';
+  if (!doOfertorio.length) h += '<p class="nota" style="margin-top:6px">Nenhuma cena com “Ofertório” no nome. Crie uma no OBS para ela aparecer primeiro aqui.</p>';
   return h;
 }
+
+// Avisos: texto digitado na hora ou pre-set salvo, para o palco (retorno)
+// ou para o telao (publico). O rascunho fica na tela: redesenhar nao apaga.
+let avisoDestino = lembrar('aviso_destino', 'telao');
+const NOME_DESTINO = {palco: 'Palco (retorno)', telao: 'Telão (público)'};
+function ctxAvisos(p) {
+  const recados = p.recados || [], salvos = D.operador.avisos || [];
+  let h = '<div class="aviso-novo">' +
+    '<div class="cab"><span class="titulo-area">Escrever aviso</span><div class="alternar" role="radiogroup" aria-label="Onde o aviso aparece">' +
+    ['telao', 'palco'].map(d => '<button type="button" role="radio" data-aviso-destino="' + d + '" aria-checked="' + (avisoDestino === d) + '">' + NOME_DESTINO[d] + '</button>').join('') +
+    '</div></div>' +
+    '<textarea id="aviso-texto" rows="2" maxlength="240" placeholder="' + (avisoDestino === 'palco' ? 'Ex.: FALTAM 5 MINUTOS' : 'Ex.: Culto de jovens sábado às 19h') + '"></textarea>' +
+    '<div class="linha-botoes"><button type="button" class="bt peq forte" data-aviso-mostrar>' + (avisoDestino === 'palco' ? 'Mandar ao palco' : 'Mostrar no telão') + '</button>' +
+    '<button type="button" class="bt peq" data-aviso-salvar>Salvar como pré-set…</button><span style="flex:1"></span>' +
+    (avisoDestino === 'palco' ? botao('Limpar recado do palco', {tipo: 'aviso_limpar_palco'}, 'peq') : botao('Tirar do telão', {tipo: 'telao_tirar'}, 'peq')) + '</div></div>';
+  h += '<div class="titulo-area" style="margin:14px 0 6px">Pré-sets</div>';
+  if (!salvos.length && !recados.length) h += '<p class="nota">Nenhum ainda. Escreva acima e toque em “Salvar como pré-set”.</p>';
+  h += '<div class="presets">' + salvos.map(a => '<span class="preset"><button type="button" class="bt peq" data-a="' + acao({tipo: 'aviso', preset: a.id}) + '" title="' +
+      esc(a.texto) + '"><span class="dest">' + (a.destino === 'palco' ? 'PALCO' : 'TELÃO') + '</span>' + esc(a.nome) + '</button>' +
+      '<button type="button" class="bt peq x" data-aviso-apagar="' + esc(a.id) + '" title="Apagar este pré-set" aria-label="Apagar ' + esc(a.nome) + '">×</button></span>').join('') +
+    recados.map(r => botao('<span class="dest">PALCO</span>' + esc(r.nome), {tipo: 'recado', id: r.id}, 'peq', ' title="Recado do config.yaml"')).join('') + '</div>';
+  h += '<p class="nota" style="margin-top:10px">Palco: só o retorno do palco vê. Telão: o público vê. Mídia dos avisos: pela busca ou pelo Holyrics.</p>';
+  return h;
+}
+let avisoRascunho = '';
+document.addEventListener('input', ev => { if (ev.target.id === 'aviso-texto') avisoRascunho = ev.target.value; });
+document.addEventListener('click', async ev => {
+  const d = ev.target.closest('[data-aviso-destino]');
+  if (d) { avisoDestino = d.dataset.avisoDestino; guardar('aviso_destino', avisoDestino); contextoHtml = ''; desenhar(); return; }
+  if (ev.target.closest('[data-aviso-mostrar]')) {
+    const texto = avisoRascunho.trim();
+    if (!texto) { mostrarUltima('Escreva o aviso antes', false); $('aviso-texto').focus(); return; }
+    agir({tipo: 'aviso', texto, destino: avisoDestino}, ev.target.closest('button'));
+    return;
+  }
+  if (ev.target.closest('[data-aviso-salvar]')) {
+    const texto = avisoRascunho.trim();
+    if (!texto) { mostrarUltima('Escreva o aviso antes de salvar', false); $('aviso-texto').focus(); return; }
+    const nome = prompt('Nome do pré-set (' + NOME_DESTINO[avisoDestino] + '):', texto.split('\n')[0].slice(0, 40));
+    if (nome && nome.trim()) agir({tipo: 'aviso_salvar', nome: nome.trim(), texto, destino: avisoDestino});
+    return;
+  }
+  const ap = ev.target.closest('[data-aviso-apagar]');
+  if (ap) {
+    const a = (D.operador.avisos || []).find(x => x.id === ap.dataset.avisoApagar);
+    if (a && await perguntar({titulo: 'Apagar o pré-set?', texto: a.nome + '\n\n' + a.texto, sim: 'Apagar'})) agir({tipo: 'aviso_apagar', preset: a.id}, ap);
+  }
+});
 
 function ctxEncerrar(p, o) {
   const t = p.transmissao;
@@ -595,16 +657,22 @@ document.querySelectorAll('.alternar button').forEach(b => b.addEventListener('c
 }));
 marcarModo();
 
+// Um botao de cena do OBS (usado na Transmissao e no Ofertorio).
+function htmlCena(c) {
+  const tag = c.no_ar ? '<span class="tag">NO AR</span>' : (c.previa ? '<span class="tag">PRÉVIA</span>' : '');
+  return '<button type="button" class="cena' + (c.no_ar ? ' no-ar' : '') + (c.previa ? ' previa' : '') + '" data-a="' +
+    acao({tipo: 'obs_cena', cena: c.id, destino: modoCamera}) + '" title="' + esc((c.nome || c.id) + (c.audio ? ' · áudio: ' + c.audio : '')) + '"' +
+    (c.no_ar && modoCamera === 'ar' ? ' disabled' : '') + '>' + tag + '<span class="nome-cena">' + esc(c.nome || c.id) + '</span>' +
+    (c.audio ? '<span class="aud" aria-hidden="true">♪</span>' : '') + '</button>';
+}
+
 let txAntes = '';
 function desenharTransmissao(p, o) {
   const t = p.transmissao;
   const cenas = o.cenas_obs || [];
   let cenasH = !t ? '<p class="nota">O OBS não responde. Trocar câmera e gravar ficam travados até ele voltar.</p>' :
-    cenas.map(c => '<button type="button" class="cena' + (c.no_ar ? ' no-ar' : '') + (c.previa ? ' previa' : '') + '" data-a="' +
-      acao({tipo: 'obs_cena', cena: c.id, destino: modoCamera}) + '"' + (c.no_ar && modoCamera === 'ar' ? ' disabled' : '') + '>' +
-      '<span class="tag">' + (c.no_ar ? 'NO AR' : (c.previa ? 'PRÉVIA' : '&nbsp;')) + '</span>' +
-      '<span>' + esc(c.nome || c.id) + '</span>' + (c.audio ? '<span class="aud">♪ ' + esc(c.audio) + '</span>' : '') + '</button>').join('');
-  if (t && modoCamera === 'previa' && !o.modo_estudio) cenasH += '<p class="nota" style="grid-column:1/-1">O Modo Estúdio do OBS está desligado: a prévia não funciona.</p>';
+    cenas.map(c => htmlCena(c)).join('');
+  if (t && modoCamera === 'previa' && !o.modo_estudio) cenasH += '<p class="nota aviso-cenas">O Modo Estúdio do OBS está desligado: a prévia não funciona.</p>';
   const previa = cenas.find(c => c.previa);
   const cortarH = modoCamera === 'previa' && t ?
     botao(previa ? 'Pôr no ar: ' + esc(previa.nome) : 'Escolha uma cena para a prévia', {tipo: 'obs_cortar'}, 'ar grande', previa ? '' : ' disabled') : '';
@@ -638,12 +706,31 @@ function desenharTransmissao(p, o) {
 }
 
 // A imagem do OBS: so na rede da igreja e so a pedido (um fluxo MJPEG).
-let fluxoDesde = 0;
+// A previa (Modo Estudio) segue o mesmo botao, num fluxo proprio.
+let fluxoDesde = 0, previaDesde = 0, previaCena = null;
+function cuidarDaPrevia(ativa) {
+  const img = $('imagem-previa'), o = D && D.operador;
+  const previa = o && (o.cenas_obs || []).find(c => c.previa);
+  $('previa-vazia').textContent = !o || !o.modo_estudio ? 'Prévia: ligue o Modo Estúdio no OBS' :
+    (previa ? (ativa ? 'Carregando…' : 'Imagem desligada') : 'Prévia igual ao ar');
+  const cena = ativa && previa ? previa.id : null;
+  if (!cena) {
+    if (previaDesde) { img.removeAttribute('src'); img.hidden = true; previaDesde = 0; previaCena = null; }
+    return;
+  }
+  if (previaDesde && previaCena === cena && Date.now() - previaDesde < 280000) return;
+  previaDesde = Date.now(); previaCena = cena;
+  img.src = '/api/painel/video-previa?t=' + previaDesde;
+}
+$('imagem-previa').addEventListener('load', () => { $('imagem-previa').hidden = false; });
+$('imagem-previa').addEventListener('error', () => { $('imagem-previa').hidden = true; previaDesde = Date.now() - 277000; });
+
 function cuidarDaImagem() {
   const img = $('imagem-obs'), bt = $('bt-imagem');
   const p = D && D.painel;
   const disponivel = p && p.transmissao && p.imagem && p.imagem.disponivel;
   const ativa = disponivel && p.imagem.ativa && !document.hidden;
+  cuidarDaPrevia(ativa);
   bt.hidden = !disponivel || (p.imagem.ativa && !img.hidden);
   bt.textContent = disponivel ? 'Ver imagem' : 'Imagem indisponível';
   if (!ativa) {
@@ -663,26 +750,36 @@ document.addEventListener('visibilitychange', cuidarDaImagem);
 
 // -- luz -----------------------------------------------------------------------
 
-let luzAntes = '';
+let luzAntes = '', luzNoPalco = null;
 function desenharLuz(p, o) {
   const l = p.luz;
   let h;
   if (!l) h = '<p class="nota">A luz está desligada neste PC (luzes.driver: nenhum).</p>';
   else {
-    h = (l.cenas || []).map(c => {
-      const cores = (c.cores && c.cores.length ? c.cores : ['#333']).slice(0, 6);
+    h = '<div class="fila" role="group" aria-label="Cenas de luz">' + (l.cenas || []).map(c => {
+      const cores = coresDaCena(o, c).slice(0, 6);
       return '<button type="button" class="luz' + (l.cena === c.id ? ' atual' : '') + '" data-a="' + acao({tipo: 'luz_cena', cena: c.id}) + '">' +
         '<span class="amostra">' + cores.map(cor => '<span style="background:' + esc(typeof cor === 'string' ? cor : (cor.cor || '#333')) + '"></span>').join('') +
         '</span><span class="rot">' + esc(c.nome) + '</span></button>';
     }).join('') + '<button type="button" class="luz apagar' + (l.cena === 'apagar' ? ' atual' : '') + '" data-a="' + acao({tipo: 'luz_apagar'}) + '">' +
-      '<span class="amostra"></span><span class="rot">Apagar tudo</span></button>';
+      '<span class="amostra"></span><span class="rot">Apagar tudo</span></button></div>';
   }
   h += htmlAjustesDeLuz(p, o);
   if (h !== luzAntes) { luzAntes = h; $('luzes').innerHTML = h; }
+  if (l && l.cena !== luzNoPalco) { luzNoPalco = l.cena; desenharDetalhesDaLuz(); }
   const aj = o.luz_ajustes || {};
   const cenaId = aj.ajustado ? aj.cena : l && l.cena;
   $('luz-nota').textContent = l ? (cenaId ? 'cena: ' + ((l.cenas || []).find(c => c.id === cenaId) || {nome: cenaId}).nome + (aj.ajustado ? ' (ajustada)' : '') : 'cena desconhecida') +
     ' · enviado, sem confirmação física' : '';
+}
+
+// As cores de uma cena: do retrato do operador (por grupo); a da propria cena
+// se vier; cinza se nada.
+function coresDaCena(o, c) {
+  const porGrupo = ((o && o.luz_cores) || {})[c.id];
+  if (porGrupo && porGrupo.length) return porGrupo.map(x => x.cor);
+  if (c.cores && c.cores.length) return c.cores;
+  return ['#333'];
 }
 
 // Ajustes rapidos (discretos: so abrem a pedido). Movem um grupo por cima da
@@ -693,14 +790,14 @@ const CORES_RAPIDAS = [['vermelho', '#ff0000'], ['laranja', '#ff5a00'], ['ambar'
 function htmlAjustesDeLuz(p, o) {
   if (!p.luz) return '';
   const aj = o.luz_ajustes || {ajustes: {}}, modos = p.luz.modos || [];
-  let h = '<div style="grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px">' +
+  let h = '<div class="fila" role="group" aria-label="Movimento da luz">' +
     '<span class="nota">Movimento:</span>' + [{id: 'parado', nome: 'Parado'}].concat(modos).map(m => botao(esc(m.nome), {tipo: 'modo_luz', modo: m.id},
       'peq' + ((p.luz.modo || 'parado') === m.id ? ' forte' : ''))).join('') +
     '<span style="flex:1"></span><button type="button" class="bt peq" id="bt-ajustes">' + (ajustesAbertos ? 'Fechar ajustes' : 'Ajustes') + '</button></div>';
-  if (aj.ajustado) h += '<div style="grid-column:1/-1" class="chamada"><span class="nota">Ajustado: difere da cena salva "' + esc(aj.cena) + '".</span><span>' +
+  if (aj.ajustado) h += '<div class="chamada"><span class="nota">Ajustado: difere da cena salva "' + esc(aj.cena) + '".</span><span>' +
     botao('Desfazer', {tipo: 'luz_desfazer'}, 'peq') + ' <button type="button" class="bt peq" id="bt-salvar-cena">Salvar como cena…</button></span></div>';
   if (!ajustesAbertos) return h;
-  h += '<div style="grid-column:1/-1;display:flex;flex-direction:column;gap:8px;margin-top:6px">' + (o.luz_grupos || []).map(g => {
+  h += '<div style="display:flex;flex-direction:column;gap:8px;margin-top:6px">' + (o.luz_grupos || []).map(g => {
     const a = (aj.ajustes || {})[g.id] || {};
     let linha = '<div class="item" style="flex-wrap:wrap"><span class="nome" style="flex:0 0 90px">' + esc(g.nome) + '</span>' +
       '<input type="range" min="0" max="100" step="5" value="' + (a.intensidade != null ? a.intensidade : 100) + '" data-ajuste="' + esc(g.id) + '" data-campo="intensidade" title="Intensidade" style="flex:1">';
@@ -835,7 +932,7 @@ async function buscar() {
 function desenharResultados(aviso) {
   const el = $('resultados');
   if (!resultados.length) {
-    el.innerHTML = '<div class="res-vazio">Nada encontrado.' + (aviso ? ' ' + esc(aviso) : '') + '</div>';
+    el.innerHTML = '<div class="res-vazio">Nada encontrado.' + (aviso ? ' ' + esc(aviso) : '') + '</div>' + rodapeDaBusca();
     el.hidden = false; return;
   }
   el.innerHTML = resultados.map((r, n) => {
@@ -844,10 +941,30 @@ function desenharResultados(aviso) {
       esc(r.ref.texto) + '</span><button type="button" class="bt peq forte" data-proj="' + n + '">Projetar</button></div>';
     return '<div class="res' + sel + '" data-n="' + n + '"><span class="tipo">Música</span><span class="nome">' + esc(r.m.titulo) +
       (r.m.artista ? '<small>' + esc(r.m.artista) + '</small>' : '') + '</span>' + (r.m.do_dia ? '<span class="selo">do dia</span>' : '') +
-      (r.m.holyrics_id ? '<button type="button" class="bt peq forte" data-proj="' + n + '">Projetar</button>' : '<span class="nota">sem letra</span>') + '</div>';
-  }).join('') + (aviso ? '<div class="res-vazio">' + esc(aviso) + '</div>' : '');
+      (r.m.holyrics_id ? '<button type="button" class="bt peq" data-letra-editar="' + esc(r.m.holyrics_id) + '" data-tit="' + esc(r.m.titulo) + '">Editar</button>' +
+        '<button type="button" class="bt peq forte" data-proj="' + n + '">Projetar</button>'
+        : '<button type="button" class="bt peq" data-letra-nova="' + esc(r.m.titulo) + '">Criar letra</button>') + '</div>';
+  }).join('') + (aviso ? '<div class="res-vazio">' + esc(aviso) + '</div>' : '') + rodapeDaBusca();
   el.hidden = false;
 }
+// Achou ou nao, da para comecar uma letra nova com o que foi digitado.
+function rodapeDaBusca() {
+  const q = $('busca').value.trim();
+  if (q.length < 2 || resultados.some(r => r.tipo === 'versiculo')) return '';
+  return '<div class="res-rodape"><button type="button" class="bt peq" data-letra-nova="' + esc(q) + '">+ Nova letra “' + esc(q.slice(0, 40)) + '”</button></div>';
+}
+
+// Abrir o editor de letra (letra.js) de qualquer lugar do painel.
+document.addEventListener('click', ev => {
+  const nova = ev.target.closest('[data-letra-nova]'), ed = ev.target.closest('[data-letra-editar]'), ac = ev.target.closest('[data-letra-acervo]');
+  if (!nova && !ed && !ac) return;
+  if (ev.target.closest('#dlg-letra')) return;
+  $('resultados').hidden = true;
+  if (ed) abrirLetraDoHolyrics(ed.dataset.letraEditar, ed.dataset.tit);
+  else if (ac) { abrirLetraNova(''); L.fonte = 'holyrics'; desenharLetra(); }
+  else abrirLetraNova(nova.dataset.letraNova);
+});
+
 $('resultados').addEventListener('click', ev => {
   const b = ev.target.closest('[data-proj]');
   if (b) { projetar(resultados[Number(b.dataset.proj)], b); return; }
@@ -865,3 +982,136 @@ async function projetar(r, botao) {
   const res = await agir(corpo, botao);
   if (res && res.ok !== false && !res.erro) limparBusca();
 }
+
+// -- detalhes das cenas de luz -------------------------------------------------
+//
+// So MOSTRA: escolher uma cena na lista desenha as cores no templo (visto de
+// cima) e lista cada grupo. Nada vai para a luz sem "Aplicar esta cena".
+// O desenho usa o modelo do templo (/templo); sem ele, um palco generico.
+
+let T = null, luzSel = null;
+// O mesmo id que o modelo provisorio do templo da aos grupos (ponte/templo.py).
+const slug = s => String(s || '').toLowerCase().replace(/[^a-z0-9_\-]/g, '-').slice(0, 40);
+
+async function abrirDetalhesDaLuz() {
+  if (!D || !D.painel.luz) { mostrarUltima('A luz está desligada neste PC', false); return; }
+  luzSel = (D.painel.luz.cena && D.painel.luz.cena !== 'apagar') ? D.painel.luz.cena : ((D.painel.luz.cenas || [])[0] || {}).id;
+  $('dlg-luz').showModal();
+  desenharDetalhesDaLuz();
+  if (!T) {
+    try { T = (await (await fetch('/api/templo', {cache: 'no-store'})).json()).rascunho || null; } catch (e) { T = null; }
+    desenharDetalhesDaLuz();
+  }
+}
+$('bt-luz-detalhes').addEventListener('click', abrirDetalhesDaLuz);
+$('luz-fechar').addEventListener('click', () => $('dlg-luz').close());
+$('luz-lista').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-luz-ver]');
+  if (b) { luzSel = b.dataset.luzVer; desenharDetalhesDaLuz(); }
+});
+$('luz-lista').addEventListener('keydown', ev => {
+  if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;
+  const cenas = D.painel.luz.cenas || [], i = cenas.findIndex(c => c.id === luzSel);
+  const n = Math.max(0, Math.min(cenas.length - 1, i + (ev.key === 'ArrowDown' ? 1 : -1)));
+  luzSel = cenas[n].id; desenharDetalhesDaLuz();
+  const b = $('luz-lista').querySelector('[data-luz-ver="' + CSS.escape(luzSel) + '"]'); if (b) b.focus();
+  ev.preventDefault();
+});
+
+function desenharDetalhesDaLuz() {
+  if (!$('dlg-luz').open || !D || !D.painel.luz) return;
+  const l = D.painel.luz, o = D.operador;
+  const cenas = l.cenas || [];
+  $('luz-lista').innerHTML = cenas.map(c => '<li><button type="button" data-luz-ver="' + esc(c.id) + '" aria-pressed="' + (c.id === luzSel) + '">' +
+    '<span class="amostra">' + coresDaCena(o, c).slice(0, 6).map(cor => '<span style="background:' + esc(cor) + '"></span>').join('') + '</span>' +
+    '<span class="rot">' + esc(c.nome) + (l.cena === c.id ? ' <em>no palco</em>' : '') + '</span></button></li>').join('');
+  const cena = cenas.find(c => c.id === luzSel);
+  const cores = ((o.luz_cores || {})[luzSel]) || [];
+  const corDoGrupo = {};
+  cores.forEach(x => { corDoGrupo[slug(x.grupo)] = x.cor; });
+  $('luz-sel-nome').textContent = cena ? cena.nome + (l.cena === cena.id ? ' · no palco agora' : '') : '—';
+  const grupos = o.luz_grupos || [];
+  $('luz-grupos').innerHTML = (grupos.length ? grupos : cores.map(x => ({id: x.grupo, nome: x.grupo}))).map(g => {
+    const cor = corDoGrupo[slug(g.id)] || corDoGrupo[slug(g.nome)];
+    return '<li class="item"><span class="cor-grupo" style="background:' + (cor ? esc(cor) : 'transparent') + '"' + (cor ? '' : ' data-apagado') + '></span>' +
+      '<span class="nome">' + esc(g.nome || g.id) + '</span><span class="det">' + (cor ? esc(cor.toUpperCase()) : 'apagado ou sem cor') + '</span></li>';
+  }).join('') || '<li class="nota">Nenhum grupo de luz no config.</li>';
+  $('luz-sel-botoes').innerHTML = cena ? botao(l.cena === cena.id ? 'Aplicar de novo' : 'Aplicar esta cena', {tipo: 'luz_cena', cena: cena.id}, 'forte') +
+    '<a class="bt" href="/templo" style="display:inline-flex;align-items:center">Editor do templo →</a>' : '';
+  desenharTemplo(corDoGrupo);
+}
+
+function desenharTemplo(corDoGrupo) {
+  const cv = $('luz-canvas'), ctx = cv.getContext('2d');
+  const dpr = window.devicePixelRatio || 1, larg = cv.clientWidth || 720, alt = cv.clientHeight || 440;
+  if (cv.width !== Math.round(larg * dpr)) { cv.width = Math.round(larg * dpr); cv.height = Math.round(alt * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#06080D'; ctx.fillRect(0, 0, larg, alt);
+  const m = T || modeloGenerico();
+  const dim = m.dimensoes || {largura: 14, profundidade: 22};
+  // So a frente do templo interessa para a luz: palco e as primeiras fileiras.
+  const prof = Math.min(dim.profundidade || 22, Math.max(9, ...((m.equipamentos || []).map(e => (e.y || 0) + 2))));
+  const margem = 18, esc_ = Math.min((larg - margem * 2) / dim.largura, (alt - margem * 2 - 16) / prof);
+  const ox = (larg - dim.largura * esc_) / 2, oy = margem;
+  const X = x => ox + x * esc_, Y = y => oy + y * esc_;
+  ctx.strokeStyle = '#222B3B'; ctx.lineWidth = 1; ctx.strokeRect(X(0), Y(0), dim.largura * esc_, prof * esc_);
+  ctx.font = '11px system-ui, sans-serif'; ctx.textBaseline = 'top';
+  (m.elementos || []).forEach(e => {
+    if (e.y > prof) return;
+    const w = (e.largura || 0) * esc_, h = Math.max(2, Math.min(prof - e.y, e.profundidade || 0) * esc_);
+    if (e.tipo === 'palco') { ctx.fillStyle = '#141B28'; ctx.fillRect(X(e.x), Y(e.y), w, h); }
+    else if (e.tipo === 'telao') { ctx.fillStyle = '#3A4660'; ctx.fillRect(X(e.x), Y(e.y), w, Math.max(3, h)); }
+    else if (e.tipo === 'plateia') { ctx.setLineDash([4, 4]); ctx.strokeStyle = '#26324A'; ctx.strokeRect(X(e.x), Y(e.y), w, h); ctx.setLineDash([]); }
+    else { ctx.strokeStyle = '#33405A'; ctx.strokeRect(X(e.x), Y(e.y), w, h); }
+    ctx.fillStyle = '#5D677A'; ctx.fillText(e.nome || e.tipo, X(e.x) + 4, Y(e.y) + (e.tipo === 'telao' ? 6 : 4));
+  });
+  const grupoDe = {};
+  (m.grupos || []).forEach(g => (g.membros || []).forEach(id => { grupoDe[id] = g; }));
+  const luzes = (m.equipamentos || []).filter(e => grupoDe[e.id] && e.y <= prof);
+  // 1) os fachos (atras), 2) os refletores (na frente).
+  ctx.globalCompositeOperation = 'lighter';
+  luzes.forEach(e => {
+    const cor = corDoGrupo[slug(grupoDe[e.id].id)] || corDoGrupo[slug(grupoDe[e.id].nome)];
+    if (!cor) return;
+    const alvo = e.mira || {x: e.x, y: e.y + 2};
+    const r = esc_ * 1.5, gx = X(alvo.x), gy = Y(alvo.y);
+    const grad = ctx.createRadialGradient(gx, gy, 0, gx, gy, r);
+    grad.addColorStop(0, hexA(cor, .32)); grad.addColorStop(.6, hexA(cor, .12)); grad.addColorStop(1, hexA(cor, 0));
+    ctx.fillStyle = grad; ctx.beginPath(); ctx.arc(gx, gy, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = hexA(cor, .35); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(X(e.x), Y(e.y)); ctx.lineTo(gx, gy); ctx.stroke();
+  });
+  ctx.globalCompositeOperation = 'source-over';
+  luzes.forEach(e => {
+    const cor = corDoGrupo[slug(grupoDe[e.id].id)] || corDoGrupo[slug(grupoDe[e.id].nome)];
+    ctx.beginPath(); ctx.arc(X(e.x), Y(e.y), 6, 0, Math.PI * 2);
+    ctx.fillStyle = cor || '#0B0F17'; ctx.fill();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = cor ? '#EEF1F6' : '#5D677A'; ctx.stroke();
+  });
+  // legenda dos grupos
+  let lx = margem;
+  ctx.textBaseline = 'middle';
+  (m.grupos || []).forEach(g => {
+    const cor = corDoGrupo[slug(g.id)] || corDoGrupo[slug(g.nome)];
+    ctx.fillStyle = cor || '#0B0F17'; ctx.strokeStyle = cor ? '#EEF1F6' : '#5D677A';
+    ctx.beginPath(); ctx.arc(lx + 5, alt - 10, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#8C97AB'; ctx.fillText(g.nome || g.id, lx + 14, alt - 10);
+    lx += 24 + ctx.measureText(g.nome || g.id).width;
+  });
+  $('luz-modelo').textContent = T ? (T.provisorio ? 'Desenho provisório do templo (posições genéricas). O modelo fiel entra pelo editor do templo.' : (T.nome || 'Modelo do templo'))
+    : 'Sem o modelo do templo: desenho genérico, um refletor por grupo.';
+}
+
+function hexA(hex, a) {
+  const h = String(hex).replace('#', '');
+  const n = parseInt(h.length === 3 ? h.split('').map(c => c + c).join('') : h.slice(0, 6), 16) || 0;
+  return 'rgba(' + (n >> 16 & 255) + ',' + (n >> 8 & 255) + ',' + (n & 255) + ',' + a + ')';
+}
+
+function modeloGenerico() {
+  const grupos = (D.operador.luz_grupos || []);
+  return {dimensoes: {largura: 14, profundidade: 12},
+    elementos: [{tipo: 'palco', nome: 'Palco', x: 2, y: 0, largura: 10, profundidade: 5}, {tipo: 'plateia', nome: 'Nave', x: 1, y: 7, largura: 12, profundidade: 5}],
+    equipamentos: grupos.map((g, i) => ({id: 'g' + i, x: 1.5 + 11 * ((i + .5) / Math.max(1, grupos.length)), y: 1 + (i % 2) * 2, mira: {x: 1.5 + 11 * ((i + .5) / Math.max(1, grupos.length)), y: 3}})),
+    grupos: grupos.map((g, i) => ({id: g.id, nome: g.nome, membros: ['g' + i]}))};
+}
+window.addEventListener('resize', () => { if ($('dlg-luz').open) desenharDetalhesDaLuz(); });
