@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ponte · Operador</title>
+<link rel="stylesheet" href="/operador.css">
+</head>
+<body>
+<div class="faixa-sim" id="faixa-sim" hidden>SIMULAÇÃO — nenhum equipamento real está sendo comandado</div>
+<div class="faixa-erro" id="faixa-conexao" hidden>Sem contato com a Ponte. Os botões estão travados até ela responder.</div>
+<div class="faixa-erro" id="faixa-negado" hidden></div>
+
+<header class="barra">
+  <div class="culto">
+    <button type="button" class="estado-culto" id="estado-culto" aria-haspopup="menu">
+      <span class="estado-ponto"></span><span id="estado-nome">Preparação</span>
+    </button>
+    <span class="relogio" id="relogio">--:--</span>
+  </div>
+  <nav class="linha" id="linha" aria-label="Momentos do culto"></nav>
+  <button type="button" class="bt-acoes" id="bt-acoes" title="Aplicar câmera, telão e luz configurados para o momento atual">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>Ações do momento
+  </button>
+  <div class="status" id="status" aria-live="polite"></div>
+</header>
+
+<main class="grade">
+  <!-- PROJEÇÃO -->
+  <section class="area area-proj" aria-labelledby="t-proj">
+    <h2 class="titulo-area" id="t-proj">Projeção</h2>
+    <div class="busca">
+      <svg class="lupa" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+      <input id="busca" type="search" autocomplete="off" spellcheck="false"
+             placeholder="Buscar música ou versículo — ex.: Bondade, Jo 3:16, Sl 23" aria-label="Buscar música ou versículo">
+      <kbd>/</kbd>
+      <div class="resultados" id="resultados" hidden></div>
+    </div>
+
+    <div class="telao" id="telao"></div>
+
+    <div class="contexto">
+      <div class="abas" role="tablist" id="abas"></div>
+      <div class="corpo-contexto" id="contexto"></div>
+    </div>
+  </section>
+
+  <!-- TRANSMISSÃO + LUZ -->
+  <aside class="coluna">
+    <section class="area area-tx" aria-labelledby="t-tx">
+      <div class="cab">
+        <h2 class="titulo-area" id="t-tx">Transmissão</h2>
+        <div class="alternar" role="radiogroup" aria-label="Como a câmera troca">
+          <button type="button" role="radio" data-modo="ar" id="modo-ar">Direto no ar</button>
+          <button type="button" role="radio" data-modo="previa" id="modo-previa">Com prévia</button>
+        </div>
+      </div>
+      <div class="imagem" id="imagem">
+        <img id="imagem-obs" alt="Imagem da transmissão" hidden>
+        <button type="button" class="bt-fantasma" id="bt-imagem">Ver imagem</button>
+      </div>
+      <div class="cenas" id="cenas"></div>
+      <div class="cortar" id="cortar" hidden></div>
+      <div class="saidas" id="saidas"></div>
+      <div class="audios" id="audios"></div>
+    </section>
+
+    <section class="area area-luz" aria-labelledby="t-luz">
+      <div class="cab">
+        <h2 class="titulo-area" id="t-luz">Luz</h2>
+        <span class="nota" id="luz-nota"></span>
+      </div>
+      <div class="luzes" id="luzes"></div>
+    </section>
+  </aside>
+</main>
+
+<footer class="rodape">
+  <div class="alertas" id="alertas"></div>
+  <div class="ultima" id="ultima" aria-live="polite"></div>
+  <nav class="atalhos">
+    <a href="/">Painel anterior</a>
+    <a href="/youtube">YouTube</a>
+    <a href="/letras">Letras</a>
+  </nav>
+</footer>
+
+<div class="menu" id="menu-estado" role="menu" hidden></div>
+
+<dialog id="dlg-confirmar">
+  <form method="dialog">
+    <h3 id="conf-titulo"></h3>
+    <p id="conf-texto"></p>
+    <div class="dlg-botoes">
+      <button value="nao" class="bt">Cancelar</button>
+      <button value="sim" class="bt perigo" id="conf-sim">Confirmar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-acoes">
+  <form method="dialog">
+    <h3 id="acoes-titulo">Ações do momento</h3>
+    <p class="nota">Escolha o que aplicar. Nada aqui roda sem este botão.</p>
+    <ul class="lista-acoes" id="lista-acoes"></ul>
+    <div class="dlg-botoes">
+      <button value="nao" class="bt">Cancelar</button>
+      <button value="sim" class="bt forte" id="acoes-sim">Aplicar selecionadas</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="/operador.js"></script>
+</body>
+</html>

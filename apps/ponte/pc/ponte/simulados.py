@@ -188,6 +188,16 @@ class HolyricsSimulado:
         # do disco, e recusa o resto com o mesmo "file not allowed" do Holyrics.
         self.pasta_de_imagens = None
         self.alerta = {"text": "PIX: igreja@exemplo.com.br", "show": False}
+        self.verso = None            # ShowVerse: a referencia no telao
+
+    # Um acervo pequeno, para a busca do painel do operador ter o que achar.
+    ACERVO = [{"id": str(100 + i), "title": t, "artist": a} for i, (t, a) in enumerate((
+        ("Aleluia", "Gabriela Rocha"), ("Bondade de Deus", "Isaias Saad"),
+        ("Grande é o Senhor", "Adhemar de Campos"), ("Lugar Secreto", "Gabriela Rocha"),
+        ("Ousado Amor", "Isaias Saad"), ("Tua Graça Me Basta", "Toque no Altar"),
+        ("Santo Espírito", "Laura Souguellis"), ("Deus de Promessas", "Davi Sacer"),
+        ("Galileu", "Fernandinho"), ("A Ele a Glória", "Diante do Trono"),
+    ))]
 
     @staticmethod
     def slides_de(identificador):
@@ -206,6 +216,7 @@ class HolyricsSimulado:
             del self.historico[:-200]
             if acao == "ShowImage":
                 nome = str(payload.get("file") or "")
+                self.verso = None
                 if self.pasta_de_imagens is not None:
                     caminho = os.path.join(self.pasta_de_imagens, *nome.split("/"))
                     if not nome or not os.path.exists(caminho) or (os.path.isdir(caminho) and not os.listdir(caminho)):
@@ -217,6 +228,16 @@ class HolyricsSimulado:
                 return {"status": "ok"}
             if acao == "GetAlert":
                 return {"status": "ok", "data": dict(self.alerta)}
+            if acao == "GetSongs":
+                return {"status": "ok", "data": [dict(m) for m in self.ACERVO]}
+            if acao == "ShowVerse":
+                self.verso = str(payload.get("references") or payload.get("ids") or "")
+                self.musica = self.pasta = self.imagem = None
+                self.slide = 0
+                return {"status": "ok"}
+            if acao == "GetCurrentPresentation" and self.verso is not None:
+                return {"status": "ok", "data": {"id": "verso", "type": "verse", "name": self.verso,
+                                                 "slide_number": 1, "total_slides": 1}}
             if acao == "SetAlert":
                 if "text" in payload:
                     self.alerta["text"] = str(payload["text"])
@@ -260,7 +281,7 @@ class HolyricsSimulado:
                 return {"status": "ok", "data": {"id": str(payload.get("id")), "title": "Música",
                                                  "slides": self.slides_de(payload.get("id"))}}
             if acao == "ShowLyrics":
-                self.pasta = self.imagem = None
+                self.pasta = self.imagem = self.verso = None
                 self.musica = str(payload.get("id"))
                 self.slide = 0
                 return {"status": "ok"}
@@ -268,7 +289,7 @@ class HolyricsSimulado:
                 self.slide = int(payload.get("index") or 0)
                 return {"status": "ok"}
             if acao == "CloseCurrentPresentation":
-                self.musica = None
+                self.musica = self.verso = None
                 self.pasta = self.imagem = None
                 return {"status": "ok"}
             return {"status": "ok"}
