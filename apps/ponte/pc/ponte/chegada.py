@@ -105,11 +105,12 @@ class Chegada:
       novo_obs() / novo_holyrics() -> clientes SO do guia (ou None)
     """
 
-    def __init__(self, raiz, servicos):
+    def __init__(self, raiz, servicos, dados=None):
         self._raiz = raiz
         self._s = servicos
         self._caminho_yaml = os.path.join(raiz, "chegada.yaml")
-        self._caminho_estado = os.path.join(raiz, "_chegada.json")
+        # O estado pode morar em outra pasta (simulacao/treino: _treino/).
+        self._caminho_estado = os.path.join(dados or raiz, "_chegada.json")
         self._tranca = threading.RLock()
         self._roteiro = {"rede": {}, "obs": {}, "ilhas": [], "passos": [],
                          "endereco": "", "letras_modo": "manual"}

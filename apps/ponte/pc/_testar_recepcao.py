@@ -211,7 +211,7 @@ ponte.CAMINHO_PONTEIRO = os.path.join(PASTA, "_ordem_atual.json")
 ponte.CAMINHO_LOUVOR = os.path.join(PASTA, "_louvor_atual.json")
 ponte.CAMINHO_MARCAS = os.path.join(PASTA, "_marcas_louvor.json")
 ponte.CAMINHO_PALAVRA = os.path.join(PASTA, "_palavra_do_dia.json")
-ponte.RAIZ = PASTA      # o "_obs_stream_anterior.json" do teste nao vai para a pasta do projeto
+ponte.RAIZ = ponte.DADOS = PASTA      # o "_obs_stream_anterior.json" do teste nao vai para a pasta do projeto
 ponte._config = ponte.carregar_config()
 ponte._contexto = ponte.montar_contexto(ponte._config)
 OBS = simulados.ObsSimulado()

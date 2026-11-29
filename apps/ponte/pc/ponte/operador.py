@@ -218,15 +218,10 @@ def ler_referencia(texto):
 
 
 def pedido_de_versiculo(ref, conf):
-    """(acao, payload) para o Holyrics. Configuravel porque o formato que o
-    Holyrics da igreja aceita AINDA NAO FOI CONFERIDO (bloco operador.versiculo
-    do config: acao, campo, formato = referencia | texto | ids)."""
-    conf = conf or {}
-    acao = str(conf.get("acao") or "ShowVerse")
-    campo = str(conf.get("campo") or "references")
-    formato = str(conf.get("formato") or "referencia")
-    valor = ref.get(formato) if formato in ("referencia", "texto", "ids") else ref["referencia"]
-    return acao, {campo: valor}
+    """(acao, payload) do ShowVerse. A regra mora em ponte/projecao.py."""
+    from . import projecao
+    acao = str((conf or {}).get("acao") or "ShowVerse")
+    return acao, projecao.pedido_de_versiculo(ref, conf)
 
 
 # -- busca --------------------------------------------------------------------------
@@ -387,6 +382,8 @@ ACOES = (
     "musica", "versiculo", "telao_preta",
     "luz_cena", "luz_apagar",
     "canal_conferir", "canal_corrigir",
+    "voltar_anterior",
+    "lista_adicionar", "lista_remover", "lista_mover", "lista_projetar", "lista_limpar",
 )
 
 # Acoes que ja existiam no painel ao vivo e que o operador reaproveita como

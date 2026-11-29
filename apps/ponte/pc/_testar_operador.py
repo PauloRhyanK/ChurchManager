@@ -43,10 +43,15 @@ for texto, esperado in casos.items():
     conferir("{!r} -> {}".format(texto, esperado), (ref or {}).get("referencia") == esperado, ref and ref["referencia"])
 ref = op.ler_referencia("Jo 3:16")
 conferir("ids no formato do Holyrics", ref["ids"] == "43003016", ref["ids"])
-conferir("pedido padrao vai pela referencia",
-         op.pedido_de_versiculo(ref, None) == ("ShowVerse", {"references": "Jo 3:16"}))
-conferir("pedido configuravel por ids",
-         op.pedido_de_versiculo(ref, {"campo": "ids", "formato": "ids"}) == ("ShowVerse", {"ids": "43003016"}))
+conferir("pedido padrao vai pelo id BBCCCVVV",
+         op.pedido_de_versiculo(ref, None) == ("ShowVerse", {"id": "43003016"}))
+conferir("intervalo vai por ids",
+         op.pedido_de_versiculo(op.ler_referencia("Jo 3:16-18"), None)[1] == {"ids": ["43003016", "43003017", "43003018"]})
+conferir("capitulo vai pela referencia", op.pedido_de_versiculo(op.ler_referencia("Sl 23"), None)[1] == {"references": "Sl 23"})
+conferir("pedido configuravel pela referencia",
+         op.pedido_de_versiculo(ref, {"formato": "referencia"}) == ("ShowVerse", {"references": "Jo 3:16"}))
+conferir("versao e apresentacao rapida", op.pedido_de_versiculo(ref, {"versao": "pt_acf", "rapido": True})[1]
+         == {"id": "43003016", "version": "pt_acf", "quick_presentation": True})
 
 print("\n== tipo do momento")
 config = {"painel": {"momento_do_louvor": ["adoracao"], "momento_da_palavra": "mensagem"}}
@@ -167,7 +172,7 @@ r = cliente.get("/api/operador/busca?q=bondade")
 conferir("busca acha a musica", any("Bondade" in m["titulo"] for m in r.get_json()["musicas"]))
 conferir("buscar nao projeta", all(a != "ShowLyrics" and a != "ShowVerse" for a, _ in holy.historico[antes_holy:]))
 conferir("projetar versiculo e um pedido", agir({"tipo": "versiculo", "referencia": "Jo 3:16"})[0] == 200
-         and holy.historico[-1] == ("ShowVerse", {"references": "Jo 3:16"}))
+         and holy.historico[-1] == ("ShowVerse", {"id": "43003016"}))
 
 conferir("parar gravacao pede confirmacao", agir({"tipo": "gravar", "ligar": False})[1].get("confirmar"))
 conferir("transmitir pede confirmacao", agir({"tipo": "transmitir", "ligar": True})[1].get("confirmar"))
