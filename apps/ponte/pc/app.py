@@ -38,6 +38,7 @@ from ponte import templo as mod_templo
 from ponte import luz_memoria as mod_luz_memoria
 from ponte import qr as mod_qr
 from ponte import preparadas as mod_preparadas
+from ponte import adaptador_luz as mod_adaptador_luz
 from ponte import lista_do_culto as mod_lista
 from ponte import midia as mod_midia
 from ponte import musicas as mod_musicas
@@ -4396,6 +4397,12 @@ def api_templo():
                     "problemas": mod_templo.validar(rascunho), "versoes": _templo.versoes()[:20],
                     "pode_mudar": bool(getattr(g, "local", False)),
                     "virtual": {"cena": cena, "cor_por_grupo": luz},
+                    "estudio": {"real": _estudio_real(), "ate": _estudio["real_ate"] or None},
+                    "cenas_luz": sorted(str(n) for n in looks if str(n) != "apagar"),
+                    "cenas_meta": _cenas_meta(),
+                    "movimentos": [{"id": m["id"], "nome": m["nome"]} for m in
+                                   ((_contexto.get("movimento").catalogo() if _contexto.get("movimento") else []))
+                                   if not m["perigoso"]],
                     "catalogo": {"elementos": list(mod_templo.TIPOS_DE_ELEMENTO), "capacidades": list(mod_templo.CAPACIDADES),
                                  "categorias": list(mod_templo.CATEGORIAS)}})
 
@@ -4436,6 +4443,128 @@ def api_templo_mudar(oque):
             return jsonify({"ok": True, "problemas": _templo.salvar_rascunho(modelo)})
     except mod_templo.ErroModelo as erro:
         return jsonify({"erro": str(erro)}), 400
+    return jsonify({"erro": "não sei fazer isso"}), 400
+
+
+# -- estudio de luz sobre o modelo (prévia virtual por padrao) ---------------------
+_estudio = {"real_ate": 0.0}
+CAMINHO_CENAS_META = os.path.join(DADOS, "_cenas_meta.json")
+ESTUDIO_REAL_MINUTOS = 30
+
+
+def _cenas_meta():
+    try:
+        with open(CAMINHO_CENAS_META, "r", encoding="utf-8") as arq:
+            return json.load(arq) or {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _quadro_no_ar():
+    cliente = _contexto.get("luzes")
+    if cliente is not None and hasattr(cliente, "retrato"):
+        try:
+            return {int(c): int(v) for c, v in (cliente.retrato().get("canais") or {}).items()}
+        except Exception:
+            pass
+    if _luz_ajuste.get("quadro"):
+        return dict(_luz_ajuste["quadro"])
+    cena = _luz_escolhida.get("cena")
+    return dict((_contexto.get("looks") or {}).get(cena) or {}) if cena else None
+
+
+def _estudio_real():
+    return time.time() < _estudio["real_ate"]
+
+
+@app.post("/api/templo/estudio/<oque>")
+def api_templo_estudio(oque):
+    """O estudio desenha por padrao (prévia virtual). Mandar para as luzes de
+    verdade e um modo EXPLICITO, confirmado, com prazo, so do PC local; no
+    culto em andamento pede outra confirmacao. Comeca do quadro no ar, nunca
+    de um quadro vazio."""
+    barrado = _barrar_nao_local()
+    if barrado:
+        return barrado
+    dados = request.get_json(silent=True) or {}
+    if oque == "real":
+        ligar = bool(dados.get("ligar"))
+        if ligar:
+            if not dados.get("confirmado"):
+                return jsonify({"erro": "as mudanças do estúdio vão para as luzes de verdade", "confirmar": True}), 409
+            if _estado_do_culto.retrato()["estado"] == "culto" and not dados.get("durante_culto"):
+                return jsonify({"erro": "o culto está em andamento: mexer nas luzes pelo estúdio agora?",
+                                "confirmar": True, "durante_culto": True}), 409
+            if _contexto.get("luzes") is None:
+                return jsonify({"erro": "a luz está desligada neste PC"}), 400
+        _estudio["real_ate"] = time.time() + ESTUDIO_REAL_MINUTOS * 60 if ligar else 0.0
+        _anotar("Estúdio de luz: modo real " + ("ligado" if ligar else "desligado"), True, "", _autor())
+        return jsonify({"ok": True, "real": _estudio_real(), "ate": _estudio["real_ate"] or None})
+    if oque == "aplicar":
+        if not _estudio_real():
+            return jsonify({"erro": "o modo real está desligado: isto é só prévia"}), 409
+        atual = _quadro_no_ar()
+        if atual is None:
+            return jsonify({"erro": "não sei o que está aceso: escolha uma cena antes"}), 409
+        try:
+            canais, avisos = mod_adaptador_luz.quadro(_templo.ativo(), atual, dados.get("intencoes") or {})
+        except mod_adaptador_luz.ErroAdaptador as erro:
+            return jsonify({"erro": str(erro)}), 400
+        _contexto["luzes"].aplicar(canais)
+        _luz_ajuste.update({"cena": _luz_ajuste.get("cena") or _luz_escolhida.get("cena"), "ajustes": {},
+                            "quadro": canais, "estudio": True})
+        if _ao_vivo["valor"] is not None:
+            _ao_vivo["valor"].luz_mexida()
+        return jsonify({"ok": True, "avisos": avisos})
+    if oque == "salvar-cena":
+        nome = str(dados.get("nome") or "").strip()
+        base = str(dados.get("base") or "")
+        look = (_contexto.get("looks") or {}).get(base) if base else _quadro_no_ar()
+        if look is None:
+            return jsonify({"erro": "escolha a cena de partida"}), 400
+        try:
+            canais, avisos = mod_adaptador_luz.quadro(_templo.ativo(), look, dados.get("intencoes") or {})
+        except mod_adaptador_luz.ErroAdaptador as erro:
+            return jsonify({"erro": str(erro)}), 400
+        existe = nome in (_contexto.get("looks") or {})
+        if existe and not dados.get("confirmado"):
+            return jsonify({"erro": "já existe a cena \"{}\": sobrescrever?".format(nome), "confirmar": True}), 409
+        try:
+            mod_mesa.salvar_look(nome, {c: v for c, v in canais.items() if v})
+        except mod_mesa.ErroMesa as erro:
+            return jsonify({"erro": str(erro)}), 400
+        _contexto["looks"] = dict(_config.get("looks") or {})
+        _contexto["looks"].update(mod_mesa.carregar_looks())
+        movimento = str(dados.get("movimento") or "")
+        motor = _contexto.get("movimento")
+        meta = _cenas_meta()
+        if movimento and motor is not None:
+            if not any(m["id"] == movimento and not m["perigoso"] for m in motor.catalogo()):
+                return jsonify({"erro": "movimento desconhecido ou proibido em cena"}), 400
+            meta[nome] = {"movimento": movimento}
+        else:
+            meta.pop(nome, None)
+        try:
+            with open(CAMINHO_CENAS_META, "w", encoding="utf-8") as arq:
+                json.dump(meta, arq, ensure_ascii=False)
+        except OSError:
+            pass
+        _anotar("Cena salva no estúdio: " + nome, True, ("sobrescrita" if existe else "nova") + (", movimento " + movimento if movimento else ""), _autor())
+        return jsonify({"ok": True, "avisos": avisos})
+    if oque == "calibrar":
+        modelo = _templo.rascunho()
+        equip = next((e for e in modelo.get("equipamentos") or [] if e["id"] == dados.get("id")), None)
+        if equip is None:
+            return jsonify({"erro": "refletor desconhecido"}), 404
+        try:
+            pontos = [{k: float(p[k]) for k in ("x", "y", "pan", "tilt")} for p in dados.get("pontos") or []]
+            coef = mod_adaptador_luz.calibrar(pontos)
+        except (mod_adaptador_luz.ErroAdaptador, KeyError, TypeError, ValueError) as erro:
+            return jsonify({"erro": str(erro) or "pontos inválidos"}), 400
+        equip["calibracao"] = dict(coef, pontos=pontos)
+        problemas = _templo.salvar_rascunho(modelo)
+        return jsonify({"ok": True, "erro_max": coef["erro_max"], "problemas": problemas,
+                        "nota": "vale depois de ativar o rascunho"})
     return jsonify({"erro": "não sei fazer isso"}), 400
 
 
@@ -4627,7 +4756,7 @@ def _retrato_do_operador():
             "lista": _lista_do_culto.retrato(),
             "luz_grupos": mod_luz_ajustes.capacidades(_config.get("grupos_de_luz") or {}),
             "luz_ajustes": {"cena": _luz_ajuste.get("cena"), "ajustes": _luz_ajuste.get("ajustes") or {},
-                            "ajustado": bool(_luz_ajuste.get("ajustes"))},
+                            "ajustado": bool(_luz_ajuste.get("ajustes") or _luz_ajuste.get("estudio"))},
             "encerramento": _encerramento.retrato(gravando=bool(obs.get("gravando"))),
             "autor": _autor(),
             "so_acompanha": not getattr(g, "local", True) and not _acesso.pode_comandar(
@@ -4971,7 +5100,12 @@ def _acao_do_operador(dados):
             corpo, codigo = _acao_do_painel({"tipo": "cena_luz", "cena": dados.get("cena")}, _autor())
             if codigo != 200:
                 return corpo, codigo
-            _luz_ajuste.update({"cena": str(dados.get("cena") or ""), "ajustes": {}})
+            _luz_ajuste.update({"cena": str(dados.get("cena") or ""), "ajustes": {}, "estudio": False})
+            # Cena com movimento padrao (salvo no estudio): entra junto.
+            padrao = (_cenas_meta().get(str(dados.get("cena") or "")) or {}).get("movimento")
+            if padrao:
+                corpo_m, cod_m = _acao_do_painel({"tipo": "modo_luz", "modo": padrao}, _autor())
+                corpo["detalhe"] = (corpo.get("detalhe") or "") + ("; movimento " + padrao if cod_m == 200 else "; movimento não entrou")
             corpo["detalhe"] = "enviado; a luz não confirma se acendeu"
             return corpo, 200
         elif tipo == "luz_apagar":
@@ -5003,7 +5137,7 @@ def _acao_do_operador(dados):
                 except Exception:
                     no_ar = None
             nosso = _luz_ajuste.get("quadro")
-            continua = bool(_luz_ajuste.get("ajustes")) and nosso is not None and (
+            continua = bool(_luz_ajuste.get("ajustes") or _luz_ajuste.get("estudio")) and bool(_luz_ajuste.get("cena")) and nosso is not None and (
                 ({c: v for c, v in nosso.items() if v} == no_ar) if no_ar is not None
                 else _luz_escolhida.get("cena") == _luz_ajuste.get("cena"))
             if continua:
@@ -5029,7 +5163,7 @@ def _acao_do_operador(dados):
             except mod_luz_ajustes.ErroAjuste as erro:
                 return {"erro": str(erro)}, 400
             cliente.aplicar(canais)
-            _luz_ajuste.update({"cena": cena, "ajustes": ajustes, "quadro": canais})
+            _luz_ajuste.update({"cena": cena, "ajustes": ajustes, "quadro": canais, "estudio": False})
             _luz_escolhida["cena"] = cena
             if _ao_vivo["valor"] is not None:
                 _ao_vivo["valor"].luz_mexida()
@@ -5038,7 +5172,7 @@ def _acao_do_operador(dados):
         elif tipo == "luz_salvar_cena":
             nome = str(dados.get("nome") or "").strip()
             canais = _luz_ajuste.get("quadro")
-            if not canais or not _luz_ajuste.get("ajustes"):
+            if not canais or not (_luz_ajuste.get("ajustes") or _luz_ajuste.get("estudio")):
                 return {"erro": "não há ajuste para salvar"}, 409
             existe = nome in (_contexto.get("looks") or {})
             if existe and not dados.get("confirmado"):

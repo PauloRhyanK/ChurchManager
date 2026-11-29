@@ -179,6 +179,39 @@ conferir("ativar o modelo pede confirmacao", r.status_code in (400, 409))
 conferir("de fora nao mexe no modelo", cli.post("/api/templo/rascunho", json={"modelo": t["ativo"]}, headers=H,
                                                  environ_base={"REMOTE_ADDR": "192.168.0.50"}).status_code == 403)
 
+print("\n== adaptador pelo modelo e estudio")
+from ponte import adaptador_luz   # noqa: E402
+mod = templo.provisorio(config)
+q, av = adaptador_luz.quadro(mod, {49: 255, 53: 255, 113: 7}, {"cortina": {"cor": "azul", "intensidade": 50}})
+conferir("grupo pelo modelo: dimmer e cor em todos os membros", q[49] == 128 and q[65] == 128 and q[53] == 0 and q[55] == 255, (q[49], q[53], q[55]))
+conferir("o que nao foi pedido fica", q[113] == 7)
+conferir("estrobo nunca escrito", q[50] == 0)
+q, av = adaptador_luz.quadro(mod, {}, {"cortina-1": {"pan": 10}})
+conferir("refletor que nao move: aviso, sem canal", av and all(v == 0 for v in q.values()))
+teto = next(e for e in mod["equipamentos"] if e["tipo"].startswith("teto"))
+q, av = adaptador_luz.quadro(mod, {}, {teto["id"]: {"alvo": {"x": 3, "y": 2}}})
+conferir("alvo sem calibracao: so no desenho", av and "calibrado" in av[0], av)
+cal = adaptador_luz.calibrar([{"x": 0, "y": 0, "pan": 10, "tilt": 20}, {"x": 10, "y": 0, "pan": 110, "tilt": 20},
+                              {"x": 0, "y": 5, "pan": 10, "tilt": 70}])
+teto["calibracao"] = cal
+teto["limites"] = {"pan": [0, 100], "tilt": [0, 255]}
+q, av = adaptador_luz.quadro(mod, {}, {teto["id"]: {"alvo": {"x": 5, "y": 2.5}}})
+base_teto = next(v["endereco"] for v in mod["vinculos"] if v["id"] == teto["vinculo"])
+conferir("alvo calibrado vira pan/tilt", (q[base_teto], q[base_teto + 1]) == (60, 45), (q[base_teto], q[base_teto + 1]))
+q, _ = adaptador_luz.quadro(mod, {}, {teto["id"]: {"alvo": {"x": 20, "y": 0}}})
+conferir("limite de pan respeitado", q[base_teto] == 100)
+teto["fixo"] = True
+_, av = adaptador_luz.quadro(mod, {}, {teto["id"]: {"pan": 50}})
+conferir("refletor fixo nao move", av and "fixo" in av[0])
+try:
+    adaptador_luz.calibrar([{"x": 0, "y": 0, "pan": 1, "tilt": 1}, {"x": 1, "y": 1, "pan": 2, "tilt": 2}, {"x": 2, "y": 2, "pan": 3, "tilt": 3}])
+    conferir("pontos alinhados recusados", False)
+except adaptador_luz.ErroAdaptador:
+    conferir("pontos alinhados recusados", True)
+ruim = copy.deepcopy(templo.provisorio(config))
+ruim["percursos"] = [{"id": "p1", "equipamentos": ["fantasma"], "pontos": [{"x": 1, "y": 1}], "segundos": 0}]
+conferir("percurso invalido apontado", len([p for p in templo.validar(ruim) if "percurso" in p]) >= 2, templo.validar(ruim))
+
 print("\n== USB-DMX (adaptador isolado, nao validado)")
 import json as _json   # noqa: E402
 import time as _time   # noqa: E402
@@ -212,6 +245,34 @@ pac = porta.escrito[0]
 conferir("pacote Enttec Pro (label 6, 512 canais)", pac[:2] == b"\x7e\x06" and len(pac) == 518 and pac[-1] == 0xE7 and pac[5] == 10)
 conferir("reenvia o quadro inteiro sozinho", len(porta.escrito) >= 3)
 conferir("simulacao nunca usa USB-DMX", ponte._config["luzes"]["driver"] == "agente")
+
+print("\n== estudio pelas rotas")
+agir({"tipo": "luz_cena", "cena": "louvor"})
+r = cli.post("/api/templo/estudio/aplicar", json={"intencoes": {"cortina": {"cor": "verde"}}}, headers=H)
+conferir("sem modo real, nada vai para a luz", r.status_code == 409)
+r = cli.post("/api/templo/estudio/real", json={"ligar": True}, headers=H)
+conferir("modo real pede confirmacao", r.status_code == 409 and r.get_json().get("confirmar"))
+ponte._estado_do_culto.ir("culto")
+r = cli.post("/api/templo/estudio/real", json={"ligar": True, "confirmado": True}, headers=H)
+conferir("modo real durante o culto pede outra confirmacao", r.status_code == 409 and r.get_json().get("durante_culto"))
+ponte._estado_do_culto.ir("preparacao")
+r = cli.post("/api/templo/estudio/real", json={"ligar": True, "confirmado": True}, headers=H).get_json()
+conferir("modo real ligado com prazo", r.get("real") and r.get("ate"))
+antes = dict(ponte._contexto["luzes"].retrato()["canais"])
+r = cli.post("/api/templo/estudio/aplicar", json={"intencoes": {"cortina": {"cor": "verde"}}}, headers=H).get_json()
+depois = ponte._contexto["luzes"].retrato()["canais"]
+conferir("aplica partindo do quadro no ar (barra igual)", r.get("ok") and all(depois.get(k) == antes.get(k) for k in ("17", "18", "33")), r)
+conferir("o operador ve que esta ajustado", cli.get("/api/operador").get_json()["operador"]["luz_ajustes"]["ajustado"])
+cli.post("/api/templo/estudio/real", json={"ligar": False}, headers=H)
+r = cli.post("/api/templo/estudio/salvar-cena", json={"nome": "verde-estudio", "base": "louvor", "intencoes": {"barra": {"cor": "verde"}},
+                                                     "movimento": "respiro"}, headers=H).get_json()
+conferir("salvar cena do estudio (prévia, sem modo real)", r.get("ok") and "verde-estudio" in ponte._contexto["looks"], r)
+r = cli.post("/api/templo/estudio/salvar-cena", json={"nome": "x", "base": "louvor", "movimento": "estrobo"}, headers=H)
+conferir("estrobo nao vira movimento de cena", r.status_code == 400)
+cod, corpo = agir({"tipo": "luz_cena", "cena": "verde-estudio"})
+conferir("cena com movimento padrao liga o movimento", cod == 200 and ponte._contexto["movimento"].atual() == "respiro", corpo)
+r = cli.post("/api/templo/estudio/calibrar", json={"id": teto["id"], "pontos": [{"x": 0, "y": 0, "pan": 1, "tilt": 1}]}, headers=H)
+conferir("calibrar com poucos pontos e recusado", r.status_code == 400)
 
 print("\n" + "-" * 58)
 print("FALHAS: {}".format(len(FALHAS)))
