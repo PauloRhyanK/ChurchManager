@@ -74,13 +74,19 @@ def normalizar(bruto):
         if tipo == "musica" and musica is None:
             continue
         duracao = _numero(cru.get("duracaoMin"))
+        # O ChurchManager manda `momento` como objeto ({kind, palavra?}); o
+        # arquivo de ensaio antigo manda so o texto.
+        do_momento = cru.get("momento")
+        if isinstance(do_momento, dict):
+            do_momento = do_momento.get("kind")
         item = {
             "tipo": tipo,
+            # Este e o id do ITEM na fila. O da musica fica em musica["id"].
             "id": str(cru.get("id") or (musica or {}).get("id") or len(itens)),
             "nome": str(cru.get("nome") or (musica or {}).get("titulo") or "").strip() or "Momento",
             "inicio": _hora(cru.get("inicio")),
             "duracao_min": int(duracao) if duracao else None,
-            "momento": str(cru.get("momento") or "") or None,
+            "momento": str(do_momento or "") or None,
             "cue": None,
             "musica": None,
         }
@@ -223,11 +229,12 @@ class Roteiro:
             return self._itens[indice]
 
     def achar(self, tipo, valor, a_partir=None):
-        """O indice do item desta musica (pelo id) ou deste momento (pela cue).
-        Prefere o primeiro do ponteiro para a frente."""
+        """O indice do item desta musica (pelo id DA MUSICA) ou deste momento
+        (pela cue). Prefere o primeiro do ponteiro para a frente."""
         with self._tranca:
-            campo = "id" if tipo == "musica" else "cue"
-            achados = [i for i, item in enumerate(self._itens) if item["tipo"] == tipo and item.get(campo) == valor]
+            def chave(item):
+                return item["musica"]["id"] if tipo == "musica" else item.get("cue")
+            achados = [i for i, item in enumerate(self._itens) if item["tipo"] == tipo and chave(item) == valor]
             if not achados:
                 return None
             comeco = self._atual if a_partir is None else a_partir
