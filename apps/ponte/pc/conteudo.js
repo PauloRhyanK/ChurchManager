@@ -106,8 +106,20 @@ document.addEventListener('click', async ev => {
   const b = ev.target.closest('[data-cm]'); if (!b) return;
   const corpo = {acao: b.dataset.cm};
   if (corpo.acao === 'escolher') {
-    const id = prompt('Id do culto no ChurchManager (aparece no endereço do culto no painel do ChurchManager):');
-    if (!id) return; corpo.id = id.trim();
+    const lista = await api('/api/conteudo/churchmanager/cultos');
+    const cultos = (lista.j && lista.j.cultos) || [];
+    let id = null;
+    if (cultos.length) {
+      const texto = cultos.map((c, n) => (n + 1) + '. ' + c.date.split('-').reverse().join('/') + ' ' + (c.startTime || '') + ' · ' + c.name).join('\n');
+      const n = prompt('Qual culto? (número)\n\n' + texto, '1');
+      if (!n) return;
+      id = (cultos[Number(n) - 1] || {}).id;
+      if (!id) { ultima('Número fora da lista', false); return; }
+    } else {
+      id = prompt((lista.j && lista.j.erro ? lista.j.erro + '\n\n' : '') + 'Id do culto no ChurchManager (aparece no endereço do culto no painel do ChurchManager):');
+      if (!id) return;
+    }
+    corpo.id = id.trim();
   }
   if (corpo.acao === 'importar') corpo.modo = (LISTA && LISTA.itens.length && confirm('Substituir a lista atual pelas músicas do culto?\n\nOK = substituir · Cancelar = acrescentar no fim')) ? 'substituir' : 'acrescentar';
   let r = await api('/api/conteudo/churchmanager', corpo);

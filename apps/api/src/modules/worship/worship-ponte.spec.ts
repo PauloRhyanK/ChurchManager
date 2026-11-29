@@ -73,6 +73,13 @@ function build(options: { keys?: Record<string, string>; lastUsedAt?: Date | nul
       },
     },
     worshipService: {
+      findMany: async ({ where }: { where: { tenantId: string; date: { gte: Date; lt: Date } } }) => {
+        if (where.tenantId !== TENANT_B) return [];
+        const outro = { id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', date: service.date, startTime: '09:00', name: 'Manhã' };
+        return [outro, service]
+          .filter((s) => s.date >= where.date.gte && s.date < where.date.lt)
+          .map((s) => ({ id: s.id, date: s.date, startTime: s.startTime, name: s.name }));
+      },
       findFirst: async ({ where }: { where: { tenantId: string; id?: string; date?: { gte: Date } } }) => {
         if (where.tenantId !== TENANT_B) return null;
         if (where.id && where.id !== SERVICE_B) return null;
@@ -224,4 +231,14 @@ test('antecipação: o slide vai para a Ponte já adiantado, com o tempo marcado
   // Nunca antes do começo do áudio.
   const zero = toPonteSong({ ...SONG, rows: ROWS.map((r) => (r.id === 'a' ? { ...r, time: 0.1 } : r)) } as never, 0.3);
   assert.equal(zero.slides[0].time, 0);
+});
+
+test('lista os cultos dos próximos dias para a Ponte escolher (inclusive o segundo do dia)', async () => {
+  const { svc } = build();
+  const out = await svc.upcomingServices(TENANT_B, 7, new Date('2026-11-22T12:00:00Z'));
+  assert.deepEqual(out.services.map((s) => [s.name, s.startTime, s.date]), [['Manhã', '09:00', '2026-11-22'], ['Domingo', '19:00', '2026-11-22']]);
+  assert.equal(JSON.stringify(out).includes('moments'), false, 'só id, data, hora e nome');
+  assert.deepEqual((await svc.upcomingServices(TENANT_A, 7, new Date('2026-11-22T12:00:00Z'))).services, [], 'só da própria igreja');
+  assert.deepEqual((await svc.upcomingServices(TENANT_B, 7, new Date('2026-11-24T12:00:00Z'))).services, [], 'só de hoje em diante');
+  assert.equal((await svc.upcomingServices(TENANT_B, 999, new Date('2026-11-22T12:00:00Z'))).services.length, 2, 'dias limitado a 60');
 });

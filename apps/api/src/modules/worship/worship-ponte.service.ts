@@ -142,6 +142,27 @@ export class WorshipPonteService {
     return service ? this.payload(tenantId, service) : { version: 'vazio', service: null, sermon: null, songs: [], roteiro: [] };
   }
 
+  /**
+   * Os cultos de hoje em diante (no fuso da igreja), só id, data, hora e nome,
+   * para a Ponte escolher um culto que não é o próximo (o segundo do dia,
+   * outra data). `dias` vai de 1 a 60.
+   */
+  async upcomingServices(tenantId: string, dias = 21, now = new Date()) {
+    const span = Math.min(60, Math.max(1, Math.trunc(Number(dias) || 21)));
+    const today = new Intl.DateTimeFormat('sv-SE', { timeZone: TIME_ZONE }).format(now);
+    const from = new Date(`${today}T00:00:00.000Z`);
+    const to = new Date(from.getTime() + span * 24 * 3600 * 1000);
+    const rows = await this.prisma.worshipService.findMany({
+      where: { tenantId, date: { gte: from, lt: to } },
+      orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
+      select: { id: true, date: true, startTime: true, name: true },
+      take: 60,
+    });
+    return {
+      services: rows.map((r) => ({ id: r.id, date: r.date.toISOString().slice(0, 10), startTime: r.startTime, name: r.name })),
+    };
+  }
+
   async serviceById(tenantId: string, id: string) {
     const service = await this.prisma.worshipService.findFirst({ where: { id, tenantId }, include: SERVICE_INCLUDE });
     if (!service) throw new NotFoundException('Culto não encontrado');

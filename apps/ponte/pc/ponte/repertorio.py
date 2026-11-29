@@ -538,6 +538,21 @@ class FonteCultos:
             self.fixo = anterior
             raise RuntimeError(self.erro)
 
+    def listar(self, dias=21):
+        """Os cultos dos proximos dias no ChurchManager: [{id, date, startTime,
+        name}]. A API antiga nao tem esta rota: levanta RuntimeError e a tela
+        pede o id."""
+        if self._buscar != self._pela_rede:
+            raise RuntimeError("a lista de cultos só existe lendo o ChurchManager pela rede")
+        import requests
+        resposta = requests.get(self._base_cultos, params={"dias": int(dias)},
+                                headers={"x-ponte-key": self._chave}, timeout=8)
+        if resposta.status_code == 404:
+            raise RuntimeError("o ChurchManager ainda não lista os cultos: digite o id do culto")
+        if resposta.status_code != 200:
+            raise RuntimeError("o ChurchManager respondeu {}".format(resposta.status_code))
+        return (resposta.json() or {}).get("services") or []
+
     def aplicar_pendente(self):
         if self._pendente is None:
             return False
