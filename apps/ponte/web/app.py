@@ -49,6 +49,7 @@ import re
 import secrets
 import threading
 import time
+import uuid
 import zipfile
 from datetime import timedelta
 
@@ -464,8 +465,12 @@ def painel_acao():
             return jsonify({"erro": "Sem contato com a igreja — o pedido não foi enviado."}), 503
         if not ((_igreja["painel"] or {}).get("remoto") or {}).get("aceita", False):
             return jsonify({"erro": "Os comandos pela web estão desligados na igreja."}), 403
+        # Um id por pedido: a igreja devolve o resultado dele no retrato
+        # (resultados_web), e a tela mostra "feito" ou "falhou".
+        ident = uuid.uuid4().hex[:12]
+        dados = dict(dados, id_pedido=ident)
         _fila.append({"tipo": "painel", "passo": None, "corpo": dados, "em": time.time()})
-    return jsonify({"ok": True, "enviado": True,
+    return jsonify({"ok": True, "enviado": True, "id_pedido": ident,
                     "titulo": "Pedido enviado para a igreja", "detalhe": "acompanhe na tela"})
 
 

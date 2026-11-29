@@ -332,8 +332,10 @@ conferir("o painel antigo continua acessivel na web", b"ao-vivo.js" not in serve
 conferir("a web aceita pedir clima", navegador.post("/api/painel/acao", json={"tipo": "clima", "clima": "adoracao"}).status_code == 200)
 conferir("a web recusa passar slide", navegador.post("/api/painel/acao", json={"tipo": "louvor_slide", "para": "proximo"}).status_code == 400)
 resposta = navegador.post("/api/espelho", headers=CHAVE, json={"chegada": chegada, "painel": retrato}).get_json()
-conferir("o pedido de clima chega a igreja na volta seguinte",
-         resposta["comandos"] == [{"tipo": "painel", "passo": None, "corpo": {"tipo": "clima", "clima": "adoracao"}}], resposta["comandos"])
+_cmds = [dict(c, corpo={k: v for k, v in c["corpo"].items() if k != "id_pedido"}) for c in resposta["comandos"]]
+conferir("o pedido de clima chega a igreja na volta seguinte (com id para o resultado voltar)",
+         _cmds == [{"tipo": "painel", "passo": None, "corpo": {"tipo": "clima", "clima": "adoracao"}}]
+         and resposta["comandos"][0]["corpo"].get("id_pedido"), resposta["comandos"])
 conferir("sem a senha, a tela nova nao abre", web.app.test_client().get("/painel").status_code == 302)
 
 print("\nO espelho so manda a letra quando muda")

@@ -247,13 +247,29 @@ dialog p { color: var(--suave); margin-bottom: 14px; white-space: pre-line; }
 
 /* telas pequenas: uma coluna, a pagina rola */
 @media (max-width: 1100px), (max-height: 640px) {
-  .barra { grid-template-columns: 1fr auto; }
+  .barra { grid-template-columns: 1fr auto; padding: 8px 12px; }
+  .culto { min-width: 0; }
+  .bt-acoes { justify-self: end; }
   .linha { grid-column: 1 / -1; order: 3; }
   .status { grid-column: 1 / -1; order: 4; justify-content: flex-start; }
-  .grade { grid-template-columns: 1fr; }
+  /* Numa coluna a pagina rola: nada de altura presa nem rolagem interna. */
+  .grade { grid-template-columns: 1fr; padding: 10px 12px; }
+  .area, .coluna, .contexto, .corpo-contexto { min-height: auto; overflow: visible; }
+  .area-tx, .area-luz { flex: none; }
   .telao { grid-template-columns: 1fr; }
+  .tela-atual { max-height: none; }
   .lado-telao { width: auto; }
+  .imagem { max-height: none; }
   .rodape { grid-template-columns: 1fr; }
+  .atalhos { flex-wrap: wrap; gap: 8px 14px; }
+  .ultima { max-width: 100%; white-space: normal; }
+}
+@media (max-width: 560px) {
+  .bt-acoes { font-size: 0; gap: 0; padding: 0 10px; }
+  .bt-acoes svg { width: 18px; height: 18px; }
+  .relogio { font-size: 17px; }
+  .saidas { grid-template-columns: 1fr; }
+  .passar .bt { height: 52px; font-size: 16px; }
 }
 
 .saida .bt { height: 32px; }

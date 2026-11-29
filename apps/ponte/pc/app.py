@@ -2025,8 +2025,13 @@ def _pedido_da_web(comando):
     elif tipo == "painel":
         # O painel do culto, pela web. A lista do que pode ser pedido e a
         # mesma do painel local (_acao_do_painel), e a chave "aceitar comandos
-        # pela web" e conferida la dentro.
-        _acao_do_painel(corpo, "web")
+        # pela web" e conferida la dentro. O resultado volta para a web.
+        ident = str(corpo.pop("id_pedido", "") or "")[:20]
+        resultado, codigo = _acao_do_painel(corpo, "web")
+        if ident:
+            _resultados_web.appendleft({"id": ident, "ok": codigo == 200 and resultado.get("ok", True) is not False,
+                                        "titulo": resultado.get("titulo") or resultado.get("erro") or "",
+                                        "detalhe": resultado.get("detalhe") or "", "em": time.time()})
     elif tipo == "musico":
         # O toque do musico pelo celular, vindo pela internet. Como o do
         # pregador: o link e a autorizacao, e o codigo e conferido aqui.
@@ -2421,6 +2426,7 @@ def _retomar_ordem(config):
 _historico = collections.deque(maxlen=40)
 _vigia = {"valor": None}      # o vigia do retorno na TV (ponte/vigia_tv.py)
 _telas = {"valor": None}      # o vigia das telas deste PC (ponte/telas.py)
+_resultados_web = collections.deque(maxlen=20)   # o que aconteceu com cada pedido feito pela web
 _remoto = {"aceita": True, "ate": None}   # ate: instante em que o controle pela web desliga sozinho (None = sem prazo)
 
 
@@ -2706,6 +2712,7 @@ def _retrato_do_painel():
                  "pode": any(c["cliente"].autorizado() for c in (_contexto.get("youtube") or {}).values())},
         "historico": list(_historico)[:12],
         "remoto": (_remoto_aceita(), dict(_remoto))[1],   # confere o prazo antes de mostrar
+        "resultados_web": list(_resultados_web),
         "atualizacao": _retrato_da_atualizacao(),
         "maquinas": _maquinas_do_painel(),
     }
@@ -2848,6 +2855,7 @@ def _acao_do_painel(dados, origem):
                     return {"erro": "essa cena de luz não existe mais"}, 404
                 for canal, valor in look.items():
                     canais[int(canal)] = int(valor)
+            _parar_percurso()          # antes de escrever: o percurso nao pode gravar por cima
             cliente.aplicar(canais)
             _luz_escolhida["cena"] = nome
             # A cena mudou: o ajuste/estudio anterior deixa de valer.
@@ -3048,6 +3056,14 @@ ROTAS_DO_GUIA = ("/api/chegada/", "/api/aqui/")
 
 @app.before_request
 def _proteger_rotas():
+    if request.method == "GET" and request.path in ("/api/painel/pregador", "/api/painel/musico"):
+        # Os enderecos dos links dos celulares levam o codigo: com a protecao
+        # ligada, so o proprio PC ou um aparelho pareado ve.
+        if (_config.get("operador") or {}).get("proteger_rotas_antigas") and not _e_local():
+            aparelho = _acesso.quem(request.cookies.get(mod_acesso.COOKIE))
+            if aparelho is None or not _acesso.pode_comandar(aparelho):
+                return jsonify({"erro": "pareie este aparelho para ver os links", "nao_autorizado": True}), 403
+        return None
     if request.method != "POST":
         return None
     # Outro site aberto no navegador deste PC nao pode mandar comando para a
@@ -4422,7 +4438,7 @@ def api_templo():
                     "problemas": mod_templo.validar(rascunho), "versoes": _templo.versoes()[:20],
                     "pode_mudar": bool(getattr(g, "local", False)),
                     "virtual": {"cena": cena, "cor_por_grupo": luz},
-                    "estudio": {"real": _estudio_real(), "ate": _estudio["real_ate"] or None},
+                    "estudio": {"real": _estudio_real(), "ate": _estudio["real_ate"] or None, "percurso": _percurso.get("id")},
                     "cenas_luz": sorted(str(n) for n in looks if str(n) != "apagar"),
                     "cenas_meta": _cenas_meta(),
                     "movimentos": [{"id": m["id"], "nome": m["nome"]} for m in
@@ -4504,6 +4520,81 @@ def _estudio_real():
     return time.time() < _estudio["real_ate"]
 
 
+# -- percurso tocando no palco (so no modo real, so refletor calibrado) ------------
+#
+# Regras (achados da revisao de 29/11):
+#   * o percurso so escreve os canais de pan/tilt dos refletores dele, nunca o
+#     quadro inteiro (nao desfaz cena, apagao nem ajuste de ninguem);
+#   * QUALQUER outra escrita na luz para o percurso ANTES de escrever (a guarda
+#     fica no proprio cliente de luz: cues, painel antigo, /api/luz/*, seguir);
+#   * parar espera a thread terminar; a thread so limpa o registro se ainda
+#     for o dela.
+_percurso = {"parar": None, "id": None, "thread": None}
+_tranca_percurso = threading.Lock()
+PERCURSO_MAX_S = 600
+PERCURSO_HZ = 10.0
+
+
+def _parar_percurso():
+    with _tranca_percurso:
+        evento, thread = _percurso.get("parar"), _percurso.get("thread")
+        if evento is not None:
+            evento.set()
+        _percurso.update({"parar": None, "id": None, "thread": None})
+    if thread is not None and thread is not threading.current_thread():
+        thread.join(timeout=0.5)
+
+
+def _guardar_luz_do_percurso(cliente):
+    """Envolve o aplicar() do cliente de luz: quem nao e o percurso, para o
+    percurso antes de escrever. Instalado uma vez, quando um percurso comeca."""
+    if cliente is None or getattr(cliente, "_guarda_percurso", False):
+        return
+    original = cliente.aplicar
+
+    def aplicar(canais):
+        if _percurso.get("thread") is not threading.current_thread():
+            if _percurso.get("parar") is not None:
+                _parar_percurso()
+        return original(canais)
+
+    cliente.aplicar = aplicar
+    cliente._aplicar_do_percurso = original
+    cliente._guarda_percurso = True
+
+
+def _ponto_do_percurso(pontos, fracao):
+    t = (fracao % 1.0) * (len(pontos) - 1)
+    i = min(len(pontos) - 2, int(t))
+    f = t - i
+    return {"x": pontos[i]["x"] + (pontos[i + 1]["x"] - pontos[i]["x"]) * f,
+            "y": pontos[i]["y"] + (pontos[i + 1]["y"] - pontos[i]["y"]) * f}
+
+
+def _tocar_percurso(percurso, modelo, parar):
+    inicio = time.time()
+    duracao = float(percurso.get("segundos") or 8)
+    canais_pos = mod_adaptador_luz.canais_de_posicao(modelo, percurso["equipamentos"])
+    cliente = _contexto.get("luzes")
+    try:
+        while time.time() - inicio < PERCURSO_MAX_S and _estudio_real():
+            alvo = _ponto_do_percurso(percurso["pontos"], (time.time() - inicio) / duracao)
+            quadro, _avisos = mod_adaptador_luz.quadro(modelo, {}, {e: {"alvo": alvo} for e in percurso["equipamentos"]})
+            so_posicao = {c: quadro[c] for c in canais_pos}
+            with _tranca_percurso:
+                if parar.is_set():
+                    break
+                cliente.aplicar(so_posicao)
+            if parar.wait(1.0 / PERCURSO_HZ):
+                break
+    except Exception as erro:
+        _anotar("Percurso parou", False, str(erro)[:120], "ponte")
+    finally:
+        with _tranca_percurso:
+            if _percurso.get("parar") is parar:
+                _percurso.update({"parar": None, "id": None, "thread": None})
+
+
 @app.post("/api/templo/estudio/<oque>")
 def api_templo_estudio(oque):
     """O estudio desenha por padrao (prévia virtual). Mandar para as luzes de
@@ -4514,8 +4605,39 @@ def api_templo_estudio(oque):
     if barrado:
         return barrado
     dados = request.get_json(silent=True) or {}
+    if oque == "percurso":
+        if dados.get("acao") == "parar":
+            _parar_percurso()
+            return jsonify({"ok": True})
+        if not _estudio_real():
+            return jsonify({"erro": "o modo real está desligado: o percurso só roda no desenho"}), 409
+        modelo = _templo.ativo()
+        pc = next((p for p in modelo.get("percursos") or [] if p.get("id") == dados.get("id")), None)
+        if pc is None:
+            return jsonify({"erro": "percurso desconhecido (ative o rascunho antes)"}), 404
+        por_id = {e["id"]: e for e in modelo.get("equipamentos") or []}
+        sem = [por_id.get(e, {}).get("nome", e) for e in pc.get("equipamentos") or []
+               if not (por_id.get(e, {}).get("calibracao") or {}).get("pan") or por_id.get(e, {}).get("fixo")]
+        if sem:
+            return jsonify({"erro": "sem calibração (ou fixo): " + ", ".join(sem)}), 409
+        if _estado_do_culto.retrato()["estado"] == "culto" and not dados.get("durante_culto"):
+            return jsonify({"erro": "o culto está em andamento: mover as luzes agora?", "confirmar": True,
+                            "durante_culto": True}), 409
+        if not mod_adaptador_luz.canais_de_posicao(modelo, pc.get("equipamentos") or []):
+            return jsonify({"erro": "esses refletores não têm canais de posição"}), 409
+        _parar_percurso()
+        _guardar_luz_do_percurso(_contexto.get("luzes"))
+        parar = threading.Event()
+        thread = threading.Thread(target=_tocar_percurso, args=(pc, modelo, parar), daemon=True)
+        with _tranca_percurso:
+            _percurso.update({"parar": parar, "id": pc["id"], "thread": thread})
+        thread.start()
+        _anotar("Percurso no palco: " + str(pc.get("nome") or pc["id"]), True, "até parar (máx. 10 min)", _autor())
+        return jsonify({"ok": True, "tocando": pc["id"]})
     if oque == "real":
         ligar = bool(dados.get("ligar"))
+        if not ligar:
+            _parar_percurso()
         if ligar:
             if not dados.get("confirmado"):
                 return jsonify({"erro": "as mudanças do estúdio vão para as luzes de verdade", "confirmar": True}), 409
@@ -4816,11 +4938,79 @@ def _momentos_do_operador(ordem):
     return lista
 
 
+_TIPO_DO_KIND = {"pre_service": "preparacao", "worship": "louvor", "sermon": "palavra"}
+
+
+def _acoes_da_cue(cue_id):
+    cue = _cues_por_id.get(cue_id) or {}
+    passos = [p for p in (cue.get("passos") or []) if isinstance(p, dict)]
+    return [{"indice": i, "texto": _resumo_do_momento({"passos": [p]}) or "passo " + str(i + 1),
+             "critico": mod_operador.passo_critico(p)} for i, p in enumerate(passos)]
+
+
+def _programacao():
+    """A faixa de momentos a partir do ROTEIRO do ChurchManager, quando ha
+    (spec §4: identidade estavel do item e tipo vindo do item, nao do nome).
+    Cada momento aponta, quando casa, para a cue local que tem as acoes.
+    Sem roteiro do ChurchManager: None (a faixa usa a ordem local)."""
+    rot = _pecas.get("roteiro")
+    ao = _ao_vivo["valor"]
+    if rot is None or ao is None or rot.origem != "cultos":
+        return None
+    itens, atual = rot.itens(), rot.atual()
+    saida, atual_prog = [], None
+    for idx, item in enumerate(itens):
+        if item["tipo"] != "momento":
+            continue
+        cue = ao._cue_do_item(item)
+        kind = mod_operador.sem_acento(item.get("momento") or "").replace(" ", "_")
+        tipo = _TIPO_DO_KIND.get(kind)
+        if not tipo:
+            tipo = (mod_operador.tipo_do_momento(cue, _cues_por_id.get(cue), _config) if cue else
+                    mod_operador.tipo_do_momento(mod_operador.sem_acento(item["nome"]).replace(" ", "_"), {}, {}))
+        if idx == atual:
+            atual_prog = len(saida)
+        saida.append({"indice": len(saida), "roteiro": idx, "id": item["id"], "nome": item["nome"], "tipo": tipo,
+                      "cue": cue, "hora": item.get("inicio"),
+                      "resumo": _resumo_do_momento(_cues_por_id.get(cue) or {}) if cue else "",
+                      "acoes": _acoes_da_cue(cue) if cue else []})
+    if atual is not None and atual_prog is None:
+        # O item atual e uma musica: vale o momento de antes dela (o louvor).
+        antes = [p for p in saida if p["roteiro"] < atual]
+        atual_prog = antes[-1]["indice"] if antes else None
+    return {"origem": "churchmanager", "itens": saida, "atual": atual_prog}
+
+
+def _marcar_item_do_roteiro(item_id):
+    """Muda o momento pelo roteiro, SEM acionar equipamento: o ponteiro do
+    roteiro anda e, se o item casa com uma cue da ordem local, o ponteiro da
+    ordem tambem (os paineis antigos acompanham)."""
+    prog = _programacao()
+    if prog is None:
+        return {"erro": "não há roteiro do ChurchManager"}, 409
+    alvo = next((p for p in prog["itens"] if p["id"] == item_id), None)
+    if alvo is None:
+        return {"erro": "esse item não está mais no roteiro"}, 404
+    _pecas["roteiro"].ir(alvo["roteiro"])
+    if alvo["cue"] and alvo["cue"] in _ordem["momentos"]:
+        corpo, codigo = _marcar_momento(alvo["cue"])
+        if codigo != 200:
+            return corpo, codigo
+    return {"ok": True, "titulo": "Momento: " + alvo["nome"], "detalhe": "nenhum equipamento foi acionado"}, 200
+
+
 def _retrato_do_operador():
     painel = _retrato_do_painel()
     ordem = painel.get("ordem") or {}
     momentos = _momentos_do_operador(ordem)
     atual = next((m for m in momentos if m["id"] == ordem.get("atual_id")), None)
+    try:
+        programacao = _programacao()
+    except Exception:
+        programacao = None
+    contexto = atual["tipo"] if atual else "preparacao"
+    if programacao and programacao["atual"] is not None:
+        contexto = programacao["itens"][programacao["atual"]]["tipo"]
     with _tranca_estado:
         obs = dict(_estado.get("obs") or {})
     conf = _conf_operador()
@@ -4831,7 +5021,8 @@ def _retrato_do_operador():
         "operador": {
             "culto": _estado_do_culto.retrato(),
             "momentos": momentos,
-            "contexto": atual["tipo"] if atual else "preparacao",
+            "contexto": contexto,
+            "programacao": programacao,
             "cenas_obs": [{"id": c, "nome": _nome_de_cena(c), "no_ar": c == obs.get("no_ar"),
                            "previa": c == obs.get("preview") and c != obs.get("no_ar"),
                            "audio": str((conf.get("audio_das_cenas") or {}).get(c) or "")}
@@ -5032,7 +5223,12 @@ def _acao_do_operador(dados):
         return {"erro": "o painel do operador não sabe fazer isso"}, 400
     titulo = tipo
     try:
-        if tipo == "momento":
+        if tipo == "momento" and dados.get("item"):
+            corpo, codigo = _marcar_item_do_roteiro(str(dados["item"]))
+            if codigo != 200:
+                return corpo, codigo
+            resultado = corpo
+        elif tipo == "momento":
             corpo, codigo = _marcar_momento(str(dados.get("momento") or ""), dados.get("versao"))
             if codigo != 200:
                 return corpo, codigo
@@ -5615,6 +5811,29 @@ def conteudo_pdf():
     corpo = _analisar(mod_musicas.ler_mapa(texto, ""))
     if not corpo["mapa"]["titulo"]:
         corpo["mapa"]["titulo"] = titulo
+    corpo["texto_lido"] = texto[:60000]
+    corpo["aviso"] = aviso
+    return jsonify(corpo)
+
+
+@app.post("/api/conteudo/link")
+def conteudo_link():
+    """Mapa musical por link do Google Drive (PDF) ou Google Docs (texto)."""
+    barrado = _barrar_operador(True)
+    if barrado:
+        return barrado
+    url = str((request.get_json(silent=True) or {}).get("url") or "")
+    try:
+        dados, tipo = mod_midia.baixar_do_drive(url)
+        if tipo == "texto":
+            texto, aviso = dados.decode("utf-8-sig", "replace"), None
+        else:
+            texto, aviso = mod_midia.texto_do_pdf(dados)
+    except mod_midia.ErroMidia as erro:
+        return jsonify({"erro": str(erro)}), 400
+    except Exception as erro:
+        return jsonify({"erro": "não consegui baixar: " + type(erro).__name__}), 502
+    corpo = _analisar(mod_musicas.ler_mapa(texto[:60000], ""))
     corpo["texto_lido"] = texto[:60000]
     corpo["aviso"] = aviso
     return jsonify(corpo)

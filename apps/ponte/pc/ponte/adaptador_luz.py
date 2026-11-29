@@ -179,3 +179,22 @@ def quadro(modelo, atual, intencoes):
                     lo, hi = (limites.get(eixo) or [0, 255])[:2]
                     por(eixo, max(lo, min(hi, float(quer[eixo]))))
     return canais, avisos
+
+
+def canais_de_posicao(modelo, equipamentos):
+    """Os canais de pan/tilt destes refletores (para quem so mexe na posicao,
+    como um percurso, nao regravar o resto do palco)."""
+    tipos = {t["id"]: t for t in modelo.get("tipos_de_equipamento") or []}
+    vinculos = {v["id"]: v for v in modelo.get("vinculos") or []}
+    saida = []
+    for e in modelo.get("equipamentos") or []:
+        if e["id"] not in equipamentos:
+            continue
+        rel = (tipos.get(e.get("tipo")) or {}).get("canais") or {}
+        v = vinculos.get(e.get("vinculo")) or {}
+        if not isinstance(v.get("endereco"), int):
+            continue
+        for eixo in ("pan", "tilt"):
+            if eixo in rel and 1 <= v["endereco"] + int(rel[eixo]) <= 512:
+                saida.append(v["endereco"] + int(rel[eixo]))
+    return saida

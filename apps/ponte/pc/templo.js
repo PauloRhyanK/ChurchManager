@@ -357,7 +357,9 @@ function desenharEstudio() {
     '<button class="bt peq forte" id="salvar-cena"' + (R.pode_mudar ? '' : ' disabled') + '>Salvar cena…</button></div>';
   // percursos
   h += '<h3 style="font-size:12px;color:var(--suave);margin:12px 0 4px;letter-spacing:.08em">PERCURSOS (prévia)</h3><div class="linha-botoes">' +
-    (M.percursos || []).map(pc => '<button class="bt peq" data-percurso="' + esc(pc.id) + '">▶ ' + esc(pc.nome) + '</button>').join('') +
+    (M.percursos || []).map(pc => '<button class="bt peq" data-percurso="' + esc(pc.id) + '">▶ ' + esc(pc.nome) + '</button>' +
+      (real ? '<button class="bt peq perigo" data-percurso-real="' + esc(pc.id) + '">no palco</button>' : '')).join('') +
+    (real && R.estudio.percurso ? '<button class="bt peq perigo" id="parar-percurso">■ Parar percurso</button>' : '') +
     (gravandoPercurso ? '<span class="nota">clique no chão para os pontos (' + gravandoPercurso.pontos.length + ')</span><button class="bt peq forte" id="fim-percurso">Terminar</button>'
       : '<button class="bt peq" id="novo-percurso"' + (sel && R.pode_mudar ? '' : ' disabled title="Escolha um refletor que se move"') + '>+ Percurso do refletor</button>') + '</div>';
   // calibracao
@@ -410,6 +412,15 @@ document.addEventListener('click', async ev => {
     }
     gravandoPercurso = null; desenharVista(); desenharEstudio(); return;
   }
+  const pr = ev.target.closest('[data-percurso-real]');
+  if (pr) {
+    let r = await post('/api/templo/estudio/percurso', {id: pr.dataset.percursoReal});
+    if (r.status === 409 && r.j.durante_culto) { if (!confirm(r.j.erro)) return; r = await post('/api/templo/estudio/percurso', {id: pr.dataset.percursoReal, durante_culto: true}); }
+    avisoEstudio(r.status === 200 ? 'Percurso andando no palco (até parar, máx. 10 min)' : r.j.erro, r.status === 200);
+    if (r.status === 200) { R.estudio.percurso = r.j.tocando; desenharEstudio(); }
+    return;
+  }
+  if (id === 'parar-percurso') { await post('/api/templo/estudio/percurso', {acao: 'parar'}); R.estudio.percurso = null; desenharEstudio(); return; }
   const pc = ev.target.closest('[data-percurso]');
   if (pc) { previaPercurso((M.percursos || []).find(x => x.id === pc.dataset.percurso)); return; }
   if (id === 'calibrar') {
