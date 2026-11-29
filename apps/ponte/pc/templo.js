@@ -202,6 +202,7 @@ async function abrirCena(nome, quieto) {
   CE = {nome, lidos: {}, aj: {}, movimento: (c && c.movimento) || '', intOrig: JSON.stringify(INT)};
   ((c && c.grupos) || []).forEach(gl => { CE.lidos[gl.id] = {cor: gl.cor, intensidade: gl.intensidade}; });
   if (!quieto) { desenharTudo(); desenharCenas(); }
+  agendarAoVivo();
   return true;
 }
 
@@ -309,6 +310,7 @@ function desenharPainelMesa() {
     $('painel').innerHTML = h + '<p class="t-vazio">Escolha uma cena à esquerda para ver como ela fica e ajustar, ou comece uma <button type="button" class="bt peq" id="vazio-nova">Nova cena</button>.</p>';
     return;
   }
+  h += htmlAoVivo();
   h += '<div class="alternar t-abas" role="tablist" aria-label="O que ajustar">' +
     '<button type="button" role="tab" data-aba="cena" aria-selected="' + (aba === 'cena') + '">Cor e força</button>' +
     '<button type="button" role="tab" data-aba="cabecas" aria-selected="' + (aba === 'cabecas') + '">Cabeças móveis</button></div>';
@@ -360,7 +362,7 @@ function htmlCabecas() {
       (m0.alvo ? '<p class="nota">Mira em x ' + m0.alvo.x + ' m, y ' + m0.alvo.y + ' m <button type="button" class="bt peq" id="sem-mira">Tirar mira</button></p>' : '') +
       (refs.some(id => INT[id]) ? '<button type="button" class="bt peq" id="desfazer-sel">Voltar estas cabeças ao que a cena tinha</button>' : '') + '</div>';
   }
-  return h + htmlMovimentos() + htmlTestarNoPalco();
+  return h + htmlMovimentos();
 }
 
 function htmlMovimentos() {
@@ -405,6 +407,40 @@ function htmlRodapeCena() {
     '<p class="nota">Salvar não acende nada: a cena só vai para o palco quando alguém escolher.</p></div>';
 }
 
+// -- ao vivo: a cena aberta, com as mudancas, no palco ---------------------------------
+let antesAoVivo = null, aoVivoTimer = null;
+function htmlAoVivo() {
+  const real = R.estudio && R.estudio.real;
+  if (!real) {
+    return '<div class="t-aovivo-off"><button type="button" class="bt" id="aovivo-ligar"' + (R.pode_mudar ? '' : ' disabled title="Só no PC da projeção"') + '>● Ao vivo na igreja…</button>' +
+      '<span class="nota">Põe esta cena no palco e manda cada mudança na hora. Pede confirmação; vale por 30 min.</span></div>';
+  }
+  const ate = new Date((R.estudio.ate || 0) * 1000).toLocaleTimeString('pt-BR', {timeStyle: 'short'});
+  return '<div class="t-real"><strong>● AO VIVO NA IGREJA</strong><span class="nota">O que mudar aqui aparece no palco agora (até ' + ate + '). Salvar continua sendo um botão à parte.</span>' +
+    '<div class="linha-botoes">' + (antesAoVivo && antesAoVivo !== CE.nome ? '<button type="button" class="bt peq" id="aovivo-voltar">Parar e voltar para “' + esc(antesAoVivo) + '”</button>' : '') +
+    '<button type="button" class="bt peq perigo" id="aovivo-parar">Parar e deixar assim</button></div></div>';
+}
+function agendarAoVivo() {
+  if (!R.estudio || !R.estudio.real || CE.nome === null) return;
+  clearTimeout(aoVivoTimer);
+  aoVivoTimer = setTimeout(mandarAoVivo, 120);
+}
+async function mandarAoVivo() {
+  if (!R.estudio || !R.estudio.real || CE.nome === null) return;
+  const r = await post('/api/templo/estudio/ao-vivo', {base: CE.nome || '', do_zero: CE.nome === '', ajustes: CE.aj, intencoes: INT});
+  if (r.status === 409 && /ligue|calibra/.test(r.j.erro || '')) { R.estudio = {real: false}; atualizarSelo(); desenharPainel(); }
+  mostrarAvisos(r.status === 200 ? (r.j.avisos || []).filter(a => !/sem endereço DMX/.test(a)) : [r.j.erro], r.status === 200);
+}
+async function pararAoVivo(voltar) {
+  clearTimeout(aoVivoTimer);
+  if (voltar && antesAoVivo) {
+    const r = await post('/api/operador/acao', {tipo: 'luz_cena', cena: antesAoVivo, id_comando: 'mesa-' + Date.now().toString(36)});
+    ultima(r.status === 200 ? 'No palco de novo: ' + antesAoVivo : (r.j.erro || 'Não consegui voltar a cena ' + antesAoVivo), r.status === 200);
+  }
+  await post('/api/templo/estudio/real', {ligar: false});
+  R.estudio = {real: false}; antesAoVivo = null; atualizarSelo(); desenharPainel();
+}
+
 function htmlTestarNoPalco() {
   const real = R.estudio && R.estudio.real;
   return '<div class="bloco">' + (real
@@ -413,11 +449,7 @@ function htmlTestarNoPalco() {
     : '<button type="button" class="bt peq" id="real-entrar"' + (R.pode_mudar ? '' : ' disabled title="Só no PC da projeção"') + '>Testar cabeças no palco…</button><p class="nota">Pede confirmação e vale por 30 min.</p>') + '</div>';
 }
 
-async function mandarReal() {
-  if (!R.estudio || !R.estudio.real) return;
-  const r = await post('/api/templo/estudio/aplicar', {intencoes: INT});
-  mostrarAvisos(r.status === 200 ? r.j.avisos : [r.j.erro], r.status === 200);
-}
+function mandarReal() { agendarAoVivo(); }
 function mostrarAvisos(lista, ok) {
   const l = (lista || []).filter(Boolean);
   $('avisos').innerHTML = l.length ? l.slice(0, 4).map(a => '<div class="' + (ok ? 'ok' : '') + '">▲ ' + esc(a) + '</div>').join('') : '';
@@ -433,7 +465,7 @@ $('painel').addEventListener('click', async ev => {
     ajustarGrupo(cor.dataset.g, Object.assign({cor: cor.dataset.cor}, v.intensidade > 0 ? {} : {intensidade: 100}));
     return;
   }
-  const volta = t.closest('[data-voltar]'); if (volta) { delete CE.aj[volta.dataset.voltar]; desenharTudo(); desenharCenas(); return; }
+  const volta = t.closest('[data-voltar]'); if (volta) { delete CE.aj[volta.dataset.voltar]; agendarAoVivo(); desenharTudo(); desenharCenas(); return; }
   const gr = t.closest('[data-grupo]'); if (gr) { escolherGrupo(gr.dataset.grupo); return; }
   const pt = t.closest('[data-pt]');
   if (pt) {
@@ -486,7 +518,9 @@ $('painel').addEventListener('click', async ev => {
     if (await perguntar('Descartar as mudanças?', 'A cena volta a ser como está salva.', 'Descartar')) { CE.aj = {}; CE.intOrig = '{}'; INT = {}; await abrirCena(CE.nome, true); desenharTudo(); desenharCenas(); }
     return;
   }
-  if (id === 'real-entrar') { entrarReal(); return; }
+  if (id === 'real-entrar' || id === 'aovivo-ligar') { entrarReal(); return; }
+  if (id === 'aovivo-parar') { pararAoVivo(false); return; }
+  if (id === 'aovivo-voltar') { pararAoVivo(true); return; }
   if (id === 'real-sair') { await post('/api/templo/estudio/real', {ligar: false}); R.estudio = {real: false}; atualizarSelo(); desenharPainel(); return; }
   if (id === 'real-enviar') { mandarReal(); }
 });
@@ -514,6 +548,7 @@ function ajustarGrupo(id, campos, leve) {
   const lido = CE.lidos[id] || {}, novo = Object.assign({}, CE.aj[id], campos);
   Object.keys(novo).forEach(k => { if (String(novo[k]).toLowerCase() === String(lido[k]).toLowerCase()) delete novo[k]; });
   if (Object.keys(novo).length) CE.aj[id] = novo; else delete CE.aj[id];
+  agendarAoVivo();
   if (leve) {
     redesenhar();
     const v = grupoVisto(id), card = $('painel').querySelector('[data-gl="' + CSS.escape(id) + '"] .bola');
@@ -583,14 +618,15 @@ async function salvarCena(comoNova) {
 }
 
 async function entrarReal() {
-  if (!(await perguntar('Testar no palco?', 'O que mudar aqui vai para as luzes de verdade, por 30 minutos, partindo da cena no ar. Mira e movimento só em cabeças com calibração validada.', 'Ligar luzes reais'))) return;
+  if (!(await perguntar('Ao vivo na igreja?', '“' + (CE.nome || 'Cena nova') + '” vai para o palco agora, e cada mudança aqui vai junto, por 30 minutos. A cena salva só muda quando você tocar em Salvar. Mira e movimento só em cabeças com calibração validada.', 'Pôr no palco'))) return;
   let r = await post('/api/templo/estudio/real', {ligar: true, confirmado: true});
   if (r.status === 409 && r.j.durante_culto) {
     if (!(await perguntar('O culto está em andamento', r.j.erro, 'Mexer mesmo assim'))) return;
     r = await post('/api/templo/estudio/real', {ligar: true, confirmado: true, durante_culto: true});
   }
   if (r.status !== 200) { ultima(r.j.erro || 'não deu certo', false); return; }
-  R.estudio = {real: true, ate: r.j.ate}; atualizarSelo(); desenharPainel(); mandarReal();
+  antesAoVivo = (R.virtual && R.virtual.cena) || null;
+  R.estudio = {real: true, ate: r.j.ate}; atualizarSelo(); desenharPainel(); mandarAoVivo();
 }
 
 function atualizarSelo() {
