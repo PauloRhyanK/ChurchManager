@@ -65,7 +65,8 @@ async function capacidades() {
   $('faixa-sim').hidden = !r.j.simulacao;
   const p = r.j.projecao, c = r.j.conversores;
   const sim = v => v === true ? '<b>sim</b>' : (v === false ? 'não' : 'a confirmar');
-  $('capacidades').innerHTML = esc(r.j.adaptador) + ' · criar música: ' + sim(p.criar_musica.disponivel) +
+  const criar = p.criar_musica.disponivel ? 'pela API' : (p.abrir_editor.disponivel ? 'abrindo o editor do Holyrics' : 'copiar e colar');
+  $('capacidades').innerHTML = esc(r.j.adaptador) + ' · criar música: <b>' + criar + '</b>' +
     ' · PowerPoint: ' + sim(c.powerpoint || c.libreoffice) + ' · PDF→imagem: ' + sim(c.pymupdf || c.pdftoppm || c.ghostscript) +
     ' · pasta de imagens: ' + sim(r.j.pasta_imagens);
   window.CAP = r.j;

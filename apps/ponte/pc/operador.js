@@ -145,6 +145,8 @@ consultar();
 function desenhar() {
   const p = D.painel, o = D.operador;
   $('faixa-sim').hidden = !p.simulacao;
+  const fn = $('faixa-negado');
+  if (o.so_acompanha) { fn.textContent = 'Este aparelho só acompanha (' + o.autor + '). Os botões não comandam nada.'; fn.hidden = false; }
   $('relogio').textContent = p.hora || '--:--';
   const ec = $('estado-culto');
   ec.dataset.estado = o.culto.estado;
@@ -315,13 +317,91 @@ function ctxPreparacao(p, o) {
   const grav = t && t.gravando;
   h += checa(grav ? 'ok' : 'atencao', 'Gravação', grav ? 'gravando' : 'comece a gravar antes do culto. Ela continua mesmo sem internet.',
     t && !grav ? botao('Gravar', {tipo: 'gravar', ligar: true}, 'peq') : '');
-  h += '</div>';
+  h += '</div>' + htmlRotina();
   if (o.culto.estado !== 'culto') {
     h += '<div class="chamada"><div><div class="t" style="font-weight:700">Tudo pronto?</div><div class="nota">Pode começar com pendências. Iniciar o culto não liga nada.</div></div>' +
       botao('Iniciar culto', {tipo: 'estado', estado: 'culto'}, 'forte grande') + '</div>';
   }
   return h;
 }
+
+// -- rotina de preparacao (o guia de chegada, em duas apresentacoes) --------
+// O progresso e o MESMO do /aqui e do /chegada (mora no servidor). Pode
+// entrar no culto com pendencias; "feito mesmo assim" fica ambar, nunca verde.
+let G = null, modoPrep = lembrar('preparo', 'rapida'), guiaEm = 0;
+async function buscarGuia() {
+  try { G = await (await fetch('/api/chegada', {cache: 'no-store'})).json(); } catch (e) { G = null; }
+  guiaEm = Date.now();
+  if (D) desenhar();
+}
+setInterval(() => { if (D && abaAtual(D.operador) === 'preparacao' && Date.now() - guiaEm > 4000) buscarGuia(); }, 1000);
+
+function estadoDoPasso(ps) {
+  if (ps.feito && ps.como_feito === 'forcado') return 'atencao';
+  if (ps.feito) return 'ok';
+  if (ps.medida && ps.medida.ok === false) return 'falha';
+  return 'neutro';
+}
+
+function htmlRotina() {
+  if (!G) { buscarGuia(); return '<p class="nota" style="margin-top:10px">Carregando a rotina…</p>'; }
+  if (G.erro_do_roteiro) return '<p class="nota" style="margin-top:10px">Rotina indisponível: ' + esc(G.erro_do_roteiro) + '</p>';
+  const feitos = G.passos.filter(x => x.feito).length;
+  let h = '<div class="cab" style="margin-top:14px"><span class="titulo-area">Rotina · ' + feitos + ' de ' + G.passos.length + '</span>' +
+    '<div class="alternar"><button type="button" data-prep="rapida" aria-checked="' + (modoPrep === 'rapida') + '">Rápida</button>' +
+    '<button type="button" data-prep="guiada" aria-checked="' + (modoPrep === 'guiada') + '">Guiada</button></div></div>';
+  if (modoPrep === 'guiada') {
+    const ps = G.passos.find(x => !x.feito);
+    if (!ps) return h + '<p class="vazio-ctx">Rotina completa.</p>';
+    const ilha = (G.ilhas.find(i => i.id === ps.ilha) || {}).nome || '';
+    h += '<div class="parte-guiada" style="margin-top:8px;padding:14px;border-radius:12px;background:var(--area-2);border:1px solid var(--borda-forte)">' +
+      '<div class="nota">' + esc(ilha) + '</div><div style="font-size:17px;font-weight:700;margin:4px 0 8px">' + esc(ps.frase) + '</div>' +
+      (ps.medida && ps.medida.ok === false ? '<p class="aviso" style="color:var(--ambar)">' + esc(ps.medida.texto || 'ainda não confere') + '</p>' : '') +
+      (ps.como.length ? '<details><summary class="nota">Como faço isso?</summary><ol>' + ps.como.map(c => '<li>' + esc(c) + '</li>').join('') + '</ol>' +
+        (ps.se_falhar ? '<p class="nota">Se não der: ' + esc(ps.se_falhar) + '</p>' : '') + '</details>' : '') +
+      '<div class="linha-botoes" style="margin-top:10px">' + botoesDoPasso(ps, true) + '</div></div>';
+    return h;
+  }
+  G.ilhas.forEach(ilha => {
+    const dela = G.passos.filter(x => x.ilha === ilha.id && !x.feito);
+    if (!dela.length) { h += '<div class="checa ok" style="margin-top:6px"><span class="ic"></span><div class="t">' + esc(ilha.nome) + '</div><div class="d">tudo feito</div></div>'; return; }
+    h += '<div class="titulo-area" style="margin:10px 0 4px">' + esc(ilha.nome) + ' · faltam ' + dela.length + '</div><div class="grupo-checa">' +
+      dela.map(ps => checa(estadoDoPasso(ps), ps.titulo, ps.medida && ps.medida.ok === false ? (ps.medida.texto || '') : '', botoesDoPasso(ps, false))).join('') + '</div>';
+  });
+  return h;
+}
+
+function botoesDoPasso(ps, guiada) {
+  let b = '';
+  if (ps.acao) b += '<button type="button" class="bt peq forte" data-guia-acao="' + esc(ps.id) + '"' + (ps.acao.ocupado ? ' disabled' : '') + '>' + esc(ps.acao.rotulo) + '</button>';
+  if (ps.tipo === 'manual') b += '<button type="button" class="bt peq' + (ps.acao ? '' : ' forte') + '" data-guia-feito="' + esc(ps.id) + '">Feito</button>';
+  else b += '<button type="button" class="bt peq" data-guia-forcar="' + esc(ps.id) + '" title="Fica âmbar, não verde">Seguir assim</button>';
+  return b;
+}
+
+document.addEventListener('click', async ev => {
+  const prep = ev.target.closest('[data-prep]');
+  if (prep) { modoPrep = prep.dataset.prep; guardar('preparo', modoPrep); desenhar(); return; }
+  const b = ev.target.closest('[data-guia-acao],[data-guia-feito],[data-guia-forcar]');
+  if (!b) return;
+  b.disabled = true;
+  try {
+    let r;
+    if (b.dataset.guiaAcao) {
+      const ps = G.passos.find(x => x.id === b.dataset.guiaAcao);
+      if (ps && ps.acao.confirmar && !(await perguntar({titulo: ps.titulo + '?', texto: ps.frase, sim: ps.acao.rotulo}))) { b.disabled = false; return; }
+      r = await fetch('/api/chegada/acao/' + encodeURIComponent(b.dataset.guiaAcao), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
+      const j = await r.json();
+      mostrarUltima((ps ? ps.titulo + ': ' : '') + (j.texto || (j.ok ? 'feito' : 'não deu certo')), j.ok !== false);
+    } else {
+      const id = b.dataset.guiaFeito || b.dataset.guiaForcar;
+      r = await fetch('/api/chegada/feito/' + encodeURIComponent(id), {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({feito: true, forcado: !!b.dataset.guiaForcar})});
+      if (!r.ok) mostrarUltima((await r.json()).erro || 'não deu certo', false);
+    }
+  } catch (e) { mostrarUltima('Sem resposta da Ponte', false); }
+  buscarGuia();
+});
 
 function ctxLouvor(p) {
   const musicas = (C && C.musicas) || [];
@@ -399,8 +479,19 @@ function ctxEncerrar(p, o) {
   h += checa(t && t.no_ar ? 'atencao' : 'ok', 'Transmissão', t && t.no_ar ? 'no ar' : 'parada');
   h += checa(t && t.gravando ? 'atencao' : 'ok', 'Gravação', t && t.gravando ? 'gravando' : 'parada — confira o arquivo no notebook');
   h += '</div>';
-  if (o.culto.estado === 'pos') {
-    h += '<div class="chamada"><div class="nota">Culto encerrado. A luz e o telão continuam como estavam: apague e desligue quando a igreja esvaziar.</div>' +
+  if (o.culto.estado === 'pos' || o.culto.estado === 'finalizado') {
+    const e = o.encerramento || {passos: []};
+    h += '<div class="cab" style="margin-top:14px"><span class="titulo-area">Depois do culto · ' + esc(e.resumo || '') + '</span></div><div class="grupo-checa">' +
+      e.passos.map(ps => {
+        let bts = '';
+        if (ps.tipo === 'acao') bts += botao(esc(ps.rotulo || 'Fazer'), {tipo: 'encerramento_passo', id: ps.id, fazer: true}, 'peq' + (ps.estado === 'ok' ? '' : ' forte'));
+        if (ps.tipo !== 'confere' && ps.estado !== 'ok') bts += botao('Feito', {tipo: 'encerramento_passo', id: ps.id}, 'peq');
+        if (ps.tipo === 'confere' && ps.estado !== 'ok') bts += botao('Conferi à mão', {tipo: 'encerramento_passo', id: ps.id}, 'peq');
+        const est = ps.estado === 'ok' ? 'ok' : (ps.estado === 'falha' ? 'falha' : (ps.critico ? 'atencao' : 'neutro'));
+        return checa(est, ps.titulo + (ps.critico ? ' ·' : ''), ps.detalhe || ps.como || '', bts);
+      }).join('') + '</div>';
+    h += '<div class="chamada"><div class="nota">' + (e.critico_pendente ? 'Há passo importante pendente (gravação ou luz).' : 'Encerramento conferido.') + '</div>' +
+      (o.culto.estado === 'pos' ? botao('Finalizar', {tipo: 'estado', estado: 'finalizado'}, 'peq' + (e.critico_pendente ? '' : ' forte')) : '') +
       botao('Novo culto', {tipo: 'estado', estado: 'preparacao'}, 'peq') + '</div>';
   } else {
     h += '<div class="chamada"><div><div style="font-weight:700">Encerrar culto</div><div class="nota">Para a transmissão e a gravação. Luz, telão e som continuam.</div></div>' +
@@ -530,6 +621,7 @@ $('estado-culto').addEventListener('click', ev => {
     ['preparacao', 'Preparação', 'antes do culto'],
     ['culto', 'Culto em andamento', 'bloqueia atualização da Ponte'],
     ['pos', 'Pós-culto', 'depois de encerrar'],
+    ['finalizado', 'Finalizado', 'tudo desligado e conferido'],
   ].map(([id, nome, sub]) => '<button type="button" data-a="' + acao({tipo: 'estado', estado: id}) + '">' + nome + '<small>' + sub + ' · não aciona equipamento</small></button>').join('');
   m.hidden = false;
 });

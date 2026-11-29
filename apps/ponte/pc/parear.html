@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ponte · Parear aparelho</title>
+<link rel="stylesheet" href="/operador.css">
+<style>
+  body { display: grid; place-items: center; padding: 16px; }
+  .caixa { width: min(420px, 100%); background: var(--area); border: 1px solid var(--borda); border-radius: 14px; padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+  input { height: 44px; border-radius: 8px; border: 1px solid var(--borda-forte); background: var(--area-2); color: var(--texto); padding: 0 12px; font-size: 16px; }
+  #codigo { font-size: 26px; letter-spacing: .3em; text-align: center; }
+</style>
+</head>
+<body>
+<form class="caixa" id="f">
+  <h2 style="font-size:20px">Parear este aparelho</h2>
+  <p class="nota">No PC da projeção, abra Configurações › Aparelhos e gere um código. Ele vale 10 minutos e uma vez só.</p>
+  <label class="nota" for="codigo">Código</label>
+  <input id="codigo" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required>
+  <label class="nota" for="nome">Nome deste aparelho</label>
+  <input id="nome" maxlength="40" placeholder="Ex.: Celular do Pr. João" required>
+  <button class="bt forte grande" type="submit">Parear</button>
+  <p id="msg" class="nota" aria-live="polite"></p>
+</form>
+<script>
+document.getElementById('f').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const msg = document.getElementById('msg');
+  const r = await fetch('/api/parear', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({codigo: document.getElementById('codigo').value, nome: document.getElementById('nome').value})});
+  const j = await r.json();
+  if (!r.ok) { msg.textContent = j.erro || 'não deu certo'; return; }
+  msg.textContent = 'Pareado como ' + j.aparelho.perfil + '. Abrindo o painel…';
+  setTimeout(() => { location.href = '/operador'; }, 900);
+});
+</script>
+</body>
+</html>

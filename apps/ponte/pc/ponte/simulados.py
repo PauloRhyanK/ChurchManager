@@ -105,8 +105,9 @@ class ObsSimulado:
                 self.gravando_desde = self.gravando_desde or agora
                 return {}
             if tipo == "StopRecord":
+                estava = self.gravando_desde is not None
                 self.gravando_desde = None
-                return {}
+                return {"outputPath": "C:/Videos/culto-simulado.mkv"} if estava else {}
             if tipo == "GetStreamStatus":
                 if self.transmitindo_desde is None:
                     return {"outputActive": False}
