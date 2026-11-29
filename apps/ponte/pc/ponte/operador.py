@@ -399,4 +399,5 @@ DO_PAINEL = (
     "louvor_tirar", "louvor_voltar", "louvor_slide", "louvor_parte",
     "modo_luz", "luz_suave",
     "pregador_link", "musico_link", "live", "visibilidade",
+    "retorno",   # a TV do altar: tentar/reabrir/pausar/retomar o vigia
 )

@@ -38,6 +38,12 @@ const CONFIRMACOES = {
   momento_aplicar: {titulo: 'Aplicar mesmo assim?', texto: 'As ações escolhidas tiram algo do ar, iniciam a transmissão ou apagam a luz.', sim: 'Aplicar'},
 };
 
+// Perguntas feitas ANTES de mandar (a Ponte nao pede confirmacao destas).
+const PERGUNTAR_ANTES = {
+  retorno_reabrir: {titulo: 'Reabrir o retorno na TV?', texto: 'A TV já está recebendo a letra. Reabrir faz a imagem sumir por uns 20 segundos.', sim: 'Reabrir'},
+  retorno_pausar: {titulo: 'Pausar o vigia da TV?', texto: 'Até o fim do dia, a Ponte não reconecta a TV do altar sozinha se ela soltar.', sim: 'Pausar'},
+};
+
 function confirmacaoDe(corpo) {
   if (corpo.tipo === 'transmitir') return CONFIRMACOES[corpo.ligar ? 'transmitir_on' : 'transmitir_off'];
   return CONFIRMACOES[corpo.tipo] || {titulo: 'Confirmar?', texto: '', sim: 'Confirmar'};
@@ -61,6 +67,8 @@ async function agir(corpo, botao) {
   ocupados.add(chave);
   if (botao) botao.disabled = true;
   try {
+    const antes = PERGUNTAR_ANTES[corpo.tipo + '_' + corpo.acao];
+    if (antes && !(await perguntar(antes))) { mostrarUltima('Cancelado', true); return null; }
     let r = await enviar(corpo);
     if (r.status === 409 && r.json.confirmar) {
       const c = Object.assign({}, confirmacaoDe(corpo));
@@ -162,6 +170,7 @@ function desenhar() {
   desenharLinha(p, o);
   desenharStatus(p, o);
   desenharTelao(p);
+  desenharTvDoAltar(p);
   desenharAbas(o);
   desenharContexto(p, o);
   desenharTransmissao(p, o);
@@ -232,6 +241,12 @@ function desenharStatus(p, o) {
   if (!p.luz) s.push(sinal('', 'LUZ DESLIGADA'));
   else if (luz && luz.estado === 'erro') s.push(sinal('falha', 'LUZ', luz.detalhe));
   else s.push(sinal('ok', 'LUZ', 'Envio da luz ativo (sem confirmação física)'));
+  const rt = p.retorno_tv;
+  if (rt) {
+    const g = gravidadeDaTv(rt);
+    const rotulo = rt.pausado ? 'TV · VIGIA PAUSADO' : (g === 'ok' ? 'TV' : g === 'falha' ? 'TV CAIU' : rt.estado === 'tv_desligada' ? 'TV DESLIGADA' : rt.estado === 'fechado' ? 'TV SEM RETORNO' : 'TV RECONECTANDO');
+    s.push('<button type="button" class="sinal ' + (g === 'ok' ? 'ok' : g) + '" id="sinal-tv" title="TV do altar: ' + esc(rt.texto) + '. Toque para ver e reconectar."><i></i>' + rotulo + '</button>');
+  }
   const net = p.internet;
   if (net && net.estado === 'caiu') s.push(sinal('falha', 'SEM INTERNET', net.detalhe));
   else if (net && net.estado === 'lenta') s.push(sinal('atencao', 'INTERNET LENTA', net.detalhe));
@@ -284,6 +299,54 @@ function desenharTelao(p) {
     if (at) at.scrollIntoView({block: 'nearest', inline: 'center'});
   }
 }
+
+// -- a TV do altar ----------------------------------------------------------------
+// O vigia (ponte/vigia_tv.py) reconecta sozinho quando a TV solta o retorno.
+// Aqui: o que ele esta vendo, e os botoes para quando ele nao da conta.
+const TV_FALHA = ['desistiu', 'outro_app', 'fora_da_janela'];
+const TV_ATENCAO = ['caiu', 'reconectando', 'abrindo', 'esperando_tv', 'tv_desligada', 'fechado', 'sem_sinal'];
+function gravidadeDaTv(rt) {
+  if (rt.pausado || TV_FALHA.includes(rt.estado)) return 'falha';
+  if (TV_ATENCAO.includes(rt.estado)) return 'atencao';
+  return 'ok';
+}
+function textoDoVigia(rt) {
+  if (rt.pausado) return 'a Ponte não reconecta sozinha até você voltar a vigiar (ou até o fim do dia)';
+  if (rt.estado === 'desistiu') return 'vigia tentando a cada poucos minutos · abra pelo controle se puder';
+  if (rt.estado === 'outro_app') return 'vigia parado: alguém abriu outro app na TV';
+  if (rt.estado === 'fora_da_janela') return 'fora do horário do vigia';
+  if (rt.estado === 'fechado') return 'vigia esperando o retorno ser aberto';
+  if (rt.estado === 'sem_sinal') return 'vigia sem o registro do Sunshine';
+  if (rt.estado === 'tv_desligada') return 'vigia esperando a TV ligar · "Reconectar agora" manda ligar pela rede';
+  if (['caiu', 'reconectando', 'abrindo', 'esperando_tv'].includes(rt.estado)) return 'vigia reconectando sozinho' + (rt.tentativas ? ' · ' + rt.tentativas + ' tentativa(s)' : '');
+  return 'vigia ativo';
+}
+function desenharTvDoAltar(p) {
+  const el = $('tv-altar'), rt = p.retorno_tv;
+  el.hidden = !rt;
+  if (!rt) return;
+  const g = gravidadeDaTv(rt);
+  const no_ar = rt.estado === 'no_ar';
+  const desde = rt.desde && !no_ar ? ' desde ' + new Date(rt.desde * 1000).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'}) : '';
+  const h = '<span class="ponto" aria-hidden="true"></span><span class="quem">TV do altar</span>' +
+    '<span class="oque">' + esc(rt.texto) + esc(desde) + '<small>' + esc(textoDoVigia(rt)) + (rt.motivo ? ' — ' + esc(rt.motivo) : '') + '</small></span>' +
+    '<span class="acoes">' +
+    (no_ar ? botao('Reabrir', {tipo: 'retorno', acao: 'reabrir'}, 'peq')
+      : botao('Reconectar agora', {tipo: 'retorno', acao: 'tentar'}, 'peq forte', ' title="Liga a TV pela rede, abre o retorno e confere"')) +
+    (rt.pausado ? botao('Voltar a vigiar', {tipo: 'retorno', acao: 'retomar'}, 'peq forte')
+      : botao('Pausar vigia', {tipo: 'retorno', acao: 'pausar'}, 'peq')) +
+    '</span>';
+  const classe = 'tv-altar' + (g === 'ok' ? '' : ' ' + g) + (el.classList.contains('piscando') ? ' piscando' : '');
+  if (el.className !== classe) el.className = classe;
+  if (el.innerHTML !== h) el.innerHTML = h;
+}
+document.addEventListener('click', ev => {
+  if (!ev.target.closest('#sinal-tv')) return;
+  const el = $('tv-altar');
+  el.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+  el.classList.remove('piscando'); void el.offsetWidth; el.classList.add('piscando');
+  setTimeout(() => el.classList.remove('piscando'), 5000);
+});
 
 // O proximo da lista do culto, um toque (projetar e sempre um pedido).
 function htmlProximoDaLista() {
@@ -832,6 +895,8 @@ function desenharAlertas(p, o) {
   if (o.canal && o.canal.estado === 'outro') itens.push(['falha', 'A chave do OBS não é do canal da igreja']);
   const rec = p.transmissao && p.transmissao.recepcao;
   if (rec && ['nao_recebe', 'outra_chave', 'nao_iniciada', 'sem_transmissao'].includes(rec.caso)) itens.push(['falha', rec.texto]);
+  const rt = p.retorno_tv;
+  if (rt && gravidadeDaTv(rt) === 'falha') itens.push(['falha', 'TV do altar: ' + (rt.pausado ? 'vigia pausado' : rt.texto)]);
   const html = itens.map(([c, t]) => '<span class="alerta ' + c + '">' + esc(t) + '</span>').join('');
   if ($('alertas').innerHTML !== html) $('alertas').innerHTML = html;
 }
