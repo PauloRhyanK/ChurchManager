@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ponte · Calibrar cabeças</title>
+<link rel="stylesheet" href="/operador.css">
+<link rel="stylesheet" href="/templo.css">
+</head>
+<body>
+<div class="faixa-sim" id="faixa-sim" hidden>SIMULAÇÃO — as medidas daqui ficam marcadas como simuladas e nunca valem como calibração real</div>
+<div class="faixa-erro" id="faixa" hidden></div>
+<header class="barra t-barra">
+  <div class="t-titulo"><strong>Calibrar cabeças móveis</strong><span class="nota" id="sessao-nota"></span></div>
+  <nav class="c-passos" id="passos" aria-label="Passos"></nav>
+  <div class="linha-botoes">
+    <button type="button" class="bt c-parar" id="parar" hidden title="Segura onde está (Espaço)">■ Parar</button>
+    <button type="button" class="bt" id="terminar" hidden>Terminar e devolver a cena</button>
+    <a class="bt peq" href="/templo">Mesa de luz</a>
+  </div>
+</header>
+
+<main class="c-grade">
+  <section class="area" aria-label="Teto e palco">
+    <div class="cab"><h2 class="titulo-area">Teto visto da plateia</h2><span class="nota" id="legenda-pares"></span></div>
+    <div class="t-tela" style="min-height:300px"><canvas id="tela" aria-label="Templo com as cabeças móveis"></canvas></div>
+    <div class="c-estado" id="estado-pos"></div>
+  </section>
+  <section class="area c-tarefa" id="tarefa" aria-live="polite"></section>
+</main>
+
+<footer class="rodape">
+  <div class="alertas" id="alertas"></div>
+  <div class="ultima" id="ultima" aria-live="polite"></div>
+  <nav class="atalhos"><a href="/api/calibracao/exportar">Baixar as medidas (JSON)</a><a href="/templo">Mesa de luz</a></nav>
+</footer>
+
+<dialog id="dlg-confirmar">
+  <form method="dialog">
+    <h3 id="conf-titulo"></h3>
+    <p id="conf-texto"></p>
+    <div class="dlg-botoes">
+      <button value="nao" class="bt">Cancelar</button>
+      <button value="sim" class="bt forte" id="conf-sim">Confirmar</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="/templo-render.js"></script>
+<script src="/calibrar.js"></script>
+</body>
+</html>

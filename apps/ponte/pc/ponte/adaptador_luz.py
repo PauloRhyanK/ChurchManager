@@ -12,8 +12,15 @@ Regras de seguranca:
     precisa) nao recebe posicao;
   * pan/tilt ficam dentro dos `limites` do tipo/equipamento;
   * alvo so vira pan/tilt com CALIBRACAO (3+ pontos medidos na igreja);
-  * o quadro parte do atual: o que nao foi pedido fica como esta.
+  * o quadro parte do atual: o que nao foi pedido fica como esta;
+  * aparelhos que dividem um vinculo (pares do teto) sao UMA unidade: pedidos
+    contraditorios para ela sao recusados (luz_virtual.resolver), e a posicao
+    e escrita uma vez so, pela cabeca de referencia;
+  * calibracao geometrica (geometria_luz) quando existir; a afim antiga
+    continua valendo para quem ainda a tem.
 """
+
+from . import geometria_luz, luz_virtual
 
 CORES = {
     "vermelho": (255, 0, 0), "laranja": (255, 90, 0), "ambar": (255, 160, 0), "amarelo": (255, 220, 0),
@@ -111,9 +118,13 @@ def membros(modelo, alvo):
     return [m for m in grupo.get("membros") or [] if m in equips]
 
 
-def quadro(modelo, atual, intencoes):
+def quadro(modelo, atual, intencoes, exigir_validada=False):
     """Quadro (1..512) = `atual` + intencoes. intencoes: {alvo: {intensidade
     (0-100), cor, pan, tilt (0-255), alvo: {x, y}}}. Devolve (quadro, avisos)."""
+    try:
+        luz_virtual.resolver(modelo, intencoes)
+    except luz_virtual.ErroConflito as erro:
+        raise ErroAdaptador(str(erro))
     canais = {c: 0 for c in range(1, 513)}
     for c, v in (atual or {}).items():
         try:
@@ -124,6 +135,7 @@ def quadro(modelo, atual, intencoes):
     vinculos = {v["id"]: v for v in modelo.get("vinculos") or []}
     por_id = {e["id"]: e for e in modelo.get("equipamentos") or []}
     avisos = []
+    posicionadas = {}   # unidade de controle -> nome de quem ja escreveu a posicao
     for alvo, quer in (intencoes or {}).items():
         for eid in membros(modelo, alvo):
             e = por_id[eid]
@@ -166,10 +178,24 @@ def quadro(modelo, atual, intencoes):
                 avisos.append("{}: não se move{}".format(e.get("nome") or eid, " (fixo)" if e.get("fixo") else ""))
                 continue
             limites = e.get("limites") or tipo.get("limites") or {}
+            if not querpos:
+                continue
+            unidade = luz_virtual.unidade_de(e)
+            if unidade in posicionadas:
+                avisos.append("{}: segue {} (mesmo controle)".format(e.get("nome") or eid, posicionadas[unidade]))
+                continue
+            posicionadas[unidade] = e.get("nome") or eid
             if quer.get("alvo") is not None:
+                if exigir_validada and geometria_luz.estado(e.get("calibracao")) != "validado":
+                    avisos.append("{}: mira no palco só com calibração validada (fica no desenho)".format(e.get("nome") or eid))
+                    continue
                 try:
-                    pan, tilt = alvo_para_pan_tilt(e.get("calibracao"), float(quer["alvo"]["x"]), float(quer["alvo"]["y"]), limites)
-                except (ErroAdaptador, KeyError, TypeError, ValueError) as erro:
+                    cal = e.get("calibracao") or {}
+                    if cal.get("modelo") == "geometrico":
+                        pan, tilt = geometria_luz.alvo_para_pan_tilt(e, cal, float(quer["alvo"]["x"]), float(quer["alvo"]["y"]), limites)
+                    else:
+                        pan, tilt = alvo_para_pan_tilt(cal, float(quer["alvo"]["x"]), float(quer["alvo"]["y"]), limites)
+                except (ErroAdaptador, geometria_luz.ErroGeometria, KeyError, TypeError, ValueError) as erro:
                     avisos.append("{}: {}".format(e.get("nome") or eid, erro))
                     continue
                 por("pan", pan)
