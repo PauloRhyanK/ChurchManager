@@ -2850,6 +2850,8 @@ def _acao_do_painel(dados, origem):
                     canais[int(canal)] = int(valor)
             cliente.aplicar(canais)
             _luz_escolhida["cena"] = nome
+            # A cena mudou: o ajuste/estudio anterior deixa de valer.
+            _luz_ajuste.update({"cena": nome, "ajustes": {}, "quadro": None, "estudio": False})
             if _ao_vivo["valor"] is not None:
                 _ao_vivo["valor"].luz_mexida()
             titulo = "Luz apagada" if tipo == "apagar_luz" else "Luz: " + _nome_de_luz(nome)
@@ -3219,8 +3221,11 @@ def painel_acao():
 def painel_remoto():
     """Liga e desliga 'aceitar comandos pela web'. So existe AQUI, na rede da
     igreja: a versao web nao tem como religar a si mesma."""
+    if not _e_local():
+        return jsonify({"erro": "só o PC da projeção liga ou desliga o controle pela web"}), 403
     _remoto["aceita"] = bool((request.get_json(silent=True) or {}).get("aceita"))
-    _remoto["ate"] = None
+    # Ligar sempre tem prazo (spec §6): 3 h, como no painel do operador.
+    _remoto["ate"] = time.time() + 3 * 3600 if _remoto["aceita"] else None
     try:
         with open(CAMINHO_REMOTO, "w", encoding="utf-8") as arq:
             json.dump(_remoto, arq)
@@ -4487,9 +4492,11 @@ def _quadro_no_ar():
             return {int(c): int(v) for c, v in (cliente.retrato().get("canais") or {}).items()}
         except Exception:
             pass
-    if _luz_ajuste.get("quadro"):
-        return dict(_luz_ajuste["quadro"])
     cena = _luz_escolhida.get("cena")
+    # O quadro do ultimo ajuste so vale se a cena ainda e a mesma (uma cue,
+    # o painel antigo ou o condutor podem ter trocado a luz depois).
+    if _luz_ajuste.get("quadro") and _luz_ajuste.get("cena") == cena:
+        return dict(_luz_ajuste["quadro"])
     return dict((_contexto.get("looks") or {}).get(cena) or {}) if cena else None
 
 
@@ -4528,8 +4535,8 @@ def api_templo_estudio(oque):
             return jsonify({"erro": "não sei o que está aceso: escolha uma cena antes"}), 409
         try:
             canais, avisos = mod_adaptador_luz.quadro(_templo.ativo(), atual, dados.get("intencoes") or {})
-        except mod_adaptador_luz.ErroAdaptador as erro:
-            return jsonify({"erro": str(erro)}), 400
+        except (mod_adaptador_luz.ErroAdaptador, TypeError, ValueError, AttributeError) as erro:
+            return jsonify({"erro": "pedido inválido: " + str(erro)[:120]}), 400
         _contexto["luzes"].aplicar(canais)
         _luz_ajuste.update({"cena": _luz_ajuste.get("cena") or _luz_escolhida.get("cena"), "ajustes": {},
                             "quadro": canais, "estudio": True})
@@ -4544,8 +4551,12 @@ def api_templo_estudio(oque):
             return jsonify({"erro": "escolha a cena de partida"}), 400
         try:
             canais, avisos = mod_adaptador_luz.quadro(_templo.ativo(), look, dados.get("intencoes") or {})
-        except mod_adaptador_luz.ErroAdaptador as erro:
-            return jsonify({"erro": str(erro)}), 400
+        except (mod_adaptador_luz.ErroAdaptador, TypeError, ValueError, AttributeError) as erro:
+            return jsonify({"erro": "pedido inválido: " + str(erro)[:120]}), 400
+        movimento = str(dados.get("movimento") or "")
+        motor = _contexto.get("movimento")
+        if movimento and (motor is None or not any(m["id"] == movimento and not m["perigoso"] for m in motor.catalogo())):
+            return jsonify({"erro": "movimento desconhecido ou proibido em cena"}), 400
         existe = nome in (_contexto.get("looks") or {})
         if existe and not dados.get("confirmado"):
             return jsonify({"erro": "já existe a cena \"{}\": sobrescrever?".format(nome), "confirmar": True}), 409
@@ -4555,12 +4566,8 @@ def api_templo_estudio(oque):
             return jsonify({"erro": str(erro)}), 400
         _contexto["looks"] = dict(_config.get("looks") or {})
         _contexto["looks"].update(mod_mesa.carregar_looks())
-        movimento = str(dados.get("movimento") or "")
-        motor = _contexto.get("movimento")
         meta = _cenas_meta()
-        if movimento and motor is not None:
-            if not any(m["id"] == movimento and not m["perigoso"] for m in motor.catalogo()):
-                return jsonify({"erro": "movimento desconhecido ou proibido em cena"}), 400
+        if movimento:
             meta[nome] = {"movimento": movimento}
         else:
             meta.pop(nome, None)
@@ -4621,7 +4628,11 @@ def api_qr():
         endereco = "http://{}:{}/parear".format(_ip_da_rede(), _porta["valor"])
     if not endereco:
         return jsonify({"erro": "não há link ativo para esse QR"}), 404
-    resposta = Response(mod_qr.svg(endereco, int(request.args.get("tamanho") or 220)), mimetype="image/svg+xml")
+    try:
+        tamanho = max(60, min(800, int(request.args.get("tamanho") or 220)))
+    except ValueError:
+        tamanho = 220
+    resposta = Response(mod_qr.svg(endereco, tamanho), mimetype="image/svg+xml")
     resposta.headers["Cache-Control"] = "no-store"
     return resposta
 
@@ -5177,12 +5188,12 @@ def _acao_do_operador(dados):
             if codigo != 200:
                 return corpo, codigo
             _luz_ajuste.update({"cena": str(dados.get("cena") or ""), "ajustes": {}, "estudio": False})
+            corpo["detalhe"] = "enviado; a luz não confirma se acendeu"
             # Cena com movimento padrao (salvo no estudio): entra junto.
             padrao = (_cenas_meta().get(str(dados.get("cena") or "")) or {}).get("movimento")
             if padrao:
                 corpo_m, cod_m = _acao_do_painel({"tipo": "modo_luz", "modo": padrao}, _autor())
-                corpo["detalhe"] = (corpo.get("detalhe") or "") + ("; movimento " + padrao if cod_m == 200 else "; movimento não entrou")
-            corpo["detalhe"] = "enviado; a luz não confirma se acendeu"
+                corpo["detalhe"] += "; movimento " + padrao if cod_m == 200 else "; movimento não entrou"
             return corpo, 200
         elif tipo == "luz_apagar":
             if not dados.get("confirmado"):

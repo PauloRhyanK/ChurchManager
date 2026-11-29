@@ -19,6 +19,7 @@ FonteCultos com os mesmos tres metodos, e nada do resto muda.
 
 import hashlib
 import json
+import os
 import time
 import unicodedata
 
@@ -452,6 +453,35 @@ class FonteCultos:
         self._versao = ""
         self._lido_em = None
         self.erro = None
+        # O culto escolhido sobrevive a reinicio (senao, no segundo culto do
+        # dia, a Ponte reiniciada voltaria para o primeiro). Vale ate a data
+        # do culto passar.
+        self._caminho_fixo = (caminho + ".escolhido") if caminho else None
+        self._ler_fixo()
+
+    def _ler_fixo(self):
+        if not self._caminho_fixo:
+            return
+        try:
+            with open(self._caminho_fixo, "r", encoding="utf-8") as arq:
+                dados = json.load(arq) or {}
+            if str(dados.get("ate") or "") >= time.strftime("%Y-%m-%d") and dados.get("id"):
+                self.fixo = str(dados["id"])
+        except (OSError, ValueError):
+            pass
+
+    def _gravar_fixo(self):
+        if not self._caminho_fixo:
+            return
+        try:
+            if self.fixo:
+                ate = self._dia_do(self._resposta) or time.strftime("%Y-%m-%d")
+                with open(self._caminho_fixo, "w", encoding="utf-8") as arq:
+                    json.dump({"id": self.fixo, "ate": ate}, arq)
+            elif os.path.exists(self._caminho_fixo):
+                os.remove(self._caminho_fixo)
+        except OSError:
+            pass
 
     def _pela_rede(self, endereco=None):
         import requests
@@ -537,6 +567,7 @@ class FonteCultos:
         if self.erro and culto_id:
             self.fixo = anterior
             raise RuntimeError(self.erro)
+        self._gravar_fixo()
 
     def listar(self, dias=21):
         """Os cultos dos proximos dias no ChurchManager: [{id, date, startTime,

@@ -263,12 +263,16 @@ r = cli.post("/api/templo/estudio/aplicar", json={"intencoes": {"cortina": {"cor
 depois = ponte._contexto["luzes"].retrato()["canais"]
 conferir("aplica partindo do quadro no ar (barra igual)", r.get("ok") and all(depois.get(k) == antes.get(k) for k in ("17", "18", "33")), r)
 conferir("o operador ve que esta ajustado", cli.get("/api/operador").get_json()["operador"]["luz_ajustes"]["ajustado"])
+conferir("intencoes tortas dao 400", cli.post("/api/templo/estudio/aplicar", json={"intencoes": ["x"]}, headers=H).status_code == 400)
+agir({"tipo": "luz_ajustar", "grupo": "cortina", "intensidade": 20})
+ponte._acao_do_painel({"tipo": "cena_luz", "cena": "pregacao"}, "local")
+conferir("trocar a cena por outro caminho descarta o ajuste antigo", ponte._luz_ajuste["quadro"] is None and ponte._quadro_no_ar() is not None)
 cli.post("/api/templo/estudio/real", json={"ligar": False}, headers=H)
 r = cli.post("/api/templo/estudio/salvar-cena", json={"nome": "verde-estudio", "base": "louvor", "intencoes": {"barra": {"cor": "verde"}},
                                                      "movimento": "respiro"}, headers=H).get_json()
 conferir("salvar cena do estudio (prévia, sem modo real)", r.get("ok") and "verde-estudio" in ponte._contexto["looks"], r)
-r = cli.post("/api/templo/estudio/salvar-cena", json={"nome": "x", "base": "louvor", "movimento": "estrobo"}, headers=H)
-conferir("estrobo nao vira movimento de cena", r.status_code == 400)
+r = cli.post("/api/templo/estudio/salvar-cena", json={"nome": "x-estrobo", "base": "louvor", "movimento": "estrobo"}, headers=H)
+conferir("estrobo nao vira movimento de cena (e a cena nao e gravada)", r.status_code == 400 and "x-estrobo" not in ponte._contexto["looks"])
 cod, corpo = agir({"tipo": "luz_cena", "cena": "verde-estudio"})
 conferir("cena com movimento padrao liga o movimento", cod == 200 and ponte._contexto["movimento"].atual() == "respiro", corpo)
 r = cli.post("/api/templo/estudio/calibrar", json={"id": teto["id"], "pontos": [{"x": 0, "y": 0, "pan": 1, "tilt": 1}]}, headers=H)
