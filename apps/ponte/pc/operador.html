@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ponte · Operador</title>
 <link rel="stylesheet" href="/operador.css">
+<link rel="stylesheet" href="/letra.css">
 </head>
 <body>
 <div class="faixa-sim" id="faixa-sim" hidden>TREINAMENTO (simulação) — nenhum equipamento real está sendo comandado</div>
@@ -55,9 +56,17 @@
           <button type="button" role="radio" data-modo="previa" id="modo-previa">Com prévia</button>
         </div>
       </div>
-      <div class="imagem" id="imagem">
-        <img id="imagem-obs" alt="Imagem da transmissão" hidden>
-        <button type="button" class="bt-fantasma" id="bt-imagem">Ver imagem</button>
+      <div class="imagens">
+        <figure class="imagem previa" id="caixa-previa">
+          <figcaption>Prévia</figcaption>
+          <img id="imagem-previa" alt="Prévia do OBS" hidden>
+          <span class="nota" id="previa-vazia">Sem prévia</span>
+        </figure>
+        <figure class="imagem no-ar" id="imagem">
+          <figcaption>No ar</figcaption>
+          <img id="imagem-obs" alt="Imagem da transmissão" hidden>
+          <button type="button" class="bt-fantasma" id="bt-imagem">Ver imagem</button>
+        </figure>
       </div>
       <div class="cenas" id="cenas"></div>
       <div class="cortar" id="cortar" hidden></div>
@@ -69,6 +78,7 @@
       <div class="cab">
         <h2 class="titulo-area" id="t-luz">Luz</h2>
         <span class="nota" id="luz-nota"></span>
+        <button type="button" class="bt peq" id="bt-luz-detalhes" title="Ver cada grupo de luz de cada cena, no desenho do templo">Detalhes</button>
       </div>
       <div class="luzes" id="luzes"></div>
     </section>
@@ -113,6 +123,38 @@
   </form>
 </dialog>
 
+<dialog id="dlg-luz" class="dlg-largo">
+  <div class="cab">
+    <h3>Cenas de luz em detalhe</h3>
+    <button type="button" class="bt peq" id="luz-fechar">Fechar</button>
+  </div>
+  <p class="nota">Olhar uma cena aqui não acende nada. Só “Aplicar esta cena” manda para a luz.</p>
+  <div class="luz-detalhe">
+    <ul class="luz-lista" id="luz-lista"></ul>
+    <div class="luz-palco">
+      <canvas id="luz-canvas" width="720" height="440" aria-label="Desenho do templo visto de cima, com a cor de cada luz"></canvas>
+      <div class="nota" id="luz-modelo"></div>
+    </div>
+    <div class="luz-grupos">
+      <div class="titulo-area" id="luz-sel-nome"></div>
+      <ul class="lista" id="luz-grupos"></ul>
+      <div class="linha-botoes" id="luz-sel-botoes"></div>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="dlg-letra" class="dlg-tela" aria-labelledby="letra-titulo">
+  <div class="cab letra-topo">
+    <div><h3 id="letra-titulo">Nova letra</h3><span class="nota" id="letra-sub"></span></div>
+    <button type="button" class="bt" id="letra-fechar">Fechar</button>
+  </div>
+  <div class="letra-corpo">
+    <section class="letra-esq" id="letra-esq" aria-label="Letra"></section>
+    <section class="letra-dir" id="letra-dir" aria-label="Slides do telão"></section>
+  </div>
+</dialog>
+
 <script src="/operador.js"></script>
+<script src="/letra.js"></script>
 </body>
 </html>

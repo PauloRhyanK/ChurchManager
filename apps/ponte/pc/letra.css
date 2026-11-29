@@ -1,0 +1,77 @@
+/* Editor de letra (letra.js). Usa as cores de operador.css. */
+dialog.dlg-tela { width: min(1320px, 97vw); height: min(860px, 94vh); max-height: 94vh; padding: 0; display: none; }
+dialog.dlg-tela[open] { display: flex; flex-direction: column; }
+.letra-topo { padding: 14px 18px; border-bottom: 1px solid var(--borda); }
+.letra-topo h3 { margin: 0; }
+.letra-corpo { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr); }
+.letra-esq, .letra-dir { min-height: 0; overflow: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; scrollbar-width: thin; }
+.letra-dir { background: #0C1018; border-left: 1px solid var(--borda); }
+.rot { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--suave); }
+.rot .nota { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.letra-campo { height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--borda-forte); background: #0D121B; color: var(--texto); width: 100%; }
+.letra-campo:focus, .letra-colar:focus, .letra-parte textarea:focus, .letra-parte input:focus { outline: none; border-color: var(--azul); }
+.letra-fontes { align-self: flex-start; }
+.letra-fontes button { height: 30px; padding: 0 14px; font-size: 13px; }
+.letra-colar { flex: 1; min-height: 320px; width: 100%; resize: none; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--borda-forte);
+  background: #0D121B; color: var(--texto); font: inherit; font-size: 15px; line-height: 1.5; }
+.letra-esq .lista { max-height: none; }
+
+.letra-campos { display: grid; grid-template-columns: 2fr 1.4fr 80px; gap: 8px; }
+.letra-campos label { display: flex; flex-direction: column; gap: 4px; }
+.letra-ordem { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px; border-radius: 10px; border: 1px dashed var(--borda-forte); min-height: 40px; align-items: center; }
+.chip-ordem { display: inline-flex; align-items: center; gap: 2px; height: 26px; padding: 0 2px 0 9px; border-radius: 999px; font-size: 12px; font-weight: 700;
+  background: var(--cor-fundo); color: var(--cor-texto); border: 1px solid var(--cor-barra); }
+.chip-ordem button { border: 0; background: transparent; color: inherit; opacity: .6; width: 20px; height: 20px; border-radius: 50%; padding: 0; }
+.chip-ordem button:hover { opacity: 1; background: rgba(255,255,255,.1); }
+.letra-aviso { color: var(--ambar); font-size: 13px; margin: 0; }
+.letra-aviso.falha { color: #FFB3B4; }
+
+/* uma parte = um bloco colorido, com a barra na esquerda, como no ChurchManager */
+.letra-partes { display: flex; flex-direction: column; gap: 8px; }
+.letra-parte { border-radius: 10px; background: var(--cor-fundo); border-left: 4px solid var(--cor-barra); padding: 8px 10px 10px; }
+.letra-parte-cab { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.letra-parte-cab select, .letra-parte-cab input { height: 28px; border-radius: 6px; border: 1px solid transparent; background: rgba(0,0,0,.25); color: var(--cor-texto);
+  font-weight: 700; font-size: 13px; padding: 0 6px; }
+.letra-parte-cab input { flex: 1; min-width: 0; }
+.letra-parte-cab select:hover, .letra-parte-cab input:hover { border-color: var(--borda-forte); }
+.letra-parte-cab .bt { height: 28px; background: rgba(0,0,0,.2); }
+.letra-parte-cab .x { width: 28px; padding: 0; color: var(--suave); }
+.letra-parte textarea { width: 100%; resize: none; overflow: hidden; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--texto);
+  font: inherit; font-size: 15px; line-height: 1.55; padding: 4px 6px; }
+.letra-parte textarea:hover { border-color: rgba(255,255,255,.08); }
+
+.parte-intro, .parte-outro { --cor-fundo: #151B26; --cor-barra: #64748B; --cor-texto: #CBD5E1; }
+.parte-verso { --cor-fundo: #0E1C2B; --cor-barra: #38BDF8; --cor-texto: #7DD3FC; }
+.parte-pre_refrao { --cor-fundo: #1A1530; --cor-barra: #A78BFA; --cor-texto: #C4B5FD; }
+.parte-refrao { --cor-fundo: #2A1219; --cor-barra: #FB7185; --cor-texto: #FDA4AF; }
+.parte-ponte { --cor-fundo: #0D2420; --cor-barra: #10B981; --cor-texto: #6EE7B7; }
+.parte-instrumental { --cor-fundo: #18181B; --cor-barra: #71717A; --cor-texto: #D4D4D8; }
+.parte-final { --cor-fundo: #161A33; --cor-barra: #818CF8; --cor-texto: #A5B4FC; }
+.parte-tag { --cor-fundo: #2A2008; --cor-barra: #F59E0B; --cor-texto: #FCD34D; }
+.parte-erro { --cor-fundo: var(--vermelho-fundo); --cor-barra: var(--vermelho); --cor-texto: #FFC9CA; }
+
+/* os slides: o telao em miniatura */
+.letra-slides { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.mini-telao { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 8px; border: 1px solid var(--borda); border-bottom: 3px solid var(--cor-barra, var(--borda));
+  display: grid; place-items: center; padding: 18px 10px 8px; overflow: hidden; }
+.mini-telao b { position: absolute; top: 5px; left: 7px; font-size: 9px; letter-spacing: .06em; text-transform: uppercase; color: var(--cor-texto, var(--suave)); }
+.mini-telao span { color: #fff; font-weight: 700; font-size: 12px; line-height: 1.3; text-align: center; white-space: pre-line; }
+.letra-vazio { display: flex; flex-direction: column; gap: 10px; }
+.letra-vazio .mini-telao span { color: var(--fraco); font-weight: 400; }
+.letra-dif { white-space: pre-line; font-size: 12px; padding: 4px 8px; border-radius: 6px; margin-top: 3px; background: var(--area-2); }
+.letra-dif.mudou { border-left: 3px solid var(--ambar); }
+.letra-dif.entrou, .letra-dif.novo { border-left: 3px solid var(--verde); }
+.letra-dif.saiu, .letra-dif.removido { border-left: 3px solid var(--vermelho); text-decoration: line-through; color: var(--suave); }
+.letra-pronto { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 10px; border: 1px solid var(--ambar); background: var(--ambar-fundo); }
+.letra-pronto textarea { min-height: 120px; background: #0D121B; color: var(--texto); border: 1px solid var(--borda-forte); border-radius: 8px; padding: 8px; font: inherit; font-size: 12px; }
+.letra-gravar { position: sticky; bottom: -14px; margin: auto -18px -14px; padding: 12px 18px; display: flex; flex-wrap: wrap; gap: 6px;
+  background: #0C1018; border-top: 1px solid var(--borda); }
+
+.res-rodape { padding: 6px 4px 2px; border-top: 1px solid var(--borda); margin-top: 4px; }
+
+@media (max-width: 900px) {
+  .letra-corpo { grid-template-columns: 1fr; overflow: auto; }
+  .letra-esq, .letra-dir { overflow: visible; }
+  .letra-dir { border-left: 0; border-top: 1px solid var(--borda); }
+  .letra-campos { grid-template-columns: 1fr 1fr; }
+}

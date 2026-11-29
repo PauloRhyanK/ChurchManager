@@ -28,6 +28,7 @@ from ponte import rastreio as mod_rastreio
 from ponte import obs_ouvinte as mod_obs_ouvinte
 from ponte import painel_ao_vivo as mod_ao_vivo
 from ponte import operador as mod_operador
+from ponte import avisos as mod_avisos
 from ponte import isolamento as mod_isolamento
 from ponte import acesso as mod_acesso
 from ponte import historico as mod_historico
@@ -1763,6 +1764,8 @@ def _trocar_host_obs(host):
     _contexto["obs_saude"] = ClienteOBS(*argumentos, timeout=3.5, tentativas=1)
     if _pecas.get("imagem") is not None:
         _pecas["imagem"].trocar_cliente(ClienteOBS(*argumentos, timeout=3.5, tentativas=1))
+    if _pecas.get("imagem_previa") is not None:
+        _pecas["imagem_previa"].trocar_cliente(ClienteOBS(*argumentos, timeout=3.5, tentativas=1))
     if _pecas.get("seguir") is not None:
         _pecas["seguir"].trocar_cliente(ClienteOBS(*argumentos, timeout=2.0, tentativas=1))
 
@@ -2249,7 +2252,7 @@ def aqui_imagem():
 # viaja se alguem escrever o nome dele abaixo.
 PACOTE = (
     "app.py", "requirements.txt", "INSTALAR.md",
-    "painel.html", "ao-vivo.html", "ao-vivo.css", "ao-vivo.js", "operador.html", "operador.css", "operador.js", "conteudo.html", "conteudo.js", "parear.html", "historico.html", "configuracoes.html", "templo.html", "templo.js", "guia-impresso.html", "pregador.html", "musico.html", "louvor.html", "luzes.html", "cenas.html", "youtube.html",
+    "painel.html", "ao-vivo.html", "ao-vivo.css", "ao-vivo.js", "operador.html", "operador.css", "operador.js", "letra.js", "letra.css", "conteudo.html", "conteudo.js", "parear.html", "historico.html", "configuracoes.html", "templo.html", "templo.js", "guia-impresso.html", "pregador.html", "musico.html", "louvor.html", "luzes.html", "cenas.html", "youtube.html",
     "chegada.html", "aqui.html", "letras.html", "guia.js", "guia.css",
     "estudio.html",
     "chegada.yaml", "looks_salvas.yaml", "patch.yaml",
@@ -3283,6 +3286,22 @@ def painel_video():
     return _resposta_mjpeg(imagem.pegar, max(0.1, imagem._intervalo / 2))
 
 
+def _cena_da_previa():
+    obs = _estado.get("obs") or {}
+    previa = obs.get("preview")
+    return previa if previa and previa != obs.get("no_ar") else None
+
+
+@app.get("/api/painel/video-previa")
+def painel_video_previa():
+    """A prévia do Modo Estúdio, em fluxo, como a do ar. Liga e desliga junto
+    com a imagem do ar (o mesmo botão), e só na rede da igreja."""
+    imagem, do_ar = _pecas.get("imagem_previa"), _pecas.get("imagem")
+    if imagem is None or do_ar is None or not do_ar.ativo or _cena_da_previa() is None:
+        return Response(status=204)
+    return _resposta_mjpeg(imagem.pegar, max(0.2, imagem._intervalo / 2))
+
+
 def _resposta_mjpeg(pegar, intervalo):
     resposta = Response(mod_obs_imagem.fluxo_mjpeg(pegar, intervalo),
                         mimetype="multipart/x-mixed-replace; boundary=" + mod_obs_imagem.FRONTEIRA)
@@ -3981,6 +4000,10 @@ def _montar_ao_vivo():
             cliente_da_imagem, lambda: (_estado.get("obs") or {}).get("no_ar"),
             intervalo=conf_imagem.get("intervalo", 0.25), largura=conf_imagem.get("largura", 480))
         _pecas["imagem"].ativo = conf_imagem.get("ativo", True) is not False
+        # A PREVIA (Modo Estudio): a cena preparada, quando difere da que esta no ar.
+        _pecas["imagem_previa"] = mod_obs_imagem.ImagemDoOBS(
+            cliente_da_imagem, _cena_da_previa,
+            intervalo=max(0.5, float(conf_imagem.get("intervalo", 0.25) or 0.25) * 2), largura=conf_imagem.get("largura", 480))
         _montar_seguir(cliente_da_imagem if SIMULAR else None)
     return ao_vivo
 
@@ -4283,6 +4306,7 @@ def _vigiar_youtube():
 # =============================================================================
 CAMINHO_OPERADOR = os.path.join(DADOS, "_operador.json")
 _estado_do_culto = mod_operador.EstadoDoCulto(CAMINHO_OPERADOR)
+_avisos = mod_avisos.Avisos(os.path.join(DADOS, "_avisos.json"))
 _canal = {"valor": None}
 _tranca_canal = threading.Lock()
 
@@ -4881,6 +4905,16 @@ def operador_js():
     return send_from_directory(RAIZ, "operador.js")
 
 
+@app.get("/letra.js")
+def letra_js():
+    return send_from_directory(RAIZ, "letra.js")
+
+
+@app.get("/letra.css")
+def letra_css():
+    return send_from_directory(RAIZ, "letra.css")
+
+
 def _momentos_do_operador(ordem):
     lista = []
     for indice, momento in enumerate(ordem.get("momentos") or []):
@@ -4894,6 +4928,19 @@ def _momentos_do_operador(ordem):
                        "critico": mod_operador.passo_critico(p)} for i, p in enumerate(passos)],
         })
     return lista
+
+
+def _cores_das_cenas():
+    looks, grupos = _contexto.get("looks") or {}, _config.get("grupos_de_luz") or {}
+    saida = {}
+    for nome, look in looks.items():
+        if str(nome) == "apagar":
+            continue
+        try:
+            saida[str(nome)] = mod_repertorio.cores_da_cena(look, grupos)
+        except Exception:
+            saida[str(nome)] = []
+    return saida
 
 
 def _retrato_do_operador():
@@ -4921,6 +4968,10 @@ def _retrato_do_operador():
             "luz_driver": str((_config.get("luzes") or {}).get("driver") or "nenhum"),
             "lista": _lista_do_culto.retrato(),
             "luz_grupos": mod_luz_ajustes.capacidades(_config.get("grupos_de_luz") or {}),
+            # Cor de cada grupo em cada cena salva: as amostras dos botoes e o
+            # painel de detalhes da luz (que so MOSTRA, nao manda nada).
+            "luz_cores": _cores_das_cenas(),
+            "avisos": _avisos.lista(),
             "luz_ajustes": {"cena": _luz_ajuste.get("cena"), "ajustes": _luz_ajuste.get("ajustes") or {},
                             "ajustado": bool(_luz_ajuste.get("ajustes") or _luz_ajuste.get("estudio"))},
             "encerramento": _encerramento.retrato(gravando=bool(obs.get("gravando"))),
@@ -5255,6 +5306,48 @@ def _acao_do_operador(dados):
             _projecao.mostrar({"tipo": "versiculo", "ref": ref, "titulo": ref["texto"]},
                               conf_versiculo=_conf_operador().get("versiculo"))
             resultado = {"ok": True, "titulo": "Versículo: " + ref["texto"], "detalhe": "aceito pelo Holyrics"}
+        elif tipo == "aviso":
+            # Texto digitado na hora, ou um pre-set salvo (preset: id).
+            preset = _avisos.pegar(dados.get("preset")) if dados.get("preset") else None
+            if dados.get("preset") and preset is None:
+                return {"erro": "esse aviso salvo não existe mais"}, 404
+            texto = preset["texto"] if preset else mod_avisos.limpar_texto(dados.get("texto"))
+            destino = preset["destino"] if preset else str(dados.get("destino") or "")
+            if not texto:
+                return {"erro": "escreva o texto do aviso"}, 400
+            if destino not in mod_avisos.DESTINOS:
+                return {"erro": "escolha onde o aviso aparece: palco ou telão"}, 400
+            cliente = _contexto.get("holyrics")
+            if cliente is None:
+                return {"erro": "o telão está desligado neste PC"}, 400
+            if destino == "palco":
+                cliente.pedir("SetTextCommunicationPanel", {"text": texto, "show": True})
+                resultado = {"ok": True, "titulo": "Recado no palco: " + texto.split("\n")[0][:40],
+                             "detalhe": "só o retorno do palco vê"}
+            else:
+                condutor = _pecas.get("condutor")
+                if condutor is not None and condutor.tem_musica():
+                    condutor.encerrar()
+                _projecao.mostrar({"tipo": "texto", "ref": texto, "titulo": "Aviso: " + texto.split("\n")[0][:40]})
+                resultado = {"ok": True, "titulo": "Aviso no telão: " + texto.split("\n")[0][:40],
+                             "detalhe": "aceito pelo Holyrics"}
+        elif tipo == "aviso_limpar_palco":
+            cliente = _contexto.get("holyrics")
+            if cliente is None:
+                return {"erro": "o telão está desligado neste PC"}, 400
+            cliente.pedir("SetTextCommunicationPanel", {"text": "", "show": False})
+            resultado = {"ok": True, "titulo": "Recado do palco limpo", "detalhe": "tudo certo"}
+        elif tipo == "aviso_salvar":
+            # So grava o pre-set: nao mostra nada em lugar nenhum.
+            try:
+                novo = _avisos.salvar(dados.get("nome"), dados.get("texto"), str(dados.get("destino") or ""))
+            except ValueError as erro:
+                return {"erro": str(erro)}, 400
+            resultado = {"ok": True, "titulo": "Aviso salvo: " + novo["nome"], "detalhe": "nada foi mostrado"}
+        elif tipo == "aviso_apagar":
+            if not _avisos.apagar(dados.get("preset")):
+                return {"erro": "esse aviso salvo não existe mais"}, 404
+            resultado = {"ok": True, "titulo": "Aviso salvo apagado", "detalhe": "nada foi mostrado"}
         elif tipo == "telao_preta":
             cliente = _contexto.get("holyrics")
             if cliente is None:

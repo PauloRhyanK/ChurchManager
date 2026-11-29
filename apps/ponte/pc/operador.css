@@ -179,17 +179,34 @@ a:hover { color: var(--texto); }
 .alternar { display: inline-flex; border: 1px solid var(--borda-forte); border-radius: 8px; padding: 2px; background: var(--area-2); }
 .alternar button { border: 0; background: transparent; height: 26px; padding: 0 10px; border-radius: 6px; color: var(--suave); font-size: 12px; font-weight: 700; }
 .alternar button[aria-checked="true"] { background: #26324A; color: var(--texto); }
-.imagem { aspect-ratio: 16 / 9; max-height: 19vh; flex: none; background: #000; border-radius: var(--raio); display: grid; place-items: center; overflow: hidden; border: 1px solid var(--borda); }
-.imagem img { width: 100%; height: 100%; object-fit: contain; }
-.cenas { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; }
-.cena { position: relative; min-height: 46px; padding: 6px 10px; border-radius: 8px; border: 2px solid var(--borda-forte); background: var(--area-2);
-  text-align: left; font-weight: 700; display: flex; flex-direction: column; justify-content: space-between; gap: 2px; }
+/* Previa e no ar lado a lado, sempre 16:9 (antes a altura presa deformava a caixa). */
+.imagens { display: grid; grid-template-columns: repeat(2, minmax(0, calc(22vh * 16 / 9))); justify-content: center; gap: 8px; flex: none; }
+.imagem { position: relative; margin: 0; aspect-ratio: 16 / 9; width: 100%; background: #000; border-radius: var(--raio); display: grid; place-items: center;
+  overflow: hidden; border: 2px solid var(--borda); }
+.imagem.no-ar { border-color: #6b2326; }
+.imagem.previa { border-color: #1d5a3c; }
+.imagem img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.imagem figcaption { position: absolute; z-index: 1; top: 6px; left: 6px; font-size: 9px; font-weight: 900; letter-spacing: .1em; text-transform: uppercase;
+  padding: 2px 6px; border-radius: 4px; background: rgba(0,0,0,.7); }
+.imagem.no-ar figcaption { color: #FF8A8C; }
+.imagem.previa figcaption { color: var(--verde); }
+.imagem .nota { padding: 0 10px; text-align: center; font-size: 11px; }
+.imagem .bt-fantasma { padding: 6px 10px; font-size: 12px; }
+/* Uma linha so, que rola para o lado quando nao cabe (cenas, luzes, movimento). */
+.fila, .cenas { display: flex; gap: 6px; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; padding-bottom: 3px; align-items: center; }
+.fila > *, .cenas > * { flex: 0 0 auto; }
+.fila .nota { white-space: nowrap; }
+.separa { width: 1px; align-self: stretch; background: var(--borda-forte); margin: 0 2px; }
+.cena { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 7px; border: 2px solid var(--borda-forte);
+  background: var(--area-2); font-weight: 700; font-size: 12px; white-space: nowrap; max-width: 200px; }
+.cena .nome-cena { overflow: hidden; text-overflow: ellipsis; }
 .cena .aud { font-size: 11px; color: var(--suave); font-weight: 500; }
-.cena .tag { font-size: 9px; font-weight: 900; letter-spacing: .1em; }
+.cena .tag { font-size: 8px; font-weight: 900; letter-spacing: .08em; padding: 1px 4px; border-radius: 3px; }
 .cena.no-ar { border-color: var(--vermelho); background: var(--vermelho-fundo); }
-.cena.no-ar .tag { color: var(--vermelho); }
+.cena.no-ar .tag { background: var(--vermelho); color: #fff; }
 .cena.previa { border-color: var(--verde); background: var(--verde-fundo); }
-.cena.previa .tag { color: var(--verde); }
+.cena.previa .tag { background: var(--verde); color: #04150c; }
+.aviso-cenas { white-space: normal !important; flex: 0 0 100% !important; }
 .cortar .bt { width: 100%; }
 .saidas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .saida { border: 1px solid var(--borda); border-radius: var(--raio); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; background: var(--area-2); }
@@ -208,12 +225,12 @@ a:hover { color: var(--texto); }
 
 /* luz */
 .area-tx { flex: none; }
-.area-luz { flex: 1 0 auto; min-height: 150px; }
-.luzes { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; overflow: auto; }
-.luz { position: relative; border-radius: 8px; border: 2px solid var(--borda-forte); background: var(--area-2); padding: 0; overflow: hidden; text-align: left; }
-.luz .amostra { display: flex; height: 26px; }
+.area-luz { flex: 1 0 auto; min-height: 0; }
+.luzes { display: flex; flex-direction: column; gap: 8px; }
+.luz { position: relative; width: 96px; border-radius: 8px; border: 2px solid var(--borda-forte); background: var(--area-2); padding: 0; overflow: hidden; text-align: left; }
+.luz .amostra { display: flex; height: 14px; }
 .luz .amostra span { flex: 1; }
-.luz .rot { display: block; padding: 6px 8px; font-weight: 700; font-size: 12px; }
+.luz .rot { display: block; padding: 4px 7px; font-weight: 700; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .luz.atual { border-color: var(--texto); }
 .luz.atual .rot::before { content: "● "; }
 .luz.apagar { border-style: dashed; color: var(--suave); }
@@ -243,6 +260,36 @@ dialog p { color: var(--suave); margin-bottom: 14px; white-space: pre-line; }
 .dlg-botoes { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .lista-acoes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .lista-acoes label { display: flex; gap: 10px; align-items: center; padding: 8px 10px; background: var(--area-2); border-radius: 8px; cursor: pointer; }
+/* avisos */
+.aviso-novo { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 10px; background: var(--area-2); border: 1px solid var(--borda); }
+.aviso-novo textarea { width: 100%; resize: vertical; min-height: 54px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--borda-forte);
+  background: #0D121B; color: var(--texto); font: inherit; font-size: 15px; }
+.aviso-novo textarea:focus { outline: none; border-color: var(--azul); }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.preset { display: inline-flex; }
+.preset .bt:first-child { border-radius: 8px 0 0 8px; }
+.preset .x { border-radius: 0 8px 8px 0; border-left: 0; padding: 0 8px; color: var(--suave); }
+.preset .x:hover { color: #FFC9CA; }
+.dest { font-size: 9px; font-weight: 900; letter-spacing: .08em; color: var(--suave); margin-right: 6px; }
+
+/* detalhes da luz */
+dialog.dlg-largo { width: min(1180px, 96vw); max-height: 92vh; }
+.luz-detalhe { display: grid; grid-template-columns: 200px minmax(0, 1fr) 260px; gap: 12px; margin-top: 10px; min-height: 0; }
+.luz-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 62vh; overflow: auto; }
+.luz-lista button { width: 100%; text-align: left; border-radius: 8px; border: 2px solid var(--borda); background: var(--area-2); padding: 0; overflow: hidden; }
+.luz-lista button[aria-pressed="true"] { border-color: var(--azul); }
+.luz-lista .amostra { display: flex; height: 10px; }
+.luz-lista .amostra span { flex: 1; }
+.luz-lista .rot { display: block; padding: 6px 8px; font-weight: 700; font-size: 13px; }
+.luz-lista em { font-style: normal; font-size: 10px; color: var(--verde); margin-left: 4px; }
+.luz-palco canvas { width: 100%; height: auto; aspect-ratio: 720 / 440; border-radius: 10px; border: 1px solid var(--borda); display: block; }
+.luz-palco .nota { margin-top: 6px; }
+.luz-grupos { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.luz-grupos .lista { max-height: 48vh; overflow: auto; }
+.cor-grupo { width: 18px; height: 18px; border-radius: 50%; flex: none; border: 1px solid rgba(255,255,255,.4); }
+.cor-grupo[data-apagado] { border: 2px dashed var(--fraco); }
+@media (max-width: 900px) { .luz-detalhe { grid-template-columns: 1fr; } .luz-lista { flex-direction: row; overflow-x: auto; } .luz-lista button { width: 140px; } }
+
 .lista-acoes .crit { margin-left: auto; font-size: 10px; font-weight: 800; color: var(--vermelho); letter-spacing: .06em; }
 
 /* telas pequenas: uma coluna, a pagina rola */
@@ -253,6 +300,7 @@ dialog p { color: var(--suave); margin-bottom: 14px; white-space: pre-line; }
   .grade { grid-template-columns: 1fr; }
   .telao { grid-template-columns: 1fr; }
   .lado-telao { width: auto; }
+  .imagens { grid-template-columns: 1fr 1fr; }
   .rodape { grid-template-columns: 1fr; }
 }
 
