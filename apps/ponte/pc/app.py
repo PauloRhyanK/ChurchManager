@@ -4548,6 +4548,7 @@ def api_templo():
             luz[item["grupo"]] = item["cor"]
     return jsonify({"ativo": _templo.ativo(), "rascunho": rascunho, "tem_rascunho": _templo.tem_rascunho(),
                     "problemas": mod_templo.validar(rascunho), "avisos": mod_templo.avisos(rascunho),
+                    "atualizacao": _retrato_da_atualizacao(),
                     "calibrando": _sessao_calibracao().ativa(), "versoes": _templo.versoes()[:20],
                     "pode_mudar": bool(getattr(g, "local", False)),
                     "virtual": {"cena": cena, "cor_por_grupo": luz},

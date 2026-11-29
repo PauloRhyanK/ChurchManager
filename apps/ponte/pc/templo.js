@@ -857,6 +857,9 @@ setInterval(async () => {
     R.virtual = j.virtual; R.estudio = j.estudio; R.calibrando = j.calibrando;
     atualizarSelo();
     if (mudouCena) desenharCenas();
+    const at = j.atualizacao || {};
+    $('faixa').hidden = !at.disponivel;
+    if (at.disponivel) $('faixa').innerHTML = 'Esta Ponte está desatualizada (o “Ao vivo” e as novidades da mesa vêm na versão nova). <a href="/" style="color:#fff;text-decoration:underline">Atualize pelo painel</a>, fora do culto.';
     $('alertas').innerHTML = j.calibrando ? '<span class="alerta">Calibração aberta em /calibrar: o estúdio não manda nada até ela fechar</span>' : '';
   } catch (e) { /* tenta de novo */ }
 }, 3000);
