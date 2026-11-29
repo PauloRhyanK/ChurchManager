@@ -7,6 +7,13 @@ Esta pasta (`apps/ponte/`) vive dentro do monorepo do ChurchManager, mas é
 independente da API e do painel: é Python, não usa o banco e tem implantação própria.
 Os caminhos abaixo são relativos a ela.
 
+## Painel do operador (`/operador`)
+
+Primeira fatia do redesenho: momento separado dos comandos, busca de música e
+versículo, câmera direto ou com prévia, cenas de luz, conferência do canal do
+YouTube e gravação independente. Só o próprio PC comanda. Convive com `/` e
+`/painel-antigo`. Ver [docs/PAINEL-DO-OPERADOR.md](docs/PAINEL-DO-OPERADOR.md).
+
 ## Como a pasta está dividida
 
 | Pasta | O que é | Onde roda |

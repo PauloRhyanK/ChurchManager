@@ -1,0 +1,208 @@
+"""Testes do painel do operador (/operador). Sem OBS, sem Holyrics, sem luz:
+
+    python _testar_operador.py
+
+Confere as regras do P0 do redesenho: trocar de momento nao mexe em
+equipamento; buscar nao projeta; so o proprio PC comanda; parar gravacao,
+transmitir, encerrar e apagar a luz pedem confirmacao; encerrar o culto nao
+apaga a luz; atualizar fica travado com gravacao no ar.
+"""
+
+import os
+import sys
+import tempfile
+import time
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, AQUI)
+
+os.environ["PONTE_SIMULAR"] = "1"
+os.environ["PONTE_CONFIG"] = os.path.join(AQUI, "config.exemplo.yaml")
+os.environ["PONTE_DADOS"] = tempfile.mkdtemp()
+
+from ponte import operador as op   # noqa: E402
+
+FALHAS = []
+
+
+def conferir(nome, condicao, detalhe=""):
+    print("  {}  {}{}".format("OK    " if condicao else "FALHA ", nome, "  " + str(detalhe) if detalhe else ""))
+    if not condicao:
+        FALHAS.append(nome)
+
+
+print("\n== referencia biblica")
+casos = {
+    "Jo 3:16": "Jo 3:16", "jo 3.16": "Jo 3:16", "João 3:16-18": "Jo 3:16-18", "Sl 23": "Sl 23",
+    "salmos 91:1": "Sl 91:1", "1 Co 13:4-7": "1Co 13:4-7", "1co 13": "1Co 13", "I Pedro 5:7": "1Pe 5:7",
+    "Jó 1:21": "Jó 1:21", "Is 53:5": "Is 53:5", "Os 6:6": "Os 6:6", "rom 8:28": "Rm 8:28",
+    "Ap 22": "Ap 22", "gálatas 5 22": None, "Bondade de Deus": None, "Jo": None, "xyz 3:16": None,
+}
+for texto, esperado in casos.items():
+    ref = op.ler_referencia(texto)
+    conferir("{!r} -> {}".format(texto, esperado), (ref or {}).get("referencia") == esperado, ref and ref["referencia"])
+ref = op.ler_referencia("Jo 3:16")
+conferir("ids no formato do Holyrics", ref["ids"] == "43003016", ref["ids"])
+conferir("pedido padrao vai pela referencia",
+         op.pedido_de_versiculo(ref, None) == ("ShowVerse", {"references": "Jo 3:16"}))
+conferir("pedido configuravel por ids",
+         op.pedido_de_versiculo(ref, {"campo": "ids", "formato": "ids"}) == ("ShowVerse", {"ids": "43003016"}))
+
+print("\n== tipo do momento")
+config = {"painel": {"momento_do_louvor": ["adoracao"], "momento_da_palavra": "mensagem"}}
+conferir("tipo escrito na cue vale primeiro", op.tipo_do_momento("x", {"tipo": "ofertorio"}, config) == "ofertorio")
+conferir("lista do painel: louvor", op.tipo_do_momento("adoracao", {}, config) == "louvor")
+conferir("lista do painel: palavra", op.tipo_do_momento("mensagem", {}, config) == "palavra")
+conferir("pista pelo id", op.tipo_do_momento("pre_culto", {}, config) == "preparacao")
+conferir("nome na tela nao decide", op.tipo_do_momento("bloco_3", {"nome": "Louvor"}, config) == "geral")
+conferir("passo critico: StopStream", op.passo_critico({"obs": {"requestType": "StopStream"}}))
+conferir("passo critico: apagar luz", op.passo_critico({"luzes": "apagar"}))
+conferir("passo comum nao e critico", not op.passo_critico({"luzes": "louvor"}))
+
+print("\n== busca")
+acervo = [{"id": "1", "title": "Bondade de Deus", "artist": "Isaias Saad"},
+          {"id": "2", "title": "Grande é o Senhor", "artist": "x"}, {"id": "3", "title": "Deus de Promessas", "artist": ""}]
+dia = [{"id": "m1", "titulo": "Bondade de Deus", "holyrics_id": "1"}]
+r = op.buscar("deus", acervo, dia)
+conferir("do dia vem primeiro e sem repetir", [m["id"] for m in r["musicas"]] == ["m1", "3"], r["musicas"])
+conferir("sem acento acha", op.buscar("grande e o", acervo, [])["musicas"][0]["id"] == "2")
+conferir("busca curta nao devolve musica", op.buscar("d", acervo, dia)["musicas"] == [])
+conferir("referencia vira versiculo", op.buscar("sl 23", acervo, dia)["versiculo"]["referencia"] == "Sl 23")
+
+print("\n== canal da transmissao")
+chaves = [{"id": "a", "nome": "Culto", "valor": "k-1"}]
+conferir("chave certa", op.conferir_canal("k-1", chaves, "Igreja", False)["estado"] == "certo")
+outro = op.conferir_canal("k-9", chaves, "Igreja", False)
+conferir("chave de outro canal", outro["estado"] == "outro" and outro["pode_corrigir"])
+conferir("transmitindo nao corrige", not op.conferir_canal("k-9", chaves, "Igreja", True)["pode_corrigir"])
+conferir("sem ler o YouTube: desconhecido", op.conferir_canal("k-1", None, "Igreja", False)["estado"] == "desconhecido")
+conferir("o valor da chave nao vai no retrato", "k-1" not in repr(op.conferir_canal("k-1", chaves, "Igreja", False)))
+conferir("chave: configurada primeiro", op.escolher_chave_certa(["a", "b"], "b", "a") == "b")
+conferir("chave: a da agendada", op.escolher_chave_certa(["a", "b"], None, "a") == "a")
+conferir("chave: duas sem pista = nao sei", op.escolher_chave_certa(["a", "b"]) is None)
+conferir("chave: uma so", op.escolher_chave_certa(["a"]) == "a")
+
+print("\n== quem pode")
+conferir("o proprio PC", op.origem_permitida("127.0.0.1", None))
+conferir("IPv6 local", op.origem_permitida("::1", None))
+conferir("outro da rede nao", not op.origem_permitida("192.168.0.50", None))
+conferir("rede liberada no config", op.origem_permitida("192.168.0.50", ["192.168.0.0/24"]))
+conferir("lixo no config nao abre", not op.origem_permitida("192.168.0.50", ["abc"]))
+
+print("\n== estado do culto")
+caminho = os.path.join(tempfile.mkdtemp(), "_operador.json")
+dia_ = {"hoje": "2026-11-29"}
+e = op.EstadoDoCulto(caminho, hoje=lambda: dia_["hoje"])
+conferir("comeca na preparacao", e.retrato()["estado"] == "preparacao")
+e.ir("culto")
+conferir("reiniciar guarda o culto", op.EstadoDoCulto(caminho, hoje=lambda: dia_["hoje"]).retrato()["estado"] == "culto")
+dia_["hoje"] = "2026-11-30"
+conferir("dia novo volta a preparacao", op.EstadoDoCulto(caminho, hoje=lambda: dia_["hoje"]).retrato()["estado"] == "preparacao")
+
+print("\n== servidor (Flask, equipamentos simulados)")
+import app as ponte   # noqa: E402
+
+from ponte import simulados   # noqa: E402
+
+PASTA = os.environ["PONTE_DADOS"]
+ponte.CAMINHO_PONTEIRO = os.path.join(PASTA, "_ordem_atual.json")
+ponte.CAMINHO_LOUVOR = os.path.join(PASTA, "_louvor_atual.json")
+ponte._estado_do_culto = op.EstadoDoCulto(os.path.join(PASTA, "_operador.json"))
+ponte._config = ponte.carregar_config()
+ponte._contexto = ponte.montar_contexto(ponte._config)
+ponte._contexto["obs"] = ponte._contexto["obs_saude"] = simulados.ObsSimulado()
+ponte._contexto["holyrics"] = ponte._contexto["holyrics_saude"] = simulados.HolyricsSimulado()
+ponte._cues_por_id = ponte.indexar_cues(ponte._config)
+ponte._ordens_por_id = ponte.indexar_ordens(ponte._config)
+ponte._retomar_ordem(ponte._config)
+ponte._ao_vivo["valor"] = ponte._montar_ao_vivo()
+cliente = ponte.app.test_client()
+
+
+def _reler():
+    ponte._estado["obs"] = ponte._ler_estado_obs()
+    ponte._estado["holyrics"] = ponte._ler_estado_holyrics()
+
+
+ponte._pedir_estado_ja = _reler
+_reler()
+H = {"X-Ponte-Operador": "1"}
+
+
+def agir(corpo, **kw):
+    r = cliente.post("/api/operador/acao", json=corpo, headers=kw.pop("headers", H), **kw)
+    return r.status_code, r.get_json()
+
+
+def obs():
+    with ponte._tranca_estado:
+        return dict(ponte._estado.get("obs") or {})
+
+
+conferir("a pagina abre", cliente.get("/operador").status_code == 200)
+r = cliente.get("/api/operador")
+conferir("retrato do operador", r.status_code == 200 and "momentos" in r.get_json()["operador"])
+fora = cliente.get("/api/operador", environ_base={"REMOTE_ADDR": "192.168.0.77"})
+conferir("outro aparelho da rede e recusado", fora.status_code == 403)
+conferir("sem a marca do painel e recusado", agir({"tipo": "luz_apagar"}, headers={})[0] == 403)
+conferir("acao fora da lista e recusada", agir({"tipo": "rode_isto"})[0] == 400)
+
+holy = ponte._contexto["holyrics"]
+antes_holy = len(holy.historico)
+antes_obs = (obs().get("no_ar"), obs().get("preview"))
+luz_antes = ponte._luz_escolhida.get("cena")
+codigo, corpo = agir({"tipo": "momento", "momento": "pregacao"})
+_reler()
+conferir("trocar de momento responde", codigo == 200, corpo)
+comandos = [a for a, _ in holy.historico[antes_holy:] if not a.startswith("Get")]
+conferir("trocar de momento nao manda comando ao Holyrics (so leitura)", comandos == [], comandos)
+conferir("trocar de momento nao troca camera", (obs().get("no_ar"), obs().get("preview")) == antes_obs)
+conferir("trocar de momento nao troca a luz", ponte._luz_escolhida.get("cena") == luz_antes)
+conferir("o ponteiro andou", ponte._ordem_agora().get("atual_id") == "pregacao")
+
+antes_holy = len(holy.historico)
+r = cliente.get("/api/operador/busca?q=jo%203:16")
+conferir("busca acha o versiculo", r.get_json()["versiculo"]["referencia"] == "Jo 3:16")
+r = cliente.get("/api/operador/busca?q=bondade")
+conferir("busca acha a musica", any("Bondade" in m["titulo"] for m in r.get_json()["musicas"]))
+conferir("buscar nao projeta", all(a != "ShowLyrics" and a != "ShowVerse" for a, _ in holy.historico[antes_holy:]))
+conferir("projetar versiculo e um pedido", agir({"tipo": "versiculo", "referencia": "Jo 3:16"})[0] == 200
+         and holy.historico[-1] == ("ShowVerse", {"references": "Jo 3:16"}))
+
+conferir("parar gravacao pede confirmacao", agir({"tipo": "gravar", "ligar": False})[1].get("confirmar"))
+conferir("transmitir pede confirmacao", agir({"tipo": "transmitir", "ligar": True})[1].get("confirmar"))
+conferir("apagar a luz pede confirmacao", agir({"tipo": "luz_apagar"})[1].get("confirmar"))
+conferir("encerrar pede confirmacao", agir({"tipo": "encerrar_culto"})[1].get("confirmar"))
+conferir("acoes criticas do momento pedem confirmacao",
+         agir({"tipo": "momento_aplicar", "momento": "encerrar"})[1].get("confirmar"))
+
+codigo, _ = agir({"tipo": "obs_cena", "cena": "3. Pregação", "destino": "previa"})
+_reler()
+conferir("camera para a previa nao vai ao ar", codigo == 200 and obs().get("preview") == "3. Pregação"
+         and obs().get("no_ar") != "3. Pregação", obs())
+codigo, _ = agir({"tipo": "obs_cena", "cena": "4. Ofertório", "destino": "ar"})
+_reler()
+conferir("camera direto no ar", codigo == 200 and obs().get("no_ar") == "4. Ofertório", obs())
+
+agir({"tipo": "gravar", "ligar": True})
+_reler()
+conferir("gravando", obs().get("gravando"))
+os.environ["PONTE_INICIADA_PELO_LANCADOR"] = "1"
+r = cliente.post("/api/painel/atualizar")
+conferir("atualizar fica travado com gravacao no ar", r.status_code == 409, r.get_json())
+
+codigo, _ = agir({"tipo": "luz_cena", "cena": "louvor"})
+conferir("cena de luz aplicada", codigo == 200 and ponte._luz_escolhida.get("cena") == "louvor")
+codigo, corpo = agir({"tipo": "encerrar_culto", "confirmado": True})
+_reler()
+conferir("encerrar para gravacao e transmissao", codigo == 200 and not obs().get("gravando")
+         and not obs().get("transmitindo"), corpo)
+conferir("encerrar nao apaga a luz", ponte._luz_escolhida.get("cena") == "louvor")
+conferir("culto vai para pos-culto", ponte._estado_do_culto.retrato()["estado"] == "pos")
+agir({"tipo": "estado", "estado": "preparacao"})
+
+print("\n" + "-" * 58)
+print("FALHAS: {}".format(len(FALHAS)))
+for f in FALHAS:
+    print("  - " + f)
+sys.exit(1 if FALHAS else 0)
