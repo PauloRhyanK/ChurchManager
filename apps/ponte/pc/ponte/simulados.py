@@ -192,6 +192,7 @@ class HolyricsSimulado:
         self.verso = None            # ShowVerse: a referencia no telao
         self.plano = "none"          # GetHolyricsPlanInfo: a igreja nao tem Holyrics Plan
         self.editor_aberto = None    # popup-createsong: o que o editor abriu
+        self.playlist = []           # a lista de musicas selecionada
         self.ACERVO = [dict(m) for m in HolyricsSimulado.ACERVO]
 
     ACEITAS = {"SetF10", "SetAlert", "ActionNext", "ActionPrevious", "ActionGoToIndex",
@@ -238,6 +239,15 @@ class HolyricsSimulado:
                 return {"status": "ok"}
             if acao == "GetAlert":
                 return {"status": "ok", "data": dict(self.alerta)}
+            if acao == "GetLyricsPlaylist":
+                return {"status": "ok", "data": [{"id": i, "title": "Música " + i} for i in self.playlist]}
+            if acao == "AddLyricsToPlaylist":
+                self.playlist.append(str(payload.get("id")))
+                return {"status": "ok"}
+            if acao == "RemoveFromLyricsPlaylist":
+                tirar = set(payload.get("indexes") or ([payload["index"]] if "index" in payload else []))
+                self.playlist = [x for n, x in enumerate(self.playlist) if n not in tirar]
+                return {"status": "ok"}
             if acao == "GetSongs":
                 return {"status": "ok", "data": [dict(m) for m in self.ACERVO]}
             if acao == "SearchSong":

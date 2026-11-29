@@ -252,9 +252,9 @@ class AdaptadorHolyricsAPI:
             return {"via": "api", "id": str(dados.get("id") or "") if isinstance(dados, dict) else ""}
         return self.abrir_editor(mapa)
 
-    def abrir_editor(self, mapa):
+    def abrir_editor(self, mapa, pedido=None):
         try:
-            self.pedir("abrir_editor", pedido_do_editor(mapa))
+            self.pedir("abrir_editor", pedido or pedido_do_editor(mapa))
         except NaoSuportado:
             raise
         except Exception as erro:
@@ -273,6 +273,17 @@ class AdaptadorHolyricsAPI:
         self.pedir("editar_musica", pedido)
         self._acervo["em"] = 0.0
         return {"via": "api", "id": str(identificador)}
+
+    def sincronizar_lista_de_musicas(self, ids):
+        """Deixa a lista de MUSICAS selecionada no Holyrics igual a `ids`, na
+        ordem. Sem acao de mover na API: tira tudo e poe de novo (sem
+        event_id, que exige Plan). Devolve quantas ficaram."""
+        atuais = self.lista()
+        if atuais:
+            self.pedir("lista_remover", {"indexes": list(range(len(atuais)))})
+        for i in ids:
+            self.pedir("lista_adicionar", {"id": str(i)})
+        return len(ids)
 
     def lista_enviar(self, itens):
         """Manda a lista do culto para a lista de MIDIA selecionada no Holyrics
@@ -333,6 +344,9 @@ def _slides_unicos(mapa, conf=None):
     for pid in mapa["ordem"]:
         ordem.extend(numeros_de.get(pid) or [])
     return slides, ",".join(str(n) for n in ordem)
+
+
+slides_unicos = _slides_unicos      # nome publico (ponte/preparadas e app.py)
 
 
 def item_lyrics(mapa, conf=None):

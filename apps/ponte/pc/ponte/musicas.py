@@ -80,7 +80,11 @@ def _qual_rotulo(texto):
     return tipo, (int(casou.group("num")) if casou.group("num") else None), reps, resto
 
 
+_CIFRA_NA_LINHA = re.compile(r"\[(?:[A-G](?:#|b)?(?:m|maj|min|dim|aug|sus|add|M)?\d*(?:\([^)\]]*\))?(?:/[A-G](?:#|b)?)?)\]")
+
+
 def _limpar(linha):
+    linha = _CIFRA_NA_LINHA.sub("", linha)       # "[G]Te amo [D/F#]Deus" -> "Te amo Deus"
     linha = linha.replace("\t", " ").rstrip()
     linha = re.sub(r"\s{2,}", " ", linha)
     return linha.strip()
