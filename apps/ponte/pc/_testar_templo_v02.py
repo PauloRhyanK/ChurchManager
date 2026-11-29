@@ -49,6 +49,13 @@ conferir("ordem do fundo para a plateia: cortina < cabecas < fixas < canhoes",
 conferir("3 canhoes suspensos sobre a plateia, apontados para o palco",
          len(y_can) == 3 and all(P[i]["z"] > 5 and P[i]["mira"]["y"] < 5.5 for i in ("frente-1", "frente-2", "frente-3")))
 conferir("fixas miram o palco", all(P["fixa-%d" % n]["mira"]["y"] < P["fixa-%d" % n]["y"] for n in range(1, 7)))
+conferir("Par A invertido, B e C no mesmo lado", P["teto-1"]["mesmo_lado_do_par"] is False and P["teto-6"]["mesmo_lado_do_par"] is False
+         and all(P[i]["mesmo_lado_do_par"] for i in ("teto-2", "teto-3", "teto-4", "teto-5")))
+est_a = luz_virtual.estado(V02, {"teto-1": {"alvo": {"x": P["teto-1"]["x"] + 1.5, "y": 2.0}}})
+conferir("Par A: a outra cabeca vai para o lado oposto (espelho em x)",
+         abs(est_a["teto-6"]["alvo"]["x"] - (P["teto-6"]["x"] - 1.5)) < 0.01 and abs(est_a["teto-6"]["alvo"]["y"] - 2.0) < 0.01, est_a["teto-6"])
+est_b = luz_virtual.estado(V02, {"teto-2": {"alvo": {"x": P["teto-2"]["x"] + 1.5, "y": 2.0}}})
+conferir("Par B: a outra cabeca vai para o mesmo lado", abs(est_b["teto-3"]["alvo"]["x"] - (P["teto-3"]["x"] + 1.5)) < 0.01)
 conferir("pares preservados", {e["id"]: e["par"] for e in V02["equipamentos"] if e.get("par")} ==
          {"teto-1": "A", "teto-6": "A", "teto-2": "B", "teto-3": "B", "teto-4": "C", "teto-5": "C"})
 av = templo.avisos(V02)
@@ -112,9 +119,10 @@ for e in m["equipamentos"]:
         e["vinculo"] = "dmx-113"
 est = luz_virtual.estado(m, {"teto-1": {"alvo": {"x": 3, "y": 2}}})
 conferir("mirar uma cabeca do par mostra os dois fachos", "alvo" in est["teto-1"] and "alvo" in est["teto-6"])
-conferir("o outro facho e paralelo, nao no mesmo ponto", est["teto-6"]["alvo"] != est["teto-1"]["alvo"]
-         and abs(est["teto-6"]["alvo"]["x"] - (12 + 1)) < 0.01, est["teto-6"])
-conferir("e a tela avisa que nao converge", any("paralelo" in a for a in est["teto-6"]["avisos"]))
+t1, t6 = next(e for e in m["equipamentos"] if e["id"] == "teto-1"), next(e for e in m["equipamentos"] if e["id"] == "teto-6")
+conferir("o outro facho nao vai ao mesmo ponto (Par A invertido: lado oposto)", est["teto-6"]["alvo"] != est["teto-1"]["alvo"]
+         and abs(est["teto-6"]["alvo"]["x"] - (t6["x"] - (3 - t1["x"]))) < 0.01, est["teto-6"])
+conferir("e a tela avisa que nao converge", any("oposto" in a for a in est["teto-6"]["avisos"]))
 try:
     luz_virtual.estado(m, {"teto-1": {"cor": "azul"}, "teto-6": {"cor": "vermelho"}})
     conferir("cores diferentes para o mesmo vinculo: recusado", False)

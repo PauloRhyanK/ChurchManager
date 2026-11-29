@@ -233,7 +233,7 @@ function desenharArvore() {
     h += '<div class="t-sub">' + NOME_PAPEL[p] + ' · ' + lista.length + '</div><ul class="t-aparelhos">' + lista.map(e => {
       const s = E[e.id] || {}, acesa = !s.desconhecido && (s.intensidade == null ? !!s.cor : s.intensidade > 0);
       const cor = acesa ? TemploRender.corDe(s.cor || '#fff4e0') : 'transparent';
-      const par = e.par ? '<span class="tag">PAR ' + esc(e.par) + '</span>' : '';
+      const par = e.par ? '<span class="tag" title="' + (e.mesmo_lado_do_par === false ? 'par invertido' : 'mesmo lado') + '">PAR ' + esc(e.par) + (e.mesmo_lado_do_par === false ? ' ⇄' : '') + '</span>' : '';
       const conf = p === 'movel' ? '<span class="conf conf-' + estadoCal(e) + '">' + estadoCal(e) + '</span>' : (!e.vinculo && p !== 'camera' ? '<span class="tag" title="sem endereço DMX: só no desenho">DESENHO</span>' : '');
       return '<li><button type="button" data-eq="' + esc(e.id) + '" aria-pressed="' + sel.has(e.id) + '"><span class="bola" style="background:' + cor + '"></span>' +
         '<span class="nm">' + esc(e.nome) + '</span>' + par + conf + '</button></li>';
@@ -298,7 +298,9 @@ function desenharPainelMesa() {
     const nomes = [...sel].map(id => (equip(id) || {}).nome).filter(Boolean);
     h += '<div class="bloco"><h3>' + esc(nomes.length > 3 ? nomes.length + ' luzes' : nomes.join(', ')) + '</h3>';
     const pares = refs.map(r => TemploRender.companheiros(M, r)).filter(l => l.length > 1);
-    if (pares.length) h += '<div class="aviso-par">' + pares.map(l => l.map(i => equip(i).nome).join(' + ')).join(' · ') + ' dividem o mesmo controle: mexem juntas, com fachos paralelos.</div>';
+    if (pares.length) h += '<div class="aviso-par">' + pares.map(l => l.map(i => equip(i).nome).join(' + ') +
+      (l.some(i => equip(i).mesmo_lado_do_par === false) ? ' (invertido: com o mesmo valor, cada uma vai para um lado)' : ' (mesmo lado: fachos paralelos)')).join(' · ') +
+      ' dividem o mesmo controle e mexem juntas.</div>';
     const semEnd = refs.filter(id => { const e = equip(id); return !e.vinculo && papel(e) !== 'camera'; });
     if (semEnd.length) h += '<div class="aviso-t">' + semEnd.length + ' sem endereço DMX: ajuste só no desenho até associar.</div>';
     const semCanal = refs.filter(id => !Object.keys(tipoDe(equip(id)).canais || {}).length && papel(equip(id)) !== 'camera');

@@ -124,8 +124,9 @@ def estado(modelo, intencoes):
                         dx, dy = float(a["x"]) - float(ref["x"]), float(a["y"]) - float(ref["y"])
                         espelho = e.get("mesmo_lado_do_par") is False
                         item["alvo"] = {"x": round(float(e["x"]) + (-dx if espelho else dx), 2), "y": round(float(e["y"]) + dy, 2)}
-                        item["avisos"].append("{} segue {} (mesmo controle): o facho fica paralelo, não no mesmo ponto".format(
-                            e.get("nome") or eid, ref.get("nome") or ref["id"]))
+                        item["avisos"].append("{} segue {} (mesmo controle): o facho vai {}, não para o mesmo ponto".format(
+                            e.get("nome") or eid, ref.get("nome") or ref["id"],
+                            "para o lado oposto (par invertido)" if espelho else "paralelo"))
             saida[eid] = item
     return saida
 

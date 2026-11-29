@@ -304,7 +304,8 @@
    "par": "A",
    "orientacao_confirmada": false,
    "calibracao_pendente": true,
-   "mesmo_lado_do_par": true
+   "mesmo_lado_do_par": false,
+   "observacoes": "Par A (T1+T6) é invertido: com o mesmo valor, uma cabeça vai para um lado e a outra para o lado oposto (informado em 29/11)."
   },
   {
    "id": "teto-2",
@@ -369,7 +370,8 @@
    "par": "A",
    "orientacao_confirmada": false,
    "calibracao_pendente": true,
-   "mesmo_lado_do_par": true
+   "mesmo_lado_do_par": false,
+   "observacoes": "Par A (T1+T6) é invertido: com o mesmo valor, uma cabeça vai para um lado e a outra para o lado oposto (informado em 29/11)."
   },
   {
    "id": "cortina-1",
@@ -645,5 +647,5 @@
   }
  ],
  "percursos": [],
- "observacoes": "Rascunho v0.3: posições estimadas pelas fotos (29/11). Ordem do fundo para a plateia: cortina e telão, cabeças móveis, fixas na treliça da borda do forro, canhões suspensos sobre a plateia (3, confirmado). Não ativar controle real. Pares físicos A=1+6, B=2+3, C=4+5; endereços a confirmar. Fixas do teto 4+2. B1–B4/B5–B6 são rótulos do painel; possível sobreposição com fixas. Nenhuma calibração física."
+ "observacoes": "Rascunho v0.3: posições estimadas pelas fotos (29/11). Ordem do fundo para a plateia: cortina e telão, cabeças móveis, fixas na treliça da borda do forro, canhões suspensos sobre a plateia (3, confirmado). Não ativar controle real. Pares físicos A=1+6 (invertido), B=2+3, C=4+5; endereços a confirmar. Fixas do teto 4+2. B1–B4/B5–B6 são rótulos do painel; possível sobreposição com fixas. Nenhuma calibração física."
 }

@@ -243,7 +243,15 @@ function desenhar() {
 // -- acoes -----------------------------------------------------------------------------
 function alternarCabeca(id) {
   if (marcadas.has(id)) marcadas.delete(id); else marcadas.add(id);
+  ladoDoModelo();
   desenhar();
+}
+// "Mesmo lado" comeca com o que ja se sabe: a medida gravada ou, sem ela, o
+// modelo (o Par A e invertido). A pessoa confirma olhando a luz.
+function ladoDoModelo() {
+  const reg = C.medicoes.pares[String(endSel)];
+  if (reg && [...marcadas].every(c => reg.cabecas.includes(c))) { mesmoLado = reg.mesmo_lado !== false; return; }
+  mesmoLado = ![...marcadas].some(c => ((C.modelo.equipamentos || []).find(e => e.id === c) || {}).mesmo_lado_do_par === false);
 }
 
 async function mover(dp, dt) {
@@ -260,7 +268,7 @@ $('tarefa').addEventListener('click', async ev => {
   const seta = t.closest('[data-seta]');
   if (seta) { const [a, b] = seta.dataset.seta.split(',').map(Number); mover(a * passoMira, b * passoMira); return; }
   const pm = t.closest('[data-passo-mira]'); if (pm) { passoMira = Number(pm.dataset.passoMira); desenharTarefa(); return; }
-  const be = t.closest('[data-end]'); if (be) { endSel = Number(be.dataset.end); marcadas = new Set((C.medicoes.pares[String(endSel)] || {}).cabecas || []); desenhar(); return; }
+  const be = t.closest('[data-end]'); if (be) { endSel = Number(be.dataset.end); marcadas = new Set((C.medicoes.pares[String(endSel)] || {}).cabecas || []); ladoDoModelo(); desenhar(); return; }
   const bc = t.closest('[data-cab]'); if (bc) { alternarCabeca(bc.dataset.cab); return; }
   const bs = t.closest('[data-cabsel]'); if (bs) { cabSel = bs.dataset.cabsel; desenhar(); return; }
   const bm = t.closest('[data-marca]'); if (bm) { marcaSel = bm.dataset.marca; desenhar(); return; }
