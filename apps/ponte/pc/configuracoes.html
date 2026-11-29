@@ -71,7 +71,7 @@ function editor(c) {
     if (!cenas.length) return '<span class="nota">O OBS não respondeu: as cenas aparecem quando ele estiver conectado.</span>';
     return '<div class="mini-l">' + cenas.map(n => '<span>' + esc(n) + '</span><input type="text" data-mapa="' + c.caminho + '" data-k="' + esc(n) + '" value="' + esc((v || {})[n] || '') + '" maxlength="60">').join('') + '</div>';
   }
-  if (typeof v === 'boolean' || /ativo|permitir_escrita|rapido/.test(c.caminho)) return '<label><input type="checkbox" id="' + id + '" data-c="' + c.caminho + '"' + (v ? ' checked' : '') + '> sim</label>';
+  if (typeof v === 'boolean' || /ativo|permitir_escrita|rapido|proteger/.test(c.caminho)) return '<label><input type="checkbox" id="' + id + '" data-c="' + c.caminho + '"' + (v ? ' checked' : '') + '> sim</label>';
   if (c.caminho === 'operador.versiculo.formato') return '<select id="' + id + '" data-c="' + c.caminho + '">' + ['referencia', 'auto', 'texto', 'ids'].map(o => '<option' + ((v || 'referencia') === o ? ' selected' : '') + '>' + o + '</option>').join('') + '</select>';
   const txt = Array.isArray(v) ? v.join(' ') : (v == null ? '' : v);
   return '<input type="text" id="' + id + '" data-c="' + c.caminho + '" value="' + esc(txt) + '">';
