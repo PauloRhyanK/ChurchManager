@@ -606,7 +606,9 @@ function desenharPainelModelo() {
   let h = '<div class="ed">';
   h += '<div class="linha-botoes" style="margin-bottom:6px"><button class="bt peq forte" id="ativar">Ativar rascunho</button><button class="bt peq" id="descartar">Descartar</button>' +
     '<a class="bt peq" href="/api/templo/exportar">Exportar</a><label class="bt peq">Importar…<input type="file" id="importar" accept="application/json" hidden></label>' +
-    '<select id="versoes" class="campo-t" style="width:auto;height:30px"><option value="">Versões…</option>' + (R.versoes || []).map(v => '<option>' + esc(v) + '</option>').join('') + '</select></div>';
+    '<select id="versoes" class="campo-t" style="width:auto;height:30px"><option value="">Versões…</option>' + (R.versoes || []).map(v => '<option>' + esc(v) + '</option>').join('') + '</select></div>' +
+    (M.id !== 'templo-paraiso' ? '<div class="linha-botoes" style="margin-bottom:6px"><button class="bt peq forte" id="modelo-igreja">Carregar o modelo da igreja</button>' +
+      '<span class="nota">o desenho da Igreja Paraíso (fotos de 29/11), como rascunho</span></div>' : '');
   if (M.observacoes) h += '<p class="nota">' + esc(M.observacoes) + '</p>';
   (R.problemas || []).forEach(p => { h += '<div class="problema">▲ ' + esc(p) + '</div>'; });
   (R.avisos || []).forEach(p => { h += '<div class="nota">• ' + esc(p) + '</div>'; });
@@ -701,6 +703,14 @@ $('painel').addEventListener('click', async ev => {
     const nome = prompt('Nome do grupo:'); if (!nome) return;
     const gid = idNovo(nome.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'grupo');
     M.grupos.push({id: gid, nome, membros: [...sel]}); salvarRascunho(); desenharTudo(); return;
+  }
+  if (id === 'modelo-igreja') {
+    if (!(await perguntar('Carregar o modelo da igreja?', 'Entra como rascunho. O modelo em uso só muda quando você ativar, e endereços e calibrações que já existirem são preservados. Nenhuma luz acende.', 'Carregar'))) return;
+    const m = await fetch('/api/templo/modelo-da-igreja', {cache: 'no-store'});
+    if (!m.ok) { ultima('O modelo da igreja não veio com esta Ponte', false); return; }
+    const r = await post('/api/templo/importar', {modelo: await m.json()});
+    ultima(r.status === 200 ? 'Modelo da igreja no rascunho: ' + r.j.problemas.length + ' problema(s)' : r.j.erro, r.status === 200 && !r.j.problemas.length);
+    await recarregarModelo(); return;
   }
   if (id === 'ativar') {
     if (!(await perguntar('Ativar o rascunho?', 'O modelo em uso fica guardado como versão anterior. Isso não acende nenhuma luz.', 'Ativar'))) return;
