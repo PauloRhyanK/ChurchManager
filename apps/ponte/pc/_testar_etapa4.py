@@ -214,6 +214,22 @@ conferir("motor de cues passa a usar as da tela", ponte._cues_por_id["pregacao"]
 r = cli.post("/api/operador/acao", json={"tipo": "momento_aplicar", "momento": "pregacao"}, headers=H).get_json()
 conferir("aplicar o momento usa as acoes novas", holy.historico[-1] == ("SetF10", {"enable": True}), r)
 
+print("\n== correcoes da revisao")
+conferir("QR com tamanho torto nao derruba", cli.get("/api/qr?quem=parear&tamanho=abc").status_code == 200)
+r = cli.post("/api/painel/remoto", json={"aceita": True}, environ_base={"REMOTE_ADDR": "192.168.0.77"})
+conferir("rota antiga do controle pela web: so o PC local", r.status_code == 403)
+r = cli.post("/api/painel/remoto", json={"aceita": True}).get_json()
+conferir("rota antiga liga com prazo", r["aceita"] and r["ate"])
+cli.post("/api/painel/remoto", json={"aceita": False})
+fx = os.path.join(tempfile.mkdtemp(), "c.json")
+def _b():
+    return CULTO
+f3 = repertorio.FonteCultos("https://api.x", "igreja", "k", fx, lambda: {}, buscar=_b)
+f3.escolher("c-hoje")
+conferir("culto escolhido sobrevive ao reinicio", repertorio.FonteCultos("https://api.x", "igreja", "k", fx, lambda: {}, buscar=_b).fixo == "c-hoje")
+f3.escolher(None)
+conferir("voltar ao proximo esquece a escolha", repertorio.FonteCultos("https://api.x", "igreja", "k", fx, lambda: {}, buscar=_b).fixo is None)
+
 print("\n== controle pela web, encerramento, treino")
 ponte._chegada = ponte._montar_chegada()
 import time as _t   # noqa: E402
