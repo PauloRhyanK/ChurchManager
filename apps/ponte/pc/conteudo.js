@@ -7,7 +7,8 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const H = {'Content-Type': 'application/json', 'X-Ponte-Operador': '1'};
 
-let aba = 'lista';
+// #nova, #acervo... na URL abre direto nessa aba (o painel do operador usa).
+let aba = ['lista', 'acervo', 'nova', 'preparadas', 'midia'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'lista';
 let LISTA = null;
 let mapa = null, analise = null, alvoAtualizar = null;
 let acervoSel = null;
@@ -50,6 +51,8 @@ $('abas-c').addEventListener('click', ev => {
   document.querySelectorAll('#abas-c .aba').forEach(x => x.setAttribute('aria-selected', x === b));
   desenhar();
 });
+
+document.querySelectorAll('#abas-c .aba').forEach(x => x.setAttribute('aria-selected', x.dataset.aba === aba));
 
 function desenhar() {
   if (aba === 'lista') desenharLista();
