@@ -111,8 +111,18 @@ class ClienteUsbDmx:
             self._enviar()
 
     def aplicar(self, canais):
+        """Como os outros drivers: so os canais pedidos mudam; o resto fica.
+        (Cena inteira chega com os 512 canais, e entao substitui tudo.)"""
+        novo = bytearray(self._quadro)
+        for c, v in (canais or {}).items():
+            try:
+                c, v = int(c), int(v)
+            except (TypeError, ValueError):
+                continue
+            if 1 <= c <= 512:
+                novo[c - 1] = max(0, min(255, v))
         with self._tranca:
-            self._quadro = _quadro(canais)
+            self._quadro = bytes(novo)
         self._enviar()
 
     def reenviar(self):

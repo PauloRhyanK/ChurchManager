@@ -234,9 +234,18 @@ function desenharNova() {
       (alvoAtualizar ? '<p class="nota">Comparando com <b>' + esc(alvoAtualizar.titulo) + '</b> do acervo.</p>' : '') +
       '<label class="rot">Cole a letra ou o mapa (com Verso, Refrão, Ponte, 2x…)</label><textarea id="texto-mapa" class="grande" placeholder="Bondade de Deus - Isaias Saad\n\nVerso 1\nTe amo, Deus…\n\nRefrão\n…\n\nRefrão 2x"></textarea>' +
       '<div class="linha-botoes" style="margin-top:8px"><button class="bt forte" id="analisar">Organizar</button>' +
-      '<label class="bt" style="display:inline-flex;align-items:center">PDF do mapa…<input type="file" id="pdf" accept="application/pdf" hidden></label></div>';
+      '<label class="bt" style="display:inline-flex;align-items:center">PDF do mapa…<input type="file" id="pdf" accept="application/pdf" hidden></label>' +
+      '<button class="bt" id="por-link">Link do Drive/Docs…</button></div>';
     $('dir').innerHTML = '<p class="vazio-ctx">A Ponte separa as partes, as repetições e sugere os slides. Você revisa antes de gravar. Nada vai ao Holyrics sem confirmar.</p>';
     $('analisar').onclick = async () => analisar({texto: $('texto-mapa').value});
+    $('por-link').onclick = async () => {
+      const url = prompt('Link do mapa no Google Drive (PDF) ou Google Docs, compartilhado com "qualquer pessoa com o link":');
+      if (!url) return;
+      const r = await api('/api/conteudo/link', {url: url.trim()});
+      if (r.status !== 200) { ultima(r.j.erro, false); return; }
+      if (r.j.aviso) ultima(r.j.aviso, false);
+      receberAnalise(r.j);
+    };
     $('pdf').onchange = async () => {
       const f = $('pdf').files[0]; if (!f) return;
       const fd = new FormData(); fd.append('arquivo', f);
