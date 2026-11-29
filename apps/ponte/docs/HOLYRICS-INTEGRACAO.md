@@ -29,7 +29,7 @@ adaptador entra sem mexer nas telas.
 | Acervo, busca | `GetSongs`, `SearchSong` (com `lyrics: true` busca na letra) | não | `GetSongs` em cache de 2 min |
 | Ver letra e slides | `GetSong` | não | `slides[].slide_description` = parte |
 | Projetar música | `ShowLyrics {id, initial_index}` | não | `initial_index` (2.23+) reabre no slide certo |
-| Versículo | `ShowVerse {id: "BBCCCVVV"}`, intervalo em `ids`, capítulo em `references` | não | Não depende das siglas; `version` e `quick_presentation` são configuráveis |
+| Versículo | `ShowVerse {references: "Jo 3:16"}` (padrão); com `formato: auto`, `id` BBCCCVVV e intervalo em `ids` | não | `auto` não depende das siglas; `version` e `quick_presentation` são configuráveis |
 | Imagem / apresentação convertida | `ShowImage {file: "Ponte/<dia>/x.png"}` | não | Relativo à aba Imagens (`files/media/image`) |
 | Passar, tirar, tela preta | `ActionNext/Previous/GoToIndex`, `CloseCurrentPresentation`, `SetF10` | não | — |
 | Enviar a lista do culto | `AddToPlaylist` (lista de **mídia** selecionada) | não | **Sem** `event_id`, que exige Plan |

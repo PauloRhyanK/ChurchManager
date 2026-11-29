@@ -4283,6 +4283,8 @@ def api_configuracoes_salvar():
         return jsonify({"erro": "o culto está em andamento: salve depois, ou confirme que quer mudar agora",
                         "confirmar": True, "durante_culto": True}), 409
     dados = request.get_json(silent=True) or {}
+    if not isinstance(dados.get("mudancas") or {}, dict):
+        return jsonify({"erro": "pedido inválido"}), 400
     limpos, erros = _ajustes.validar(dados.get("mudancas") or {})
     if erros:
         return jsonify({"erro": "alguns valores não valem", "campos": erros}), 400
@@ -4352,6 +4354,8 @@ def api_templo_mudar(oque):
         return barrado
     dados = request.get_json(silent=True) or {}
     try:
+        if oque in ("rascunho", "importar") and not mod_templo.forma_valida(dados.get("modelo")):
+            return jsonify({"erro": "arquivo de modelo inválido (estrutura)"}), 400
         if oque == "rascunho":
             problemas = _templo.salvar_rascunho(dados.get("modelo") or {})
             return jsonify({"ok": True, "problemas": problemas})
@@ -4454,7 +4458,10 @@ def api_acesso_mudar(oque):
         _anotar("Aparelho revogado", ok, str(dados.get("id") or ""), "acesso")
         return jsonify({"ok": ok})
     if oque == "intervencao":
-        ate = _acesso.liberar_intervencao(dados.get("minutos") or 0)
+        try:
+            ate = _acesso.liberar_intervencao(int(dados.get("minutos") or 0))
+        except (TypeError, ValueError):
+            return jsonify({"erro": "minutos inválidos"}), 400
         _anotar("Intervenção do supervisor " + ("liberada" if ate else "encerrada"), True, "", "acesso")
         return jsonify({"ok": True, "ate": ate or None})
     return jsonify({"erro": "não sei fazer isso"}), 400
@@ -4880,11 +4887,30 @@ def _acao_do_operador(dados):
             cliente = _contexto.get("luzes")
             if cliente is None:
                 return {"erro": "a luz está desligada neste PC"}, 400
-            cena = _luz_ajuste.get("cena") or _cena_de_luz_atual() or _luz_escolhida.get("cena")
-            look = (_contexto.get("looks") or {}).get(cena) if cena and cena != "apagar" else {}
-            if look is None:
+            # Qual cena esta NO AR agora. O ajuste anterior so continua valendo
+            # se o quadro no ar ainda e o que ele mandou; se a luz mudou por
+            # outro caminho (painel antigo, cue, condutor, mesa), comeca do zero
+            # sobre a cena atual. Sem saber a cena, recusa: ajustar "do nada"
+            # apagaria os outros grupos.
+            no_ar = None
+            if hasattr(cliente, "retrato"):
+                try:
+                    no_ar = {int(c): int(v) for c, v in (cliente.retrato().get("canais") or {}).items() if int(v)}
+                except Exception:
+                    no_ar = None
+            nosso = _luz_ajuste.get("quadro")
+            continua = bool(_luz_ajuste.get("ajustes")) and nosso is not None and (
+                ({c: v for c, v in nosso.items() if v} == no_ar) if no_ar is not None
+                else _luz_escolhida.get("cena") == _luz_ajuste.get("cena"))
+            if continua:
+                cena, ajustes = _luz_ajuste["cena"], dict(_luz_ajuste.get("ajustes") or {})
+            else:
+                cena, ajustes = _cena_de_luz_atual(), {}
+            if not cena:
                 return {"erro": "não sei qual cena está acesa: escolha uma cena antes de ajustar"}, 409
-            ajustes = dict(_luz_ajuste.get("ajustes") or {}) if _luz_ajuste.get("cena") == cena else {}
+            look = {} if cena == "apagar" else (_contexto.get("looks") or {}).get(cena)
+            if look is None:
+                return {"erro": "a cena acesa não existe mais: escolha uma cena antes de ajustar"}, 409
             if tipo == "luz_desfazer":
                 ajustes = {}
             else:
@@ -4985,7 +5011,9 @@ def operador_acao():
     barrado = _barrar_operador(True)
     if barrado:
         return barrado
-    dados = request.get_json(silent=True) or {}
+    dados = request.get_json(silent=True)
+    if not isinstance(dados, dict):
+        return jsonify({"erro": "pedido inválido"}), 400
     ident = str(dados.pop("id_comando", "") or "")[:40]
     if ident:
         with _tranca_comandos:
@@ -5160,10 +5188,27 @@ def conteudo_mapa():
         return barrado
     dados = request.get_json(silent=True) or {}
     if isinstance(dados.get("mapa"), dict):
-        mapa = dados["mapa"]
+        mapa = _mapa_seguro(dados["mapa"])
+        if mapa is None:
+            return jsonify({"erro": "mapa inválido"}), 400
     else:
         mapa = mod_musicas.ler_mapa(str(dados.get("texto") or "")[:60000], str(dados.get("titulo") or ""))
     return jsonify(_analisar(mapa))
+
+
+def _mapa_seguro(mapa):
+    """O mapa que veio da tela, no formato certo, ou None."""
+    if not isinstance(mapa, dict) or not isinstance(mapa.get("partes", []), list) or not isinstance(mapa.get("ordem", []), list):
+        return None
+    partes = []
+    for p in mapa.get("partes") or []:
+        if not isinstance(p, dict) or not isinstance(p.get("linhas", []), list):
+            return None
+        partes.append({"id": str(p.get("id") or "")[:20], "tipo": str(p.get("tipo") or "outro"),
+                       "nome": str(p.get("nome") or "")[:40], "linhas": [str(x)[:200] for x in p.get("linhas") or []][:200]})
+    return {"titulo": str(mapa.get("titulo") or "")[:120], "artista": str(mapa.get("artista") or "")[:120],
+            "tom": str(mapa.get("tom") or "")[:8], "partes": partes[:60],
+            "ordem": [str(x)[:20] for x in mapa.get("ordem") or []][:200], "avisos": []}
 
 
 @app.post("/api/conteudo/pdf")
@@ -5194,7 +5239,9 @@ def conteudo_comparar():
     if barrado:
         return barrado
     dados = request.get_json(silent=True) or {}
-    mapa = dados.get("mapa") or {}
+    mapa = _mapa_seguro(dados.get("mapa"))
+    if mapa is None or mod_musicas.validar_mapa(mapa):
+        return jsonify({"erro": "mapa inválido ou incompleto"}), 400
     try:
         atual = _projecao.adaptador.musica(str(dados.get("holyrics_id") or ""))
     except Exception as erro:
@@ -5218,7 +5265,9 @@ def conteudo_salvar():
     if barrado:
         return barrado
     dados = request.get_json(silent=True) or {}
-    mapa = dict(dados.get("mapa") or {})
+    mapa = _mapa_seguro(dados.get("mapa"))
+    if mapa is None:
+        return jsonify({"erro": "mapa inválido"}), 400
     modo = str(dados.get("modo") or "nova")
     problemas = mod_musicas.validar_mapa(mapa)
     if problemas:

@@ -24,15 +24,15 @@ versão `1ad61e4d68ce`). Tudo o mais está nesta branch.
 | 3.2 | Improviso e retorno ao anterior | Feito (sim) | `Projecao.voltar` | Validar no Holyrics real |
 | 3.3 | Encerrar culto (live + gravação), luz mantida, playlist | Feito (sim) | `encerrar_culto` | Validar: Spotify abre no navegador, mas sem conta Premium e API não dá play sozinho |
 | 3.3 | Desligamento assistido, estado de conclusão honesto | Feito (sim) | `ponte/encerramento.py` | Desligar PCs pela Ponte: pendente, de propósito |
-| 4 | Estados preparação, culto, pós e finalizado | Feito (sim) | `EstadoDoCulto` | Reabrir culto encerrado: pendente |
+| 4 | Estados preparação, culto, pós e finalizado | Feito (sim) | `EstadoDoCulto` | — (reabrir pede confirmação e não religa transmissão nem gravação) |
 | 4 | Ensaio isolado | Feito (sim) | `iniciar-treino.bat`, `ponte/isolamento.py` | — |
-| 4 | Contrato comum de comandos (id, validade, idempotência) | Parcial | Lista fechada, confirmações, versão da lista | Id de comando e prazo de validade |
+| 4 | Contrato comum de comandos (id, validade, idempotência) | Parcial | Lista fechada, confirmações, id por toque (repetido não executa) | Prazo de validade nos comandos pela web (etapa 5) |
 | 4 | Faixa de programação, ação coordenada opcional | Feito (sim), em produção | Linha do tempo, "Ações do momento" | — |
 | 4 | Modelo único de programação e importação do ChurchManager | Pendente | — | Depende de §8 |
 | 5.1 | Painel contextual, status, alertas | Feito (sim) | `/operador` | Ajustar no monitor real |
-| 5.1 | Celulares (QR, links de pregador e músico) no painel novo | Pendente | Existem no painel `/` | Trazer para o `/operador` |
+| 5.1 | Celulares: links de pregador e músico no painel novo | Feito (sim) | Aba Celulares e live | QR code: falta um gerador local (sem internet) |
 | 5.3 | Acervo: buscar, ver letra e slides | Feito (sim) | `/conteudo` | Validar permissões do token |
-| 5.3 | Busca de versículo e projeção | Feito (sim) | `ShowVerse {id}` | Validar o formato no Holyrics da igreja |
+| 5.3 | Busca de versículo e projeção | Feito (sim) | `ShowVerse` pela referência (padrão); pelo número com `formato: auto` | Validar os dois formatos no Holyrics da igreja |
 | 5.3 | Lista do culto: montar, reorganizar, projetar | Feito (sim) | `ponte/lista_do_culto.py` | — |
 | 5.3 | Mapa por texto ou PDF: partes, repetições, slides, revisão | Feito (sim) | `ponte/musicas.py` | Testar com mapas reais da banda |
 | 5.3 | Duplicidade e comparação com o acervo | Feito (sim) | `parecidas`, `comparar` | — |
@@ -41,23 +41,23 @@ versão `1ad61e4d68ce`). Tudo o mais está nesta branch.
 | 5.3 | Escrita direta no armazenamento do Holyrics | Bloqueado, por decisão | — | Termos de uso proíbem engenharia reversa e o formato não é documentado; ver `HOLYRICS-INTEGRACAO.md` |
 | 5.3 | Imagens e PPTX/PDF convertidos em imagens | Feito (sim) | `ponte/midia.py` | Validar os conversores no PC real |
 | 5.3 | Vídeos | Pendente | — | `PlayVideo` existe na API |
-| 5.3 | Controle do pregador no painel novo | Pendente | Existe no `/` | Trazer para o `/operador` |
+| 5.3 | Controle do pregador no painel novo | Feito (sim) | Link na aba Celulares; slides na aba Palavra | Validar com o celular real |
 | 5.4 | OBS direto ou com prévia, aviso de áudio por cena | Feito (sim), em produção | — | Validar |
 | 5.4 | Canal e chave corretos antes de transmitir | Feito (sim), em produção | — | Validar com o YouTube real |
-| 5.4 | Título, miniatura, visibilidade e monetização no painel novo | Parcial | Existem no `/` e no `/youtube` | Trazer para o `/operador` |
+| 5.4 | Título, miniatura, visibilidade e monetização no painel novo | Feito (sim) | Aba Celulares e live (pública pede confirmação) | Monetização continua manual no YouTube Studio |
 | 5.5 | Cenas prontas, apagar com confirmação, sem estrobo | Feito (sim), em produção | — | Validar com a Lumikit |
 | 5.5 | Ajustes por grupo (cor, intensidade, posição), salvar só explicitamente | Feito (sim) | `ponte/luz_ajustes.py` | Validar com a Lumikit |
 | 5.5 | Movimento padrão | Feito (sim) | Botões de movimento no painel | — |
 | 5.5 | Estúdio 2.5D: grupos, fachos, alvos | Parcial | `/templo` (prévia virtual) | Percursos e velocidade; aplicação real dos alvos exige calibração |
 | 5.5 | Modo real explícito no editor | Pendente | — | Depende da calibração |
-| 5.5 | Reinício sem apagar a luz | Pendente | Defeito 6 do contexto | Persistir o último quadro seguro e testar com o agente |
+| 5.5 | Reinício sem apagar a luz | Feito (sim) | `ponte/luz_memoria.py` (último quadro, sem movimento, até 12 h) | Validar com o PC do som; ele roda versão antiga |
 | 5.6 | Configurações pela Ponte, versões, restauração, sem reescrever o YAML | Feito (sim) | `/configuracoes` | Ampliar a lista de campos (cenas do OBS, momentos) |
 | 5.6 | Histórico por culto com autoria | Feito (sim) | `/historico` | — |
 | 5.6 | Atualização travada durante culto e gravação | Feito (sim), em produção | — | — |
 | 6 | Computadores autorizados e pareamento offline | Feito (sim) | `ponte/acesso.py` | — |
 | 6 | Perfis: supervisor, intervenção com prazo, acompanhamento | Feito (sim) | — | Confirmar com o responsável quem libera |
 | 6 | Controle remoto pela web com autorização | Pendente | A web atual continua como era | Etapa 5: comandos com prazo e resultado |
-| 6 | Guia e telas antigas (`/aqui`, `/chegada`) sem autenticação | Pendente | Risco conhecido (contexto §9.3) | Proteger sem quebrar os celulares dos voluntários |
+| 6 | Rotas antigas sem autenticação: `/api/painel/acao` (painel `/`), `/aqui`, `/chegada` | Pendente | Risco antigo (contexto §9.3), confirmado na revisão de 29/11: um aparelho da rede sem parear apaga a luz pelo `/api/painel/acao` | Pôr o pareamento nessas rotas sem quebrar o painel antigo e os celulares dos voluntários |
 | 7 | Modelo do templo: versionado, configurável, importar e exportar | Feito (sim) | `ponte/templo.py` | — |
 | 7 | Modelo fiel às fotos e medidas | Bloqueado | Modelo provisório | Fotos, dimensões, posições, calibração |
 | 7 | Calibração alvo → pan/tilt | Bloqueado | — | Medições na igreja |
@@ -73,10 +73,14 @@ versão `1ad61e4d68ce`). Tudo o mais está nesta branch.
 
 1. Validar esta branch na igreja, fora de culto: checklists de
    `PAINEL-DO-OPERADOR.md` e `HOLYRICS-INTEGRACAO.md`.
-2. Trazer para o `/operador` os celulares (QR), o pregador e o YouTube
-   (título e visibilidade).
-3. Persistir o último quadro de luz seguro (defeito 6) e reabrir culto
-   encerrado.
-4. Fotos e medidas do templo, modelo fiel e calibração.
-5. Etapa 5: controle remoto pela web com prazo e resultado, e proteger
+2. QR code para os links dos celulares (gerador local, sem internet).
+3. Fotos e medidas do templo, modelo fiel e calibração.
+4. Etapa 5: controle remoto pela web com prazo e resultado, e proteger
    `/aqui` e `/chegada`.
+
+## Proteções de atualização (29/11/2026)
+
+O atualizador dos PCs apagava arquivos que a versão nova não trazia. As
+pastas de dados novas (`historico/`, `templo/`, `ajustes_versoes/`,
+`_treino/`) estão fora da lista do projeto e nunca são apagadas nem contadas.
+O estado que muda a toda hora e os aparelhos pareados não vão para o cofre.

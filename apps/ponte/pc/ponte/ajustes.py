@@ -105,7 +105,7 @@ CAMPOS = {
     "operador.tipos_dos_momentos": ("Tipo de cada momento", "Culto", _tipos_dos_momentos,
                                     "Diz que ferramentas a tela destaca em cada momento. Não aciona nada.", False),
     "operador.versiculo.formato": ("Como o versículo vai ao Holyrics", "Projeção", _escolha("auto", "referencia", "texto", "ids"),
-                                   "auto = pelo número (BBCCCVVV). Mude só se o Holyrics não abrir.", False),
+                                   "referencia (padrão) = \"Jo 3:16\"; auto = pelo número BBCCCVVV, que não depende das siglas.", False),
     "operador.versiculo.versao": ("Versão da Bíblia", "Projeção", _texto(30, r"^[\w\-]+$"),
                                   "Sigla do Holyrics (ex.: pt_acf). Vazio = a que estiver aberta.", False),
     "operador.versiculo.rapido": ("Versículo sem fechar o que está no telão", "Projeção", _booleano,
