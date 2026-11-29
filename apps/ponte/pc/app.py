@@ -2857,8 +2857,10 @@ def _acao_do_painel(dados, origem):
                     canais[int(canal)] = int(valor)
             cliente.aplicar(canais)
             _luz_escolhida["cena"] = nome
-            # A cena mudou: o ajuste/estudio anterior deixa de valer.
+            # A cena mudou: o ajuste/estudio anterior deixa de valer, e um
+            # percurso que estivesse andando para.
             _luz_ajuste.update({"cena": nome, "ajustes": {}, "quadro": None, "estudio": False})
+            _parar_percurso()
             if _ao_vivo["valor"] is not None:
                 _ao_vivo["valor"].luz_mexida()
             titulo = "Luz apagada" if tipo == "apagar_luz" else "Luz: " + _nome_de_luz(nome)
@@ -4437,7 +4439,7 @@ def api_templo():
                     "problemas": mod_templo.validar(rascunho), "versoes": _templo.versoes()[:20],
                     "pode_mudar": bool(getattr(g, "local", False)),
                     "virtual": {"cena": cena, "cor_por_grupo": luz},
-                    "estudio": {"real": _estudio_real(), "ate": _estudio["real_ate"] or None},
+                    "estudio": {"real": _estudio_real(), "ate": _estudio["real_ate"] or None, "percurso": _percurso.get("id")},
                     "cenas_luz": sorted(str(n) for n in looks if str(n) != "apagar"),
                     "cenas_meta": _cenas_meta(),
                     "movimentos": [{"id": m["id"], "nome": m["nome"]} for m in
@@ -4519,6 +4521,41 @@ def _estudio_real():
     return time.time() < _estudio["real_ate"]
 
 
+# -- percurso tocando no palco (so no modo real, so refletor calibrado) ------------
+_percurso = {"parar": None, "id": None}
+PERCURSO_MAX_S = 600
+PERCURSO_HZ = 10.0
+
+
+def _parar_percurso():
+    evento = _percurso.get("parar")
+    if evento is not None:
+        evento.set()
+    _percurso.update({"parar": None, "id": None})
+
+
+def _ponto_do_percurso(pontos, fracao):
+    t = (fracao % 1.0) * (len(pontos) - 1)
+    i = min(len(pontos) - 2, int(t))
+    f = t - i
+    return {"x": pontos[i]["x"] + (pontos[i + 1]["x"] - pontos[i]["x"]) * f,
+            "y": pontos[i]["y"] + (pontos[i + 1]["y"] - pontos[i]["y"]) * f}
+
+
+def _tocar_percurso(percurso, modelo, base, parar):
+    inicio = time.time()
+    duracao = float(percurso.get("segundos") or 8)
+    while not parar.is_set() and _estudio_real() and time.time() - inicio < PERCURSO_MAX_S:
+        alvo = _ponto_do_percurso(percurso["pontos"], (time.time() - inicio) / duracao)
+        try:
+            canais, _avisos = mod_adaptador_luz.quadro(modelo, base, {e: {"alvo": alvo} for e in percurso["equipamentos"]})
+            _contexto["luzes"].aplicar(canais)
+        except Exception:
+            break
+        parar.wait(1.0 / PERCURSO_HZ)
+    _percurso.update({"parar": None, "id": None})
+
+
 @app.post("/api/templo/estudio/<oque>")
 def api_templo_estudio(oque):
     """O estudio desenha por padrao (prévia virtual). Mandar para as luzes de
@@ -4529,8 +4566,34 @@ def api_templo_estudio(oque):
     if barrado:
         return barrado
     dados = request.get_json(silent=True) or {}
+    if oque == "percurso":
+        if dados.get("acao") == "parar":
+            _parar_percurso()
+            return jsonify({"ok": True})
+        if not _estudio_real():
+            return jsonify({"erro": "o modo real está desligado: o percurso só roda no desenho"}), 409
+        modelo = _templo.ativo()
+        pc = next((p for p in modelo.get("percursos") or [] if p.get("id") == dados.get("id")), None)
+        if pc is None:
+            return jsonify({"erro": "percurso desconhecido (ative o rascunho antes)"}), 404
+        por_id = {e["id"]: e for e in modelo.get("equipamentos") or []}
+        sem = [por_id.get(e, {}).get("nome", e) for e in pc.get("equipamentos") or []
+               if not (por_id.get(e, {}).get("calibracao") or {}).get("pan") or por_id.get(e, {}).get("fixo")]
+        if sem:
+            return jsonify({"erro": "sem calibração (ou fixo): " + ", ".join(sem)}), 409
+        base = _quadro_no_ar()
+        if base is None:
+            return jsonify({"erro": "não sei o que está aceso: escolha uma cena antes"}), 409
+        _parar_percurso()
+        parar = threading.Event()
+        _percurso.update({"parar": parar, "id": pc["id"]})
+        threading.Thread(target=_tocar_percurso, args=(pc, modelo, base, parar), daemon=True).start()
+        _anotar("Percurso no palco: " + str(pc.get("nome") or pc["id"]), True, "até parar (máx. 10 min)", _autor())
+        return jsonify({"ok": True, "tocando": pc["id"]})
     if oque == "real":
         ligar = bool(dados.get("ligar"))
+        if not ligar:
+            _parar_percurso()
         if ligar:
             if not dados.get("confirmado"):
                 return jsonify({"erro": "as mudanças do estúdio vão para as luzes de verdade", "confirmar": True}), 409

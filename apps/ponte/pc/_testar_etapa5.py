@@ -121,6 +121,42 @@ ponte._pedido_da_web({"tipo": "painel", "corpo": {"tipo": "tela_preta", "ligar":
 res = cli.get("/api/painel").get_json()["resultados_web"]
 conferir("recusa tambem volta, como falha", res[0]["id"] == "p124" and not res[0]["ok"], res[0])
 
+print("\n== percurso no palco (modo real, so calibrado)")
+import copy as _copy   # noqa: E402
+import time as _time   # noqa: E402
+from ponte import adaptador_luz   # noqa: E402
+modelo = _copy.deepcopy(ponte._templo.ativo())
+teto = next(e for e in modelo["equipamentos"] if e["tipo"].startswith("teto"))
+modelo["percursos"] = [{"id": "p1", "nome": "Vai e volta", "equipamentos": [teto["id"]], "segundos": 1,
+                        "pontos": [{"x": 0, "y": 0}, {"x": 10, "y": 0}]}]
+ponte._templo.salvar_rascunho(modelo)
+ponte._templo.ativar()
+ponte._acao_do_painel({"tipo": "cena_luz", "cena": "louvor"}, "local")
+r = cli.post("/api/templo/estudio/percurso", json={"id": "p1"}, headers=H)
+conferir("percurso sem modo real: so no desenho", r.status_code == 409)
+cli.post("/api/templo/estudio/real", json={"ligar": True, "confirmado": True}, headers=H)
+r = cli.post("/api/templo/estudio/percurso", json={"id": "p1"}, headers=H)
+conferir("refletor sem calibracao: recusa", r.status_code == 409 and "calibra" in r.get_json()["erro"], r.get_json())
+teto["calibracao"] = adaptador_luz.calibrar([{"x": 0, "y": 0, "pan": 10, "tilt": 20}, {"x": 10, "y": 0, "pan": 110, "tilt": 20},
+                                             {"x": 0, "y": 5, "pan": 10, "tilt": 70}])
+ponte._templo.salvar_rascunho(modelo)
+ponte._templo.ativar()
+r = cli.post("/api/templo/estudio/percurso", json={"id": "p1"}, headers=H)
+conferir("percurso calibrado anda no palco", r.status_code == 200, r.get_json())
+base_teto = next(v["endereco"] for v in modelo["vinculos"] if v["id"] == teto["vinculo"])
+vistos = set()
+for _ in range(6):
+    _time.sleep(0.12)
+    vistos.add(ponte._contexto["luzes"].retrato()["canais"].get(str(base_teto)))
+conferir("o pan muda ao longo do percurso", len(vistos) >= 3, vistos)
+ponte._acao_do_painel({"tipo": "cena_luz", "cena": "pregacao"}, "local")
+_time.sleep(0.25)
+conferir("trocar a cena para o percurso", ponte._percurso["id"] is None)
+cli.post("/api/templo/estudio/percurso", json={"id": "p1"}, headers=H)
+cli.post("/api/templo/estudio/real", json={"ligar": False}, headers=H)
+_time.sleep(0.25)
+conferir("sair do modo real para o percurso", ponte._percurso["id"] is None)
+
 print("\n" + "-" * 58)
 print("FALHAS: {}".format(len(FALHAS)))
 for f in FALHAS:
