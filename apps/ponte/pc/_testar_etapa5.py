@@ -142,6 +142,11 @@ teto["calibracao"] = adaptador_luz.calibrar([{"x": 0, "y": 0, "pan": 10, "tilt":
 ponte._templo.salvar_rascunho(modelo)
 ponte._templo.ativar()
 r = cli.post("/api/templo/estudio/percurso", json={"id": "p1"}, headers=H)
+conferir("calibracao medida mas nao validada: movimento real recusado (v0.2)", r.status_code == 409 and "validada" in r.get_json()["erro"], r.get_json())
+teto["calibracao"]["estado"] = "validado"   # como se tivesse sido conferida na igreja
+ponte._templo.salvar_rascunho(modelo)
+ponte._templo.ativar()
+r = cli.post("/api/templo/estudio/percurso", json={"id": "p1"}, headers=H)
 conferir("percurso calibrado anda no palco", r.status_code == 200, r.get_json())
 base_teto = next(v["endereco"] for v in modelo["vinculos"] if v["id"] == teto["vinculo"])
 vistos = set()

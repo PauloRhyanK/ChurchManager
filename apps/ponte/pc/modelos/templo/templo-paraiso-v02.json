@@ -1,0 +1,598 @@
+{
+  "formato": 1,
+  "id": "templo-paraiso",
+  "nome": "Igreja Paraíso",
+  "versao": 0,
+  "provisorio": true,
+  "unidades": "m",
+  "dimensoes": {
+    "largura": 14,
+    "profundidade": 22,
+    "altura": 7
+  },
+  "elementos": [
+    {
+      "id": "palco",
+      "tipo": "palco",
+      "nome": "Palco preto elevado",
+      "x": 0.8,
+      "y": 0,
+      "z": 0,
+      "largura": 12.4,
+      "profundidade": 5.5,
+      "altura": 0.6
+    },
+    {
+      "id": "cortina",
+      "tipo": "parede",
+      "nome": "Cortina preta",
+      "x": 0.8,
+      "y": 0,
+      "z": 0.6,
+      "largura": 12.4,
+      "profundidade": 0.12,
+      "altura": 4.5
+    },
+    {
+      "id": "telao",
+      "tipo": "telao",
+      "nome": "Telão central",
+      "x": 4.1,
+      "y": 0.18,
+      "z": 2.15,
+      "largura": 5.8,
+      "profundidade": 0.12,
+      "altura": 3.26
+    },
+    {
+      "id": "forro-palco",
+      "tipo": "teto",
+      "nome": "Forro branco sobre palco",
+      "x": 0.8,
+      "y": 0,
+      "z": 5.8,
+      "largura": 12.4,
+      "profundidade": 6,
+      "altura": 0.1
+    },
+    {
+      "id": "pulpito",
+      "tipo": "pulpito",
+      "nome": "Púlpito",
+      "x": 6.6,
+      "y": 3.6,
+      "z": 0.6,
+      "largura": 0.8,
+      "profundidade": 0.55,
+      "altura": 1.1
+    },
+    {
+      "id": "bateria",
+      "tipo": "outro",
+      "nome": "Cabine transparente da bateria",
+      "x": 10.4,
+      "y": 0.65,
+      "z": 0.6,
+      "largura": 2.1,
+      "profundidade": 2.1,
+      "altura": 2.1
+    },
+    {
+      "id": "teclado",
+      "tipo": "outro",
+      "nome": "Teclado e músicos",
+      "x": 2,
+      "y": 1.3,
+      "z": 0.6,
+      "largura": 2.2,
+      "profundidade": 1.2,
+      "altura": 1
+    },
+    {
+      "id": "som",
+      "tipo": "outro",
+      "nome": "Mesa de som lateral",
+      "x": 0.5,
+      "y": 5.6,
+      "z": 0,
+      "largura": 1.7,
+      "profundidade": 1.3,
+      "altura": 1
+    },
+    {
+      "id": "escada-palco",
+      "tipo": "outro",
+      "nome": "Escada do palco",
+      "x": 3.0,
+      "y": 5.5,
+      "z": 0,
+      "largura": 1.4,
+      "profundidade": 0.8,
+      "altura": 0.6
+    },
+    {
+      "id": "parede-esq",
+      "tipo": "parede",
+      "nome": "Parede lateral esquerda",
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "largura": 0.15,
+      "profundidade": 22,
+      "altura": 4.7
+    },
+    {
+      "id": "parede-dir",
+      "tipo": "parede",
+      "nome": "Parede lateral direita",
+      "x": 13.85,
+      "y": 0,
+      "z": 0,
+      "largura": 0.15,
+      "profundidade": 22,
+      "altura": 4.7
+    },
+    {
+      "id": "coluna-esq",
+      "tipo": "outro",
+      "nome": "Coluna frontal esquerda",
+      "x": 0.85,
+      "y": 5.3,
+      "z": 0,
+      "largura": 0.45,
+      "profundidade": 0.45,
+      "altura": 6
+    },
+    {
+      "id": "coluna-dir",
+      "tipo": "outro",
+      "nome": "Coluna frontal direita",
+      "x": 12.7,
+      "y": 5.3,
+      "z": 0,
+      "largura": 0.45,
+      "profundidade": 0.45,
+      "altura": 6
+    },
+    {
+      "id": "mezanino",
+      "tipo": "outro",
+      "nome": "Estrutura lateral elevada",
+      "x": 11.8,
+      "y": 6.5,
+      "z": 3,
+      "largura": 2.1,
+      "profundidade": 13,
+      "altura": 1
+    },
+    {
+      "id": "escada-lateral",
+      "tipo": "outro",
+      "nome": "Escada lateral",
+      "x": 12,
+      "y": 9,
+      "z": 0,
+      "largura": 1.5,
+      "profundidade": 4,
+      "altura": 3
+    },
+    {
+      "id": "plateia-esq",
+      "tipo": "plateia",
+      "nome": "Cadeiras — bloco esquerdo",
+      "x": 1.1,
+      "y": 7.5,
+      "z": 0,
+      "largura": 5.15,
+      "profundidade": 12,
+      "altura": 0.85
+    },
+    {
+      "id": "plateia-dir",
+      "tipo": "plateia",
+      "nome": "Cadeiras — bloco direito",
+      "x": 7.75,
+      "y": 7.5,
+      "z": 0,
+      "largura": 4.9,
+      "profundidade": 12,
+      "altura": 0.85
+    }
+  ],
+  "tipos_de_equipamento": [
+    {
+      "id": "cabeca-teto",
+      "nome": "Cabeça móvel (modelo desconhecido)",
+      "categoria": "luz",
+      "capacidades": [
+        "pan_tilt",
+        "estrobo"
+      ],
+      "canais": {
+        "pan": 0,
+        "tilt": 1,
+        "estrobo": 2
+      },
+      "unidades_por_volta": {
+        "pan": null,
+        "tilt": null
+      }
+    },
+    {
+      "id": "cortina",
+      "nome": "Refletor de cortina",
+      "categoria": "luz",
+      "capacidades": [
+        "dimmer",
+        "estrobo"
+      ],
+      "canais": {
+        "dimmer": 0,
+        "estrobo": 1
+      }
+    },
+    {
+      "id": "barra-rgbw",
+      "nome": "Barra RGBW",
+      "categoria": "luz",
+      "capacidades": [
+        "rgb",
+        "branco"
+      ],
+      "canais": {
+        "r": 0,
+        "g": 1,
+        "b": 2,
+        "w": 3
+      }
+    },
+    {
+      "id": "camera",
+      "nome": "Câmera fixa",
+      "categoria": "camera",
+      "capacidades": [],
+      "canais": {}
+    },
+    {
+      "id": "fixa-teto",
+      "nome": "Refletor fixo do teto (perfil pendente)",
+      "categoria": "luz",
+      "capacidades": [],
+      "canais": {}
+    },
+    {
+      "id": "canhao-frente",
+      "nome": "Canhão frontal (perfil pendente)",
+      "categoria": "luz",
+      "capacidades": [],
+      "canais": {}
+    }
+  ],
+  "equipamentos": [
+    {
+      "id": "teto-1",
+      "tipo": "cabeca-teto",
+      "nome": "Teto 1",
+      "x": 2,
+      "y": 3.8,
+      "z": 5.55,
+      "posicao_estimada": true,
+      "par": "A",
+      "orientacao_confirmada": false,
+      "calibracao_pendente": true,
+      "mesmo_lado_do_par": true
+    },
+    {
+      "id": "teto-2",
+      "tipo": "cabeca-teto",
+      "nome": "Teto 2",
+      "x": 4,
+      "y": 3.8,
+      "z": 5.55,
+      "posicao_estimada": true,
+      "par": "B",
+      "orientacao_confirmada": false,
+      "calibracao_pendente": true,
+      "mesmo_lado_do_par": true
+    },
+    {
+      "id": "teto-3",
+      "tipo": "cabeca-teto",
+      "nome": "Teto 3",
+      "x": 6,
+      "y": 3.8,
+      "z": 5.55,
+      "posicao_estimada": true,
+      "par": "B",
+      "orientacao_confirmada": false,
+      "calibracao_pendente": true,
+      "mesmo_lado_do_par": true
+    },
+    {
+      "id": "teto-4",
+      "tipo": "cabeca-teto",
+      "nome": "Teto 4",
+      "x": 8,
+      "y": 3.8,
+      "z": 5.55,
+      "posicao_estimada": true,
+      "par": "C",
+      "orientacao_confirmada": false,
+      "calibracao_pendente": true,
+      "mesmo_lado_do_par": true
+    },
+    {
+      "id": "teto-5",
+      "tipo": "cabeca-teto",
+      "nome": "Teto 5",
+      "x": 10,
+      "y": 3.8,
+      "z": 5.55,
+      "posicao_estimada": true,
+      "par": "C",
+      "orientacao_confirmada": false,
+      "calibracao_pendente": true,
+      "mesmo_lado_do_par": true
+    },
+    {
+      "id": "teto-6",
+      "tipo": "cabeca-teto",
+      "nome": "Teto 6",
+      "x": 12,
+      "y": 3.8,
+      "z": 5.55,
+      "posicao_estimada": true,
+      "par": "A",
+      "orientacao_confirmada": false,
+      "calibracao_pendente": true,
+      "mesmo_lado_do_par": true
+    },
+    {
+      "id": "cortina-1",
+      "tipo": "cortina",
+      "nome": "Cortina 1",
+      "x": 1.5,
+      "y": 0.35,
+      "z": 4.7,
+      "posicao_estimada": true,
+      "fixo": true
+    },
+    {
+      "id": "cortina-2",
+      "tipo": "cortina",
+      "nome": "Cortina 2",
+      "x": 3.6,
+      "y": 0.35,
+      "z": 4.7,
+      "posicao_estimada": true,
+      "fixo": true
+    },
+    {
+      "id": "cortina-3",
+      "tipo": "cortina",
+      "nome": "Cortina 3",
+      "x": 10.4,
+      "y": 0.35,
+      "z": 4.7,
+      "posicao_estimada": true,
+      "fixo": true
+    },
+    {
+      "id": "cortina-4",
+      "tipo": "cortina",
+      "nome": "Cortina 4",
+      "x": 12.5,
+      "y": 0.35,
+      "z": 4.7,
+      "posicao_estimada": true,
+      "fixo": true
+    },
+    {
+      "id": "camera-1",
+      "tipo": "camera",
+      "nome": "Câmera fixa em tripé",
+      "x": 8.1,
+      "y": 12.4,
+      "z": 1.6,
+      "posicao_estimada": true,
+      "fixo": true
+    },
+    {
+      "id": "fixa-1",
+      "tipo": "fixa-teto",
+      "nome": "Fixa teto 1",
+      "x": 2.8,
+      "y": 2.2,
+      "z": 5.55,
+      "fixo": true,
+      "posicao_estimada": true,
+      "observacoes": "Grupo físico informado; associação DMX e possível identidade com B1–B6 pendentes."
+    },
+    {
+      "id": "fixa-2",
+      "tipo": "fixa-teto",
+      "nome": "Fixa teto 2",
+      "x": 4.0,
+      "y": 2.2,
+      "z": 5.55,
+      "fixo": true,
+      "posicao_estimada": true,
+      "observacoes": "Grupo físico informado; associação DMX e possível identidade com B1–B6 pendentes."
+    },
+    {
+      "id": "fixa-3",
+      "tipo": "fixa-teto",
+      "nome": "Fixa teto 3",
+      "x": 5.2,
+      "y": 2.2,
+      "z": 5.55,
+      "fixo": true,
+      "posicao_estimada": true,
+      "observacoes": "Grupo físico informado; associação DMX e possível identidade com B1–B6 pendentes."
+    },
+    {
+      "id": "fixa-4",
+      "tipo": "fixa-teto",
+      "nome": "Fixa teto 4",
+      "x": 6.4,
+      "y": 2.2,
+      "z": 5.55,
+      "fixo": true,
+      "posicao_estimada": true,
+      "observacoes": "Grupo físico informado; associação DMX e possível identidade com B1–B6 pendentes."
+    },
+    {
+      "id": "fixa-5",
+      "tipo": "fixa-teto",
+      "nome": "Fixa teto 5",
+      "x": 9.5,
+      "y": 2.2,
+      "z": 5.55,
+      "fixo": true,
+      "posicao_estimada": true,
+      "observacoes": "Grupo físico informado; associação DMX e possível identidade com B1–B6 pendentes."
+    },
+    {
+      "id": "fixa-6",
+      "tipo": "fixa-teto",
+      "nome": "Fixa teto 6",
+      "x": 10.7,
+      "y": 2.2,
+      "z": 5.55,
+      "fixo": true,
+      "posicao_estimada": true,
+      "observacoes": "Grupo físico informado; associação DMX e possível identidade com B1–B6 pendentes."
+    },
+    {
+      "id": "frente-1",
+      "tipo": "canhao-frente",
+      "nome": "Canhão frontal 1",
+      "x": 2,
+      "y": 7.2,
+      "z": 6.2,
+      "fixo": true,
+      "posicao_estimada": true,
+      "observacoes": "Quantidade provisória: 4 ou 6; posição e perfil não confirmados."
+    },
+    {
+      "id": "frente-2",
+      "tipo": "canhao-frente",
+      "nome": "Canhão frontal 2",
+      "x": 4.5,
+      "y": 7.2,
+      "z": 6.2,
+      "fixo": true,
+      "posicao_estimada": true,
+      "observacoes": "Quantidade provisória: 4 ou 6; posição e perfil não confirmados."
+    },
+    {
+      "id": "frente-3",
+      "tipo": "canhao-frente",
+      "nome": "Canhão frontal 3",
+      "x": 9.5,
+      "y": 7.2,
+      "z": 6.2,
+      "fixo": true,
+      "posicao_estimada": true,
+      "observacoes": "Quantidade provisória: 4 ou 6; posição e perfil não confirmados."
+    },
+    {
+      "id": "frente-4",
+      "tipo": "canhao-frente",
+      "nome": "Canhão frontal 4",
+      "x": 12,
+      "y": 7.2,
+      "z": 6.2,
+      "fixo": true,
+      "posicao_estimada": true,
+      "observacoes": "Quantidade provisória: 4 ou 6; posição e perfil não confirmados."
+    }
+  ],
+  "grupos": [
+    {
+      "id": "teto-par-a",
+      "nome": "Par A",
+      "membros": [
+        "teto-1",
+        "teto-6"
+      ]
+    },
+    {
+      "id": "teto-par-b",
+      "nome": "Par B",
+      "membros": [
+        "teto-2",
+        "teto-3"
+      ]
+    },
+    {
+      "id": "teto-par-c",
+      "nome": "Par C",
+      "membros": [
+        "teto-4",
+        "teto-5"
+      ]
+    },
+    {
+      "id": "teto",
+      "nome": "Teto",
+      "membros": [
+        "teto-1",
+        "teto-2",
+        "teto-3",
+        "teto-4",
+        "teto-5",
+        "teto-6"
+      ]
+    },
+    {
+      "id": "cortina",
+      "nome": "Cortina",
+      "membros": [
+        "cortina-1",
+        "cortina-2",
+        "cortina-3",
+        "cortina-4"
+      ]
+    },
+    {
+      "id": "fixas-a",
+      "nome": "Fixas teto — grupo de 4",
+      "membros": [
+        "fixa-1",
+        "fixa-2",
+        "fixa-3",
+        "fixa-4"
+      ]
+    },
+    {
+      "id": "fixas-b",
+      "nome": "Fixas teto — grupo de 2",
+      "membros": [
+        "fixa-5",
+        "fixa-6"
+      ]
+    },
+    {
+      "id": "frente-grupo",
+      "nome": "Canhões de frente (4 provisórios)",
+      "membros": [
+        "frente-1",
+        "frente-2",
+        "frente-3",
+        "frente-4"
+      ]
+    }
+  ],
+  "vinculos": [],
+  "vistas": [
+    {
+      "id": "perspectiva",
+      "tipo": "2.5d",
+      "angulo": 32,
+      "escala_profundidade": 0.45
+    }
+  ],
+  "percursos": [],
+  "observacoes": "Rascunho v0.2 visual; dimensões e posições estimadas. Não ativar controle real. Pares físicos A=1+6, B=2+3, C=4+5; endereços a confirmar. Fixas do teto 4+2 e canhões frontais 4 ou 6 informados pelo responsável. B1–B4/B5–B6 são rótulos do painel; possível sobreposição com fixas, não contar como seis aparelhos adicionais sem confirmação. Nenhuma calibração física."
+}
