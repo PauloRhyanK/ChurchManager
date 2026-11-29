@@ -6,7 +6,8 @@ import { readSermonAiConfig, type SermonAiConfig } from '../sermons/ai/sermon-ai
 import { AccessModule } from '../access/access.module';
 import { AuthModule } from '../auth/auth.module';
 import { SermonsModule } from '../sermons/sermons.module';
-import { PublicWorshipPonteController, WorshipPonteKeyController } from './worship-ponte.controller';
+import { PublicWorshipPonteController, PublicWorshipPonteSongsController, WorshipPonteKeyController } from './worship-ponte.controller';
+import { WorshipPonteSongsService } from './worship-ponte-songs.service';
 import { WorshipPonteService } from './worship-ponte.service';
 import { WorshipServicesController, WorshipTemplatesController } from './worship-services.controller';
 import { WorshipServicesService } from './worship-services.service';
@@ -27,11 +28,13 @@ import { WorshipYoutubeService } from './worship-youtube.service';
     WorshipTemplatesController,
     WorshipPonteKeyController,
     PublicWorshipPonteController,
+    PublicWorshipPonteSongsController,
   ],
   providers: [
     WorshipSongsService,
     WorshipServicesService,
     WorshipPonteService,
+    WorshipPonteSongsService,
     WorshipTimingService,
     WorshipYoutubeService,
     // A mesma chave e os mesmos modelos da IA das Palavras (SERMON_AI_MODELS; vale o primeiro).

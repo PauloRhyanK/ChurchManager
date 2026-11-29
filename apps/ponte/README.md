@@ -208,6 +208,19 @@ no painel. A tela do retorno passa a existir sempre, com ou sem monitor.
 **Nada disto rodou com a TV, o Sunshine ou um Windows de verdade.** Ver a seção 18 de
 `docs/PARA-A-SESSAO-DO-PC.md`.
 
+## Letras e slides: o padrão vem do ChurchManager
+
+Quando a Ponte lê o ChurchManager (`repertorio.fonte: cultos`), o editor de letra continua
+lendo a letra colada, o PDF ou o link (`ler_mapa`: partes, ordem, repetições), mas as linhas
+de cada parte passam pelo organizador do ChurchManager, com o **padrão de slide da igreja**
+(caracteres por linha e linhas por slide, em Configurações › Louvor). Os slides da Ponte, o
+texto para o Holyrics e os do painel saem iguais. Sem rede, vale o padrão local do
+`config.yaml`, e a resposta de `/api/conteudo/mapa` diz isso em `padrao`.
+
+A Ponte também busca, abre e grava letras no ChurchManager, com a mesma chave da leitura do
+culto (`/api/conteudo/churchmanager/letras`). Trocar a letra de uma música que já tem os
+tempos marcados lá pede confirmação, porque os tempos se perdem. Peça: `pc/ponte/letras_cm.py`.
+
 ## Os slides da Palavra, como imagem
 
 O pregador monta os slides no ChurchManager, e ele manda para a Ponte um PNG pronto de

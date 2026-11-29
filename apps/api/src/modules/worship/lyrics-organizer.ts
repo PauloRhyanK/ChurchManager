@@ -1,5 +1,6 @@
 import { formatLyrics, type FormatOptions } from './lyrics-format';
 import {
+  cleanPart,
   CueTarget,
   MAX_ROW_TEXT,
   MAX_ROWS,
@@ -67,7 +68,7 @@ export function parseCue(raw: string): { target: CueTarget; text: string } {
   return { target, text: name === 'solo' ? `solo, ${rest}` : rest };
 }
 
-type Item = { t: 'lyric'; text: string } | { t: 'cue'; text: string };
+type Item = { t: 'lyric'; text: string } | { t: 'cue'; text: string } | { t: 'break' };
 interface Stanza {
   explicit: PartKind | null;
   items: Item[];
@@ -143,13 +144,19 @@ export function organizeLyrics(raw: string, format: Pick<FormatOptions, 'maxC' |
     if (!key) return 'INSTRUMENTAL';
     return (counts.get(key) ?? 0) > 1 ? 'CHORUS' : 'VERSE';
   });
-  const moods = suggestMoods(kinds);
+  return buildRows(merged, kinds, [], format);
+}
 
+type Format = Pick<FormatOptions, 'maxC' | 'maxLines'>;
+
+/** Estrofes já com tipo (e nome, quando há) -> linhas do documento, com os slides no padrão da igreja. */
+function buildRows(stanzas: Stanza[], kinds: PartKind[], names: (string | undefined)[], format: Format): WorshipRow[] {
+  const moods = suggestMoods(kinds);
   const rows: WorshipRow[] = [];
-  merged.forEach((stanza, index) => {
+  stanzas.forEach((stanza, index) => {
     const start = rows.length;
     let run: string[] = [];
-    let cues: Item[] = [];
+    let cues: { t: 'cue'; text: string }[] = [];
     let slidesInPart = 0;
     const pushSlide = (lines: string[]) => {
       if (slidesInPart > 0) rows.push({ id: newRowId(), type: 'break' });
@@ -170,6 +177,7 @@ export function organizeLyrics(raw: string, format: Pick<FormatOptions, 'maxC' |
     };
     for (const item of stanza.items) {
       if (item.t === 'lyric') run.push(item.text);
+      else if (item.t === 'break') flushRun();
       else {
         flushRun();
         cues.push(item);
@@ -177,8 +185,46 @@ export function organizeLyrics(raw: string, format: Pick<FormatOptions, 'maxC' |
     }
     flushRun();
     if (cues.length) pushSlide([]); // recado sem letra depois: slide só de instrução
-    if (rows[start]) rows[start].part = { kind: kinds[index], mood: moods[index] };
+    if (rows[start]) rows[start].part = cleanPart({ kind: kinds[index], mood: moods[index], name: names[index] });
   });
 
   return rows.slice(0, MAX_ROWS);
+}
+
+export interface OrganizedPart {
+  kind: PartKind;
+  /** Nome próprio ("Tag", "Refrão final"); sem ele, o nome sai do tipo. */
+  name?: string;
+  /** Letra da parte. Linha vazia força troca de slide; `//` é recado para a banda. */
+  lines: string[];
+}
+
+/**
+ * Organiza partes que já vêm separadas e na ordem em que são cantadas (o
+ * editor da Ponte manda assim). Só os slides são calculados aqui, com o
+ * mesmo padrão de `organizeLyrics`.
+ */
+export function organizeParts(parts: OrganizedPart[], format: Format = { maxC: 28, maxLines: 3 }): WorshipRow[] {
+  const stanzas: Stanza[] = [];
+  const kinds: PartKind[] = [];
+  const names: (string | undefined)[] = [];
+  for (const part of parts) {
+    const items: Item[] = [];
+    for (const line of part.lines) {
+      const trimmed = line.replace(/\t/g, ' ').trim();
+      if (!trimmed) {
+        if (items.length) items.push({ t: 'break' });
+        continue;
+      }
+      const idx = trimmed.indexOf('//');
+      const lyric = idx >= 0 ? trimmed.slice(0, idx).trim() : trimmed;
+      if (lyric) items.push({ t: 'lyric', text: lyric });
+      if (idx >= 0 && trimmed.slice(idx + 2).trim()) items.push({ t: 'cue', text: trimmed.slice(idx + 2) });
+    }
+    if (!items.some((i) => i.t !== 'break')) continue;
+    stanzas.push({ explicit: part.kind, items });
+    kinds.push(part.kind);
+    names.push(part.name);
+  }
+  return buildRows(stanzas, kinds, names, format);
 }

@@ -244,17 +244,17 @@ class AdaptadorHolyricsAPI:
     def _escrita_ligada(self):
         return bool(self._conf().get("permitir_escrita_no_acervo"))
 
-    def criar_musica(self, mapa, texto):
+    def criar_musica(self, mapa, texto, conf=None):
         if self._escrita_ligada() and self.tem_plano():
-            corpo = self.pedir("criar_musica", item_lyrics(mapa))
+            corpo = self.pedir("criar_musica", item_lyrics(mapa, conf))
             dados = _dados(corpo) or {}
             self._acervo["em"] = 0.0
             return {"via": "api", "id": str(dados.get("id") or "") if isinstance(dados, dict) else ""}
-        return self.abrir_editor(mapa)
+        return self.abrir_editor(mapa, conf=conf)
 
-    def abrir_editor(self, mapa, pedido=None):
+    def abrir_editor(self, mapa, pedido=None, conf=None):
         try:
-            self.pedir("abrir_editor", pedido or pedido_do_editor(mapa))
+            self.pedir("abrir_editor", pedido or pedido_do_editor(mapa, conf))
         except NaoSuportado:
             raise
         except Exception as erro:
@@ -263,12 +263,12 @@ class AdaptadorHolyricsAPI:
         self._acervo["em"] = 0.0
         return {"via": "editor", "id": ""}
 
-    def editar_musica(self, identificador, mapa, texto):
+    def editar_musica(self, identificador, mapa, texto, conf=None):
         if not (self._escrita_ligada() and self.tem_plano()):
             raise NaoSuportado("atualizar uma música existente pela Ponte exige o Holyrics Plan",
                                "Copie o texto, abra a música no Holyrics (Editar) e cole a letra nova; "
                                "ou crie uma versão alternativa.")
-        pedido = item_lyrics(mapa)
+        pedido = item_lyrics(mapa, conf)
         pedido["id"] = str(identificador)
         self.pedir("editar_musica", pedido)
         self._acervo["em"] = 0.0
