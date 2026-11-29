@@ -392,6 +392,23 @@ conferir("so o PC local calibra", r.status_code in (401, 403))
 hash_depois = hashlib.sha256(open(looks, "rb").read()).hexdigest() if os.path.exists(looks) else None
 conferir("cenas salvas intactas (mesmo hash)", hash_antes == hash_depois)
 
+print("\n== ao vivo: a cena aberta na mesa vai para o palco")
+corpo_mesa = {"base": "louvor", "ajustes": {"barra": {"cor": "#00ff00", "intensidade": 100}}, "intencoes": {}}
+r = cli.post("/api/templo/estudio/ao-vivo", json=corpo_mesa, headers=H)
+conferir("sem ligar o ao vivo: recusado", r.status_code == 409)
+cli.post("/api/templo/estudio/real", json={"ligar": True, "confirmado": True}, headers=H)
+r = cli.post("/api/templo/estudio/ao-vivo", json=corpo_mesa, headers=H)
+no_palco = {int(c): int(v) for c, v in ponte._contexto["luzes"].retrato()["canais"].items()}
+esperado, _, _ = ponte._quadro_da_mesa(corpo_mesa)
+conferir("ligado: o palco recebe exatamente o quadro que o Salvar gravaria", r.status_code == 200
+         and all(no_palco.get(c, 0) == v for c, v in esperado.items()), r.get_json())
+conferir("a barra ficou verde no palco", no_palco.get(17, 0) == 0 and no_palco.get(18) == 255, (no_palco.get(17), no_palco.get(18)))
+cli.post("/api/calibracao/iniciar", json={"confirmacoes": OK3}, headers=H)
+r = cli.post("/api/templo/estudio/ao-vivo", json=corpo_mesa, headers=H)
+conferir("com a calibracao aberta, o ao vivo nao manda (um emissor)", r.status_code == 409)
+cli.post("/api/calibracao/terminar", json={}, headers=H)
+cli.post("/api/templo/estudio/real", json={"ligar": False}, headers=H)
+
 print("\n== o modelo da igreja chega sozinho como rascunho")
 ponte._templo = templo.Repositorio(tempfile.mkdtemp(), lambda: ponte._config)
 marca = os.path.join(ponte.DADOS, "templo", "_modelo_da_igreja.txt")
