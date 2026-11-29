@@ -96,6 +96,11 @@ def _tipos_dos_momentos(valor):
 CAMPOS = {
     "operador.permitir": ("Computadores autorizados por endereço", "Acesso", _lista_de_redes,
                           "Endereços ou redes extras que comandam sem parear (ex.: 192.168.0.20). Prefira parear.", True),
+    "operador.proteger_rotas_antigas": ("Painel antigo só com aparelho pareado", "Acesso", _booleano,
+                                        "Liga a exigência de pareamento também no painel / e nas rotas de luz, cues e YouTube. "
+                                        "Pareie os celulares que usam o painel antes de ligar.", True),
+    "operador.proteger_guia": ("Guia de chegada só com aparelho pareado", "Acesso", _booleano,
+                               "Os celulares dos voluntários precisam estar pareados.", True),
     "operador.canal_youtube": ("Canal do YouTube da igreja", "Transmissão", _texto(60),
                                "O id do canal em youtube.canais. Vazio = o primeiro.", False),
     "operador.chave_youtube": ("Chave de transmissão da igreja (id)", "Transmissão", _texto(80),
