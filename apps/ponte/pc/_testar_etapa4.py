@@ -134,6 +134,27 @@ ponte._estado_do_culto.ir("preparacao")
 r = cli.post("/api/conteudo/churchmanager", json={"acao": "proximo"}, headers=H).get_json()
 conferir("voltar ao proximo", r["fixo"] is None and r["culto"]["id"] == "c-hoje")
 
+r = cli.get("/api/conteudo/churchmanager/cultos").get_json()
+conferir("lista de cultos sem rede: diz por que e deixa digitar o id", r["cultos"] == [] and r.get("erro"))
+import requests as _rq   # noqa: E402
+class _Resp:
+    def __init__(self, codigo, corpo):
+        self.status_code, self._c = codigo, corpo
+    def json(self):
+        return self._c
+_orig_get = _rq.get
+f2 = repertorio.FonteCultos("https://api.x", "igreja", "ponte_k", os.path.join(tempfile.mkdtemp(), "c2.json"), lambda: {})
+_rq.get = lambda url, params=None, headers=None, timeout=None: _Resp(200, {"services": [{"id": "u1", "date": "2099-01-01", "startTime": "09:00", "name": "Manhã"}]}) \
+    if url.endswith("/worship/services") and headers.get("x-ponte-key") == "ponte_k" else _Resp(500, {})
+conferir("lista os cultos do ChurchManager", f2.listar(7)[0]["id"] == "u1")
+_rq.get = lambda *a, **k: _Resp(404, {})
+try:
+    f2.listar()
+    conferir("API antiga sem a rota: pede o id", False)
+except RuntimeError as erro:
+    conferir("API antiga sem a rota: pede o id", "id" in str(erro))
+_rq.get = _orig_get
+
 print("\n== musicas preparadas e o caminho oficial ate o Holyrics")
 from ponte import musicas, preparadas   # noqa: E402
 conferir("cifra no meio da linha sai", musicas.ler_mapa("Tit\n\nVerso 1\n[G]Te amo [D/F#]Deus")["partes"][0]["linhas"] == ["Te amo Deus"])

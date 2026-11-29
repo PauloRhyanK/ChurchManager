@@ -5703,6 +5703,21 @@ def conteudo_churchmanager():
     return jsonify(corpo)
 
 
+@app.get("/api/conteudo/churchmanager/cultos")
+def conteudo_churchmanager_cultos():
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    fonte = _fonte_cultos()
+    if fonte is None:
+        return jsonify({"erro": "esta Ponte não lê o ChurchManager", "cultos": []}), 200
+    try:
+        return jsonify({"cultos": fonte.listar(int(request.args.get("dias") or 21))})
+    except Exception as erro:
+        texto = str(erro)[:160].replace(str(getattr(fonte, "_chave", "") or "\0"), "***")
+        return jsonify({"erro": texto, "cultos": []}), 200
+
+
 def _itens_do_culto(fonte):
     """Itens da lista a partir do culto do ChurchManager: as musicas na ordem
     do roteiro (ou da lista de musicas), com o id do Holyrics quando achado."""
