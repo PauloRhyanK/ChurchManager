@@ -20,7 +20,7 @@ let modoCamera = lembrar('modo', 'ar');
 let ocupados = new Set();
 
 const ABAS = [
-  ['preparacao', 'Preparação'], ['louvor', 'Louvor'], ['avisos', 'Avisos'],
+  ['lista', 'Lista'], ['preparacao', 'Preparação'], ['louvor', 'Louvor'], ['avisos', 'Avisos'],
   ['ofertorio', 'Ofertório'], ['palavra', 'Palavra'], ['encerramento', 'Encerrar'],
 ];
 const ABA_DO_TIPO = {geral: 'avisos'};
@@ -242,7 +242,8 @@ function desenharTelao(p) {
     botao('Avançar →', {tipo: 'telao_slide', para: 'proximo'}, 'grande forte', vazio || (total && i + 1 >= total) ? ' disabled' : '') +
     botao('Tirar', {tipo: 'telao_tirar'}, '', vazio ? ' disabled' : '') +
     botao(preta ? 'Voltar imagem' : 'Tela preta', {tipo: 'telao_preta', ligar: !preta}, preta ? 'forte' : '', !p.telao ? ' disabled' : '') +
-    '</div></div>';
+    '</div>' + (D.operador.anterior ? botao('↩ Voltar a: ' + esc(String(D.operador.anterior.titulo || '').slice(0, 28)), {tipo: 'voltar_anterior'}, 'peq', D.operador.anterior.ref ? '' : ' disabled title="não dá para reabrir daqui"') : '') +
+    '</div>';
   if (!vazio && slides.length > 1) {
     h += '<div class="tira">' + slides.map((s, n) => '<button type="button" class="mini' + (n === i ? ' atual' : '') + '" data-a="' +
       acao({tipo: 'telao_slide', para: n}) + '">' + (s.imagem ? '<img alt="" src="' + srcDaImagem(s.imagem) + '">' : esc(textoDe(s))) +
@@ -290,6 +291,7 @@ function desenharContexto(p, o) {
   else if (aba === 'palavra') h = ctxPalavra(p);
   else if (aba === 'ofertorio') h = ctxOfertorio(p);
   else if (aba === 'encerramento') h = ctxEncerrar(p, o);
+  else if (aba === 'lista') h = ctxLista(o);
   else h = ctxAvisos(p);
   if (h !== contextoHtml) { contextoHtml = h; $('contexto').innerHTML = h; }
 }
@@ -352,6 +354,25 @@ function ctxPalavra(p) {
   }).join('') + '</ul>';
   if (w.aviso) h += '<p class="nota" style="margin-top:8px">' + esc(w.aviso) + '</p>';
   return h;
+}
+
+const ROTULO_ITEM = {musica: 'Música', versiculo: 'Versículo', imagem: 'Imagem', apresentacao: 'Apresentação', texto: 'Texto'};
+function ctxLista(o) {
+  const L = o.lista || {itens: []};
+  if (!L.itens.length) return '<p class="vazio-ctx">A lista do culto está vazia. Monte em <a href="/conteudo">Conteúdo</a>, ou projete direto pela busca.</p>';
+  return '<ul class="lista">' + L.itens.map((it, n) => {
+    const atual = L.atual === it.uid;
+    let extra = '';
+    if (it.tipo === 'apresentacao' && atual) {
+      const total = ((it.ref || {}).arquivos || []).length, i = L.atual_slide || 0;
+      extra = botao('◀', {tipo: 'lista_projetar', uid: it.uid, slide: i - 1}, 'peq', i <= 0 ? ' disabled' : '') +
+        '<span class="det">' + (i + 1) + ' / ' + total + '</span>' +
+        botao('▶', {tipo: 'lista_projetar', uid: it.uid, slide: i + 1}, 'peq forte', i + 1 >= total ? ' disabled' : '');
+    }
+    return '<li class="item' + (atual ? ' atual' : '') + '"><span class="ord">' + (n + 1) + '</span>' +
+      '<span class="det" style="width:80px">' + (ROTULO_ITEM[it.tipo] || it.tipo) + '</span><span class="nome">' + esc(it.titulo) + '</span>' + extra +
+      (atual ? '<span class="marca-ar">ÚLTIMO</span>' : '') + botao(atual ? 'De novo' : 'Projetar', {tipo: 'lista_projetar', uid: it.uid}, 'peq' + (atual ? '' : ' forte')) + '</li>';
+  }).join('') + '</ul><p class="nota" style="margin-top:8px"><a href="/conteudo">Montar e reorganizar a lista →</a></p>';
 }
 
 function ctxOfertorio(p) {
