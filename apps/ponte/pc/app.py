@@ -4977,6 +4977,29 @@ def _tocar_percurso(percurso, modelo, parar):
                 _percurso.update({"parar": None, "id": None, "thread": None})
 
 
+def _quadro_da_mesa(dados, exigir_validada=False):
+    """O quadro da cena da mesa: cena de partida (ou tudo apagado), mais os
+    ajustes por grupo do config, mais as intencoes do modelo. Usado pelo
+    Salvar e pelo ao vivo, para o palco mostrar exatamente o que sera salvo.
+    Devolve (canais, avisos, erro)."""
+    base = str(dados.get("base") or "")
+    # do_zero: cena nova a partir de tudo apagado (nunca do quadro no ar).
+    look = {} if dados.get("do_zero") else ((_contexto.get("looks") or {}).get(base) if base else _quadro_no_ar())
+    if look is None:
+        return None, None, "escolha a cena de partida"
+    try:
+        ajustes = dados.get("ajustes") or {}
+        if not isinstance(ajustes, dict):
+            raise TypeError("ajustes precisa ser um objeto")
+        grupos = _config.get("grupos_de_luz") or {}
+        if ajustes:
+            look = mod_luz_ajustes.quadro(look, grupos, mod_luz_ajustes.completar(look, grupos, ajustes))
+        canais, avisos = mod_adaptador_luz.quadro(_templo.ativo(), look, dados.get("intencoes") or {}, exigir_validada=exigir_validada)
+    except (mod_adaptador_luz.ErroAdaptador, mod_luz_ajustes.ErroAjuste, TypeError, ValueError, AttributeError) as erro:
+        return None, None, "pedido inválido: " + str(erro)[:120]
+    return canais, avisos, None
+
+
 @app.post("/api/templo/estudio/<oque>")
 def api_templo_estudio(oque):
     """O estudio desenha por padrao (prévia virtual). Mandar para as luzes de
@@ -4989,7 +5012,7 @@ def api_templo_estudio(oque):
     dados = request.get_json(silent=True) or {}
     # Um emissor por vez: com a calibracao aberta, o estudio nao manda nada
     # (desligar o modo real e parar o percurso continuam valendo).
-    if (oque == "aplicar" or (oque == "real" and dados.get("ligar")) or (oque == "percurso" and dados.get("acao") != "parar")) \
+    if (oque in ("aplicar", "ao-vivo") or (oque == "real" and dados.get("ligar")) or (oque == "percurso" and dados.get("acao") != "parar")) \
             and _sessao_calibracao().ativa():
         return jsonify({"erro": "a calibração está aberta: termine-a antes (um emissor por vez)"}), 409
     if oque == "percurso":
@@ -5052,27 +5075,28 @@ def api_templo_estudio(oque):
         if _ao_vivo["valor"] is not None:
             _ao_vivo["valor"].luz_mexida()
         return jsonify({"ok": True, "avisos": avisos})
+    if oque == "ao-vivo":
+        # A cena aberta na mesa, com as mudancas, NO PALCO: o mesmo quadro que
+        # o Salvar gravaria. So com o modo real ligado (confirmado, com prazo).
+        if not _estudio_real():
+            return jsonify({"erro": "ligue o ao vivo antes: isto é só prévia"}), 409
+        canais, avisos, erro = _quadro_da_mesa(dados, exigir_validada=True)
+        if erro:
+            return jsonify({"erro": erro}), 400
+        _contexto["luzes"].aplicar(canais)
+        base = str(dados.get("base") or "") or None
+        _luz_ajuste.update({"cena": base or _luz_ajuste.get("cena") or _luz_escolhida.get("cena"), "ajustes": {},
+                            "quadro": canais, "estudio": True})
+        if _ao_vivo["valor"] is not None:
+            _ao_vivo["valor"].luz_mexida()
+        return jsonify({"ok": True, "avisos": avisos})
     if oque == "salvar-cena":
         nome = str(dados.get("nome") or "").strip()
-        base = str(dados.get("base") or "")
         if nome == "apagar":
             return jsonify({"erro": "\"apagar\" é a cena do apagão: escolha outro nome"}), 400
-        # do_zero: cena nova a partir de tudo apagado (nunca do quadro no ar).
-        look = {} if dados.get("do_zero") else ((_contexto.get("looks") or {}).get(base) if base else _quadro_no_ar())
-        if look is None:
-            return jsonify({"erro": "escolha a cena de partida"}), 400
-        try:
-            # 1) ajustes por grupo do config (mudam os canais de verdade);
-            # 2) intencoes do modelo (so valem em aparelho com endereco DMX).
-            ajustes = dados.get("ajustes") or {}
-            if not isinstance(ajustes, dict):
-                raise TypeError("ajustes precisa ser um objeto")
-            grupos = _config.get("grupos_de_luz") or {}
-            if ajustes:
-                look = mod_luz_ajustes.quadro(look, grupos, mod_luz_ajustes.completar(look, grupos, ajustes))
-            canais, avisos = mod_adaptador_luz.quadro(_templo.ativo(), look, dados.get("intencoes") or {})
-        except (mod_adaptador_luz.ErroAdaptador, mod_luz_ajustes.ErroAjuste, TypeError, ValueError, AttributeError) as erro:
-            return jsonify({"erro": "pedido inválido: " + str(erro)[:120]}), 400
+        canais, avisos, erro = _quadro_da_mesa(dados)
+        if erro:
+            return jsonify({"erro": erro}), 400
         movimento = str(dados.get("movimento") or "")
         motor = _contexto.get("movimento")
         if movimento and (motor is None or not any(m["id"] == movimento and not m["perigoso"] for m in motor.catalogo())):
