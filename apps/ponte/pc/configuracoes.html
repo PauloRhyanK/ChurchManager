@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ponte · Configurações</title>
+<link rel="stylesheet" href="/operador.css">
+<style>
+  main { padding: 12px 16px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+  .area { overflow: visible; }
+  .campo-l { display: grid; grid-template-columns: 1fr 1.1fr; gap: 10px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--borda); }
+  .campo-l .r { font-weight: 600; }
+  .campo-l .a { color: var(--suave); font-size: 12px; }
+  .campo-l .ajustado { color: var(--azul); font-size: 11px; font-weight: 700; }
+  input[type=text], select { width: 100%; height: 34px; background: var(--area-2); border: 1px solid var(--borda-forte); border-radius: 8px; color: var(--texto); padding: 0 8px; font: inherit; }
+  .mini-l { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; align-items: center; font-size: 13px; }
+  .erro-c { color: #FFB3B4; font-size: 12px; }
+  .codigo { font-size: 34px; font-weight: 800; letter-spacing: .25em; text-align: center; padding: 10px; background: #000; border-radius: 10px; }
+  h3 { font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--suave); margin: 14px 0 4px; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="faixa-erro" id="faixa" hidden></div>
+<header class="barra" style="grid-template-columns:1fr auto">
+  <strong style="font-size:16px">Configurações</strong>
+  <nav class="linha-botoes"><a class="bt" href="/templo" style="display:inline-flex;align-items:center">Templo e luz</a>
+    <a class="bt" href="/historico" style="display:inline-flex;align-items:center">Histórico</a>
+    <a class="bt" href="/operador" style="display:inline-flex;align-items:center">Painel do operador</a></nav>
+</header>
+<main>
+  <section class="area">
+    <div class="cab"><h2 class="titulo-area">Ajustes</h2><span class="nota">O config.yaml não é alterado; isto vai por cima dele.</span></div>
+    <div id="campos"></div>
+    <div class="linha-botoes" style="margin-top:12px"><button class="bt forte" id="salvar">Salvar mudanças</button><span class="nota" id="msg"></span></div>
+    <h3>Versões anteriores</h3>
+    <div id="versoes" class="linha-botoes"></div>
+  </section>
+  <section class="area">
+    <h2 class="titulo-area">Aparelhos autorizados</h2>
+    <p class="nota">Este PC sempre comanda. Outros aparelhos entram pareados, com um perfil. Revogar é na hora.</p>
+    <div id="aparelhos"></div>
+    <h3>Parear um aparelho</h3>
+    <div class="linha-botoes"><select id="perfil" style="width:auto"></select><button class="bt forte" id="gerar">Gerar código</button></div>
+    <div id="codigo-box" hidden><p class="nota" style="margin-top:8px">No aparelho, abra <b id="end-parear"></b> e digite (vale 10 minutos):</p><div class="codigo" id="codigo"></div></div>
+    <h3>Intervenção do supervisor</h3>
+    <p class="nota" id="interv-txt"></p>
+    <div class="linha-botoes"><button class="bt" data-interv="30">Liberar 30 min</button><button class="bt" data-interv="180">Liberar até o fim do culto (3 h)</button><button class="bt" data-interv="0">Encerrar</button></div>
+    <h3>Treinamento</h3>
+    <p class="nota">Para treinar sem tocar em nada real, abra a Ponte pelo atalho <b>Ponte - Treinamento</b> (ou <code>iniciar-treino.bat</code>): OBS, Holyrics, luz, YouTube e Spotify são de mentira, e o estado fica separado do culto de verdade.</p>
+  </section>
+</main>
+<dialog id="dlg"><form method="dialog"><h3 id="dlg-t" style="font-size:18px;text-transform:none;color:var(--texto)"></h3><p id="dlg-x"></p>
+  <div class="dlg-botoes"><button value="nao" class="bt">Cancelar</button><button value="sim" class="bt forte">Confirmar</button></div></form></dialog>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const H = {'Content-Type': 'application/json', 'X-Ponte-Operador': '1'};
+let C = null, mudancas = {};
+function perguntar(t, x) { return new Promise(r => { const d = $('dlg'); $('dlg-t').textContent = t; $('dlg-x').textContent = x; d.returnValue = ''; d.onclose = () => r(d.returnValue === 'sim'); d.showModal(); }); }
+async function post(url, corpo) { const r = await fetch(url, {method: 'POST', headers: H, body: JSON.stringify(corpo || {})}); let j = {}; try { j = await r.json(); } catch (e) {} return {status: r.status, j}; }
+
+function editor(c) {
+  const id = 'c-' + c.caminho.replace(/\./g, '-'), v = c.valor;
+  if (c.caminho === 'operador.tipos_dos_momentos') {
+    return '<div class="mini-l">' + C.momentos.map(m => '<span>' + esc(m.nome) + '</span><select data-mapa="' + c.caminho + '" data-k="' + esc(m.id) + '"><option value="">(automático)</option>' +
+      C.tipos.map(t => '<option' + ((v || {})[m.id] === t ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>').join('') + '</div>';
+  }
+  if (c.caminho === 'operador.audio_das_cenas') {
+    const cenas = C.cenas_obs.length ? C.cenas_obs : Object.keys(v || {});
+    if (!cenas.length) return '<span class="nota">O OBS não respondeu: as cenas aparecem quando ele estiver conectado.</span>';
+    return '<div class="mini-l">' + cenas.map(n => '<span>' + esc(n) + '</span><input type="text" data-mapa="' + c.caminho + '" data-k="' + esc(n) + '" value="' + esc((v || {})[n] || '') + '" maxlength="60">').join('') + '</div>';
+  }
+  if (typeof v === 'boolean' || /ativo|permitir_escrita|rapido/.test(c.caminho)) return '<label><input type="checkbox" id="' + id + '" data-c="' + c.caminho + '"' + (v ? ' checked' : '') + '> sim</label>';
+  if (c.caminho === 'operador.versiculo.formato') return '<select id="' + id + '" data-c="' + c.caminho + '">' + ['referencia', 'auto', 'texto', 'ids'].map(o => '<option' + ((v || 'referencia') === o ? ' selected' : '') + '>' + o + '</option>').join('') + '</select>';
+  const txt = Array.isArray(v) ? v.join(' ') : (v == null ? '' : v);
+  return '<input type="text" id="' + id + '" data-c="' + c.caminho + '" value="' + esc(txt) + '">';
+}
+
+function desenharCampos(erros) {
+  const grupos = {};
+  C.campos.forEach(c => (grupos[c.grupo] = grupos[c.grupo] || []).push(c));
+  $('campos').innerHTML = Object.entries(grupos).map(([g, cs]) => '<h3>' + esc(g) + '</h3>' + cs.map(c => '<div class="campo-l"><div><div class="r">' + esc(c.rotulo) +
+    (c.ajustado ? ' <span class="ajustado">AJUSTADO</span>' : '') + '</div><div class="a">' + esc(c.ajuda) + '</div>' +
+    ((erros || {})[c.caminho] ? '<div class="erro-c">' + esc(erros[c.caminho]) + '</div>' : '') + '</div><div>' + editor(c) +
+    (c.ajustado ? '<button class="bt peq" style="margin-top:4px" data-voltar="' + c.caminho + '">Voltar ao config.yaml</button>' : '') + '</div></div>').join('')).join('');
+  $('versoes').innerHTML = C.versoes.length ? C.versoes.map(v => '<button class="bt peq" data-versao="' + v + '">' + v.slice(6, 8) + '/' + v.slice(4, 6) + ' ' + v.slice(9, 11) + ':' + v.slice(11, 13) + '</button>').join('') : '<span class="nota">nenhuma</span>';
+  document.querySelectorAll('[data-c],[data-mapa]').forEach(el => el.disabled = !C.pode_mudar);
+  $('salvar').disabled = !C.pode_mudar;
+  if (!C.pode_mudar) $('msg').textContent = 'Só o PC da projeção muda configurações.';
+}
+
+$('campos').addEventListener('change', ev => {
+  const el = ev.target;
+  if (el.dataset.mapa) {
+    const atual = Object.assign({}, (mudancas[el.dataset.mapa] !== undefined ? mudancas[el.dataset.mapa] : C.campos.find(c => c.caminho === el.dataset.mapa).valor) || {});
+    if (el.value === '') delete atual[el.dataset.k]; else atual[el.dataset.k] = el.value;
+    mudancas[el.dataset.mapa] = atual;
+  } else if (el.dataset.c) {
+    mudancas[el.dataset.c] = el.type === 'checkbox' ? el.checked : el.value;
+  }
+  $('msg').textContent = Object.keys(mudancas).length + ' mudança(s) por salvar';
+});
+$('campos').addEventListener('click', ev => { const b = ev.target.closest('[data-voltar]'); if (b) { mudancas[b.dataset.voltar] = null; salvar(); } });
+
+async function salvar(confirmado, duranteCulto) {
+  let r = await post('/api/configuracoes', {mudancas, confirmado: !!confirmado, durante_culto: !!duranteCulto});
+  if (r.status === 409 && r.j.confirmar) {
+    if (!(await perguntar('Confirmar?', r.j.erro + (r.j.sensiveis ? ': ' + r.j.sensiveis.join(', ') : '')))) return;
+    return salvar(true, duranteCulto || !!r.j.durante_culto);
+  }
+  if (r.status !== 200) { $('msg').textContent = r.j.erro || 'não salvou'; desenharCampos(r.j.campos); return; }
+  mudancas = {}; $('msg').textContent = 'Salvo.'; carregar();
+}
+$('salvar').onclick = () => salvar(false, false);
+$('versoes').addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-versao]'); if (!b) return;
+  if (!(await perguntar('Voltar a esta versão?', 'Os ajustes atuais ficam guardados como outra versão.'))) return;
+  const r = await post('/api/configuracoes/restaurar', {versao: b.dataset.versao});
+  $('msg').textContent = r.status === 200 ? 'Versão restaurada.' : (r.j.erro || 'não deu');
+  carregar();
+});
+
+async function carregar() {
+  const r = await fetch('/api/configuracoes', {cache: 'no-store'});
+  const j = await r.json();
+  if (!r.ok) { $('faixa').textContent = j.erro; $('faixa').hidden = false; return; }
+  C = j; desenharCampos();
+  carregarAparelhos();
+}
+
+async function carregarAparelhos() {
+  const r = await fetch('/api/acesso', {cache: 'no-store'});
+  if (!r.ok) { $('aparelhos').innerHTML = '<p class="nota">Só o PC da projeção gerencia aparelhos.</p>'; document.querySelectorAll('#gerar,[data-interv]').forEach(b => b.disabled = true); return; }
+  const j = await r.json();
+  $('perfil').innerHTML = Object.entries(j.perfis).map(([k, v]) => '<option value="' + k + '">' + k + ' — ' + esc(v) + '</option>').join('');
+  $('aparelhos').innerHTML = j.aparelhos.length ? '<ul class="lista">' + j.aparelhos.map(a => '<li class="item"><span class="nome">' + esc(a.nome) + '</span><span class="det">' + esc(a.perfil) +
+    ' · visto ' + new Date(a.visto * 1000).toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'}) + '</span><button class="bt peq perigo" data-revogar="' + a.id + '">Revogar</button></li>').join('') + '</ul>'
+    : '<p class="vazio-ctx">Nenhum aparelho pareado.</p>';
+  $('interv-txt').textContent = j.intervencao_ate ? 'Liberada até ' + new Date(j.intervencao_ate * 1000).toLocaleTimeString('pt-BR', {timeStyle: 'short'}) + '.' : 'Não liberada: o supervisor só acompanha.';
+}
+$('aparelhos').addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-revogar]'); if (!b) return;
+  if (!(await perguntar('Revogar este aparelho?', 'Ele perde o acesso na hora. Para voltar, pareie de novo.'))) return;
+  await post('/api/acesso/revogar', {id: b.dataset.revogar}); carregarAparelhos();
+});
+$('gerar').onclick = async () => {
+  const r = await post('/api/acesso/codigo', {perfil: $('perfil').value});
+  if (r.status !== 200) return;
+  $('codigo').textContent = r.j.codigo; $('end-parear').textContent = location.origin.replace('localhost', '<endereço deste PC>') + '/parear'; $('codigo-box').hidden = false;
+};
+document.querySelectorAll('[data-interv]').forEach(b => b.onclick = async () => { await post('/api/acesso/intervencao', {minutos: Number(b.dataset.interv)}); carregarAparelhos(); });
+carregar();
+</script>
+</body>
+</html>

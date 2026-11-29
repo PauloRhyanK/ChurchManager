@@ -20,8 +20,8 @@ let modoCamera = lembrar('modo', 'ar');
 let ocupados = new Set();
 
 const ABAS = [
-  ['preparacao', 'Preparação'], ['louvor', 'Louvor'], ['avisos', 'Avisos'],
-  ['ofertorio', 'Ofertório'], ['palavra', 'Palavra'], ['encerramento', 'Encerrar'],
+  ['lista', 'Lista'], ['preparacao', 'Preparação'], ['louvor', 'Louvor'], ['avisos', 'Avisos'],
+  ['ofertorio', 'Ofertório'], ['palavra', 'Palavra'], ['encerramento', 'Encerrar'], ['celulares', 'Celulares e live'],
 ];
 const ABA_DO_TIPO = {geral: 'avisos'};
 
@@ -31,7 +31,9 @@ const CONFIRMACOES = {
   gravar: {titulo: 'Parar a gravação?', texto: 'A gravação é a cópia do culto. Pare só se o culto já acabou.', sim: 'Parar gravação'},
   transmitir_on: {titulo: 'Iniciar a transmissão?', texto: 'O OBS começa a enviar para o YouTube.', sim: 'Transmitir'},
   transmitir_off: {titulo: 'Parar a transmissão?', texto: 'Quem assiste pelo YouTube deixa de ver.\nA gravação continua.', sim: 'Parar transmissão'},
+  estado: {titulo: 'Reabrir o culto?', texto: 'O culto volta para "em andamento". A transmissão e a gravação não religam sozinhas.', sim: 'Reabrir'},
   encerrar_culto: {titulo: 'Encerrar o culto?', texto: 'Para a transmissão e a gravação.\nA luz, o telão e o som continuam como estão.', sim: 'Encerrar culto'},
+  visibilidade: {titulo: 'Abrir a transmissão para o público?', texto: 'Qualquer pessoa vai poder achar a live no canal.', sim: 'Tornar pública'},
   luz_apagar: {titulo: 'Apagar toda a luz?', texto: 'O palco fica escuro, inclusive a luz da frente.', sim: 'Apagar'},
   momento_aplicar: {titulo: 'Aplicar mesmo assim?', texto: 'As ações escolhidas tiram algo do ar, iniciam a transmissão ou apagam a luz.', sim: 'Aplicar'},
 };
@@ -83,7 +85,10 @@ async function agir(corpo, botao) {
   }
 }
 
+let seqComando = 0;
 async function enviar(corpo) {
+  // Um id por toque: se o pedido chegar duas vezes, a Ponte executa uma so.
+  if (!corpo.id_comando) corpo = Object.assign({id_comando: Date.now().toString(36) + '-' + (++seqComando) + '-' + Math.random().toString(36).slice(2, 6)}, corpo);
   const r = await fetch('/api/operador/acao', {method: 'POST', cache: 'no-store',
     headers: {'Content-Type': 'application/json', 'X-Ponte-Operador': '1'}, body: JSON.stringify(corpo)});
   let json = {};
@@ -145,6 +150,8 @@ consultar();
 function desenhar() {
   const p = D.painel, o = D.operador;
   $('faixa-sim').hidden = !p.simulacao;
+  const fn = $('faixa-negado');
+  if (o.so_acompanha) { fn.textContent = 'Este aparelho só acompanha (' + o.autor + '). Os botões não comandam nada.'; fn.hidden = false; }
   $('relogio').textContent = p.hora || '--:--';
   const ec = $('estado-culto');
   ec.dataset.estado = o.culto.estado;
@@ -242,7 +249,8 @@ function desenharTelao(p) {
     botao('Avançar →', {tipo: 'telao_slide', para: 'proximo'}, 'grande forte', vazio || (total && i + 1 >= total) ? ' disabled' : '') +
     botao('Tirar', {tipo: 'telao_tirar'}, '', vazio ? ' disabled' : '') +
     botao(preta ? 'Voltar imagem' : 'Tela preta', {tipo: 'telao_preta', ligar: !preta}, preta ? 'forte' : '', !p.telao ? ' disabled' : '') +
-    '</div></div>';
+    '</div>' + (D.operador.anterior ? botao('↩ Voltar a: ' + esc(String(D.operador.anterior.titulo || '').slice(0, 28)), {tipo: 'voltar_anterior'}, 'peq', D.operador.anterior.ref ? '' : ' disabled title="não dá para reabrir daqui"') : '') +
+    '</div>';
   if (!vazio && slides.length > 1) {
     h += '<div class="tira">' + slides.map((s, n) => '<button type="button" class="mini' + (n === i ? ' atual' : '') + '" data-a="' +
       acao({tipo: 'telao_slide', para: n}) + '">' + (s.imagem ? '<img alt="" src="' + srcDaImagem(s.imagem) + '">' : esc(textoDe(s))) +
@@ -290,6 +298,8 @@ function desenharContexto(p, o) {
   else if (aba === 'palavra') h = ctxPalavra(p);
   else if (aba === 'ofertorio') h = ctxOfertorio(p);
   else if (aba === 'encerramento') h = ctxEncerrar(p, o);
+  else if (aba === 'lista') h = ctxLista(o);
+  else if (aba === 'celulares') h = ctxCelulares(p);
   else h = ctxAvisos(p);
   if (h !== contextoHtml) { contextoHtml = h; $('contexto').innerHTML = h; }
 }
@@ -313,13 +323,91 @@ function ctxPreparacao(p, o) {
   const grav = t && t.gravando;
   h += checa(grav ? 'ok' : 'atencao', 'Gravação', grav ? 'gravando' : 'comece a gravar antes do culto. Ela continua mesmo sem internet.',
     t && !grav ? botao('Gravar', {tipo: 'gravar', ligar: true}, 'peq') : '');
-  h += '</div>';
+  h += '</div>' + htmlRotina();
   if (o.culto.estado !== 'culto') {
     h += '<div class="chamada"><div><div class="t" style="font-weight:700">Tudo pronto?</div><div class="nota">Pode começar com pendências. Iniciar o culto não liga nada.</div></div>' +
       botao('Iniciar culto', {tipo: 'estado', estado: 'culto'}, 'forte grande') + '</div>';
   }
   return h;
 }
+
+// -- rotina de preparacao (o guia de chegada, em duas apresentacoes) --------
+// O progresso e o MESMO do /aqui e do /chegada (mora no servidor). Pode
+// entrar no culto com pendencias; "feito mesmo assim" fica ambar, nunca verde.
+let G = null, modoPrep = lembrar('preparo', 'rapida'), guiaEm = 0;
+async function buscarGuia() {
+  try { G = await (await fetch('/api/chegada', {cache: 'no-store'})).json(); } catch (e) { G = null; }
+  guiaEm = Date.now();
+  if (D) desenhar();
+}
+setInterval(() => { if (D && abaAtual(D.operador) === 'preparacao' && Date.now() - guiaEm > 4000) buscarGuia(); }, 1000);
+
+function estadoDoPasso(ps) {
+  if (ps.feito && ps.como_feito === 'forcado') return 'atencao';
+  if (ps.feito) return 'ok';
+  if (ps.medida && ps.medida.ok === false) return 'falha';
+  return 'neutro';
+}
+
+function htmlRotina() {
+  if (!G) { buscarGuia(); return '<p class="nota" style="margin-top:10px">Carregando a rotina…</p>'; }
+  if (G.erro_do_roteiro) return '<p class="nota" style="margin-top:10px">Rotina indisponível: ' + esc(G.erro_do_roteiro) + '</p>';
+  const feitos = G.passos.filter(x => x.feito).length;
+  let h = '<div class="cab" style="margin-top:14px"><span class="titulo-area">Rotina · ' + feitos + ' de ' + G.passos.length + '</span>' +
+    '<div class="alternar"><button type="button" data-prep="rapida" aria-checked="' + (modoPrep === 'rapida') + '">Rápida</button>' +
+    '<button type="button" data-prep="guiada" aria-checked="' + (modoPrep === 'guiada') + '">Guiada</button></div></div>';
+  if (modoPrep === 'guiada') {
+    const ps = G.passos.find(x => !x.feito);
+    if (!ps) return h + '<p class="vazio-ctx">Rotina completa.</p>';
+    const ilha = (G.ilhas.find(i => i.id === ps.ilha) || {}).nome || '';
+    h += '<div class="parte-guiada" style="margin-top:8px;padding:14px;border-radius:12px;background:var(--area-2);border:1px solid var(--borda-forte)">' +
+      '<div class="nota">' + esc(ilha) + '</div><div style="font-size:17px;font-weight:700;margin:4px 0 8px">' + esc(ps.frase) + '</div>' +
+      (ps.medida && ps.medida.ok === false ? '<p class="aviso" style="color:var(--ambar)">' + esc(ps.medida.texto || 'ainda não confere') + '</p>' : '') +
+      (ps.como.length ? '<details><summary class="nota">Como faço isso?</summary><ol>' + ps.como.map(c => '<li>' + esc(c) + '</li>').join('') + '</ol>' +
+        (ps.se_falhar ? '<p class="nota">Se não der: ' + esc(ps.se_falhar) + '</p>' : '') + '</details>' : '') +
+      '<div class="linha-botoes" style="margin-top:10px">' + botoesDoPasso(ps, true) + '</div></div>';
+    return h;
+  }
+  G.ilhas.forEach(ilha => {
+    const dela = G.passos.filter(x => x.ilha === ilha.id && !x.feito);
+    if (!dela.length) { h += '<div class="checa ok" style="margin-top:6px"><span class="ic"></span><div class="t">' + esc(ilha.nome) + '</div><div class="d">tudo feito</div></div>'; return; }
+    h += '<div class="titulo-area" style="margin:10px 0 4px">' + esc(ilha.nome) + ' · faltam ' + dela.length + '</div><div class="grupo-checa">' +
+      dela.map(ps => checa(estadoDoPasso(ps), ps.titulo, ps.medida && ps.medida.ok === false ? (ps.medida.texto || '') : '', botoesDoPasso(ps, false))).join('') + '</div>';
+  });
+  return h;
+}
+
+function botoesDoPasso(ps, guiada) {
+  let b = '';
+  if (ps.acao) b += '<button type="button" class="bt peq forte" data-guia-acao="' + esc(ps.id) + '"' + (ps.acao.ocupado ? ' disabled' : '') + '>' + esc(ps.acao.rotulo) + '</button>';
+  if (ps.tipo === 'manual') b += '<button type="button" class="bt peq' + (ps.acao ? '' : ' forte') + '" data-guia-feito="' + esc(ps.id) + '">Feito</button>';
+  else b += '<button type="button" class="bt peq" data-guia-forcar="' + esc(ps.id) + '" title="Fica âmbar, não verde">Seguir assim</button>';
+  return b;
+}
+
+document.addEventListener('click', async ev => {
+  const prep = ev.target.closest('[data-prep]');
+  if (prep) { modoPrep = prep.dataset.prep; guardar('preparo', modoPrep); desenhar(); return; }
+  const b = ev.target.closest('[data-guia-acao],[data-guia-feito],[data-guia-forcar]');
+  if (!b) return;
+  b.disabled = true;
+  try {
+    let r;
+    if (b.dataset.guiaAcao) {
+      const ps = G.passos.find(x => x.id === b.dataset.guiaAcao);
+      if (ps && ps.acao.confirmar && !(await perguntar({titulo: ps.titulo + '?', texto: ps.frase, sim: ps.acao.rotulo}))) { b.disabled = false; return; }
+      r = await fetch('/api/chegada/acao/' + encodeURIComponent(b.dataset.guiaAcao), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
+      const j = await r.json();
+      mostrarUltima((ps ? ps.titulo + ': ' : '') + (j.texto || (j.ok ? 'feito' : 'não deu certo')), j.ok !== false);
+    } else {
+      const id = b.dataset.guiaFeito || b.dataset.guiaForcar;
+      r = await fetch('/api/chegada/feito/' + encodeURIComponent(id), {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({feito: true, forcado: !!b.dataset.guiaForcar})});
+      if (!r.ok) mostrarUltima((await r.json()).erro || 'não deu certo', false);
+    }
+  } catch (e) { mostrarUltima('Sem resposta da Ponte', false); }
+  buscarGuia();
+});
 
 function ctxLouvor(p) {
   const musicas = (C && C.musicas) || [];
@@ -354,6 +442,65 @@ function ctxPalavra(p) {
   return h;
 }
 
+const ROTULO_ITEM = {musica: 'Música', versiculo: 'Versículo', imagem: 'Imagem', apresentacao: 'Apresentação', texto: 'Texto'};
+function ctxLista(o) {
+  const L = o.lista || {itens: []};
+  if (!L.itens.length) return '<p class="vazio-ctx">A lista do culto está vazia. Monte em <a href="/conteudo">Conteúdo</a>, ou projete direto pela busca.</p>';
+  return '<ul class="lista">' + L.itens.map((it, n) => {
+    const atual = L.atual === it.uid;
+    let extra = '';
+    if (it.tipo === 'apresentacao' && atual) {
+      const total = ((it.ref || {}).arquivos || []).length, i = L.atual_slide || 0;
+      extra = botao('◀', {tipo: 'lista_projetar', uid: it.uid, slide: i - 1}, 'peq', i <= 0 ? ' disabled' : '') +
+        '<span class="det">' + (i + 1) + ' / ' + total + '</span>' +
+        botao('▶', {tipo: 'lista_projetar', uid: it.uid, slide: i + 1}, 'peq forte', i + 1 >= total ? ' disabled' : '');
+    }
+    return '<li class="item' + (atual ? ' atual' : '') + '"><span class="ord">' + (n + 1) + '</span>' +
+      '<span class="det" style="width:80px">' + (ROTULO_ITEM[it.tipo] || it.tipo) + '</span><span class="nome">' + esc(it.titulo) + '</span>' + extra +
+      (atual ? '<span class="marca-ar">ÚLTIMO</span>' : '') + botao(atual ? 'De novo' : 'Projetar', {tipo: 'lista_projetar', uid: it.uid}, 'peq' + (atual ? '' : ' forte')) + '</li>';
+  }).join('') + '</ul><p class="nota" style="margin-top:8px"><a href="/conteudo">Montar e reorganizar a lista →</a></p>';
+}
+
+// Celulares (pregador, musico) e a live no YouTube. O codigo do link so vem
+// de uma rota local; o retrato nao carrega o codigo.
+let links = {pregador: null, musico: null};
+async function lerLink(quem) {
+  try { links[quem] = await (await fetch('/api/painel/' + quem, {cache: 'no-store'})).json(); } catch (e) { links[quem] = null; }
+  contextoHtml = ''; if (D) desenhar();
+}
+function linhaDeLink(quem, nome, ativo) {
+  const l = links[quem];
+  if (ativo && !l) lerLink(quem);
+  let h = '<div class="checa ' + (ativo ? 'ok' : 'neutro') + '"><span class="ic"></span><div><div class="t">' + nome + '</div>' +
+    (ativo && l && l.ativo ? '<div class="d"><code class="endereco">' + esc(l.local) + '</code>' + (l.web ? '<br>pela internet: <code class="endereco">' + esc(l.web) + '</code>' : '') + '</div>'
+      : '<div class="d">' + (ativo ? 'carregando…' : 'sem link: só a equipe passa') + '</div>') + '</div><div class="linha-botoes">';
+  if (ativo) h += '<button type="button" class="bt peq" data-copiar="' + quem + '">Copiar</button>' + botao('Encerrar', {tipo: quem + '_link', acao: 'encerrar'}, 'peq');
+  else h += '<button type="button" class="bt peq forte" data-gerar="' + quem + '">Gerar link</button>';
+  return h + '</div></div>';
+}
+document.addEventListener('click', async ev => {
+  const g = ev.target.closest('[data-gerar]');
+  if (g) { await agir({tipo: g.dataset.gerar + '_link', acao: 'gerar'}); lerLink(g.dataset.gerar); return; }
+  const c = ev.target.closest('[data-copiar]');
+  if (c && links[c.dataset.copiar]) {
+    try { await navigator.clipboard.writeText(links[c.dataset.copiar].local); mostrarUltima('Endereço copiado', true); }
+    catch (e) { mostrarUltima('Selecione o endereço e copie com Ctrl+C', false); }
+  }
+});
+function ctxCelulares(p) {
+  let h = '<div class="grupo-checa">' + linhaDeLink('pregador', 'Celular do pregador', !!(p.palavra && p.palavra.link)) +
+    linhaDeLink('musico', 'Celular do músico', !!(p.musico && p.musico.link)) + '</div>';
+  const yt = (p.transmissao && p.transmissao.youtube) || null, live = p.live || {};
+  h += '<div class="titulo-area" style="margin:14px 0 6px">Live no YouTube</div>';
+  if (!live.pode) return h + '<p class="nota">Nenhum canal autorizado neste PC (tela YouTube).</p>';
+  h += '<div class="grupo-checa">' + checa(yt ? 'ok' : 'neutro', yt ? (yt.titulo || 'Transmissão de hoje') : 'Sem transmissão preparada',
+    yt ? ((yt.publica ? 'pública' : 'só com o link') + (yt.link ? ' · ' + yt.link : '') + (yt.lido_em ? ' · lido às ' + yt.lido_em : '')) : 'Configure para preparar com o título e a imagem padrão.',
+    botao(yt ? 'Atualizar título' : 'Configurar live', {tipo: 'live', titulo: live.titulo || ''}, 'peq forte') +
+    (yt ? botao(yt.publica ? 'Só com o link' : 'Tornar pública', {tipo: 'visibilidade', valor: yt.publica ? 'unlisted' : 'public'}, 'peq') : '')) + '</div>' +
+    '<p class="nota" style="margin-top:6px">Título sugerido: ' + esc(live.titulo || '') + '. Monetização: confira no YouTube Studio (a Ponte não mexe).</p>';
+  return h;
+}
+
 function ctxOfertorio(p) {
   const al = p.telao && p.telao.alerta;
   const mostrando = al && al.mostrando;
@@ -378,8 +525,19 @@ function ctxEncerrar(p, o) {
   h += checa(t && t.no_ar ? 'atencao' : 'ok', 'Transmissão', t && t.no_ar ? 'no ar' : 'parada');
   h += checa(t && t.gravando ? 'atencao' : 'ok', 'Gravação', t && t.gravando ? 'gravando' : 'parada — confira o arquivo no notebook');
   h += '</div>';
-  if (o.culto.estado === 'pos') {
-    h += '<div class="chamada"><div class="nota">Culto encerrado. A luz e o telão continuam como estavam: apague e desligue quando a igreja esvaziar.</div>' +
+  if (o.culto.estado === 'pos' || o.culto.estado === 'finalizado') {
+    const e = o.encerramento || {passos: []};
+    h += '<div class="cab" style="margin-top:14px"><span class="titulo-area">Depois do culto · ' + esc(e.resumo || '') + '</span></div><div class="grupo-checa">' +
+      e.passos.map(ps => {
+        let bts = '';
+        if (ps.tipo === 'acao') bts += botao(esc(ps.rotulo || 'Fazer'), {tipo: 'encerramento_passo', id: ps.id, fazer: true}, 'peq' + (ps.estado === 'ok' ? '' : ' forte'));
+        if (ps.tipo !== 'confere' && ps.estado !== 'ok') bts += botao('Feito', {tipo: 'encerramento_passo', id: ps.id}, 'peq');
+        if (ps.tipo === 'confere' && ps.estado !== 'ok') bts += botao('Conferi à mão', {tipo: 'encerramento_passo', id: ps.id}, 'peq');
+        const est = ps.estado === 'ok' ? 'ok' : (ps.estado === 'falha' ? 'falha' : (ps.critico ? 'atencao' : 'neutro'));
+        return checa(est, ps.titulo + (ps.critico ? ' ·' : ''), ps.detalhe || ps.como || '', bts);
+      }).join('') + '</div>';
+    h += '<div class="chamada"><div class="nota">' + (e.critico_pendente ? 'Há passo importante pendente (gravação ou luz).' : 'Encerramento conferido.') + '</div>' +
+      (o.culto.estado === 'pos' ? botao('Finalizar', {tipo: 'estado', estado: 'finalizado'}, 'peq' + (e.critico_pendente ? '' : ' forte')) : '') +
       botao('Novo culto', {tipo: 'estado', estado: 'preparacao'}, 'peq') + '</div>';
   } else {
     h += '<div class="chamada"><div><div style="font-weight:700">Encerrar culto</div><div class="nota">Para a transmissão e a gravação. Luz, telão e som continuam.</div></div>' +
@@ -480,10 +638,55 @@ function desenharLuz(p, o) {
     }).join('') + '<button type="button" class="luz apagar' + (l.cena === 'apagar' ? ' atual' : '') + '" data-a="' + acao({tipo: 'luz_apagar'}) + '">' +
       '<span class="amostra"></span><span class="rot">Apagar tudo</span></button>';
   }
+  h += htmlAjustesDeLuz(p, o);
   if (h !== luzAntes) { luzAntes = h; $('luzes').innerHTML = h; }
-  $('luz-nota').textContent = l ? (l.cena ? 'cena: ' + ((l.cenas || []).find(c => c.id === l.cena) || {nome: l.cena}).nome : 'cena desconhecida') +
+  const aj = o.luz_ajustes || {};
+  const cenaId = aj.ajustado ? aj.cena : l && l.cena;
+  $('luz-nota').textContent = l ? (cenaId ? 'cena: ' + ((l.cenas || []).find(c => c.id === cenaId) || {nome: cenaId}).nome + (aj.ajustado ? ' (ajustada)' : '') : 'cena desconhecida') +
     ' · enviado, sem confirmação física' : '';
 }
+
+// Ajustes rapidos (discretos: so abrem a pedido). Movem um grupo por cima da
+// cena salva; os outros grupos ficam como estao. Salvar e outro botao.
+let ajustesAbertos = false;
+const CORES_RAPIDAS = [['vermelho', '#ff0000'], ['laranja', '#ff5a00'], ['ambar', '#ffa000'], ['amarelo', '#ffdc00'],
+  ['verde', '#00ff28'], ['ciano', '#00dcff'], ['azul', '#0028ff'], ['roxo', '#8c00ff'], ['rosa', '#ff28a0'], ['branco', '#ffffff']];
+function htmlAjustesDeLuz(p, o) {
+  if (!p.luz) return '';
+  const aj = o.luz_ajustes || {ajustes: {}}, modos = p.luz.modos || [];
+  let h = '<div style="grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px">' +
+    '<span class="nota">Movimento:</span>' + [{id: 'parado', nome: 'Parado'}].concat(modos).map(m => botao(esc(m.nome), {tipo: 'modo_luz', modo: m.id},
+      'peq' + ((p.luz.modo || 'parado') === m.id ? ' forte' : ''))).join('') +
+    '<span style="flex:1"></span><button type="button" class="bt peq" id="bt-ajustes">' + (ajustesAbertos ? 'Fechar ajustes' : 'Ajustes') + '</button></div>';
+  if (aj.ajustado) h += '<div style="grid-column:1/-1" class="chamada"><span class="nota">Ajustado: difere da cena salva "' + esc(aj.cena) + '".</span><span>' +
+    botao('Desfazer', {tipo: 'luz_desfazer'}, 'peq') + ' <button type="button" class="bt peq" id="bt-salvar-cena">Salvar como cena…</button></span></div>';
+  if (!ajustesAbertos) return h;
+  h += '<div style="grid-column:1/-1;display:flex;flex-direction:column;gap:8px;margin-top:6px">' + (o.luz_grupos || []).map(g => {
+    const a = (aj.ajustes || {})[g.id] || {};
+    let linha = '<div class="item" style="flex-wrap:wrap"><span class="nome" style="flex:0 0 90px">' + esc(g.nome) + '</span>' +
+      '<input type="range" min="0" max="100" step="5" value="' + (a.intensidade != null ? a.intensidade : 100) + '" data-ajuste="' + esc(g.id) + '" data-campo="intensidade" title="Intensidade" style="flex:1">';
+    if (g.cor) linha += '<span style="display:flex;gap:3px">' + CORES_RAPIDAS.map(([n, hex]) => '<button type="button" title="' + n + '" data-a="' +
+      acao({tipo: 'luz_ajustar', grupo: g.id, cor: n}) + '" style="width:18px;height:18px;border-radius:4px;border:' + (a.cor === n ? '2px solid #fff' : '1px solid #333') + ';background:' + hex + '"></button>').join('') + '</span>';
+    if (g.posicao) linha += '<label class="nota" style="display:flex;gap:4px;align-items:center;width:100%">Horizontal<input type="range" min="0" max="255" value="' + (a.pan != null ? a.pan : 128) +
+      '" data-ajuste="' + esc(g.id) + '" data-campo="pan" style="flex:1">Vertical<input type="range" min="0" max="255" value="' + (a.tilt != null ? a.tilt : 128) + '" data-ajuste="' + esc(g.id) + '" data-campo="tilt" style="flex:1"></label>';
+    return linha + '</div>';
+  }).join('') + '<p class="nota">O estrobo não aparece aqui. <a href="/templo">Editor do templo →</a></p></div>';
+  return h;
+}
+document.addEventListener('click', ev => {
+  if (ev.target.id === 'bt-ajustes') { ajustesAbertos = !ajustesAbertos; luzAntes = ''; desenhar(); }
+  if (ev.target.id === 'bt-salvar-cena') {
+    const nome = prompt('Nome da cena (uma que já existe será sobrescrita, com confirmação):', '');
+    if (nome && nome.trim()) agir({tipo: 'luz_salvar_cena', nome: nome.trim()});
+  }
+});
+document.addEventListener('change', ev => {
+  const el = ev.target.closest('[data-ajuste]');
+  if (!el) return;
+  const corpo = {tipo: 'luz_ajustar', grupo: el.dataset.ajuste};
+  corpo[el.dataset.campo] = Number(el.value);
+  agir(corpo);
+});
 
 // -- alertas -------------------------------------------------------------------
 
@@ -509,6 +712,7 @@ $('estado-culto').addEventListener('click', ev => {
     ['preparacao', 'Preparação', 'antes do culto'],
     ['culto', 'Culto em andamento', 'bloqueia atualização da Ponte'],
     ['pos', 'Pós-culto', 'depois de encerrar'],
+    ['finalizado', 'Finalizado', 'tudo desligado e conferido'],
   ].map(([id, nome, sub]) => '<button type="button" data-a="' + acao({tipo: 'estado', estado: id}) + '">' + nome + '<small>' + sub + ' · não aciona equipamento</small></button>').join('');
   m.hidden = false;
 });

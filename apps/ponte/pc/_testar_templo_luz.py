@@ -1,0 +1,220 @@
+"""Testes do modelo do templo e dos ajustes rapidos de luz. Sem luz real:
+
+    python _testar_templo_luz.py
+"""
+
+import copy
+import os
+import sys
+import tempfile
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, AQUI)
+os.environ["PONTE_SIMULAR"] = "1"
+os.environ["PONTE_CONFIG"] = os.path.join(AQUI, "config.exemplo.yaml")
+os.environ["PONTE_ESTADO"] = tempfile.mkdtemp()
+
+import yaml   # noqa: E402
+
+from ponte import luz_ajustes, templo   # noqa: E402
+
+FALHAS = []
+
+
+def conferir(nome, condicao, detalhe=""):
+    print("  {}  {}{}".format("OK    " if condicao else "FALHA ", nome, "  " + str(detalhe) if detalhe else ""))
+    if not condicao:
+        FALHAS.append(nome)
+
+
+config = yaml.safe_load(open(os.path.join(AQUI, "config.exemplo.yaml"), encoding="utf-8"))
+grupos = config["grupos_de_luz"]
+
+print("\n== modelo provisorio")
+m = templo.provisorio(config)
+conferir("provisorio e valido", templo.validar(m) == [], templo.validar(m))
+total = sum(len(g.get("bases") or []) for g in grupos.values() if isinstance(g, dict))
+conferir("um equipamento por endereco, sem numero fixo no codigo", len(m["equipamentos"]) == total, len(m["equipamentos"]))
+conferir("grupos vem do config", {g["id"] for g in m["grupos"]} == set(grupos))
+conferir("diz que e provisorio", m["provisorio"])
+vazio = templo.provisorio({})
+conferir("zero luzes tambem e modelo valido", templo.validar(vazio) == [] and vazio["equipamentos"] == [])
+um = templo.provisorio({"grupos_de_luz": {"frente": {"bases": [1], "brilho": 0}}})
+conferir("uma luz so", len(um["equipamentos"]) == 1 and templo.validar(um) == [])
+
+print("\n== validacao")
+ruim = copy.deepcopy(m)
+ruim["grupos"][0]["membros"].append("fantasma")
+conferir("membro que nao existe", any("fantasma" in p for p in templo.validar(ruim)))
+ruim = copy.deepcopy(m)
+ruim["equipamentos"].append(dict(ruim["equipamentos"][0]))
+conferir("id repetido", any("repetido" in p for p in templo.validar(ruim)))
+ruim = copy.deepcopy(m)
+ruim["vinculos"].append({"id": "dmx-x", "adaptador": "dmx", "universo": 1, "endereco": ruim["vinculos"][0]["endereco"]})
+ruim["equipamentos"][1]["vinculo"] = "dmx-x"
+conferir("dois vinculos no mesmo canal", any("mesmo canal" in p for p in templo.validar(ruim)), templo.validar(ruim))
+ruim = copy.deepcopy(m)
+ruim["vinculos"][0]["endereco"] = 600
+conferir("endereco fora de 1..512", any("1..512" in p for p in templo.validar(ruim)))
+
+print("\n== repositorio")
+pasta = tempfile.mkdtemp()
+rep = templo.Repositorio(pasta, lambda: config)
+conferir("sem nada salvo, o ativo e o provisorio", rep.ativo()["provisorio"])
+r = copy.deepcopy(rep.rascunho())
+r["equipamentos"][0]["x"] = 3.3
+r["segredo"] = "nao-pode"
+r["vinculos"][0]["senha"] = "x"
+rep.salvar_rascunho(r)
+conferir("rascunho nao muda o ativo", rep.ativo()["equipamentos"][0]["x"] != 3.3)
+ativo = rep.ativar()
+conferir("ativar valida e numera", ativo["versao"] == 1 and rep.ativo()["equipamentos"][0]["x"] == 3.3)
+conferir("chave estranha e segredo nao entram", "segredo" not in rep.ativo() and "senha" not in rep.ativo()["vinculos"][0])
+r2 = copy.deepcopy(rep.rascunho())
+r2["grupos"][0]["membros"].append("fantasma")
+rep.salvar_rascunho(r2)
+try:
+    rep.ativar()
+    conferir("rascunho com problema nao ativa", False)
+except templo.ErroModelo:
+    conferir("rascunho com problema nao ativa", True)
+rep.descartar_rascunho()
+r3 = copy.deepcopy(rep.rascunho())
+r3["nome"] = "Templo v2"
+rep.salvar_rascunho(r3)
+rep.ativar()
+conferir("versao anterior guardada", len(rep.versoes()) == 1)
+rep.versao_para_rascunho(rep.versoes()[0])
+conferir("versao antiga volta como rascunho, nao como ativo", rep.rascunho()["nome"] != "Templo v2" and rep.ativo()["nome"] == "Templo v2")
+rep.descartar_rascunho()
+exportado = rep.exportar()
+conferir("exportar tem so chaves conhecidas", set(exportado) <= set(templo.CHAVES))
+problemas = rep.importar(exportado)
+conferir("importar vai para rascunho", problemas == [] and rep.tem_rascunho())
+rep.descartar_rascunho()
+dup = templo.duplicar_equipamento(rep.ativo(), rep.ativo()["equipamentos"][0]["id"], "nova-luz")
+nova = [e for e in dup["equipamentos"] if e["id"] == "nova-luz"][0]
+conferir("duplicar nao copia o endereco real", nova["vinculo"] is None and templo.validar(dup) == [])
+alvo = rep.ativo()["equipamentos"][0]
+sem = templo.remover_equipamento(rep.ativo(), alvo["id"])
+conferir("tirar do mapa mantem o vinculo real", any(v["id"] == alvo["vinculo"] for v in sem["vinculos"]))
+sem2 = templo.remover_equipamento(rep.ativo(), alvo["id"], apagar_vinculo=True)
+conferir("apagar vinculo so quando pedido", not any(v["id"] == alvo["vinculo"] for v in sem2["vinculos"]))
+
+print("\n== ajustes rapidos de luz")
+look = {49: 255, 53: 255, 65: 255, 113: 100, 114: 80, 17: 200, 18: 50}
+q = luz_ajustes.quadro(look, grupos, {"cortina": {"intensidade": 50}})
+conferir("intensidade no canal de brilho do grupo", q[49] == 128 and q[65] == 128, (q[49], q[65]))
+conferir("os outros grupos ficam iguais", q[113] == 100 and q[17] == 200 and q[18] == 50)
+q = luz_ajustes.quadro(look, grupos, {"cortina": {"cor": "azul"}})
+base = 49
+conferir("cor no RGB do grupo", (q[base + 4], q[base + 5], q[base + 6]) == luz_ajustes.CORES["azul"], (q[base + 4], q[base + 5], q[base + 6]))
+q = luz_ajustes.quadro(look, grupos, {"cortina": {"cor": "branco"}})
+conferir("branco usa o canal W", q[base + 7] == 255 and q[base + 4] == 0)
+q = luz_ajustes.quadro(look, grupos, {"barra": {"intensidade": 50}})
+conferir("grupo sem brilho escala a cor", q[17] == 100 and q[18] == 25, (q[17], q[18]))
+q = luz_ajustes.quadro(look, grupos, {"teto": {"pan": 10, "tilt": 20}})
+conferir("posicao so no grupo que move", q[113] == 10 and q[114] == 20)
+q = luz_ajustes.quadro(look, grupos, {"cortina": {"intensidade": 100, "cor": "vermelho"}})
+conferir("obturador (estrobo) nunca mexido", q[base + 1] == look.get(base + 1, 0))
+try:
+    luz_ajustes.quadro(look, grupos, {"inventado": {"intensidade": 10}})
+    conferir("grupo desconhecido recusado", False)
+except luz_ajustes.ErroAjuste:
+    conferir("grupo desconhecido recusado", True)
+conferir("diferente da cena salva", luz_ajustes.diferente(look, luz_ajustes.quadro(look, grupos, {"cortina": {"intensidade": 10}})))
+conferir("igual quando sem ajuste", not luz_ajustes.diferente(look, luz_ajustes.quadro(look, grupos, {})))
+
+print("\n== rotas")
+import app as ponte   # noqa: E402
+from ponte import simulados   # noqa: E402
+conferir("simulacao grava cenas na copia de treino", ponte.mod_mesa.CAMINHO_LOOKS.startswith(os.environ["PONTE_ESTADO"]))
+ponte._config = ponte.carregar_config()
+ponte._contexto = ponte.montar_contexto(ponte._config)
+ponte._contexto["obs"] = ponte._contexto["obs_saude"] = simulados.ObsSimulado()
+ponte._contexto["holyrics"] = ponte._contexto["holyrics_saude"] = simulados.HolyricsSimulado()
+ponte._cues_por_id = ponte.indexar_cues(ponte._config)
+ponte._ordens_por_id = ponte.indexar_ordens(ponte._config)
+ponte._retomar_ordem(ponte._config)
+cli = ponte.app.test_client()
+H = {"X-Ponte-Operador": "1"}
+
+
+def agir(corpo):
+    r = cli.post("/api/operador/acao", json=corpo, headers=H)
+    return r.status_code, r.get_json()
+
+
+agir({"tipo": "luz_cena", "cena": "louvor"})
+cod, corpo = agir({"tipo": "luz_ajustar", "grupo": "cortina", "intensidade": 40})
+conferir("ajustar pela acao", cod == 200 and ponte._luz_ajuste["ajustes"]["cortina"]["intensidade"] == 40, corpo)
+ret = cli.get("/api/operador").get_json()["operador"]
+conferir("retrato diz que esta ajustado", ret["luz_ajustes"]["ajustado"] and ret["luz_grupos"])
+conferir("salvar por cima pede confirmacao", agir({"tipo": "luz_salvar_cena", "nome": "louvor"})[1].get("confirmar"))
+cod, _ = agir({"tipo": "luz_salvar_cena", "nome": "louvor-mais-suave"})
+conferir("salvar como cena nova", cod == 200 and "louvor-mais-suave" in ponte._contexto["looks"])
+conferir("a cena foi gravada so na copia de treino", "louvor-mais-suave" not in open(os.path.join(AQUI, "looks_salvas.yaml"), encoding="utf-8").read())
+agir({"tipo": "luz_ajustar", "grupo": "cortina", "intensidade": 10})
+agir({"tipo": "luz_desfazer"})
+conferir("desfazer volta a cena salva", not cli.get("/api/operador").get_json()["operador"]["luz_ajustes"]["ajustado"])
+# A luz mudou por outro caminho (painel antigo / cue): o ajuste nao traz a
+# cena antiga de volta; ajusta a que esta no ar.
+agir({"tipo": "luz_ajustar", "grupo": "cortina", "intensidade": 30})
+ponte._acao_do_painel({"tipo": "cena_luz", "cena": "pregacao"}, "local")
+agir({"tipo": "luz_ajustar", "grupo": "barra", "intensidade": 50})
+conferir("ajuste segue a cena que esta no ar", ponte._luz_ajuste["cena"] == "pregacao" and "cortina" not in ponte._luz_ajuste["ajustes"], ponte._luz_ajuste["cena"])
+# Cena desconhecida (luz acesa pela mesa ou quadro que nao bate): recusa.
+ponte._contexto["luzes"].aplicar({1: 200, 2: 150, 3: 90})
+ponte._luz_escolhida["cena"] = None
+ponte._luz_ajuste.update({"cena": None, "ajustes": {}, "quadro": None})
+cod, corpo = agir({"tipo": "luz_ajustar", "grupo": "cortina", "intensidade": 40})
+conferir("sem saber a cena, recusa (nao apaga o palco)", cod == 409 and ponte._contexto["luzes"].retrato()["canais"].get("1") == 200, corpo)
+r = cli.post("/api/templo/rascunho", json={"modelo": {"equipamentos": "x"}}, headers=H)
+conferir("modelo torto da 400", r.status_code == 400)
+conferir("estrobo nao entra pelo operador", agir({"tipo": "modo_luz", "modo": "estrobo"})[0] in (403, 404))
+t = cli.get("/api/templo").get_json()
+conferir("templo pela rota", t["ativo"]["equipamentos"] and "cor_por_grupo" in t["virtual"])
+r = cli.post("/api/templo/ativar", json={}, headers=H)
+conferir("ativar o modelo pede confirmacao", r.status_code in (400, 409))
+conferir("de fora nao mexe no modelo", cli.post("/api/templo/rascunho", json={"modelo": t["ativo"]}, headers=H,
+                                                 environ_base={"REMOTE_ADDR": "192.168.0.50"}).status_code == 403)
+
+print("\n== USB-DMX (adaptador isolado, nao validado)")
+import json as _json   # noqa: E402
+import time as _time   # noqa: E402
+from ponte import dmx_usb, luzes   # noqa: E402
+try:
+    luzes.montar({"driver": "usb_dmx"})
+    conferir("usb_dmx exige a trava de teste", False)
+except luzes.ErroLuzes:
+    conferir("usb_dmx exige a trava de teste", True)
+arq = os.path.join(tempfile.mkdtemp(), "q.json")
+cli_usb = luzes.montar({"driver": "usb_dmx", "teste_usb_dmx": True, "protocolo": "arquivo", "arquivo": arq})
+cli_usb.aplicar({1: 255, 49: 128, 600: 9})
+conferir("modo ensaio grava o quadro em arquivo", _json.load(open(arq))["canais"] == {"1": 255, "49": 128})
+cli_usb.parar()
+
+
+class _Porta:
+    def __init__(self):
+        self.escrito = []
+
+    def write(self, dados):
+        self.escrito.append(dados)
+
+
+porta = _Porta()
+u = dmx_usb.ClienteUsbDmx("enttec_pro", abrir=lambda: porta, reenvio_segundos=0.1)
+u.aplicar({1: 10})
+_time.sleep(0.35)
+u.parar()
+pac = porta.escrito[0]
+conferir("pacote Enttec Pro (label 6, 512 canais)", pac[:2] == b"\x7e\x06" and len(pac) == 518 and pac[-1] == 0xE7 and pac[5] == 10)
+conferir("reenvia o quadro inteiro sozinho", len(porta.escrito) >= 3)
+conferir("simulacao nunca usa USB-DMX", ponte._config["luzes"]["driver"] == "agente")
+
+print("\n" + "-" * 58)
+print("FALHAS: {}".format(len(FALHAS)))
+for f in FALHAS:
+    print("  - " + f)
+sys.exit(1 if FALHAS else 0)

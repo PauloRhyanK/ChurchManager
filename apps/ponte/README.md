@@ -14,6 +14,13 @@ versículo, câmera direto ou com prévia, cenas de luz, conferência do canal d
 YouTube e gravação independente. Só o próprio PC comanda. Convive com `/` e
 `/painel-antigo`. Ver [docs/PAINEL-DO-OPERADOR.md](docs/PAINEL-DO-OPERADOR.md).
 
+Etapa 2 (em teste): `/conteudo` (acervo, mapa musical, lista do culto, mídia),
+`/configuracoes`, `/templo`, `/historico`, `/parear` e o modo treinamento
+(`iniciar-treino.bat`). Situação de cada requisito em
+[docs/BACKLOG-REDESENHO.md](docs/BACKLOG-REDESENHO.md); Holyrics em
+[docs/HOLYRICS-INTEGRACAO.md](docs/HOLYRICS-INTEGRACAO.md). Testes sem
+equipamento: `python rodar_testes_offline.py`.
+
 ## Como a pasta está dividida
 
 | Pasta | O que é | Onde roda |
