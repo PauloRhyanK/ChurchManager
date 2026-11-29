@@ -63,7 +63,9 @@ async function agir(corpo, botao) {
   try {
     let r = await enviar(corpo);
     if (r.status === 409 && r.json.confirmar) {
-      if (!(await perguntar(confirmacaoDe(corpo)))) { mostrarUltima('Cancelado', true); return null; }
+      const c = Object.assign({}, confirmacaoDe(corpo));
+      if (!c.texto) c.texto = r.json.erro || '';
+      if (!(await perguntar(c))) { mostrarUltima('Cancelado', true); return null; }
       r = await enviar(Object.assign({}, corpo, {confirmado: true}));
     }
     if (r.status === 409 && r.json.canal_errado) {
@@ -491,6 +493,12 @@ document.addEventListener('click', async ev => {
 function ctxCelulares(p) {
   let h = '<div class="grupo-checa">' + linhaDeLink('pregador', 'Celular do pregador', !!(p.palavra && p.palavra.link)) +
     linhaDeLink('musico', 'Celular do músico', !!(p.musico && p.musico.link)) + '</div>';
+  const rm = (D.operador || {}).remoto || {};
+  const ate = rm.ate ? new Date(rm.ate * 1000).toLocaleTimeString('pt-BR', {timeStyle: 'short'}) : null;
+  h += '<div class="titulo-area" style="margin:14px 0 6px">Controle pela web</div><div class="grupo-checa">' +
+    checa(rm.aceita ? (ate ? 'ok' : 'atencao') : 'neutro', rm.aceita ? (ate ? 'Ligado até ' + ate : 'Ligado sem prazo') : 'Desligado: a web só acompanha',
+      rm.aceita ? 'Quem tem a senha da web pode pedir ações do painel; este PC executa e registra.' : 'Ligue só quando alguém de fora precisar ajudar.',
+      (rm.aceita ? botao('Desligar', {tipo: 'remoto', ligar: false}, 'peq') : '') + botao(rm.aceita ? 'Mais 3 h' : 'Ligar por 3 h', {tipo: 'remoto', ligar: true, horas: 3}, 'peq' + (rm.aceita ? '' : ' forte'))) + '</div>';
   const yt = (p.transmissao && p.transmissao.youtube) || null, live = p.live || {};
   h += '<div class="titulo-area" style="margin:14px 0 6px">Live no YouTube</div>';
   if (!live.pode) return h + '<p class="nota">Nenhum canal autorizado neste PC (tela YouTube).</p>';
@@ -537,6 +545,8 @@ function ctxEncerrar(p, o) {
         const est = ps.estado === 'ok' ? 'ok' : (ps.estado === 'falha' ? 'falha' : (ps.critico ? 'atencao' : 'neutro'));
         return checa(est, ps.titulo + (ps.critico ? ' ·' : ''), ps.detalhe || ps.como || '', bts);
       }).join('') + '</div>';
+    h += '<div class="linha-botoes" style="margin-top:8px">' + botao('Tocar/pausar música', {tipo: 'musica_ambiente'}, 'peq') +
+      botao('Cancelar desligamento', {tipo: 'cancelar_desligamento'}, 'peq') + '</div>';
     h += '<div class="chamada"><div class="nota">' + (e.critico_pendente ? 'Há passo importante pendente (gravação ou luz).' : 'Encerramento conferido.') + '</div>' +
       (o.culto.estado === 'pos' ? botao('Finalizar', {tipo: 'estado', estado: 'finalizado'}, 'peq' + (e.critico_pendente ? '' : ' forte')) : '') +
       botao('Novo culto', {tipo: 'estado', estado: 'preparacao'}, 'peq') + '</div>';

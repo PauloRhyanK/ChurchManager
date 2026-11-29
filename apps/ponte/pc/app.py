@@ -39,6 +39,7 @@ from ponte import luz_memoria as mod_luz_memoria
 from ponte import qr as mod_qr
 from ponte import preparadas as mod_preparadas
 from ponte import adaptador_luz as mod_adaptador_luz
+from ponte import sistema as mod_sistema
 from ponte import lista_do_culto as mod_lista
 from ponte import midia as mod_midia
 from ponte import musicas as mod_musicas
@@ -2007,6 +2008,11 @@ def _pedido_da_web(comando):
     tipo = comando.get("tipo")
     passo = str(comando.get("passo") or "")
     corpo = comando.get("corpo") or {}
+    # O guia pela web tambem respeita "aceitar comandos pela web" (contexto
+    # §9.3: com "so mostra", dava para iniciar a transmissao pelo guia).
+    if tipo in ("feito", "acao", "culto", "recomecar") and not _remoto_aceita():
+        _anotar("Pedido do guia pela web recusado", False, "os comandos pela web estão desligados", "web")
+        return
     if tipo == "feito":
         _chegada.marcar(passo, feito=bool(corpo.get("feito", True)),
                         forcado=bool(corpo.get("forcado")))
@@ -2415,7 +2421,20 @@ def _retomar_ordem(config):
 _historico = collections.deque(maxlen=40)
 _vigia = {"valor": None}      # o vigia do retorno na TV (ponte/vigia_tv.py)
 _telas = {"valor": None}      # o vigia das telas deste PC (ponte/telas.py)
-_remoto = {"aceita": True}
+_remoto = {"aceita": True, "ate": None}   # ate: instante em que o controle pela web desliga sozinho (None = sem prazo)
+
+
+def _remoto_aceita():
+    """Comandos pela web valem? Com prazo vencido, desliga e guarda."""
+    if _remoto.get("aceita") and _remoto.get("ate") and time.time() > float(_remoto["ate"]):
+        _remoto.update({"aceita": False, "ate": None})
+        try:
+            with open(CAMINHO_REMOTO, "w", encoding="utf-8") as arq:
+                json.dump(_remoto, arq)
+        except OSError:
+            pass
+        _anotar("Controle pela web desligado (prazo venceu)", True, "", "ponte")
+    return bool(_remoto.get("aceita"))
 _luz_escolhida = {"cena": None}
 _ao_vivo = {"valor": None}    # ponte/painel_ao_vivo.py, montado no main()
 _saude_do_envio = mod_saude_envio.SaudeDoEnvio()
@@ -2686,7 +2705,7 @@ def _retrato_do_painel():
         "live": {"titulo": _titulo_da_live(),
                  "pode": any(c["cliente"].autorizado() for c in (_contexto.get("youtube") or {}).values())},
         "historico": list(_historico)[:12],
-        "remoto": dict(_remoto),
+        "remoto": (_remoto_aceita(), dict(_remoto))[1],   # confere o prazo antes de mostrar
         "atualizacao": _retrato_da_atualizacao(),
         "maquinas": _maquinas_do_painel(),
     }
@@ -2776,7 +2795,7 @@ def _acao_do_painel(dados, origem):
     """
     dados = dados if isinstance(dados, dict) else {}
     tipo = str(dados.get("tipo") or "")
-    if origem == "web" and not _remoto["aceita"]:
+    if origem == "web" and not _remoto_aceita():
         _anotar("Pedido pela web recusado", False,
                 "os comandos pela web estão desligados neste PC", origem)
         return {"erro": "os comandos pela web estão desligados na igreja"}, 403
@@ -3201,6 +3220,7 @@ def painel_remoto():
     """Liga e desliga 'aceitar comandos pela web'. So existe AQUI, na rede da
     igreja: a versao web nao tem como religar a si mesma."""
     _remoto["aceita"] = bool((request.get_json(silent=True) or {}).get("aceita"))
+    _remoto["ate"] = None
     try:
         with open(CAMINHO_REMOTO, "w", encoding="utf-8") as arq:
             json.dump(_remoto, arq)
@@ -4628,6 +4648,61 @@ def api_guia_impresso():
                     "igreja": time.strftime("%d/%m/%Y")})
 
 
+@app.get("/api/historico.csv")
+def api_historico_csv():
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    import csv
+    import io as _io
+    dia = request.args.get("dia") or time.strftime("%Y-%m-%d")
+    try:
+        corpo = _historico_do_culto.do_dia(dia)
+    except ValueError:
+        return jsonify({"erro": "dia inválido"}), 400
+    saida = _io.StringIO()
+    w = csv.writer(saida, delimiter=";")
+    w.writerow(["hora", "o que", "resultado", "detalhe", "quem", "momento", "estado"])
+    for l in corpo["linhas"]:
+        w.writerow([l.get("hora"), l.get("titulo"), "ok" if l.get("ok") else "falhou", l.get("detalhe"),
+                    l.get("autor"), l.get("momento") or "", l.get("estado") or ""])
+    resposta = Response("\ufeff" + saida.getvalue(), mimetype="text/csv")
+    resposta.headers["Content-Disposition"] = "attachment; filename=historico-{}.csv".format(dia)
+    return resposta
+
+
+@app.get("/api/luz/usb")
+def api_luz_usb():
+    """Portas USB/serie deste PC, para identificar a interface USB-DMX."""
+    barrado = _barrar_nao_local()
+    if barrado:
+        return barrado
+    try:
+        return jsonify({"portas": mod_sistema.portas_usb()})
+    except RuntimeError as erro:
+        return jsonify({"erro": str(erro), "portas": []}), 200
+
+
+@app.post("/api/treino/zerar")
+def api_treino_zerar():
+    """So no treino: apaga o estado do treino (lista, historico, culto...)."""
+    barrado = _barrar_nao_local()
+    if barrado:
+        return barrado
+    if not _config.get("_isolado") or DADOS == RAIZ:
+        return jsonify({"erro": "isso só existe no modo treinamento"}), 403
+    import shutil as _sh
+    for nome in os.listdir(DADOS):
+        if nome in ("looks_salvas.yaml", "patch.yaml"):
+            continue
+        caminho = os.path.join(DADOS, nome)
+        try:
+            _sh.rmtree(caminho) if os.path.isdir(caminho) else os.remove(caminho)
+        except OSError:
+            pass
+    return jsonify({"ok": True, "texto": "treino zerado: feche e abra o treino de novo"})
+
+
 @app.get("/historico")
 def pagina_historico():
     return send_from_directory(RAIZ, "historico.html")
@@ -4759,6 +4834,7 @@ def _retrato_do_operador():
                             "ajustado": bool(_luz_ajuste.get("ajustes") or _luz_ajuste.get("estudio"))},
             "encerramento": _encerramento.retrato(gravando=bool(obs.get("gravando"))),
             "autor": _autor(),
+            "remoto": {"aceita": _remoto_aceita(), "ate": _remoto.get("ate")},
             "so_acompanha": not getattr(g, "local", True) and not _acesso.pode_comandar(
                 _acesso.quem(request.cookies.get(mod_acesso.COOKIE))),
             "anterior": _projecao.anterior(),
@@ -5185,6 +5261,26 @@ def _acao_do_operador(dados):
             _contexto["looks"].update(mod_mesa.carregar_looks())
             _luz_ajuste.update({"cena": nome, "ajustes": {}})
             resultado = {"ok": True, "titulo": "Cena salva: " + nome, "detalhe": "sobrescrita" if existe else "nova"}
+        elif tipo == "cancelar_desligamento":
+            ok, texto = mod_sistema.cancelar_desligamento(isolado=bool(_config.get("_isolado")))
+            resultado = {"ok": ok, "titulo": "Desligamento", "detalhe": texto}
+        elif tipo == "musica_ambiente":
+            ok, texto = mod_sistema.tecla_play_pause(isolado=bool(_config.get("_isolado")))
+            resultado = {"ok": ok, "titulo": "Música ambiente", "detalhe": texto}
+        elif tipo == "remoto":
+            # Controle pela web: so o PC local liga, sempre com prazo.
+            if not getattr(g, "local", False):
+                return {"erro": "só o PC da projeção liga o controle pela web"}, 403
+            ligar = bool(dados.get("ligar"))
+            horas = max(0.5, min(12.0, float(dados.get("horas") or 3)))
+            _remoto.update({"aceita": ligar, "ate": time.time() + horas * 3600 if ligar else None})
+            try:
+                with open(CAMINHO_REMOTO, "w", encoding="utf-8") as arq:
+                    json.dump(_remoto, arq)
+            except OSError:
+                pass
+            resultado = {"ok": True, "titulo": "Controle pela web " + ("ligado por {:g} h".format(horas) if ligar else "desligado"),
+                         "detalhe": "a web só pede; quem executa é este PC"}
         elif tipo == "encerramento_passo":
             passo = _encerramento.passo(str(dados.get("id") or ""))
             if passo is None:
@@ -5201,6 +5297,20 @@ def _acao_do_operador(dados):
                         return {"erro": "o telão está desligado neste PC"}, 400
                     cliente.pedir("SetF10", {"enable": True})
                     ok, texto = True, "aceito pelo Holyrics"
+                elif passo.get("acao") == "pausar":
+                    ok, texto = mod_sistema.tecla_play_pause(isolado=bool(_config.get("_isolado")))
+                elif passo.get("acao") == "desligar_pc":
+                    if not getattr(g, "local", False):
+                        return {"erro": "só o próprio PC pode se desligar"}, 403
+                    if _estado_do_culto.retrato()["estado"] not in ("pos", "finalizado"):
+                        return {"erro": "encerre o culto antes de desligar"}, 409
+                    with _tranca_estado:
+                        obs_agora = _estado.get("obs") or {}
+                    if obs_agora.get("gravando") or obs_agora.get("transmitindo"):
+                        return {"erro": "o OBS ainda está gravando ou transmitindo: pare antes"}, 409
+                    if not dados.get("confirmado"):
+                        return {"erro": "desligar este PC em 2 minutos? A Ponte também fecha", "confirmar": True}, 409
+                    ok, texto = mod_sistema.desligar(120, isolado=bool(_config.get("_isolado")))
                 elif passo.get("acao") == "playlist":
                     conf_sp = _config.get("spotify") or {}
                     ok, texto = mod_encerramento.abrir_playlist(conf_sp.get("playlist") if conf_sp.get("ativo", True) else None,
@@ -5942,7 +6052,9 @@ def main():
         _telas["valor"].comecar()
     try:
         with open(CAMINHO_REMOTO, encoding="utf-8") as arq:
-            _remoto["aceita"] = bool(json.load(arq).get("aceita", True))
+            lido = json.load(arq) or {}
+            _remoto["aceita"] = bool(lido.get("aceita", True))
+            _remoto["ate"] = lido.get("ate")
     except (OSError, ValueError):
         pass
     # No PC do som, com o VS ligado para o Reaper: buscar os pedidos na
