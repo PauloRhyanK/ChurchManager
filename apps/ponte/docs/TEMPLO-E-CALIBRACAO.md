@@ -10,7 +10,7 @@ testado **só em simulação**. Nenhuma luz real foi movida e nenhuma calibraç�
 
 | Tela | Para quê | Manda luz? |
 |---|---|---|
-| `/templo` › **Mesa de luz** | Cenas em miniatura, seleção por luz, por par e por grupo, cor, força, direção, movimentos no chão, salvar cena | Não. Só com **Testar no palco…** (confirmado, 30 min, partindo da cena no ar) |
+| `/templo` › **Mesa de luz** | Lista de cenas (com a cor de cada grupo); abrir uma cena, ver no desenho e mudar **cor e força por grupo** do config (cortina, teto, barra); **Salvar** por cima (confirma) ou **Salvar como nova**; aba **Cabeças móveis**: direção, movimentos no chão, testar no palco | Não. Só com **Testar cabeças no palco…** (confirmado, 30 min, partindo da cena no ar) |
 | `/templo` › **Modelo do templo** | Editar posições (arrastar na vista "De cima"), aparelhos, grupos, pares, elementos, dimensões; importar, exportar, versões, ativar | Nunca |
 | `/calibrar` | Assistente de calibração das cabeças móveis, uma tarefa por tela | Só pan/tilt, com a sessão aberta |
 | `/operador` | Painel do culto: cenas prontas e ajustes rápidos (sem mudança) | Como antes |
@@ -18,6 +18,16 @@ testado **só em simulação**. Nenhuma luz real foi movida e nenhuma calibraç�
 Vistas do desenho: **Palco** (da plateia), **Templo** (geral, por cima e de trás) e **De cima**.
 Teto e forro ficam escondidos. As paredes e as cadeiras somem quando atrapalham a vista. A roda
 do mouse dá zoom e arrastar o fundo desloca a vista.
+
+### Editar uma cena salva (mesa redesenhada, 29/11)
+
+Enquanto o modelo não tem endereço DMX, a mesa lê e edita a cena pelos `grupos_de_luz` do config
+(`luz_ajustes.ler` e `luz_ajustes.quadro`): muda só os canais de cor e força do grupo ajustado; o resto
+(pan/tilt, obturador, luz de frente, canais fora dos grupos) fica como estava na cena. No desenho, um
+grupo do config pinta o grupo do modelo de **mesmo id** (hoje `cortina` e `teto`), inteiro e da mesma
+cor: a tela não diz qual endereço é qual aparelho. A barra não está no modelo e aparece só no painel.
+`POST /api/templo/estudio/salvar-cena` aceita `ajustes` (por grupo) e `do_zero`; sobrescrever pede
+`confirmado`, e o nome `apagar` é recusado.
 
 ## Camadas (arquivos)
 
