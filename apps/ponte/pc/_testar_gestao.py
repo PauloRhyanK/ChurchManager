@@ -106,10 +106,11 @@ print("\n== configuracoes")
 P = tempfile.mkdtemp()
 J = ajustes.Ajustes(P)
 limpos, erros = J.validar({"operador.permitir": "192.168.0.20 10.0.0.0/24", "conteudo.musicas.linhas_por_slide": "9",
-                           "holyrics.token": "x", "spotify.playlist": "https://exemplo.com"})
+                           "holyrics.token": "x", "holyrics.qualquer_coisa": "y", "spotify.playlist": "https://exemplo.com"})
 conferir("rede valida passa", limpos.get("operador.permitir") == ["192.168.0.20", "10.0.0.0/24"])
 conferir("fora da faixa recusado", "conteudo.musicas.linhas_por_slide" in erros)
-conferir("segredo nao entra por aqui", "holyrics.token" in erros)
+conferir("chave desconhecida nao entra por aqui", "holyrics.qualquer_coisa" in erros)
+conferir("token entra como segredo protegido", "holyrics.token" in limpos and "holyrics.token" in ajustes.SEGREDOS)
 conferir("link que nao e do Spotify recusado", "spotify.playlist" in erros)
 J.salvar({"operador.permitir": ["192.168.0.20"], "operador.tipos_dos_momentos": {"abertura": "louvor"}})
 base = {"operador": {"canal_youtube": "igreja"}, "holyrics": {"token": "segredo"}}
@@ -191,6 +192,24 @@ ponte._estado_do_culto.ir("preparacao")
 
 conferir("minutos invalidos da 400", cli.post("/api/acesso/intervencao", json={"minutos": "abc"}, headers=H).status_code == 400)
 conferir("mudancas em lista da 400", cli.post("/api/configuracoes", json={"mudancas": ["x"]}, headers=H).status_code == 400)
+
+print("\n== conexoes pela tela de configuracoes")
+c = cli.get("/api/configuracoes").get_json()
+conferir("tela traz o estado dos equipamentos", {"obs", "holyrics", "luz", "youtube", "cultos"} <= set(c["equipamentos"]))
+r = cli.post("/api/configuracoes", json={"mudancas": {"obs.host": "192.168.1.50", "obs.senha": "segredo-do-obs-123"}}, headers=H)
+conferir("senha nova pede confirmacao", r.status_code == 409 and r.get_json().get("confirmar"))
+r = cli.post("/api/configuracoes", json={"mudancas": {"obs.host": "192.168.1.50", "obs.senha": "segredo-do-obs-123"}, "confirmado": True}, headers=H)
+conferir("salva conexao e senha", r.status_code == 200 and ponte._config["obs"]["host"] == "192.168.1.50"
+         and ponte._config["obs"]["senha"] == "segredo-do-obs-123")
+corpo = cli.get("/api/configuracoes").get_data(as_text=True)
+conferir("a senha nunca volta para o navegador", "segredo-do-obs-123" not in corpo)
+campo = [x for x in cli.get("/api/configuracoes").get_json()["campos"] if x["caminho"] == "obs.senha"][0]
+conferir("a tela so sabe que a senha esta definida", campo["valor"] is True and campo["segredo"] and campo["reinicio"])
+conferir("endereco invalido recusado", cli.post("/api/configuracoes", json={"mudancas": {"obs.host": "rm -rf /"}}, headers=H).status_code == 400)
+conferir("reabrir de fora recusado", cli.post("/api/ponte/reabrir", json={"confirmado": True}, headers=H, environ_base=FORA).status_code == 403)
+os.environ.pop("PONTE_INICIADA_PELO_LANCADOR", None)
+conferir("reabrir sem o lancador explica", cli.post("/api/ponte/reabrir", json={"confirmado": True}, headers=H).status_code == 409)
+cli.post("/api/configuracoes", json={"mudancas": {"obs.host": None, "obs.senha": None}, "confirmado": True}, headers=H)
 
 print("\n== rotas antigas e outra origem")
 conferir("outro site nao comanda (Origin)", cli.post("/api/luz/apagar", headers={"Origin": "http://malicioso.example"}).status_code == 403)
