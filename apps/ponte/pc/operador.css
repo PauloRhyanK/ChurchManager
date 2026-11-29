@@ -38,6 +38,7 @@ a { color: var(--suave); text-decoration: none; }
 a:hover { color: var(--texto); }
 
 .faixa-sim { background: var(--ambar); color: #2a1c00; font-weight: 700; text-align: center; padding: 4px; font-size: 12px; letter-spacing: .05em; }
+.faixa-atualizar { display: flex; gap: 12px; align-items: center; justify-content: center; flex-wrap: wrap; background: var(--azul-fundo); color: #CFE0FF; padding: 6px 12px; border-bottom: 1px solid #2c4d8f; font-size: 13px; }
 .faixa-erro { background: var(--vermelho); color: #fff; font-weight: 600; text-align: center; padding: 6px; }
 
 /* -- barra superior --------------------------------------------------------- */
