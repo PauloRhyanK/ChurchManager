@@ -386,7 +386,7 @@ ACOES = (
     "musica", "versiculo", "telao_preta",
     "luz_cena", "luz_apagar",
     "canal_conferir", "canal_corrigir",
-    "voltar_anterior", "encerramento_passo", "luz_ajustar", "luz_desfazer", "luz_salvar_cena",
+    "voltar_anterior", "encerramento_passo", "remoto", "cancelar_desligamento", "musica_ambiente", "luz_ajustar", "luz_desfazer", "luz_salvar_cena",
     "lista_adicionar", "lista_remover", "lista_mover", "lista_projetar", "lista_limpar",
 )
 

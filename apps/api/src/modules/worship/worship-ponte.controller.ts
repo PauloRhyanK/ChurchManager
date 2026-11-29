@@ -1,4 +1,4 @@
-import { Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
+import { Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { SkipThrottle } from '@nestjs/throttler';
 import { PermissionLevel, PermissionModule } from '@prisma/client';
@@ -44,6 +44,16 @@ export class WorshipPonteKeyController {
 @SkipThrottle({ links: true, platform: true })
 export class PublicWorshipPonteController {
   constructor(private readonly ponte: WorshipPonteService) {}
+
+  /** Os cultos dos próximos `dias` (1 a 60, padrão 21): id, data, hora e nome. */
+  @Get(':slug/worship/services')
+  async upcoming(
+    @Param('slug') slug: string,
+    @Headers(PONTE_KEY_HEADER) key: string | undefined,
+    @Query('dias') dias?: string,
+  ) {
+    return this.ponte.upcomingServices(await this.ponte.authorize(slug, key), Number(dias) || 21);
+  }
 
   @Get(':slug/worship/services/next')
   async next(@Param('slug') slug: string, @Headers(PONTE_KEY_HEADER) key: string | undefined) {

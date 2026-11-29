@@ -32,6 +32,7 @@ ACOES_PADRAO = {
     "mostrar_versiculo": "ShowVerse",
     "mostrar_imagem": "ShowImage",
     "mostrar_texto": "ShowQuickPresentation",
+    "mostrar_video": "PlayVideo",
     "proximo": "ActionNext",
     "anterior": "ActionPrevious",
     "ir_slide": "ActionGoToIndex",
@@ -181,6 +182,9 @@ class AdaptadorHolyricsAPI:
     def mostrar_imagem(self, arquivo):
         self.pedir("mostrar_imagem", {"file": str(arquivo)})
 
+    def mostrar_video(self, arquivo):
+        self.pedir("mostrar_video", {"file": str(arquivo)})
+
     def mostrar_texto(self, texto):
         self.pedir("mostrar_texto", {"text": str(texto)})
 
@@ -248,9 +252,9 @@ class AdaptadorHolyricsAPI:
             return {"via": "api", "id": str(dados.get("id") or "") if isinstance(dados, dict) else ""}
         return self.abrir_editor(mapa)
 
-    def abrir_editor(self, mapa):
+    def abrir_editor(self, mapa, pedido=None):
         try:
-            self.pedir("abrir_editor", pedido_do_editor(mapa))
+            self.pedir("abrir_editor", pedido or pedido_do_editor(mapa))
         except NaoSuportado:
             raise
         except Exception as erro:
@@ -269,6 +273,17 @@ class AdaptadorHolyricsAPI:
         self.pedir("editar_musica", pedido)
         self._acervo["em"] = 0.0
         return {"via": "api", "id": str(identificador)}
+
+    def sincronizar_lista_de_musicas(self, ids):
+        """Deixa a lista de MUSICAS selecionada no Holyrics igual a `ids`, na
+        ordem. Sem acao de mover na API: tira tudo e poe de novo (sem
+        event_id, que exige Plan). Devolve quantas ficaram."""
+        atuais = self.lista()
+        if atuais:
+            self.pedir("lista_remover", {"indexes": list(range(len(atuais)))})
+        for i in ids:
+            self.pedir("lista_adicionar", {"id": str(i)})
+        return len(ids)
 
     def lista_enviar(self, itens):
         """Manda a lista do culto para a lista de MIDIA selecionada no Holyrics
@@ -331,6 +346,9 @@ def _slides_unicos(mapa, conf=None):
     return slides, ",".join(str(n) for n in ordem)
 
 
+slides_unicos = _slides_unicos      # nome publico (ponte/preparadas e app.py)
+
+
 def item_lyrics(mapa, conf=None):
     """Objeto Lyrics para CreateItem/EditItem."""
     slides, ordem = _slides_unicos(mapa, conf)
@@ -360,6 +378,8 @@ def item_de_playlist(item):
         return {"type": "verse", "references": str(ref)}
     if tipo == "imagem":
         return {"type": "image", "name": str(ref)}
+    if tipo == "video":
+        return {"type": "video", "name": str(ref)}
     if tipo == "apresentacao":
         return {"type": "image", "name": str((ref or {}).get("pasta") or "")} if (ref or {}).get("pasta") else None
     if tipo == "texto":
@@ -440,6 +460,9 @@ class Projecao:
                 raise ValueError("a apresentação não tem imagens")
             slide = int(item.get("slide") or 0)
             self.adaptador.mostrar_imagem(arquivos[max(0, min(slide, len(arquivos) - 1))])
+            nome = None
+        elif tipo == "video":
+            self.adaptador.mostrar_video(ref)
             nome = None
         elif tipo == "texto":
             self.adaptador.mostrar_texto(ref)
