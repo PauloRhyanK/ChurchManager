@@ -1,0 +1,19 @@
+{
+  "branchPadrao": "main",
+  "verificacao": {
+    "imagem": "node:22-bookworm",
+    "shell": "bash",
+    "rede": "internet",
+    "memoria": "3g",
+    "cpus": "2",
+    "pids": 512,
+    "env": {},
+    "servicos": [],
+    "preparo": "npm --prefix apps/api ci && (cd apps/api && npx prisma generate)"
+  },
+  "protegidos": [
+    ".fabrica/config.json",
+    ".env*",
+    ".github/**"
+  ]
+}
