@@ -80,9 +80,15 @@ export class EventRegistrationsService {
 
     const email = dto.email.trim().toLowerCase();
 
-    // Ingresso opcional: tem de existir, estar ativo e ter vaga; no site, também
-    // em janela, gratuito e com login quando exigido. Valida campos e devolve o
-    // link de comunidade.
+    // Sem este bloqueio, o site cai no formulário simples quando nenhum
+    // ingresso está à venda e a janela de venda deixa de valer.
+    if (enforcePublicRules && !dto.ticketTypeId) {
+      await this.assertEventHasNoTicketTypes(tenantId, eventId);
+    }
+
+    // Ingresso opcional só no painel e em evento sem ingressos. Se vier: tem de
+    // existir, estar ativo e ter vaga; no site, também em janela, gratuito e com
+    // login quando exigido. Valida campos e devolve o link de comunidade.
     let ticketTypeId: string | null = null;
     let communityLink: string | null = null;
     let fieldValuesToPersist: Array<{ fieldId: string; value: string }> = [];
@@ -241,6 +247,18 @@ export class EventRegistrationsService {
       );
     }
     return event;
+  }
+
+  /** Conta todos os tipos: inativos, privados e fora da janela também. */
+  private async assertEventHasNoTicketTypes(tenantId: string, eventId: string) {
+    const ticketTypes = await this.prisma.eventTicketType.count({
+      where: { tenantId, eventId },
+    });
+    if (ticketTypes > 0) {
+      throw new BadRequestException(
+        'Nenhum ingresso foi selecionado. As inscrições podem estar encerradas.',
+      );
+    }
   }
 
   /**

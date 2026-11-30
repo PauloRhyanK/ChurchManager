@@ -47,6 +47,8 @@ function ticketRow(over: Record<string, unknown> = {}) {
 type Options = {
   event?: Record<string, unknown> | null;
   ticket?: Record<string, unknown> | null;
+  /** Quantos tipos de ingresso o evento tem cadastrados (ativos ou não). */
+  ticketTypeCount?: number;
   /** Linhas afetadas pelo UPDATE condicional de estoque (0 = corrida perdida). */
   reserveAffected?: number;
   /** Erro lançado pelo INSERT da inscrição. */
@@ -72,6 +74,7 @@ function build(options: Options = {}) {
   const created: Array<Record<string, unknown>> = [];
   const stockUpdates: Array<{ sql: string; values: unknown[] }> = [];
   const eventQueries: unknown[] = [];
+  const countQueries: unknown[] = [];
 
   const tx = {
     $executeRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
@@ -105,7 +108,13 @@ function build(options: Options = {}) {
         return event;
       },
     },
-    eventTicketType: { findFirst: async () => ticket },
+    eventTicketType: {
+      findFirst: async () => ticket,
+      count: async (args: unknown) => {
+        countQueries.push(args);
+        return options.ticketTypeCount ?? 0;
+      },
+    },
     eventRegistration: {
       create: async () => {
         throw new Error('a inscrição deve ser criada dentro da transação');
@@ -129,7 +138,7 @@ function build(options: Options = {}) {
     prisma as never,
     new EventTicketTypesService(prisma as never),
   );
-  return { service, log, created, stockUpdates, eventQueries };
+  return { service, log, created, stockUpdates, eventQueries, countQueries };
 }
 
 const body = { name: 'Maria', email: 'Maria@Exemplo.com' };
@@ -307,6 +316,32 @@ test('createForEvent: sem ingresso não mexe no estoque', async () => {
   assert.equal(created.length, 1);
   assert.equal(stockUpdates.length, 0);
   assert.equal(result.communityLink, null);
+});
+
+test('createForEvent: evento com ingressos recusa inscrição sem ingresso no site', async () => {
+  for (const ticketTypeId of [undefined, null]) {
+    const { service, created, countQueries } = build({ ticketTypeCount: 2 });
+    await assert.rejects(
+      () => service.createForEvent(TENANT, EVENT, { ...body, ticketTypeId }),
+      rejectsWith(
+        BadRequestException,
+        'Nenhum ingresso foi selecionado. As inscrições podem estar encerradas.',
+      ),
+    );
+    assert.equal(created.length, 0);
+    // Conta todos os tipos (inativos, privados e fora da janela também).
+    assert.deepEqual(countQueries, [
+      { where: { tenantId: TENANT, eventId: EVENT } },
+    ]);
+  }
+});
+
+test('createForEvent (admin): inscreve sem ingresso mesmo em evento com ingressos', async () => {
+  const { service, created } = build({ ticketTypeCount: 2 });
+  await service.createForEvent(TENANT, EVENT, body, {
+    enforcePublicRules: false,
+  });
+  assert.equal(created.length, 1);
 });
 
 test('createForEvent: evento com timezone inválido usa America/Sao_Paulo', async (t) => {
