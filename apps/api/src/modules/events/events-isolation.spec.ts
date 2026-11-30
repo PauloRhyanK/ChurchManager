@@ -175,6 +175,7 @@ test('isolation: EventRegistrationsService.createForEvent grava tenantId do dest
         timezone: 'America/Sao_Paulo',
       }),
     },
+    eventTicketType: { count: async () => 0 },
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma),
     eventRegistration: {
       create: async ({ data }: { data: unknown }) => {
