@@ -4,7 +4,9 @@ import {
   BadRequestException,
   ConflictException,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { EventRegistrationsService } from './event-registrations.service';
 import { EventTicketTypesService } from './event-ticket-types.service';
 
@@ -45,11 +47,25 @@ function ticketRow(over: Record<string, unknown> = {}) {
 type Options = {
   event?: Record<string, unknown> | null;
   ticket?: Record<string, unknown> | null;
+  /** Quantos tipos de ingresso o evento tem cadastrados (ativos ou não). */
+  ticketTypeCount?: number;
   /** Linhas afetadas pelo UPDATE condicional de estoque (0 = corrida perdida). */
   reserveAffected?: number;
   /** Erro lançado pelo INSERT da inscrição. */
   createError?: Error;
+  /** Duração simulada da transação (disco lento), em ms. */
+  transactionMs?: number;
 };
+
+/** Limite que o Prisma aplica à transação interativa quando nada é passado. */
+const PRISMA_DEFAULT_TX_TIMEOUT_MS = 5_000;
+
+function expiredTransactionError() {
+  return new Prisma.PrismaClientKnownRequestError(
+    'Transaction API error: Transaction already closed',
+    { code: 'P2028', clientVersion: 'teste' },
+  );
+}
 
 function build(options: Options = {}) {
   const event = options.event === undefined ? eventRow() : options.event;
@@ -58,6 +74,7 @@ function build(options: Options = {}) {
   const created: Array<Record<string, unknown>> = [];
   const stockUpdates: Array<{ sql: string; values: unknown[] }> = [];
   const eventQueries: unknown[] = [];
+  const countQueries: unknown[] = [];
 
   const tx = {
     $executeRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
@@ -91,14 +108,27 @@ function build(options: Options = {}) {
         return event;
       },
     },
-    eventTicketType: { findFirst: async () => ticket },
+    eventTicketType: {
+      findFirst: async () => ticket,
+      count: async (args: unknown) => {
+        countQueries.push(args);
+        return options.ticketTypeCount ?? 0;
+      },
+    },
     eventRegistration: {
       create: async () => {
         throw new Error('a inscrição deve ser criada dentro da transação');
       },
     },
-    $transaction: async (fn: (client: typeof tx) => Promise<unknown>) => {
+    $transaction: async (
+      fn: (client: typeof tx) => Promise<unknown>,
+      txOptions?: { timeout?: number },
+    ) => {
       log.push('inicio-transacao');
+      const limit = txOptions?.timeout ?? PRISMA_DEFAULT_TX_TIMEOUT_MS;
+      if ((options.transactionMs ?? 0) > limit) {
+        throw expiredTransactionError();
+      }
       const result = await fn(tx);
       log.push('fim-transacao');
       return result;
@@ -108,7 +138,7 @@ function build(options: Options = {}) {
     prisma as never,
     new EventTicketTypesService(prisma as never),
   );
-  return { service, log, created, stockUpdates, eventQueries };
+  return { service, log, created, stockUpdates, eventQueries, countQueries };
 }
 
 const body = { name: 'Maria', email: 'Maria@Exemplo.com' };
@@ -286,6 +316,32 @@ test('createForEvent: sem ingresso não mexe no estoque', async () => {
   assert.equal(created.length, 1);
   assert.equal(stockUpdates.length, 0);
   assert.equal(result.communityLink, null);
+});
+
+test('createForEvent: evento com ingressos recusa inscrição sem ingresso no site', async () => {
+  for (const ticketTypeId of [undefined, null]) {
+    const { service, created, countQueries } = build({ ticketTypeCount: 2 });
+    await assert.rejects(
+      () => service.createForEvent(TENANT, EVENT, { ...body, ticketTypeId }),
+      rejectsWith(
+        BadRequestException,
+        'Nenhum ingresso foi selecionado. As inscrições podem estar encerradas.',
+      ),
+    );
+    assert.equal(created.length, 0);
+    // Conta todos os tipos (inativos, privados e fora da janela também).
+    assert.deepEqual(countQueries, [
+      { where: { tenantId: TENANT, eventId: EVENT } },
+    ]);
+  }
+});
+
+test('createForEvent (admin): inscreve sem ingresso mesmo em evento com ingressos', async () => {
+  const { service, created } = build({ ticketTypeCount: 2 });
+  await service.createForEvent(TENANT, EVENT, body, {
+    enforcePublicRules: false,
+  });
+  assert.equal(created.length, 1);
 });
 
 test('createForEvent: evento com timezone inválido usa America/Sao_Paulo', async (t) => {
@@ -466,4 +522,35 @@ test('createForEvent (admin): aceita outra inscrição com o mesmo e-mail', asyn
     enforcePublicRules: false,
   });
   assert.equal(created.length, 2);
+});
+
+test('createForEvent: disco lento (transação de 12,3 s, pior caso visto em produção) ainda inscreve', async () => {
+  const { service, created, stockUpdates } = build({ transactionMs: 12_300 });
+  await service.createForEvent(TENANT, EVENT, bodyWithTicket);
+  assert.equal(stockUpdates.length, 1);
+  assert.equal(created.length, 1);
+});
+
+test('createForEvent: transação expirada responde 503 pedindo para tentar de novo', async () => {
+  const { service, created } = build({ transactionMs: 60_000 });
+  await assert.rejects(
+    () => service.createForEvent(TENANT, EVENT, bodyWithTicket),
+    rejectsWith(
+      ServiceUnavailableException,
+      'Não foi possível concluir a inscrição agora. Aguarde alguns instantes e tente novamente.',
+    ),
+  );
+  assert.equal(created.length, 0);
+});
+
+test('createForEvent: outros erros do banco não viram 503', async () => {
+  const createError = new Prisma.PrismaClientKnownRequestError('falha', {
+    code: 'P2003',
+    clientVersion: 'teste',
+  });
+  const { service } = build({ createError });
+  await assert.rejects(
+    () => service.createForEvent(TENANT, EVENT, bodyWithTicket),
+    (err: unknown) => err === createError,
+  );
 });
