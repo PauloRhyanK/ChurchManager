@@ -4,7 +4,9 @@ import {
   BadRequestException,
   ConflictException,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { EventRegistrationsService } from './event-registrations.service';
 import { EventTicketTypesService } from './event-ticket-types.service';
 
@@ -49,7 +51,19 @@ type Options = {
   reserveAffected?: number;
   /** Erro lançado pelo INSERT da inscrição. */
   createError?: Error;
+  /** Duração simulada da transação (disco lento), em ms. */
+  transactionMs?: number;
 };
+
+/** Limite que o Prisma aplica à transação interativa quando nada é passado. */
+const PRISMA_DEFAULT_TX_TIMEOUT_MS = 5_000;
+
+function expiredTransactionError() {
+  return new Prisma.PrismaClientKnownRequestError(
+    'Transaction API error: Transaction already closed',
+    { code: 'P2028', clientVersion: 'teste' },
+  );
+}
 
 function build(options: Options = {}) {
   const event = options.event === undefined ? eventRow() : options.event;
@@ -97,8 +111,15 @@ function build(options: Options = {}) {
         throw new Error('a inscrição deve ser criada dentro da transação');
       },
     },
-    $transaction: async (fn: (client: typeof tx) => Promise<unknown>) => {
+    $transaction: async (
+      fn: (client: typeof tx) => Promise<unknown>,
+      txOptions?: { timeout?: number },
+    ) => {
       log.push('inicio-transacao');
+      const limit = txOptions?.timeout ?? PRISMA_DEFAULT_TX_TIMEOUT_MS;
+      if ((options.transactionMs ?? 0) > limit) {
+        throw expiredTransactionError();
+      }
       const result = await fn(tx);
       log.push('fim-transacao');
       return result;
@@ -466,4 +487,35 @@ test('createForEvent (admin): aceita outra inscrição com o mesmo e-mail', asyn
     enforcePublicRules: false,
   });
   assert.equal(created.length, 2);
+});
+
+test('createForEvent: disco lento (transação de 12,3 s, pior caso visto em produção) ainda inscreve', async () => {
+  const { service, created, stockUpdates } = build({ transactionMs: 12_300 });
+  await service.createForEvent(TENANT, EVENT, bodyWithTicket);
+  assert.equal(stockUpdates.length, 1);
+  assert.equal(created.length, 1);
+});
+
+test('createForEvent: transação expirada responde 503 pedindo para tentar de novo', async () => {
+  const { service, created } = build({ transactionMs: 60_000 });
+  await assert.rejects(
+    () => service.createForEvent(TENANT, EVENT, bodyWithTicket),
+    rejectsWith(
+      ServiceUnavailableException,
+      'Não foi possível concluir a inscrição agora. Aguarde alguns instantes e tente novamente.',
+    ),
+  );
+  assert.equal(created.length, 0);
+});
+
+test('createForEvent: outros erros do banco não viram 503', async () => {
+  const createError = new Prisma.PrismaClientKnownRequestError('falha', {
+    code: 'P2003',
+    clientVersion: 'teste',
+  });
+  const { service } = build({ createError });
+  await assert.rejects(
+    () => service.createForEvent(TENANT, EVENT, bodyWithTicket),
+    (err: unknown) => err === createError,
+  );
 });
