@@ -140,22 +140,26 @@ m.tv.ligar()
 m.tv.app = "com.webos.app.hdmi2"
 conferir("a lista de aplicativos livres e do config", m.andar(40)["estado"] == "no_ar")
 
-print("\nA TV responde, mas o retorno nao conecta: ai sim ha limite")
+print("\nA TV responde, mas o retorno nao conecta: pede uma pessoa e segue tentando, espacado")
 m = Mundo()
 m.tv.ligar()
 m.tv.conecta = False
-r = m.andar(600)
-conferir("tres tentativas e para", m.aberturas == 3 and r["estado"] == "desistiu" and r["tentativas"] == 3, (m.aberturas, r))
+r = m.andar(300)
+conferir("tres tentativas e pede uma pessoa", m.aberturas == 3 and r["estado"] == "desistiu" and r["tentativas"] == 3, (m.aberturas, r))
 conferir("pede uma pessoa, no historico", m.notas[-1] == "O retorno não abriu sozinho: abra pelo controle"
          and m.notas.count("A TV não conectou ao retorno (1 de 3)") == 1, m.notas)
-m.andar(900)
-conferir("e nao insiste", m.aberturas == 3)
+m.andar(r["ultima_tentativa"] + 280 - m.t)
+conferir("nao insiste antes de 5 minutos", m.aberturas == 3, m.aberturas)
+r = m.andar(200)
+conferir("mas segue tentando de 5 em 5 minutos", m.aberturas == 4 and r["estado"] == "desistiu", (m.aberturas, r["estado"]))
+conferir("sem encher o historico", m.notas[-1] == "O retorno não abriu sozinho: abra pelo controle", m.notas[-3:])
+antes = m.aberturas
 m.tv.desligar()
 m.andar(20)
 m.tv.conecta = True
 m.tv.ligar()
 r = m.andar(40)
-conferir("no proximo ciclo da TV (desligou e religou), tenta de novo", r["estado"] == "no_ar" and m.aberturas == 4, (r["estado"], m.aberturas))
+conferir("no proximo ciclo da TV (desligou e religou), tenta de novo", r["estado"] == "no_ar" and m.aberturas == antes + 1, (r["estado"], m.aberturas))
 
 print("\nFora da janela do culto: a regra antiga")
 m = Mundo(no_culto=False)

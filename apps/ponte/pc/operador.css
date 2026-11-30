@@ -237,6 +237,20 @@ a:hover { color: var(--texto); }
 .luz.apagar { border-style: dashed; color: var(--suave); }
 .luz.apagar .amostra { background: #000; }
 
+/* a TV do altar (vigia do retorno) */
+.tv-altar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border: 1px solid var(--borda); border-radius: 10px; font-size: 13px; }
+.tv-altar.atencao { border-color: var(--ambar); }
+.tv-altar.falha { border-color: var(--vermelho); }
+.tv-altar .ponto { width: 10px; height: 10px; border-radius: 50%; background: var(--verde); flex: none; }
+.tv-altar.atencao .ponto { background: var(--ambar); }
+.tv-altar.falha .ponto { background: var(--vermelho); }
+.tv-altar .quem { font-weight: 700; }
+.tv-altar .oque { flex: 1; min-width: 160px; }
+.tv-altar .oque small { display: block; color: var(--suave); }
+.tv-altar .acoes { display: flex; gap: 6px; flex-wrap: wrap; }
+.tv-altar.piscando { animation: chama 1.6s ease-in-out 3; }
+@keyframes chama { 50% { box-shadow: 0 0 0 3px var(--azul); } }
+
 /* rodape */
 .rodape { display: grid; grid-template-columns: 1fr auto auto; gap: 16px; align-items: center; padding: 8px 16px; border-top: 1px solid var(--borda); background: #0C1018; font-size: 13px; min-height: 42px; }
 .alertas { display: flex; gap: 8px; flex-wrap: wrap; min-width: 0; }
