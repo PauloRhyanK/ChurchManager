@@ -28,6 +28,9 @@ test('processRawBody: duplicado na tabela não chama GET customer', async () => 
         idempotencyKey: 'k',
       }),
     },
+    financialTransaction: {
+      findMany: async () => [],
+    },
   };
   const credentials = {};
   const asaas = {
