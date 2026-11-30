@@ -2,9 +2,11 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
-import { EventTicketType } from '@prisma/client';
+import { EventTicketType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateEventRegistrationDto } from './dto/create-event-registration.dto';
 import {
@@ -15,6 +17,12 @@ import {
 import { collectFieldValues } from './event-field-validation.util';
 import { isTicketTypeInSalesWindow, isTicketTypeSoldOut } from './event-stock.util';
 import { EventTicketTypesService } from './event-ticket-types.service';
+
+/**
+ * O disco da VPS trava por segundos e transações de só dois comandos já levaram
+ * 12 s, acima do padrão do Prisma (2 s para começar, 5 s para terminar).
+ */
+const REGISTRATION_TX_OPTIONS = { maxWait: 10_000, timeout: 20_000 };
 
 export type CreateRegistrationOptions = {
   /**
@@ -29,6 +37,8 @@ export type CreateRegistrationOptions = {
 
 @Injectable()
 export class EventRegistrationsService {
+  private readonly logger = new Logger(EventRegistrationsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly ticketTypes: EventTicketTypesService,
@@ -113,43 +123,62 @@ export class EventRegistrationsService {
 
     // O mesmo e-mail pode ter várias inscrições no evento (ex.: mãe que
     // inscreve os filhos com o próprio e-mail); cada uma consome uma vaga.
-    const row = await this.prisma.$transaction(async (tx) => {
-      // Mesma reserva atômica do checkout: a inscrição e a vaga entram (ou
-      // não) juntas, e quem perde a corrida pela última vaga recebe 409.
-      if (ticketTypeId) {
-        const reserved = await this.ticketTypes.reserveStock(
-          tx,
-          tenantId,
-          ticketTypeId,
-          1,
-        );
-        if (!reserved) {
-          throw new ConflictException('Ingressos esgotados');
+    const row = await this.prisma
+      .$transaction(async (tx) => {
+        // Mesma reserva atômica do checkout: a inscrição e a vaga entram (ou
+        // não) juntas, e quem perde a corrida pela última vaga recebe 409.
+        if (ticketTypeId) {
+          const reserved = await this.ticketTypes.reserveStock(
+            tx,
+            tenantId,
+            ticketTypeId,
+            1,
+          );
+          if (!reserved) {
+            throw new ConflictException('Ingressos esgotados');
+          }
         }
-      }
-      return tx.eventRegistration.create({
-        data: {
-          tenantId,
-          eventId,
-          name: dto.name.trim(),
-          email,
-          phone: dto.phone ?? null,
-          message: dto.message ?? null,
-          userId: dto.userId ?? null,
-          ...(fieldValuesToPersist.length > 0
-            ? {
-                fieldValues: {
-                  create: fieldValuesToPersist.map((fv) => ({
-                    fieldId: fv.fieldId,
-                    value: fv.value,
-                  })),
-                },
-              }
-            : {}),
-        },
-      });
-    });
+        return tx.eventRegistration.create({
+          data: {
+            tenantId,
+            eventId,
+            name: dto.name.trim(),
+            email,
+            phone: dto.phone ?? null,
+            message: dto.message ?? null,
+            userId: dto.userId ?? null,
+            ...(fieldValuesToPersist.length > 0
+              ? {
+                  fieldValues: {
+                    create: fieldValuesToPersist.map((fv) => ({
+                      fieldId: fv.fieldId,
+                      value: fv.value,
+                    })),
+                  },
+                }
+              : {}),
+          },
+        });
+      }, REGISTRATION_TX_OPTIONS)
+      .catch((err: unknown) => this.rethrowRegistrationError(err));
     return { ...toRegistrationDto(row), communityLink };
+  }
+
+  /**
+   * Transação expirada (P2028) é desfeita por inteiro, sem vaga reservada nem
+   * inscrição gravada: dá para pedir ao participante que tente de novo.
+   */
+  private rethrowRegistrationError(err: unknown): never {
+    if (
+      err instanceof Prisma.PrismaClientKnownRequestError &&
+      err.code === 'P2028'
+    ) {
+      this.logger.error(`Transação da inscrição expirou: ${err.message}`);
+      throw new ServiceUnavailableException(
+        'Não foi possível concluir a inscrição agora. Aguarde alguns instantes e tente novamente.',
+      );
+    }
+    throw err;
   }
 
   async findExistingRegistration(
