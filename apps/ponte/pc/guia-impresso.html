@@ -18,12 +18,20 @@
   .barra { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .contingencia td { padding: 4px 8px; border: 1px solid #999; vertical-align: top; }
   table { border-collapse: collapse; width: 100%; }
-  @media print { .nao-imprimir { display: none; } body { padding: 0; } h2 { break-before: auto; } }
+  body { padding-bottom: 88px; }
+  .barra-fixa { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 12px; justify-content: center; align-items: center;
+    padding: 12px 16px; background: #f4f4f5; border-top: 1px solid #ccc; box-shadow: 0 -4px 14px rgba(0,0,0,.08); }
+  .barra-fixa button { font: inherit; font-size: 15px; font-weight: 600; padding: 10px 22px; border-radius: 10px; border: 1px solid #999; background: #fff; color: #111; cursor: pointer; min-width: 180px; }
+  .barra-fixa button.forte { background: #2563eb; border-color: #2563eb; color: #fff; }
+  @media print { .nao-imprimir { display: none !important; } body { padding: 0; } h2 { break-before: auto; } }
 </style>
 </head>
 <body>
-<div class="barra"><div><h1>Guia da multimídia</h1><span id="data"></span> · gerado pela Ponte do Culto</div>
-  <button class="nao-imprimir" onclick="print()">Imprimir</button></div>
+<div class="barra"><div><h1>Guia da multimídia</h1><span id="data"></span> · gerado pela Ponte do Culto</div></div>
+<div class="barra-fixa nao-imprimir">
+  <button type="button" id="voltar">← Voltar ao painel</button>
+  <button type="button" class="forte" onclick="print()">Imprimir</button>
+</div>
 <div id="corpo">Carregando…</div>
 <h2>Se algo falhar</h2>
 <table class="contingencia">
@@ -36,6 +44,13 @@
   <tr><td><b>Transmissão no canal errado</b></td><td>Não mude a chave com a live no ar. Pare, corrija a chave (Preparação › Canal) e transmita de novo.</td></tr>
 </table>
 <script>
+// A janela da Ponte nao tem botao de voltar: volta pelo historico quando veio
+// do proprio painel, senao abre o painel.
+document.getElementById('voltar').addEventListener('click', () => {
+  let daqui = false;
+  try { daqui = !!document.referrer && new URL(document.referrer).origin === location.origin; } catch (e) { daqui = false; }
+  if (daqui && history.length > 1) history.back(); else location.href = '/';
+});
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 fetch('/api/guia-impresso', {cache: 'no-store'}).then(r => r.json()).then(j => {
   document.getElementById('data').textContent = j.igreja;
