@@ -212,7 +212,10 @@ class VigiaDaTV:
         self._entre_aberturas = float(conf.get("entre_aberturas_s", 45))
         # Depois de `max_falhas`, em vez de desistir de vez, espera isto e
         # recomeca (0 = desiste ate a TV ser religada, como antes).
-        self._insistir_a_cada = float(conf.get("insistir_a_cada_s", 180))
+        # Com `sempre: false` (o modo antigo) o padrao e 0: desiste ate a TV
+        # ser religada, como era antes de 06/12/2026.
+        self._insistir_a_cada = float(conf.get("insistir_a_cada_s",
+                                               180 if conf.get("sempre", True) is not False else 0))
         self._desistiu_em = None
         self._apps_livres = tuple(conf.get("apps_livres") or APPS_LIVRES)
         self._janela_do_culto = janela_do_culto
