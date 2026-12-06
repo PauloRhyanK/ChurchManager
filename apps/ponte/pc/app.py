@@ -728,6 +728,10 @@ def _ler_estado_holyrics():
         alerta = cliente.pedir("GetAlert").get("data") or {}
         dados["alerta"] = {"mostrando": bool(alerta.get("show")),
                            "tem_texto": bool(str(alerta.get("text") or "").strip())}
+        # O aviso da Ponte esta na tarja (e nao o Pix)? A tela troca o botao.
+        tarja = _aviso_na_tarja.get("texto")
+        if tarja and str(alerta.get("text") or "").strip() == tarja.strip() and alerta.get("show"):
+            dados["alerta"]["aviso"] = tarja
     except Exception:
         pass
     if not atual:
@@ -1237,6 +1241,7 @@ def luz_cena(nome):
 
 
 _relatos_da_luz = []
+_aviso_na_tarja = {"texto": None, "antes": None}    # o aviso na tarja e o que ela tinha antes
 
 
 @app.post("/api/luz/relato")
@@ -3153,6 +3158,7 @@ def _acao_do_painel(dados, origem):
             if ligar and texto_pix:
                 pedido["text"] = texto_pix
             cliente.pedir("SetAlert", pedido)
+            _aviso_na_tarja.update({"texto": None, "antes": None})    # a tarja agora e do Pix
             titulo = "Pix no telão" if ligar else "Pix tirado do telão"
             resultado = {"ok": True, "titulo": titulo, "detalhe": "tudo certo"}
         elif tipo == "slides_palavra":
@@ -5807,6 +5813,7 @@ def _retrato_do_operador():
             "agenda": _agenda_projetor().retrato() if _agenda_projetor() is not None else None,
             "fonte_culto": _resumo_da_fonte_do_culto(),
             "automatico": _retrato_automatico(),
+            "pastas_palavra": _pastas_da_palavra(),
         },
     }
 
@@ -6572,12 +6579,45 @@ def _acao_do_operador(dados):
                 resultado = {"ok": True, "titulo": "Recado no palco: " + texto.split("\n")[0][:40],
                              "detalhe": "só o retorno do palco vê"}
             else:
-                condutor = _pecas.get("condutor")
-                if condutor is not None and condutor.tem_musica():
-                    condutor.encerrar()
-                _projecao.mostrar({"tipo": "texto", "ref": texto, "titulo": "Aviso: " + texto.split("\n")[0][:40]})
-                resultado = {"ok": True, "titulo": "Aviso no telão: " + texto.split("\n")[0][:40],
-                             "detalhe": "aceito pelo Holyrics"}
+                # Desde 06/12/2026 o aviso do telao vai na TARJA (o Alerta do
+                # Holyrics), por cima da projecao, sem tapar a letra. A tarja e
+                # a mesma do Pix: guarda o que estava nela para devolver ao tirar.
+                if not _aviso_na_tarja.get("texto"):
+                    try:
+                        antes = cliente.pedir("GetAlert").get("data") or {}
+                        _aviso_na_tarja["antes"] = {"text": str(antes.get("text") or ""), "show": bool(antes.get("show"))}
+                    except Exception:
+                        _aviso_na_tarja["antes"] = None
+                linha = " · ".join(x.strip() for x in texto.split("\n") if x.strip())
+                cliente.pedir("SetAlert", {"text": linha, "show": True})
+                _aviso_na_tarja["texto"] = linha
+                volta = (_aviso_na_tarja.get("antes") or {}).get("show")
+                resultado = {"ok": True, "titulo": "Aviso na tarja do telão: " + linha[:40],
+                             "detalhe": "ao tirar, o Pix volta" if volta else "aceito pelo Holyrics"}
+        elif tipo == "pasta_palavra":
+            # Abre no telao uma pasta de imagens do Holyrics (os slides do
+            # pregador) como apresentacao: Avancar e Voltar passam por elas.
+            nome = str(dados.get("pasta") or "")
+            if nome not in {x["nome"] for x in _pastas_da_palavra()}:
+                return {"erro": "essa pasta não está nas imagens do Holyrics"}, 404
+            try:
+                _projecao.mostrar({"tipo": "imagem", "ref": nome, "titulo": "Palavra: " + nome})
+            except Exception as erro:
+                return {"erro": "o Holyrics não abriu a pasta: " + str(erro)[:120]}, 502
+            resultado = {"ok": True, "titulo": "Palavra no telão: " + nome, "detalhe": "use Avançar e Voltar"}
+        elif tipo == "aviso_tirar_telao":
+            cliente = _contexto.get("holyrics")
+            if cliente is None:
+                return {"erro": "o telão está desligado neste PC"}, 400
+            antes = _aviso_na_tarja.get("antes") or {}
+            if antes.get("show") and antes.get("text"):
+                cliente.pedir("SetAlert", {"text": antes["text"], "show": True})
+                detalhe = "a tarja voltou ao que estava (o Pix)"
+            else:
+                cliente.pedir("SetAlert", {"text": antes.get("text") or "", "show": False})
+                detalhe = "tarja escondida"
+            _aviso_na_tarja.update({"texto": None, "antes": None})
+            resultado = {"ok": True, "titulo": "Aviso tirado do telão", "detalhe": detalhe}
         elif tipo == "aviso_limpar_palco":
             cliente = _contexto.get("holyrics")
             if cliente is None:
@@ -6839,6 +6879,35 @@ def _pasta_imagens():
         return achar() if achar else None
     except Exception:
         return None
+
+
+_PASTAS_PALAVRA = {"em": 0.0, "lista": []}
+_IMAGENS = (".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp")
+
+
+def _pastas_da_palavra():
+    """As pastas de imagens do Holyrics com "prega" ou "palavra" no nome (a
+    pasta que a equipe enche com os slides do pregador), com quantas imagens
+    cada uma tem. Lido de 30 em 30 s (06/12/2026)."""
+    if time.time() - _PASTAS_PALAVRA["em"] < 30:
+        return _PASTAS_PALAVRA["lista"]
+    lista = []
+    raiz = _pasta_imagens()
+    try:
+        if raiz and os.path.isdir(raiz):
+            for nome in sorted(os.listdir(raiz)):
+                caminho = os.path.join(raiz, nome)
+                if not os.path.isdir(caminho) or not re.search(r"prega|palavra|serm", mod_musicas.sem_acento(nome)):
+                    continue
+                n = sum(1 for f in os.listdir(caminho) if f.lower().endswith(_IMAGENS))
+                if n:
+                    lista.append({"nome": nome, "imagens": n,
+                                  "mudou": int(max(os.path.getmtime(os.path.join(caminho, f)) for f in os.listdir(caminho)))})
+    except OSError:
+        pass
+    lista.sort(key=lambda x: -x["mudou"])       # a mexida por ultimo primeiro
+    _PASTAS_PALAVRA.update({"em": time.time(), "lista": lista})
+    return lista
 
 
 def _acao_da_lista(tipo, dados):

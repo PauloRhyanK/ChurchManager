@@ -565,3 +565,9 @@ dialog.janela-leve.janela-larga { width: min(640px, 94vw); }
 .tx-baixo .cenas { max-height: none; overflow: visible; }
 .tx-baixo .cena .nome-cena { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tx-baixo { grid-template-columns: 170px minmax(0, 1fr); }
+
+/* momentos: o mouse nao muda o tamanho (fazia a linha tremer); o nome vai numa etiqueta */
+.etapa:hover:not(.atual), .etapa:focus-visible:not(.atual) { flex: 1 1 0; padding: 0 8px 0 14px; }
+.etapa:first-child:hover:not(.atual) { padding-left: 8px; }
+#dica-etapa { position: fixed; z-index: 60; pointer-events: none; padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 700;
+  background: var(--area-2); color: var(--texto); border: 1px solid var(--borda-forte); box-shadow: 0 6px 18px rgba(0,0,0,.35); white-space: nowrap; }

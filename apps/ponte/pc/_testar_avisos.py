@@ -92,7 +92,7 @@ codigo, corpo = agir({"tipo": "aviso", "texto": "  FALTAM 5 MINUTOS ", "destino"
 conferir("manual no palco", codigo == 200 and holy.historico[-1] == ("SetTextCommunicationPanel", {"text": "FALTAM 5 MINUTOS", "show": True}), corpo)
 antes = len(holy.historico)
 codigo, corpo = agir({"tipo": "aviso", "texto": "Culto de jovens sabado", "destino": "telao"})
-conferir("manual no telao", codigo == 200 and any(x[0] == "ShowQuickPresentation" for x in holy.historico[antes:]), corpo)
+conferir("manual no telao vai para a tarja", codigo == 200 and ("SetAlert", {"text": "Culto de jovens sabado", "show": True}) in holy.historico[antes:], corpo)
 codigo, _ = agir({"tipo": "aviso", "texto": "   ", "destino": "palco"})
 conferir("texto vazio recusado", codigo == 400)
 codigo, _ = agir({"tipo": "aviso", "texto": "oi", "destino": "tv"})
