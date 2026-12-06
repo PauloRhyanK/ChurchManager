@@ -290,6 +290,11 @@ function srcDaImagem(b64) {
 const textoDe = s => (s && s.linhas && s.linhas.length) ? s.linhas.join('\n') : '';
 
 let telaoAntes = '';
+const ICONE = {
+  voltar: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
+  avancar: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
+  tirar: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M9 9l6 4M15 9l-6 4M9 20h6"/></svg>',
+};
 function desenharTelao(p) {
   const tv = p.telao_ao_vivo, tl = p.telao || {};
   const slides = (C && C.telao) || [];
@@ -309,9 +314,10 @@ function desenharTelao(p) {
     '<div class="contador">' + (vazio ? '' : 'slide ' + (i + 1) + (total ? ' de ' + total : '')) + '</div>' +
     (tv && tv.erro ? '<div class="nota" style="color:#FFB3B4">' + esc(tv.erro) + '</div>' : '') +
     '<div class="passar">' +
-    botao('← Voltar', {tipo: 'telao_slide', para: 'anterior'}, 'grande', vazio || i === 0 ? ' disabled' : '') +
-    botao('Avançar →', {tipo: 'telao_slide', para: 'proximo'}, 'grande forte', vazio || (total && i + 1 >= total) ? ' disabled' : '') +
-    botao('Tirar', {tipo: 'telao_tirar'}, '', vazio ? ' disabled' : '') +
+    // Voltar, Avançar e Tirar so com icone (06/12/2026); Tela preta continua escrito.
+    botao(ICONE.voltar, {tipo: 'telao_slide', para: 'anterior'}, 'grande bt-icone', (vazio || i === 0 ? ' disabled' : '') + ' title="Voltar (←)" aria-label="Voltar"') +
+    botao(ICONE.avancar, {tipo: 'telao_slide', para: 'proximo'}, 'grande forte bt-icone', (vazio || (total && i + 1 >= total) ? ' disabled' : '') + ' title="Avançar (→ ou espaço)" aria-label="Avançar"') +
+    botao(ICONE.tirar, {tipo: 'telao_tirar'}, 'bt-icone', (vazio ? ' disabled' : '') + ' title="Tirar do telão (Esc)" aria-label="Tirar do telão"') +
     botao(preta ? 'Voltar imagem' : 'Tela preta', {tipo: 'telao_preta', ligar: !preta}, preta ? 'forte' : '', !p.telao ? ' disabled' : '') +
     '</div>' + htmlProximoDaLista() + (D.operador.anterior ? botao('↩ Voltar a: ' + esc(String(D.operador.anterior.titulo || '').slice(0, 28)), {tipo: 'voltar_anterior'}, 'peq', D.operador.anterior.ref ? '' : ' disabled title="não dá para reabrir daqui"') : '') +
     '</div>';
@@ -912,7 +918,10 @@ function desenharTransmissao(p, o) {
   if (t && modoCamera === 'previa' && !o.modo_estudio) cenasH += '<p class="nota aviso-cenas">O Modo Estúdio do OBS está desligado: a prévia não funciona.</p>';
   const previa = cenas.find(c => c.previa);
   const cortarH = modoCamera === 'previa' && t ?
-    botao(previa ? 'Pôr no ar: ' + esc(previa.nome) : 'Escolha uma cena para a prévia', {tipo: 'obs_cortar'}, 'ar grande', previa ? '' : ' disabled') : '';
+    // So o icone, entre as duas imagens (06/12/2026); o nome vai no title.
+    botao('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h12M13 6l6 6-6 6"/></svg>', {tipo: 'obs_cortar'}, 'ar bt-cortar',
+      (previa ? ' title="Pôr no ar: ' + esc(previa.nome) + '" aria-label="Pôr no ar: ' + esc(previa.nome) + '"'
+        : ' disabled title="Escolha uma cena para a prévia" aria-label="Escolha uma cena para a prévia"')) : '';
   let saidas = '';
   if (t) {
     const n = t.numeros || {}, rec = t.recepcao || {}, canal = o.canal;
