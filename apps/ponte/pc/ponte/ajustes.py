@@ -92,7 +92,19 @@ def _tipos_dos_momentos(valor):
     return saida
 
 
-TIPOS_DE_PASSO = ("camera", "luz", "telao", "letras")
+TIPOS_DE_PASSO = ("camera", "luz", "telao", "letras", "agenda", "abrir", "cronometro", "pix")
+# "abrir no PC": so enderecos de musica e paginas (Spotify, YouTube, sites).
+_ABRIR = re.compile(r"^(spotify:[A-Za-z0-9:]{1,120}|https://[^\s\"'<>]{1,300})$")
+
+
+def endereco_para_abrir(texto):
+    """Link do Spotify vira o endereco do aplicativo (spotify:playlist:ID): abre
+    direto no Spotify do PC, sem passar pelo navegador."""
+    texto = str(texto or "").strip()
+    m = re.match(r"^https://open\.spotify\.com/(playlist|album|track|artist)/([A-Za-z0-9]+)", texto)
+    if m:
+        return "spotify:{}:{}".format(m.group(1), m.group(2))
+    return texto
 
 
 def _acoes_dos_momentos(valor):
@@ -127,6 +139,22 @@ def _acoes_dos_momentos(valor):
                 if p.get("estado") not in ("visivel", "preto", "fechar"):
                     raise ValueError("telão: visível, preto ou fechar")
                 limpos.append({"tipo": "telao", "estado": p["estado"]})
+            elif p["tipo"] == "agenda":
+                if p.get("estado", "abrir") not in ("abrir", "fechar"):
+                    raise ValueError("agenda: abrir ou fechar")
+                limpos.append({"tipo": "agenda", "estado": p.get("estado", "abrir")})
+            elif p["tipo"] == "abrir":
+                endereco = endereco_para_abrir(p.get("endereco"))
+                if not _ABRIR.match(endereco):
+                    raise ValueError("abrir: link do Spotify ou página https://")
+                limpos.append({"tipo": "abrir", "endereco": endereco, "tocar": bool(p.get("tocar"))})
+            elif p["tipo"] == "cronometro":
+                ate = str(p.get("ate") or "").strip()
+                if not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", ate):
+                    raise ValueError("cronômetro: hora assim 18:00")
+                limpos.append({"tipo": "cronometro", "ate": ate})
+            elif p["tipo"] == "pix":
+                limpos.append({"tipo": "pix", "ligar": p.get("ligar", True) is not False})
             else:
                 if not str(p.get("cena") or "").strip() or not str(p.get("fonte") or "").strip():
                     raise ValueError("letras na transmissão: cena e fonte do OBS")
@@ -148,6 +176,16 @@ def passos_da_cue(passos):
         elif p["tipo"] == "telao":
             saida.append({"holyrics": {"action": "CloseCurrentPresentation"}} if p["estado"] == "fechar"
                          else {"holyrics": {"action": "SetF10", "payload": {"enable": p["estado"] == "preto"}}})
+        elif p["tipo"] == "agenda":
+            saida.append({"agenda": p["estado"]})
+        elif p["tipo"] == "abrir":
+            saida.append({"abrir": {"endereco": p["endereco"], "tocar": p.get("tocar", False)}})
+        elif p["tipo"] == "cronometro":
+            # Contagem regressiva do Holyrics ate a hora. NAO TESTADO na igreja
+            # (06/12/2026): se o Holyrics recusar, so este passo fica vermelho.
+            saida.append({"holyrics": {"action": "ShowCountdown", "payload": {"time": p["ate"]}}})
+        elif p["tipo"] == "pix":
+            saida.append({"holyrics": {"action": "SetAlert", "payload": {"show": bool(p.get("ligar", True))}}})
         else:
             saida.append({"obs_fonte": {"cena": p["cena"], "fonte": p["fonte"], "visivel": p["visivel"]}})
     return saida
