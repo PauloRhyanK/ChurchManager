@@ -22,7 +22,7 @@
 - Alinhamento: semelhança de palavra ≥ 0,7; confiança mínima por slide 0,4; recuo de 0,3 s por palavra não casada antes da primeira casada; intervalo mínimo entre slides `MIN_SLIDE_GAP` (0,1 s).
 - Transcritor: faster-whisper `small`, `compute_type="int8"`, `language="pt"`, letra como `initial_prompt`; compose sem porta publicada, `cpus: 1.5`, `mem_limit: 2g`; token `TRANSCRIBER_TOKEN`, URL `TRANSCRIBER_URL`.
 - Limites do job: áudio até 15 min (900 s); timeout da chamada ao transcritor 10 min; um job em execução por vez no sistema.
-- Cifra: só `https://cifraclub.com.br` ou `https://www.cifraclub.com.br`; timeout 8 s; até 5 resultados.
+- Cifra: busca automática pelo endpoint `solr.sscdn.co` (timeout 8 s, até 5 resultados); o conteúdo da cifra entra colado pelo usuário. Não baixar páginas do Cifra Club (respondem 403, bloqueio de robô) e não tentar contornar o bloqueio.
 
 ## Ajustes ao spec decididos aqui
 
@@ -36,7 +36,7 @@
 2. **Usuário marcou tempos à mão enquanto o job rodava:** o resultado é aplicado sobre as linhas lidas do banco no fim do job, preservando `MANUAL`/`AI`. Teste na Tarefa 6 (`applySyncTimes`) e na Tarefa 7.
 3. **Áudio trocado depois de criar o job:** se `song.audioUrl` ≠ `job.audioUrl` ao terminar, o job falha com "O áudio da música mudou durante a sincronização." Teste na Tarefa 7.
 4. **Refrão cantado mais vezes que na letra / fala no meio:** o alinhador pula trechos da transcrição sem desalinhar os slides seguintes. Teste na Tarefa 4.
-5. **Cifra sem seções marcadas ou com acordes inline (`[G]Eu te [D]louvo`):** o parser remove acordes e devolve estrofes sem cabeçalho (o organizador decide). Teste na Tarefa 2.
+5. **Texto colado com o lixo da página (menu, "Compartilhar", "Tom: G", rodapé) ou acordes inline (`[G]Eu te [D]louvo`):** o parser remove acordes e devolve estrofes sem cabeçalho (o organizador decide). Teste na Tarefa 2.
 
 ---
 
@@ -88,31 +88,35 @@ Regras do `parseCifraText` (também usado pelo `parseCifraHtml` após extrair o 
 - [ ] **Step 4:** Implementar. `HEADER_RE` passa a aceitar `(primeira|segunda|terceira)\s+parte|parte\s*\d+` → `VERSE`. Título e artista: `h1` e `h2` da página (ver a fixture); sem dependência nova de HTML.
 - [ ] **Step 5:** `npm test` → PASS. Commit `feat(worship): leitor de cifra para letra e partes`.
 
-### Task 3: Busca no Cifra Club
+### Task 3: Busca no Cifra Club e leitura de cifra colada
+
+> Revisado em 06/12/2026: as páginas do Cifra Club respondem 403 (bloqueio de robô) da máquina de desenvolvimento e da VPS; só a busca (`solr.sscdn.co`) responde. Decisão do usuário: busca automática + colar o texto da cifra. Não há download de página nem parse por link.
 
 **Files:**
 - Create: `apps/api/src/modules/worship/sync/cifra/cifra-search.service.ts`
 - Create: `apps/api/src/modules/worship/sync/cifra/cifra-search.spec.ts`
-- Create: `apps/api/src/modules/worship/sync/cifra/fixtures/search-response.txt`
+- Create: `apps/api/src/modules/worship/sync/cifra/fixtures/search-response.json` (resposta real da busca, reduzida a 6-8 documentos)
 - Create: `apps/api/src/modules/worship/dto/cifra.dto.ts`
 - Modify: `apps/api/src/modules/worship/worship-songs.controller.ts` (rotas novas)
 - Modify: `apps/api/src/modules/worship/worship.module.ts`
 
 **Interfaces:**
-- Consumes: `parseCifraHtml`, `parseCifraText`, `CifraParseError` (Task 2).
+- Consumes: `parseCifraText` (Task 2).
 - Produces:
   - `CifraSearchService.search(query: string): Promise<CifraSearchResult[]>`
-  - `CifraSearchService.parse(input: { url?: string; text?: string }): Promise<CifraParsed>`
+  - `CifraSearchService.parseText(text: string): { rawLyrics: string }`
   - `interface CifraSearchResult { title: string; artist: string; url: string }`
-  - `GET admin/tenants/me/worship/songs/cifra/search?q=` e `POST admin/tenants/me/worship/songs/cifra/parse` (declaradas **antes** de `@Get(':id')` no controller).
-  - `CifraParseDto { url?: string (IsUrl, MaxLength 512); text?: string (MaxLength 20000) }`, exatamente um dos dois.
-  - Construtor `constructor(@Optional() private readonly fetchImpl: typeof fetch = fetch)` para os testes injetarem o fetch.
+  - `GET admin/tenants/me/worship/songs/cifra/search?q=` e `POST admin/tenants/me/worship/songs/cifra/parse` (declaradas **antes** de `@Get(':id')`).
+  - `CifraSearchQueryDto { q: string (IsString, MinLength 2, MaxLength 120) }`; `CifraParseDto { text: string (IsString, MinLength 1, MaxLength 20000) }`.
+  - Construtor `constructor(@Optional() private readonly fetchImpl: typeof fetch = fetch)`.
 
-- [ ] **Step 1 (sondagem):** Descobrir o endpoint de autocompletar do Cifra Club abrindo a busca do site com as ferramentas de rede do navegador (candidato conhecido: `https://solr.sscdn.co/cc/c7/?q=<termo>`, resposta JSONP com `response.docs[]`, campos `m` = música, `a` = artista, `d` = slug do artista, `u` = slug da música, `t` = tipo, `"2"` = música). Salvar uma resposta real em `fixtures/search-response.txt`. A URL da música é `https://www.cifraclub.com.br/{d}/{u}/`. Se o candidato não existir mais, registrar no PR o endpoint encontrado e ajustar só o `search`.
-- [ ] **Step 2:** Testes: `search monta até 5 resultados só de músicas a partir da fixture`; `search com fetch falhando ou timeout lança BadRequestException('Não consegui buscar no Cifra Club agora. Cole o link ou o texto da cifra.')`; `parse recusa URL fora de cifraclub.com.br` (BadRequest "Só links do Cifra Club."), incluindo `http://`, `https://cifraclub.com.br.evil.com/` e `https://user@evil.com`; `parse com text usa parseCifraText e devolve title/artist vazios`; `parse com HTML sem letra devolve BadRequest('Não consegui ler esta cifra. Cole o texto ou o link.')`.
+Endpoint da busca (verificado em 06/12/2026, responde 200 da VPS): `GET https://solr.sscdn.co/cc/c7/?q=<termo>` → JSON `{ response: { docs: [...] } }`. Campos observados por documento: `txt` (título), `art` (artista), `dns` (slug do artista), `url` (slug da música, confirmar na sondagem), além de `img`, `score`, `ano`. URL da cifra: `https://www.cifraclub.com.br/{dns}/{url}/`. A resposta pode vir como JSON puro ou envolta em JSONP `(...)`: aceitar os dois.
+
+- [ ] **Step 1 (sondagem):** `curl -s 'https://solr.sscdn.co/cc/c7/?q=ressuscita%20me'`, confirmar os nomes dos campos (em especial o slug da música e se há campo de tipo para separar músicas de artistas) e salvar a fixture reduzida.
+- [ ] **Step 2:** Testes: `search monta até 5 resultados de músicas a partir da fixture` (ignora documentos sem slug de música); `search aceita resposta JSONP`; `search com fetch falhando, status ≠ 200 ou timeout lança BadRequestException('Não consegui buscar no Cifra Club agora. Tente de novo ou cole a letra.')`; `search monta a url https://www.cifraclub.com.br/{dns}/{slug}/`; `parseText devolve rawLyrics de parseCifraText`; `parseText de texto sem letra lança BadRequestException('Não encontrei letra nesse texto. Copie a cifra inteira da página.')`.
 - [ ] **Step 3:** `npm test` → FAIL.
-- [ ] **Step 4:** Implementar com `AbortSignal.timeout(8000)`, `User-Agent: Mozilla/5.0 (compatible; ChurchManager)`; validar host com `new URL()` (`protocol === 'https:'`, `hostname` ∈ {`cifraclub.com.br`, `www.cifraclub.com.br`}, sem `username`). Rotas com o mesmo guard/permissão das rotas `youtube/*`.
-- [ ] **Step 5:** Gates da API → PASS. Commit `feat(worship): busca e leitura de cifra do Cifra Club`.
+- [ ] **Step 4:** Implementar com `AbortSignal.timeout(8000)`, `User-Agent: Mozilla/5.0 (compatible; ChurchManager)`, `encodeURIComponent` no termo. Rotas com o mesmo guard/permissão das rotas `youtube/*`.
+- [ ] **Step 5:** Gates da API → PASS. Commit `feat(worship): busca no Cifra Club e leitura de cifra colada`.
 
 ### Task 4: Alinhador letra × transcrição (puro)
 
@@ -257,16 +261,16 @@ Comportamento: `useQuery(['worship','song-sync',songId])` com `refetchInterval` 
 **Interfaces:**
 - Consumes: rotas da Task 3.
 - Produces:
-  - `searchCifras(q: string): Promise<CifraSearchResult[]>`, `parseCifra(input: { url: string } | { text: string }): Promise<{ title: string; artist: string; rawLyrics: string }>`
-  - `CifraSearchDialog({ open, onOpenChange, initialQuery, onPick }: { …; onPick: (parsed: { title: string; artist: string; rawLyrics: string }) => void })`
+  - `searchCifras(q: string): Promise<CifraSearchResult[]>`, `parseCifraText(text: string): Promise<{ rawLyrics: string }>`
+  - `CifraSearchDialog({ open, onOpenChange, initialQuery, onPick }: { …; onPick: (rawLyrics: string) => void })`
 
-Comportamento: busca pré-preenchida com o nome da música; lista até 5 resultados (título, artista); "Usar esta cifra" chama `parseCifra({ url })`. Uma aba/área "Colar cifra" aceita link ou texto (link se começar com `http`). Erros da API aparecem no próprio diálogo (`getApiErrorMessage`). No `NewSongForm`, `onPick` substitui `rawLyrics` e preenche `title` só se estiver vazio; toast "Letra e partes importadas da cifra!". Se `rawLyrics` já tinha texto, pedir confirmação ("Substituir a letra atual pela da cifra?").
+Comportamento: busca pré-preenchida com o nome da música; lista até 5 resultados (título, artista), cada um com o link "Abrir no Cifra Club" (`target="_blank" rel="noopener noreferrer"`). Abaixo, um campo "Cole aqui a cifra copiada da página" e o botão "Usar esta cifra", que chama `parseCifraText(text)`. Texto de ajuda: "Abra a cifra, selecione da primeira parte até o fim da música, copie e cole aqui. Os acordes são removidos e as partes (refrão, ponte…) viram partes do louvor." Erros da API aparecem no próprio diálogo (`getApiErrorMessage`). No `NewSongForm`, `onPick` substitui `rawLyrics`; se já havia texto, pedir confirmação ("Substituir a letra atual pela da cifra?"); toast "Letra e partes importadas da cifra!".
 
-- [ ] **Step 1:** Testes vitest: `busca com o nome inicial e lista resultados`; `escolher resultado chama parseCifra com a url e onPick com o resultado`; `colar texto chama parseCifra com text`; `mostra erro da API no diálogo`.
+- [ ] **Step 1:** Testes vitest: `busca com o nome inicial e lista resultados com link para o Cifra Club em nova aba`; `colar texto e usar chama parseCifraText e onPick com rawLyrics`; `botão Usar desabilitado com campo vazio`; `mostra erro da API no diálogo`.
 - [ ] **Step 2:** vitest → FAIL.
 - [ ] **Step 3:** Implementar, copiando a estrutura do `YoutubeSearchDialog`.
 - [ ] **Step 4:** Gates do admin → PASS.
-- [ ] **Step 5:** Commit `feat(worship): buscar cifra ao inserir louvor`.
+- [ ] **Step 5:** Commit `feat(worship): buscar e colar cifra ao inserir louvor`.
 
 ### Task 10: Validação ponta a ponta e fixtures reais
 
