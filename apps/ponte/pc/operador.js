@@ -1041,6 +1041,7 @@ function htmlAjustesDeLuz(p, o) {
   let h = '<div class="fila" role="group" aria-label="Movimento da luz">' +
     '<span class="nota">Movimento:</span>' + [{id: 'parado', nome: 'Parado'}].concat(modos).map(m => botao(esc(m.nome), {tipo: 'modo_luz', modo: alvoDe(m.id)},
       'peq' + ((m.id === 'parado' ? !ativos.length : ativos.includes(m.id)) ? ' forte' : ''))).join('') +
+    '<button type="button" class="bt peq" id="bt-novo-movimento" title="Montar um movimento com peças prontas">+ Novo</button>' +
     '<button type="button" class="bt peq bt-chave" id="bt-somar" aria-pressed="' + somarLuz + '" title="Ligado: tocar num movimento soma ao que já roda">Somar</button>' +
     botao('Suave', {tipo: 'luz_suave', ligar: !p.luz.suave}, 'peq bt-chave', ' aria-pressed="' + !!p.luz.suave + '" title="Troca de movimento esmaece em vez de saltar"') +
     '<span style="flex:1"></span><button type="button" class="bt peq" id="bt-ajustes">' + (ajustesAbertos ? 'Fechar ajustes' : 'Ajustes') + '</button></div>';
@@ -1739,3 +1740,84 @@ function abrirAtalhoDeAviso(destino) {
 }
 $('bt-atalho-aviso').addEventListener('click', () => abrirAtalhoDeAviso('telao'));
 $('bt-atalho-palco').addEventListener('click', () => abrirAtalhoDeAviso('palco'));
+
+
+// -- criar movimento com pecas prontas (06/12/2026) ----------------------------------
+const NOMES_VEL = [['lento', 'Lento'], ['medio', 'Médio'], ['rapido', 'Rápido']];
+const NOMES_FORCA = [['suave', 'Suave'], ['media', 'Média'], ['forte', 'Forte']];
+let rascunhoMov = null, modoAntesDaPrevia = null;
+function pecaPadrao(info) {
+  const tipos = info.tipos || [], grupos = info.grupos || [];
+  const t = tipos[0] || {id: 'respirar', mexe: false};
+  const g = grupos.find(x => t.mexe ? x.mexe : x.brilho) || grupos[0] || {id: ''};
+  return {peca: t.id, grupo: g.id, velocidade: 'medio', forca: 'media'};
+}
+function htmlEditorMovimento() {
+  const info = (D && D.painel.luz && D.painel.luz.pecas) || {tipos: [], grupos: []};
+  const criados = ((D && D.painel.luz && D.painel.luz.modos) || []).filter(m => m.criado);
+  const sel = (n, k, opcoes, atual) => '<select data-mp="' + n + '" data-k="' + k + '">' + opcoes.map(([v, r]) =>
+    '<option value="' + esc(v) + '"' + (v === atual ? ' selected' : '') + '>' + esc(r) + '</option>').join('') + '</select>';
+  const linhas = rascunhoMov.pecas.map((p, n) => {
+    const tipo = info.tipos.find(t => t.id === p.peca) || {};
+    const grupos = info.grupos.filter(g => tipo.mexe ? g.mexe : g.brilho).map(g => [g.id, g.id]);
+    return '<div class="linha-botoes peca-mov">' + sel(n, 'peca', info.tipos.map(t => [t.id, t.nome]), p.peca) +
+      sel(n, 'grupo', grupos, p.grupo) + sel(n, 'velocidade', NOMES_VEL, p.velocidade) + sel(n, 'forca', NOMES_FORCA, p.forca) +
+      '<button type="button" class="bt peq" data-mp-tira="' + n + '" aria-label="Tirar a peça">✕</button></div>';
+  }).join('');
+  return '<form method="dialog"><h3>Novo movimento</h3>' +
+    '<p class="nota">Junte peças: girar as cabeças, onda na cortina, respirar… Velocidade e força de cada uma. "Ver na luz" mostra no palco antes de salvar.</p>' +
+    '<label class="nota" for="mov-nome">Nome</label><input id="mov-nome" maxlength="30" value="' + esc(rascunhoMov.nome) + '" placeholder="Ex.: Giro com onda">' +
+    linhas + '<div class="linha-botoes"><button type="button" class="bt peq" id="mov-mais">+ Peça</button></div>' +
+    (criados.length ? '<div class="nota" style="margin-top:6px">Já criados:</div><div class="presets">' + criados.map(m =>
+      '<span class="preset"><button type="button" class="bt peq" data-mov-editar="' + esc(m.id) + '">' + esc(m.nome) + '</button>' +
+      '<button type="button" class="bt peq x" data-mov-apagar="' + esc(m.id) + '" aria-label="Apagar ' + esc(m.nome) + '">×</button></span>').join('') + '</div>' : '') +
+    '<div class="linha-botoes"><button type="button" class="bt" id="mov-previa">Ver na luz</button><span style="flex:1"></span>' +
+    '<button type="button" class="bt" id="mov-fechar">Fechar</button><button type="button" class="bt forte" id="mov-salvar">Salvar</button></div></form>';
+}
+function abrirEditorMovimento(base) {
+  const info = (D && D.painel.luz && D.painel.luz.pecas) || {};
+  if (!rascunhoMov || base) rascunhoMov = base ? JSON.parse(JSON.stringify(base)) : {id: '', nome: '', pecas: [pecaPadrao(info)]};
+  if (modoAntesDaPrevia === null) modoAntesDaPrevia = (D && D.painel.luz && D.painel.luz.modo) || 'parado';
+  const d = janela('dlg-movimento', htmlEditorMovimento());
+  d.classList.add('janela-larga');
+  d.onclose = () => {
+    // Fechou sem salvar com a previa no ar: volta o movimento de antes.
+    if (D && D.painel.luz && D.painel.luz.modo === 'c__previa') agir({tipo: 'modo_luz', modo: modoAntesDaPrevia || 'parado'});
+    modoAntesDaPrevia = null; rascunhoMov = null;
+  };
+}
+function lerEditorMovimento() { if ($('mov-nome')) rascunhoMov.nome = $('mov-nome').value; }
+document.addEventListener('click', async ev => {
+  if (ev.target.closest('#bt-novo-movimento')) { abrirEditorMovimento(null); return; }
+  const d = $('dlg-movimento');
+  if (!d || !d.open || !d.contains(ev.target)) return;
+  const info = (D && D.painel.luz && D.painel.luz.pecas) || {};
+  lerEditorMovimento();
+  if (ev.target.closest('#mov-mais')) { if (rascunhoMov.pecas.length < 6) rascunhoMov.pecas.push(pecaPadrao(info)); d.innerHTML = htmlEditorMovimento(); return; }
+  const tira = ev.target.closest('[data-mp-tira]');
+  if (tira) { rascunhoMov.pecas.splice(Number(tira.dataset.mpTira), 1); d.innerHTML = htmlEditorMovimento(); return; }
+  const ed = ev.target.closest('[data-mov-editar]');
+  if (ed) { const m = D.painel.luz.modos.find(x => x.id === ed.dataset.movEditar); rascunhoMov = {id: m.id, nome: m.nome, pecas: JSON.parse(JSON.stringify(m.pecas))}; d.innerHTML = htmlEditorMovimento(); return; }
+  const ap = ev.target.closest('[data-mov-apagar]');
+  if (ap) { if (await perguntar({titulo: 'Apagar o movimento?', texto: '', sim: 'Apagar'})) { await agir({tipo: 'movimento_apagar', id: ap.dataset.movApagar}); await consultar(); abrirEditorMovimento(rascunhoMov); } return; }
+  if (ev.target.closest('#mov-previa')) { agir({tipo: 'movimento_previa', pecas: rascunhoMov.pecas}, ev.target.closest('button')); return; }
+  if (ev.target.closest('#mov-fechar')) { d.close(); return; }
+  if (ev.target.closest('#mov-salvar')) {
+    if (!rascunhoMov.nome.trim()) { $('mov-nome').focus(); mostrarUltima('Dê um nome ao movimento', false); return; }
+    const r = await agir({tipo: 'movimento_salvar', id: rascunhoMov.id, nome: rascunhoMov.nome, pecas: rascunhoMov.pecas}, ev.target.closest('button'));
+    if (r && r.ok !== false && !r.erro) { modoAntesDaPrevia = null; rascunhoMov = null; d.onclose = null; d.close(); }
+  }
+});
+document.addEventListener('change', ev => {
+  const el = ev.target.closest('[data-mp]');
+  if (!el || !rascunhoMov) return;
+  lerEditorMovimento();
+  const p = rascunhoMov.pecas[Number(el.dataset.mp)];
+  p[el.dataset.k] = el.value;
+  if (el.dataset.k === 'peca') {
+    const info = D.painel.luz.pecas, tipo = info.tipos.find(t => t.id === el.value) || {};
+    const ok = info.grupos.find(g => g.id === p.grupo && (tipo.mexe ? g.mexe : g.brilho));
+    if (!ok) p.grupo = (info.grupos.find(g => tipo.mexe ? g.mexe : g.brilho) || {}).id || '';
+  }
+  $('dlg-movimento').innerHTML = htmlEditorMovimento();
+});
