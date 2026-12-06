@@ -386,7 +386,8 @@ body.em-tour::after { content: ''; position: fixed; inset: 0; z-index: 899; }
 @media (max-width: 1100px) { .telao.com-letra { grid-template-columns: 1fr; } }
 
 /* tela compacta: tudo cabe numa tela de 1600x800 sem rolar (06/12/2026) */
-.barra { grid-template-columns: auto minmax(0, 1fr) auto auto auto; padding: 8px 14px; gap: 10px; }
+.barra { grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; padding: 8px 14px; gap: 10px; }
+.bt-tema { padding: 0 9px; }
 .status { flex-wrap: nowrap; }
 .sinal { height: 26px; padding: 0 8px; font-size: 11px; }
 @media (max-width: 1800px) { #bt-celular .rot-bt { display: none; } #bt-celular { padding: 0 9px; } }
@@ -407,3 +408,48 @@ body.em-tour::after { content: ''; position: fixed; inset: 0; z-index: 899; }
 .aud-linha { grid-template-columns: 78px 1fr 44px; font-size: 11px; }
 .audios .linha-botoes { grid-column: 1 / -1; }
 .tela-atual { max-height: 21vh; }
+
+/* barras de rolagem finas e da cor do painel (a branca do Windows ocupava muito) */
+* { scrollbar-width: thin; scrollbar-color: var(--borda-forte) transparent; }
+::-webkit-scrollbar { width: 8px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--borda-forte); border-radius: 6px; }
+::-webkit-scrollbar-thumb:hover { background: var(--suave); }
+
+/* tema claro (botao sol/lua no topo). O telao e as previas continuam pretos:
+   sao o que vai para a tela da igreja. */
+html[data-tema="claro"] {
+  --fundo: #EEF1F6; --area: #FFFFFF; --area-2: #F4F6FA; --borda: #DCE1EA; --borda-forte: #C3CBD8;
+  --texto: #121826; --suave: #4E5A70; --fraco: #8A94A6;
+  --azul: #2F6BFF; --azul-fundo: #E3ECFF; --vermelho: #D92D30; --vermelho-fundo: #FDE7E7;
+  --verde: #12A15E; --verde-fundo: #DFF5E9; --ambar: #B26B00; --ambar-fundo: #FFF2D6;
+  color-scheme: light;
+}
+html[data-tema="claro"] .barra { background: #FFFFFF; }
+html[data-tema="claro"] .etapa:hover { background: #E4E9F2; }
+html[data-tema="claro"] .etapa.feito { background: #EDF0F5; }
+html[data-tema="claro"] .etapa.atual { color: #fff; }
+html[data-tema="claro"] .busca input:focus { background: #FFFFFF; }
+html[data-tema="claro"] .resultados, html[data-tema="claro"] .menu, html[data-tema="claro"] dialog { background: #FFFFFF; box-shadow: 0 12px 32px rgba(20,30,50,.18); }
+html[data-tema="claro"] .res.sel, html[data-tema="claro"] .menu button:hover { background: #E3ECFF; }
+html[data-tema="claro"] .bt:hover:not(:disabled) { background: #E9EEF6; border-color: var(--azul); }
+html[data-tema="claro"] .alternar button[aria-checked="true"] { background: #DDE5F3; }
+html[data-tema="claro"] .barra-aud { background: #E2E7EF; }
+html[data-tema="claro"] .letra-lista { background: #FFFFFF; }
+html[data-tema="claro"] .ll:hover { background: #F0F4FB; }
+html[data-tema="claro"] .ll .t { color: var(--texto); }
+html[data-tema="claro"] .ll .recado { color: #9A5B00; }
+html[data-tema="claro"] .p-verso .parte { color: #534AB7; } html[data-tema="claro"] .p-refrao .parte { color: #0F6E56; }
+html[data-tema="claro"] .p-ponte .parte { color: #993C1D; } html[data-tema="claro"] .p-pre .parte { color: #854F0B; }
+html[data-tema="claro"] .p-outra .parte { color: #5F5E5A; }
+html[data-tema="claro"] .aviso-ctx { color: #5A3A00; }
+html[data-tema="claro"] .tela-rotulo { background: rgba(0,0,0,.65); }
+html[data-tema="claro"] .faixa-atualizar { background: #E3ECFF; color: #1F3F8F; border-bottom-color: #B9CCF5; }
+html[data-tema="claro"] .tour-cartao { background: #FFFFFF; }
+html[data-tema="claro"] dialog::backdrop { background: rgba(20,30,50,.35); }
+.bt-tema .sol { display: none; }
+html[data-tema="claro"] .bt-tema .sol { display: inline; }
+html[data-tema="claro"] .bt-tema .lua { display: none; }
+html[data-tema="claro"] .tela-atual, html[data-tema="claro"] .mini, html[data-tema="claro"] .imagem { color: #EEF1F6; }
+html[data-tema="claro"] .rodape { background: #FFFFFF; }
+html[data-tema="claro"] .aviso-novo textarea, html[data-tema="claro"] dialog input, html[data-tema="claro"] dialog textarea, html[data-tema="claro"] select { background: #FFFFFF; color: var(--texto); }
