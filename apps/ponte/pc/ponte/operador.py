@@ -390,7 +390,7 @@ ACOES = (
     "canal_conferir", "canal_corrigir",
     "voltar_anterior", "encerramento_passo", "remoto", "cancelar_desligamento", "musica_ambiente", "luz_ajustar", "luz_desfazer", "luz_salvar_cena",
     "lista_adicionar", "lista_remover", "lista_mover", "lista_projetar", "lista_limpar",
-    "aviso", "aviso_salvar", "aviso_apagar", "aviso_limpar_palco",
+    "aviso", "aviso_salvar", "aviso_apagar", "aviso_limpar_palco", "aviso_tirar_telao", "pasta_palavra",
 )
 
 # Acoes que ja existiam no painel ao vivo e que o operador reaproveita como
