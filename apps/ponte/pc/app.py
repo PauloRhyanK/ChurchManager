@@ -133,12 +133,51 @@ _config_base = {"valor": {}}
 _ajustes = mod_ajustes.Ajustes(DADOS)
 
 
+# So a `paleta` (onde ficam os canais de cor): segundo o config.exemplo, nenhum
+# modo do culto olha para ela, entao completar nao muda comando nenhum.
+_CHAVES_DO_PATCH = ("paleta",)
+
+
+def completar_grupos_de_luz(config, exemplo=None):
+    """O config.yaml e de cada PC e nao vem na atualizacao. Os PCs da igreja
+    ficaram com o grupos_de_luz antigo, sem `paleta` (os canais de cor), e a
+    mesa de luz (/templo) desenhava a cortina so branca e o teto apagado
+    (06/12/2026). Aqui o que FALTA num grupo vem do patch da igreja escrito no
+    config.exemplo.yaml, so quando o grupo tem o mesmo nome e os MESMOS
+    enderecos (bases). O que o PC ja tem nunca e trocado."""
+    grupos = (config or {}).get("grupos_de_luz")
+    if not isinstance(grupos, dict) or not grupos:
+        return config
+    if exemplo is None:
+        try:
+            with open(os.path.join(RAIZ, "config.exemplo.yaml"), "r", encoding="utf-8") as arq:
+                exemplo = (yaml.safe_load(arq) or {}).get("grupos_de_luz") or {}
+        except (OSError, yaml.YAMLError):
+            return config
+    completados = []
+    for nome, grupo in grupos.items():
+        modelo = exemplo.get(nome)
+        if not isinstance(grupo, dict) or not isinstance(modelo, dict):
+            continue
+        if list(grupo.get("bases") or []) != list(modelo.get("bases") or []):
+            continue
+        faltam = [k for k in _CHAVES_DO_PATCH if k in modelo and k not in grupo]
+        for k in faltam:
+            grupo[k] = modelo[k]
+        if faltam:
+            completados.append("{} ({})".format(nome, ", ".join(faltam)))
+    if completados:
+        print("  [luz] grupos_de_luz completados pelo patch da igreja: " + "; ".join(completados))
+    return config
+
+
 def carregar_config():
     if not os.path.exists(CAMINHO_CONFIG):
         _morrer("Nao encontrei o config.yaml em:\n  {}".format(CAMINHO_CONFIG))
     try:
         with open(CAMINHO_CONFIG, "r", encoding="utf-8") as arquivo:
             lido = yaml.safe_load(arquivo) or {}
+        lido = completar_grupos_de_luz(lido)
         # Simulacao/treino: nada que alcance luz, web ou YouTube de verdade.
         if os.environ.get("PONTE_SIMULAR") == "1":
             lido = mod_isolamento.isolar(lido)
