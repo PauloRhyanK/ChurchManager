@@ -68,6 +68,71 @@ def _dente(fase, largura):
     return max(0.0, 1.0 - (dentro - 0.15) / 0.85)
 
 
+# -- movimentos CRIADOS pela tela (06/12/2026) ---------------------------------
+# Pecas prontas que viram efeitos do motor. A tela so escolhe peca, grupo,
+# velocidade e forca; os numeros saem DAQUI (e do lado do PC do som tambem:
+# ele recebe as pecas e monta os efeitos com as tabelas dele). Pan e tilt das
+# cabecas ficam sempre na faixa segura do meio (64 a 192).
+PECAS = {
+    "girar": {"tipo": "circulo", "nome": "Girar (cabeças)", "mexe": True},
+    "balancar": {"tipo": "pendulo", "nome": "Balançar (cabeças)", "mexe": True},
+    "respirar": {"tipo": "respirar", "nome": "Respirar", "mexe": False},
+    "onda": {"tipo": "onda", "nome": "Onda", "mexe": False},
+    "batida": {"tipo": "batida", "nome": "Batida", "mexe": False},
+}
+VELOCIDADES = {"lento": 14.0, "medio": 7.0, "rapido": 3.0}
+FORCA_BRILHO = {"suave": 0.6, "media": 0.35, "forte": 0.0}      # o minimo do brilho
+FORCA_GIRO = {"suave": 24, "media": 48, "forte": 72}            # o raio, em passos de pan/tilt
+FAIXA_SEGURA = {"pan_min": 64, "pan_max": 192, "tilt_min": 64, "tilt_max": 192}
+
+
+def efeito_da_peca(peca, grupos):
+    """Uma peca da tela -> um efeito do motor, ou ErroMovimento."""
+    if not isinstance(peca, dict):
+        raise ErroMovimento("peça mal escrita")
+    tipo_peca = str(peca.get("peca") or "")
+    if tipo_peca not in PECAS:
+        raise ErroMovimento("peça desconhecida: {}".format(tipo_peca))
+    grupo = str(peca.get("grupo") or "")
+    g = grupos.get(grupo)
+    if not g:
+        raise ErroMovimento("grupo de luz desconhecido: {}".format(grupo))
+    info = PECAS[tipo_peca]
+    if info["mexe"] and (g.get("pan") is None or g.get("tilt") is None):
+        raise ErroMovimento("{} não se move (só cabeças móveis giram)".format(grupo))
+    if not info["mexe"] and g.get("brilho") is None and not g.get("cores"):
+        raise ErroMovimento("{} não tem brilho para variar".format(grupo))
+    periodo = VELOCIDADES.get(str(peca.get("velocidade") or "medio"), 7.0)
+    forca = str(peca.get("forca") or "media")
+    efeito = {"grupo": grupo, "tipo": info["tipo"], "periodo": periodo}
+    if info["mexe"]:
+        efeito.update(FAIXA_SEGURA)
+        efeito["raio"] = FORCA_GIRO.get(forca, 48)
+        efeito["defasagem"] = 1.0 / max(1, len(g.get("bases") or [1]))
+    else:
+        efeito["minimo"] = FORCA_BRILHO.get(forca, 0.35)
+        if info["tipo"] == "onda":
+            efeito["defasagem"] = 0.25
+    return efeito
+
+
+def validar_criado(criado, grupos):
+    """{nome, pecas} -> {nome, pecas limpas, efeitos}. No maximo 6 pecas."""
+    if not isinstance(criado, dict):
+        raise ErroMovimento("movimento mal escrito")
+    nome = str(criado.get("nome") or "").strip()[:30]
+    if not nome:
+        raise ErroMovimento("dê um nome ao movimento")
+    pecas = criado.get("pecas") or []
+    if not isinstance(pecas, list) or not 1 <= len(pecas) <= 6:
+        raise ErroMovimento("de 1 a 6 peças")
+    limpas, efeitos = [], []
+    for p in pecas:
+        efeitos.append(efeito_da_peca(p, grupos))
+        limpas.append({k: str(p.get(k) or "") for k in ("peca", "grupo", "velocidade", "forca")})
+    return {"nome": nome, "pecas": limpas, "efeitos": efeitos}
+
+
 class Movimento:
     """Guarda os modos e sabe aplicar o modo atual sobre um quadro.
 
@@ -137,6 +202,43 @@ class Movimento:
             }
         return limpos
 
+    def definir_criados(self, criados, substituir=True):
+        """Os movimentos criados pela tela, {id: {nome, pecas}}. Cada um e
+        montado AQUI, com os grupos desta maquina; o que nao der e ignorado.
+        `substituir=False` so acrescenta (o PC do som recebendo os em uso)."""
+        novos = {}
+        for ident, criado in (criados or {}).items():
+            ident = str(ident)
+            if not ident.startswith("c_") or len(ident) > 40:
+                continue
+            try:
+                limpo = validar_criado(criado, self._grupos)
+            except ErroMovimento:
+                continue
+            novos[ident] = {"nome": limpo["nome"], "descricao": "criado na Ponte", "energia": 50,
+                            "perigoso": False, "efeitos": limpo["efeitos"], "criado": True, "pecas": limpo["pecas"]}
+        with self._lock:
+            if substituir:
+                for ident in [k for k, m in self._modos.items() if m.get("criado")]:
+                    self._modos.pop(ident, None)
+            self._modos.update(novos)
+        return sorted(novos)
+
+    def criados_em_uso(self, nome):
+        """{id: {nome, pecas}} dos criados que estao em `nome` ("lento+c_x"):
+        e o que vai no fio para o PC do som montar do lado dele."""
+        saida = {}
+        for parte in str(nome or "").split("+"):
+            m = self._modos.get(parte)
+            if m and m.get("criado"):
+                saida[parte] = {"nome": m["nome"], "pecas": m["pecas"]}
+        return saida
+
+    def grupos_para_pecas(self):
+        """[{id, mexe, brilho}] para a tela de criar movimento."""
+        return [{"id": n, "mexe": g.get("pan") is not None and g.get("tilt") is not None,
+                 "brilho": g.get("brilho") is not None or bool(g.get("cores"))} for n, g in self._grupos.items()]
+
     def catalogo(self):
         """Os modos, na ordem de energia — e isso e de proposito: o painel
         mostra do mais calmo ao mais agitado, entao a fileira de botoes vira
@@ -148,8 +250,10 @@ class Movimento:
                 "descricao": m["descricao"],
                 "energia": m["energia"],
                 "perigoso": m["perigoso"],
+                "criado": bool(m.get("criado")),
+                "pecas": m.get("pecas") or [],
             }
-            for chave, m in self._modos.items()
+            for chave, m in self._modos.items() if chave != "c__previa"
         ]
         return sorted(itens, key=lambda i: (i["energia"], i["nome"]))
 
