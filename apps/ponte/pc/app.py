@@ -5382,6 +5382,39 @@ def api_parear():
     return resposta
 
 
+@app.post("/api/acesso/celular")
+def api_acesso_celular():
+    """"Abrir no celular" (06/12/2026): um codigo de pareamento de uso unico,
+    ja dentro do endereco do QR. O celular que ler o QR abre /parear, que
+    pareia sozinho e vai para o painel. So o PC da projeção gera (como os
+    codigos de Configurações › Aparelhos): ninguem da rede se libera sozinho."""
+    barrado = _barrar_nao_local()
+    if barrado:
+        return barrado
+    dados = request.get_json(silent=True) or {}
+    perfil = str(dados.get("perfil") or "operador")
+    try:
+        codigo = _acesso.gerar_codigo(perfil)
+    except ValueError as erro:
+        return jsonify({"erro": str(erro)}), 400
+    endereco = "http://{}:{}".format(_ip_da_rede(), _porta["valor"])
+    url = "{}/parear?codigo={}".format(endereco, codigo)
+    _anotar("Código para celular gerado", True, perfil, "acesso")
+    return jsonify({"url": url, "endereco": endereco, "codigo": codigo, "perfil": perfil,
+                    "validade_s": mod_acesso.VALIDADE_CODIGO, "qr": mod_qr.svg(url, 260)})
+
+
+@app.get("/api/aqui/qr")
+def aqui_qr():
+    """QR do endereco do painel no Wi-Fi da igreja (o mesmo texto que /aqui
+    mostra), apontando para /parear da PRINCIPAL. Nao leva codigo: o codigo
+    que ja pareia so o PC da projeção gera ("Abrir no celular")."""
+    base = _maquina["principal"] or "http://{}:{}".format(_ip_da_rede(), _porta["valor"])
+    resposta = Response(mod_qr.svg(base.rstrip("/") + "/parear", 200), mimetype="image/svg+xml")
+    resposta.headers["Cache-Control"] = "no-store"
+    return resposta
+
+
 @app.get("/api/acesso")
 def api_acesso():
     barrado = _barrar_nao_local()
