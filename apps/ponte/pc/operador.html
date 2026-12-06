@@ -76,23 +76,23 @@
           <button type="button" role="radio" data-modo="previa" id="modo-previa">Com prévia</button>
         </div>
       </div>
-      <div class="tx-visual">
-        <div class="cenas" id="cenas" aria-label="Cenas do OBS"></div>
       <div class="imagens">
-          <figure class="imagem previa" id="caixa-previa">
-            <figcaption>Prévia</figcaption>
-            <img id="imagem-previa" alt="Prévia do OBS" hidden>
-            <span class="nota" id="previa-vazia">Sem prévia</span>
-          </figure>
-          <figure class="imagem no-ar" id="imagem">
-            <figcaption>No ar</figcaption>
-            <img id="imagem-obs" alt="Imagem da transmissão" hidden>
-            <button type="button" class="bt-fantasma" id="bt-imagem">Ver imagem</button>
-          </figure>
-        </div>
+        <figure class="imagem previa" id="caixa-previa">
+          <figcaption>Prévia</figcaption>
+          <img id="imagem-previa" alt="Prévia do OBS" hidden>
+          <span class="nota" id="previa-vazia">Sem prévia</span>
+        </figure>
+        <div class="cortar" id="cortar" hidden></div>
+        <figure class="imagem no-ar" id="imagem">
+          <figcaption>No ar</figcaption>
+          <img id="imagem-obs" alt="Imagem da transmissão" hidden>
+          <button type="button" class="bt-fantasma" id="bt-imagem">Ver imagem</button>
+        </figure>
       </div>
-      <div class="cortar" id="cortar" hidden></div>
-      <div class="saidas" id="saidas"></div>
+      <div class="tx-baixo">
+        <div class="cenas" id="cenas" aria-label="Cenas do OBS"></div>
+        <div class="saidas" id="saidas"></div>
+      </div>
       <div class="audios" id="audios"></div>
     </section>
 
