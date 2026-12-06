@@ -167,7 +167,8 @@ for _livro in LIVROS:
 
 _REF = re.compile(
     r"^\s*(?:(?P<num>[123])\s*[ºª°]?\s*|(?P<rom>i{1,3})\s+)?(?P<livro>[a-zà-ú]+)\.?\s*"
-    r"(?P<cap>\d{1,3})(?:\s*[:.,]\s*(?P<vers>\d{1,3})(?:\s*[-–]\s*(?P<ate>\d{1,3}))?)?\s*$",
+    # "Mc 1:3", "Mc 1.3", "Mc 1,3" e tambem "marcos 1 3" (06/12/2026); ate: "-5", "a 5".
+    r"(?P<cap>\d{1,3})(?:(?:\s*[:.,]\s*|\s+)(?P<vers>\d{1,3})(?:(?:\s*[-–]\s*|\s+a\s+)(?P<ate>\d{1,3}))?)?\s*$",
     re.IGNORECASE)
 _ROMANOS = {"i": "1", "ii": "2", "iii": "3"}
 
