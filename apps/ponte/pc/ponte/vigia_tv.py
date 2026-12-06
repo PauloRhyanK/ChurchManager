@@ -123,8 +123,15 @@ class LeitorDoSunshine:
         self.sessao = None
 
     def ler(self):
+        # O tamanho vem do arquivo ABERTO (seek ao fim), nao de getsize(): no
+        # Windows, com o Sunshine segurando o registro aberto, o tamanho pelo
+        # nome pode ficar parado (o Python 3.12+ le um cache do sistema), e a
+        # Ponte nunca via o CLIENT CONNECTED novo (06/12/2026: a TV conectava
+        # e o painel nao reconhecia).
         try:
-            tamanho = os.path.getsize(self._caminho)
+            with open(self._caminho, "rb") as arq:
+                arq.seek(0, os.SEEK_END)
+                tamanho = arq.tell()
         except OSError:
             self.sessao = None
             self._lido = 0
@@ -158,8 +165,9 @@ class LeitorDoSunshine:
         corte = texto.rfind(b"\n")
         self._resto = texto[corte + 1:] if corte >= 0 else texto
         inteiro = texto[:corte + 1] if corte >= 0 else b""
-        entrou = inteiro.rfind(b"CLIENT CONNECTED")
-        saiu = inteiro.rfind(b"CLIENT DISCONNECTED")
+        minusculo = inteiro.lower()
+        entrou = minusculo.rfind(b"client connected")
+        saiu = minusculo.rfind(b"client disconnected")
         if entrou >= 0 or saiu >= 0:
             self.sessao = entrou > saiu
         elif self.sessao is None:
@@ -202,6 +210,13 @@ class VigiaDaTV:
         self._assentar = float(conf.get("assentar_s", 12))
         self._ligar_a_cada = float(conf.get("ligar_a_cada_s", 30))
         self._entre_aberturas = float(conf.get("entre_aberturas_s", 45))
+        # Depois de `max_falhas`, em vez de desistir de vez, espera isto e
+        # recomeca (0 = desiste ate a TV ser religada, como antes).
+        # Com `sempre: false` (o modo antigo) o padrao e 0: desiste ate a TV
+        # ser religada, como era antes de 06/12/2026.
+        self._insistir_a_cada = float(conf.get("insistir_a_cada_s",
+                                               180 if conf.get("sempre", True) is not False else 0))
+        self._desistiu_em = None
         self._apps_livres = tuple(conf.get("apps_livres") or APPS_LIVRES)
         self._janela_do_culto = janela_do_culto
         self._ligar = ligar
@@ -396,6 +411,13 @@ class VigiaDaTV:
                                else "ligue a TV no controle")
         if not self._armado and not culto:
             return self._mudar("fechado")
+        if self._desistiu and culto and self._insistir_a_cada > 0 and self._desistiu_em is not None \
+                and agora - self._desistiu_em >= self._insistir_a_cada:
+            with self._tranca:
+                self._desistiu = False
+                self._falhas = 0
+                self._ultima_tentativa = None
+            self._nota("Tentando de novo abrir o retorno na TV", True, "nova rodada de tentativas")
         if self._desistiu:
             return self._mudar("desistiu", "a TV responde, mas o retorno não conectou")
         if not culto and not _dentro_da_janela(self._janela, agora):
@@ -462,12 +484,15 @@ class VigiaDaTV:
             falhas = self._falhas
             if falhas >= self._max_falhas:
                 self._desistiu = True
+                self._desistiu_em = self._agora()
                 self._agora_mesmo = False
         self._registrar("  [retorno] {} tentei {} e a TV nao {} ({} de {}): {}".format(
             hora, "abrir" if primeira_vez else "reabrir", "entrou" if primeira_vez else "voltou",
             falhas, self._max_falhas, str(texto)[:120]))
         if falhas >= self._max_falhas:
             self._nota("O retorno não abriu sozinho: abra pelo controle", False,
+                       "{} tentativas sem a TV conectar. Tento de novo em {} min.".format(falhas, int(self._insistir_a_cada // 60))
+                       if self._insistir_a_cada > 0 and culto else
                        "{} tentativas sem a TV conectar. Tento de novo quando ela for religada.".format(falhas))
             return self._mudar("desistiu", "a TV responde, mas o retorno não conectou")
         self._nota("A TV não conectou ao retorno ({} de {})".format(falhas, self._max_falhas), False, str(texto)[:120])

@@ -194,6 +194,35 @@ conferir("fora da janela nao mexe", m.reaberturas == 0 and r["estado"] == "fora_
 m = Mundo(conf={"ativo": False})
 conferir("ativo: false e respeitado", m.vigia.ativo is False)
 
+print("\n9. Sempre ligado (06/12/2026): nao desiste de vez, recomeca depois de 3 min")
+m = Mundo(volta_ao_reabrir=False)
+m.vigia._janela_do_culto = lambda agora: True
+m.escrever("CLIENT DISCONNECTED")
+r = m.passar(30)
+conferir("abre sozinho sem ninguem ter aberto", m.reaberturas >= 1, m.reaberturas)
+r = m.passar(150)
+conferir("parou na terceira", m.reaberturas == 3 and r["estado"] == "desistiu", (m.reaberturas, r["estado"]))
+r = m.passar(200)
+conferir("recomecou depois de 3 min", m.reaberturas >= 4, m.reaberturas)
+m.volta_ao_reabrir = True
+r = m.passar(200)
+conferir("e entrou quando a TV aceitou", r["estado"] == "no_ar", r["estado"])
+
+print("\n10. Windows: tamanho pelo nome parado (cache) nao esconde a conexao")
+import os as _os
+m = Mundo()
+_real = _os.path.getsize
+_os.path.getsize = lambda caminho: 0
+try:
+    m.escrever("CLIENT CONNECTED")
+    r = m.passar(10)
+    conferir("le pelo arquivo aberto e ve a TV no ar", r["estado"] == "no_ar", r["estado"])
+    m.escrever("client disconnected")
+    r = m.passar(5)
+    conferir("minusculas tambem contam", m.vigia._leitor.sessao is False, m.vigia._leitor.sessao)
+finally:
+    _os.path.getsize = _real
+
 print("\n" + "-" * 58)
 print("FALHAS: {}".format(len(FALHAS)))
 sys.exit(1 if FALHAS else 0)

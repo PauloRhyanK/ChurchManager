@@ -188,6 +188,13 @@ luzes:
   # quiser comportamento de mesa use 0.033 (30 Hz). 0 desliga o reenvio.
   reenvio_segundos: 1.0
 
+  # O PC DO SOM (desde 06/12/2026): a luz sai pela SL3000 da Sour Light no USB
+  # (FTDI FT232R, COM3), em Open DMX. A ponte principal fica em `driver:
+  # agente` e o PC do som busca o quadro em /api/luz/quadro e aplica aqui.
+  # Precisa do pyserial (requirements-usb-dmx.txt). O reenvio do open_dmx é
+  # sempre ~30 por segundo, seja qual for o reenvio_segundos.
+  # luzes: { driver: usb_dmx, protocolo: open_dmx, porta: COM3, teste_usb_dmx: true }
+
 
 # ===========================================================================
 #  GRUPOS DE LUZ — onde o motor de movimento encontra cada coisa
@@ -991,6 +998,11 @@ web:
 #   # que ela responde abre o retorno e confere no Sunshine. Sem limite para
 #   # esperar a TV; o limite (`max_falhas`) vale só para abrir.
 #   abrir_sozinho: true          # false volta ao comportamento de 12/11
+#   # DESDE 06/12/2026: com a Ponte ligada o vigia liga a TV e abre o retorno o
+#   # TEMPO TODO, sem depender da hora do culto, e depois de `max_falhas` espera
+#   # `insistir_a_cada_s` e tenta de novo (0 = desiste até a TV ser religada).
+#   sempre: true                 # false volta a usar a janela do culto abaixo
+#   insistir_a_cada_s: 180
 #   # A janela do culto. Sem esta linha, ela sai da hora do culto de hoje (a do
 #   # ChurchManager, ou a informada no guia de chegada): de `antes_min` antes
 #   # até o fim dos momentos mais `depois_min`. Sem hora nenhuma, não há janela.

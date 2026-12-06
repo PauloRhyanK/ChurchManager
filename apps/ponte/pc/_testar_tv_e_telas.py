@@ -140,8 +140,8 @@ m.tv.ligar()
 m.tv.app = "com.webos.app.hdmi2"
 conferir("a lista de aplicativos livres e do config", m.andar(40)["estado"] == "no_ar")
 
-print("\nA TV responde, mas o retorno nao conecta: ai sim ha limite")
-m = Mundo()
+print("\nA TV responde, mas o retorno nao conecta: ai sim ha limite (sempre: false, o modo de antes)")
+m = Mundo({"sempre": False})
 m.tv.ligar()
 m.tv.conecta = False
 r = m.andar(600)
@@ -439,23 +439,27 @@ finally:
     modulo_chegada.subprocess.run = run_de_verdade
     roteiro_da_chegada["passos"] = [p for p in roteiro_da_chegada["passos"] if p.get("id") != "p_antigo"]
 
-print("\nA janela do culto")
+print("\nSempre ligado (06/12/2026): sem config, e sempre janela")
+ponte._config["vigia_tv"] = {}
+import time as _t
+conferir("sem config: sempre dentro", ponte._na_janela_do_culto(_t.time()) is True)
+print("\nA janela do culto (sempre: false)")
 import time   # noqa: E402
 
 agora = time.time()
-ponte._config["vigia_tv"] = {"janela_do_culto": ["00:00", "23:59"]}
+ponte._config["vigia_tv"] = {"sempre": False, "janela_do_culto": ["00:00", "23:59"]}
 conferir("janela escrita no config: dentro", ponte._na_janela_do_culto(agora) is True)
 hora = time.strftime("%H:%M", time.localtime(agora + 3 * 3600))
 depois = time.strftime("%H:%M", time.localtime(agora + 4 * 3600))
-ponte._config["vigia_tv"] = {"janela_do_culto": [hora, depois]}
+ponte._config["vigia_tv"] = {"sempre": False, "janela_do_culto": [hora, depois]}
 conferir("fora dela", ponte._na_janela_do_culto(agora) is False)
-ponte._config["vigia_tv"] = {}
+ponte._config["vigia_tv"] = {"sempre": False, "sempre": False}
 conferir("sem janela e sem hora do culto: nao ha janela (vale a regra antiga)", ponte._na_janela_do_culto(agora) is False)
 ponte._hora_do_culto = lambda: time.strftime("%H:%M", time.localtime(agora + 30 * 60))
 conferir("com a hora do culto informada na chegada: 30 minutos antes ja e janela", ponte._na_janela_do_culto(agora) is True)
 ponte._hora_do_culto = lambda: time.strftime("%H:%M", time.localtime(agora + 2 * 3600))
 conferir("duas horas antes ainda nao", ponte._na_janela_do_culto(agora) is False)
-ponte._config["vigia_tv"] = {"antes_min": 180}
+ponte._config["vigia_tv"] = {"sempre": False, "antes_min": 180}
 conferir("`antes_min` do config estica a janela", ponte._na_janela_do_culto(agora) is True)
 
 # A meia-noite no meio da janela (20/11/2026: o teste acima falhava quando
@@ -465,13 +469,13 @@ def _as(ano, mes, dia, h, m):
     return time.mktime((ano, mes, dia, h, m, 0, 0, 0, -1))
 
 
-ponte._config["vigia_tv"] = {}
+ponte._config["vigia_tv"] = {"sempre": False, "sempre": False}
 ponte._hora_do_culto = lambda: "00:10"
 conferir("22:10, culto as 00:10: ainda nao", ponte._na_janela_do_culto(_as(2026, 11, 20, 22, 10)) is False)
 conferir("23:30, culto as 00:10 de amanha: ja e janela", ponte._na_janela_do_culto(_as(2026, 11, 20, 23, 30)) is True)
-ponte._config["vigia_tv"] = {"antes_min": 180}
+ponte._config["vigia_tv"] = {"sempre": False, "antes_min": 180}
 conferir("22:10, culto as 00:10 com antes_min 180: ja e janela", ponte._na_janela_do_culto(_as(2026, 11, 20, 22, 10)) is True)
-ponte._config["vigia_tv"] = {}
+ponte._config["vigia_tv"] = {"sempre": False, "sempre": False}
 ponte._hora_do_culto = lambda: "23:00"
 conferir("vigilia as 23:00: 00:30 do dia seguinte ainda e janela", ponte._na_janela_do_culto(_as(2026, 11, 21, 0, 30)) is True)
 conferir("vigilia as 23:00: 11:00 do dia seguinte nao e", ponte._na_janela_do_culto(_as(2026, 11, 21, 11, 0)) is False)
