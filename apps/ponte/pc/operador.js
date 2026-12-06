@@ -175,8 +175,16 @@ function desenhar() {
 // Atualizacao da Ponte: o painel novo tambem avisa (antes so o painel antigo
 // tinha o botao). O servidor recusa com culto, gravacao ou transmissao no ar.
 let atualizarAntes = '';
+// A Ponte voltou com OUTRA versao (depois de "Atualizar agora"): recarrega a
+// pagina sozinha. Sem isto a tela ficava com o codigo velho e o "Atualizando a
+// Ponte…" parado (06/12/2026).
+let versaoDaPagina = null;
 function desenharAtualizacao(p) {
   const at = p.atualizacao || {}, el = $('faixa-atualizar');
+  if (at.codigo) {
+    if (versaoDaPagina === null) versaoDaPagina = at.codigo;
+    else if (at.codigo !== versaoDaPagina && !at.aplicando) { location.reload(); return; }
+  }
   let h = '';
   if (at.aplicando) h = '<span><b>Atualizando a Ponte.</b> A tela some por alguns segundos e volta sozinha.</span>';
   else if (at.disponivel) h = '<span><b>Há uma atualização da Ponte.</b> Leva menos de um minuto; a tela some e volta sozinha. Faça fora do culto.</span>' +
