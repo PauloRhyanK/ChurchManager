@@ -277,7 +277,9 @@ function desenharStatus(p, o) {
     else s.push(sinal(o.culto.estado === 'culto' ? 'atencao' : '', 'SEM GRAVAÇÃO'));
   }
   const tl = p.telao;
-  if (tl && tl.alerta && tl.alerta.mostrando) s.push('<button type="button" class="sinal atencao" title="O Pix está no telão. Toque para tirar." data-a="' +
+  if (tl && tl.alerta && tl.alerta.mostrando && tl.alerta.aviso) s.push('<button type="button" class="sinal atencao" title="Aviso na tarja: ' + esc(tl.alerta.aviso) +
+    '. Toque para tirar (o Pix volta, se estava)." data-a="' + acao({tipo: 'aviso_tirar_telao'}) + '"><i></i>AVISO NO TELÃO · TIRAR</button>');
+  else if (tl && tl.alerta && tl.alerta.mostrando) s.push('<button type="button" class="sinal atencao" title="O Pix está no telão. Toque para tirar." data-a="' +
     acao({tipo: 'pix', ligar: false}) + '"><i></i>PIX NO TELÃO · TIRAR</button>');
   if (!tl) s.push(sinal('falha', 'TELÃO', 'O Holyrics não responde'));
   else if (tl.preta) s.push(sinal('atencao', 'TELÃO PRETO'));
@@ -649,6 +651,16 @@ function htmlListaHolyrics(musicasDoDia) {
       botao(IC.play, {tipo: 'musica', holyrics_id: m.id, titulo: m.titulo}, 'peq forte bt-ic', ic('Projetar')) + '</li>').join('') + '</ul>';
 }
 
+// As pastas de imagens do Holyrics com os slides do pregador ("Pregação",
+// "Palavra"...): um play abre a pasta no telão e Avançar/Voltar passam (06/12/2026).
+function htmlPastasDaPalavra(o) {
+  const pastas = o.pastas_palavra || [];
+  if (!pastas.length) return '<p class="nota">Sem slides da Palavra hoje. Ponha as imagens do pregador numa pasta “Pregação” nas imagens do Holyrics, ou cadastre a Palavra no ChurchManager. Versículo: digite na busca.</p>';
+  return '<ul class="lista">' + pastas.map(x => '<li class="item"><span class="nome">' + esc(x.nome) + '</span><span class="det">' + x.imagens + ' imagens</span>' +
+    botao(IC.play, {tipo: 'pasta_palavra', pasta: x.nome}, 'peq forte bt-ic', ic('Abrir no telão')) + '</li>').join('') + '</ul>' +
+    '<p class="nota">Pasta das imagens do Holyrics. Abra e passe com Avançar e Voltar (ou as setas).</p>';
+}
+
 // "Hoje": o culto numa lista so, em blocos na ordem do culto. O aviso de "sem
 // culto no ChurchManager" aparece uma vez, em cima.
 function ctxHoje(p, o) {
@@ -656,8 +668,7 @@ function ctxHoje(p, o) {
   let h = motivoSemCulto(o, 'O louvor e a Palavra');
   h += '<div class="titulo-area secao-hoje">Louvor</div>' + ctxLouvor(p, semAviso);
   const w = p.palavra;
-  h += '<div class="titulo-area secao-hoje">Palavra</div>' + (w && w.ativa ? ctxPalavra(p, semAviso)
-    : '<p class="nota">Sem slides da Palavra hoje. Versículo: digite na busca (ex.: marcos 1 3).</p>');
+  h += '<div class="titulo-area secao-hoje">Palavra</div>' + (w && w.ativa ? ctxPalavra(p, semAviso) : htmlPastasDaPalavra(o));
   const L = o.lista || {itens: []};
   if (L.itens.length) h += '<div class="titulo-area secao-hoje">Lista do culto</div>' + ctxLista(o);
   return h;
@@ -838,7 +849,7 @@ function ctxAvisos(p) {
     '<textarea id="aviso-texto" rows="2" maxlength="240" placeholder="' + (avisoDestino === 'palco' ? 'Ex.: FALTAM 5 MINUTOS' : 'Ex.: Culto de jovens sábado às 19h') + '"></textarea>' +
     '<div class="linha-botoes"><button type="button" class="bt peq forte" data-aviso-mostrar>' + (avisoDestino === 'palco' ? 'Mandar ao palco' : 'Mostrar no telão') + '</button>' +
     '<button type="button" class="bt peq" data-aviso-salvar>Salvar como pré-set…</button><span style="flex:1"></span>' +
-    (avisoDestino === 'palco' ? botao('Limpar recado do palco', {tipo: 'aviso_limpar_palco'}, 'peq') : botao('Tirar do telão', {tipo: 'telao_tirar'}, 'peq')) + '</div></div>';
+    (avisoDestino === 'palco' ? botao('Limpar recado do palco', {tipo: 'aviso_limpar_palco'}, 'peq') : botao('Tirar aviso do telão', {tipo: 'aviso_tirar_telao'}, 'peq')) + '</div></div>';
   h += '<div class="titulo-area" style="margin:14px 0 6px">Pré-sets</div>';
   if (!salvos.length && !recados.length) h += '<p class="nota">Nenhum ainda. Escreva acima e toque em “Salvar como pré-set”.</p>';
   h += '<p class="nota">Dica: escreva um campo entre chaves, como <b>{nome}</b> ou <b>{placa}</b> (“O carro {modelo} placa {placa} está com o farol aceso”). Ao usar o pré-set, a Ponte pergunta o valor.</p>';
@@ -1748,11 +1759,11 @@ function abrirAtalhoDeAviso(destino) {
   const presets = salvos.map(a => botao(esc(a.nome), {tipo: 'aviso', preset: a.id}, 'peq', ' title="' + esc(a.texto) + '"')).join('') +
     recados.map(r => botao(esc(r.nome), {tipo: 'recado', id: r.id}, 'peq')).join('');
   const d = janela('dlg-atalho-aviso', '<form method="dialog"><h3>' + (palco ? 'Recado para o palco' : 'Aviso no telão') + '</h3>' +
-    '<p class="nota">' + (palco ? 'Só o retorno do palco vê.' : 'O público vê no telão.') + '</p>' +
+    '<p class="nota">' + (palco ? 'Só o retorno do palco vê.' : 'Aparece na tarja do telão, por cima da projeção. Se o Pix estava na tarja, ele volta ao tirar o aviso.') + '</p>' +
     '<textarea id="atalho-texto" rows="3" maxlength="240" placeholder="' + (palco ? 'Ex.: FALTAM 5 MINUTOS' : 'Ex.: Culto de jovens sábado às 19h') + '"></textarea>' +
     '<p class="nota">Pré-set com campo: escreva {nome} no texto e salve na aba Avisos.</p>' +
     (presets ? '<div class="presets">' + presets + '</div>' : '') +
-    '<div class="linha-botoes">' + botao(palco ? 'Limpar recado' : 'Tirar do telão', palco ? {tipo: 'aviso_limpar_palco'} : {tipo: 'telao_tirar'}, 'peq') +
+    '<div class="linha-botoes">' + botao(palco ? 'Limpar recado' : 'Tirar aviso', palco ? {tipo: 'aviso_limpar_palco'} : {tipo: 'aviso_tirar_telao'}, 'peq') +
     '<span style="flex:1"></span><button type="button" class="bt" value="fechar" id="atalho-fechar">Fechar</button>' +
     '<button type="button" class="bt forte" id="atalho-enviar">' + (palco ? 'Mandar ao palco' : 'Mostrar no telão') + '</button></div></form>');
   setTimeout(() => $('atalho-texto') && $('atalho-texto').focus(), 30);
@@ -1877,3 +1888,19 @@ document.addEventListener('click', ev => {
     agir({tipo: 'aviso', texto, destino: a.destino || 'telao'});
   };
 }, true);
+
+// Etiqueta com o nome inteiro do momento sob o mouse (sem mexer no tamanho da linha).
+(function () {
+  const dica = document.createElement('div');
+  dica.id = 'dica-etapa'; dica.hidden = true; document.body.appendChild(dica);
+  $('linha').addEventListener('mouseover', ev => {
+    const b = ev.target.closest('.etapa');
+    if (!b) return;
+    dica.textContent = b.textContent.replace(/^✓\s*/, '');
+    const r = b.getBoundingClientRect();
+    dica.hidden = false;
+    dica.style.top = (r.bottom + 6) + 'px';
+    dica.style.left = Math.max(8, Math.min(window.innerWidth - dica.offsetWidth - 8, r.left + r.width / 2 - dica.offsetWidth / 2)) + 'px';
+  });
+  $('linha').addEventListener('mouseout', ev => { if (!ev.relatedTarget || !ev.relatedTarget.closest || !ev.relatedTarget.closest('.etapa')) dica.hidden = true; });
+})();
