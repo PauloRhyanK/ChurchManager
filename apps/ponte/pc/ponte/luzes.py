@@ -276,7 +276,8 @@ def montar(config, modulador=None):
     Este e o UNICO ponto do projeto que sabe que drivers existem. Quem chama
     recebe um objeto com aplicar() e descrever(), e nao precisa saber mais.
 
-    `modulador` e opcional e so o driver artnet usa: e quem faz a luz andar.
+    `modulador` e opcional e quem usa sao os drivers artnet e usb_dmx: e quem
+    faz a luz andar.
     """
     driver = (config.get("driver") or "nenhum").strip().lower()
 
@@ -307,7 +308,8 @@ def montar(config, modulador=None):
         try:
             return dmx_usb.ClienteUsbDmx(config.get("protocolo") or "arquivo", porta=config.get("porta"),
                                          arquivo=config.get("arquivo"),
-                                         reenvio_segundos=config.get("reenvio_segundos", 0.5))
+                                         reenvio_segundos=config.get("reenvio_segundos", 0.5),
+                                         modulador=modulador)
         except dmx_usb.ErroUsbDmx as erro:
             raise ErroLuzes(str(erro))
 

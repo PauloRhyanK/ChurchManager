@@ -188,6 +188,13 @@ luzes:
   # quiser comportamento de mesa use 0.033 (30 Hz). 0 desliga o reenvio.
   reenvio_segundos: 1.0
 
+  # O PC DO SOM (desde 06/12/2026): a luz sai pela SL3000 da Sour Light no USB
+  # (FTDI FT232R, COM3), em Open DMX. A ponte principal fica em `driver:
+  # agente` e o PC do som busca o quadro em /api/luz/quadro e aplica aqui.
+  # Precisa do pyserial (requirements-usb-dmx.txt). O reenvio do open_dmx é
+  # sempre ~30 por segundo, seja qual for o reenvio_segundos.
+  # luzes: { driver: usb_dmx, protocolo: open_dmx, porta: COM3, teste_usb_dmx: true }
+
 
 # ===========================================================================
 #  GRUPOS DE LUZ — onde o motor de movimento encontra cada coisa
