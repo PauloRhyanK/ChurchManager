@@ -57,8 +57,8 @@ Quem usa: quem cadastra louvores no painel (equipe de multimídia/louvor). Suces
 - `POST /worship/songs/:id/sync` → cria job (ou devolve o ativo da mesma música).
 - `GET /worship/songs/:id/sync` → último job da música (estado, erro, contagens).
 - `GET /worship/cifras/search?q=` → resultados da busca.
-- `POST /worship/cifras/parse` com `{ url }` ou `{ text }` → `{ rawLyrics, rows }` prontos para criar a música.
-- A criação da música passa a aceitar as linhas vindas da cifra pelo mesmo DTO de escrita atual (sem campos novos além do necessário; corpo montado campo a campo no cliente).
+- `POST /worship/cifras/parse` com `{ url }` ou `{ text }` → `{ title, artist, rawLyrics }`; o `rawLyrics` sai no formato do organizador (`[Refrão]`, estrofes separadas por linha em branco) e a música é criada pelo `createSong` atual com `organize: true`.
+- Nenhum DTO de escrita de música muda.
 
 ## 2. Alinhamento (letra × transcrição)
 
