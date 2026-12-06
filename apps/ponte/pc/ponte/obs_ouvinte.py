@@ -44,6 +44,19 @@ def pico_db(niveis):
     return max(-100.0, 20.0 * math.log10(maior))
 
 
+def pico_de_entrada(niveis):
+    """O maior "pico de entrada" (o 3.o numero de cada canal): o som que
+    chegou do dispositivo, ANTES do volume e dos filtros do OBS."""
+    maior = 0.0
+    try:
+        for canal in niveis or []:
+            if len(canal) > 2:
+                maior = max(maior, float(canal[2]))
+    except (TypeError, ValueError):
+        return 0.0
+    return maior
+
+
 def palavra(db):
     """(palavra, cor, porcentagem da barra) para um pico em dB."""
     pct = int(round(max(0.0, min(1.0, (db - PISO_DB) / -PISO_DB)) * 100))
@@ -70,6 +83,11 @@ class Medidor:
         self._picos = {}     # entrada -> [(instante, db), ...] recentes
         self._ordem = []     # entradas na ordem em que apareceram
         self._visto = None
+        # Sensor de dispositivo travado (06/12/2026): quando cada entrada
+        # teve som CRU (o "pico de entrada" do OBS, antes do volume e dos
+        # filtros) pela ultima vez, e desde quando ela aparece.
+        self._ultimo_som = {}
+        self._desde = {}
 
     def receber(self, inputs):
         agora = self._agora()
@@ -82,6 +100,9 @@ class Medidor:
                     continue
                 nome = str(item["inputName"])
                 db = pico_db(item.get("inputLevelsMul"))
+                self._desde.setdefault(nome, agora)
+                if pico_de_entrada(item.get("inputLevelsMul")) > 0.0:
+                    self._ultimo_som[nome] = agora
                 lista = self._picos.get(nome)
                 if lista is None:
                     lista = self._picos[nome] = []
@@ -95,6 +116,22 @@ class Medidor:
                     lista.append((agora, db))
                 while lista and agora - lista[0][0] > self.JANELA:
                     lista.pop(0)
+
+    def mudas(self, segundos):
+        """As entradas em SILENCIO DIGITAL ABSOLUTO (zero exato na entrada
+        crua) ha mais de `segundos`. Mesa ou microfone ligados sempre tem
+        algum ruido: zero exato e dispositivo travado ou desconectado."""
+        agora = self._agora()
+        with self._tranca:
+            if self._visto is None or agora - self._visto > self.SEM_LEITURA:
+                return []
+            return [n for n in self._ordem
+                    if agora - self._ultimo_som.get(n, self._desde.get(n, agora)) > segundos]
+
+    def voltou(self, nome):
+        """Depois de reativar: o relogio do silencio recomeca."""
+        with self._tranca:
+            self._ultimo_som[nome] = self._agora()
 
     def vivo(self):
         return self._visto is not None and self._agora() - self._visto <= self.SEM_LEITURA

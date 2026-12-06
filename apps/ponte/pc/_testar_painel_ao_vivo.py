@@ -126,7 +126,7 @@ conferir("clima apontando para movimento perigoso fica indisponivel", codigo == 
 del ponte._config["climas"]
 
 print("\nTransicao suave")
-conferir("o retrato diz se a caixinha esta marcada", cliente.get("/api/painel").get_json()["luz"].get("suave") is False)
+conferir("o retrato diz se a caixinha esta marcada (ligada de fabrica desde 06/12/2026)", cliente.get("/api/painel").get_json()["luz"].get("suave") is True)
 corpo, codigo = acao({"tipo": "luz_suave", "ligar": True})
 conferir("marcar liga no motor", codigo == 200 and motor.suave() is True, corpo)
 conferir("e o retrato mostra marcada", cliente.get("/api/painel").get_json()["luz"]["suave"] is True)

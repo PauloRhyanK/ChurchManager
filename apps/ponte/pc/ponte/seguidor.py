@@ -198,6 +198,16 @@ class Seguidor:
             self._passar_seguir(seguir)
             return      # nada mudou; o caso comum, e sai barato
 
+        # SO O MOVIMENTO MUDOU (mesma cena, mesma versao): troca so o
+        # movimento, sem reaplicar a cena. Reaplicar mandava um quadro da cena
+        # PARADA antes do movimento novo — as cabecas voltavam ao centro e o
+        # brilho subia por um instante: a "piscada" de 06/12/2026.
+        if self._visto is not None and assinatura[0] == self._visto[0] and assinatura[0] is not None:
+            self._trocar_movimento(corpo, estudio)
+            self._passar_seguir(seguir)
+            self._visto = assinatura
+            return
+
         canais = corpo.get("canais") or {}
         if not isinstance(canais, dict):
             raise ValueError("canais veio num formato estranho")
@@ -242,8 +252,17 @@ class Seguidor:
         # assinatura NAO e gravada, e a proxima volta tenta de novo. Marcar
         # como visto antes de aplicar deixaria a cena nova presa ate alguem
         # mexer no painel outra vez.
+        # O movimento troca ANTES de a cena sair: o primeiro quadro da cena
+        # nova ja vai com o movimento certo (sem um quadro parado no meio).
+        self._trocar_movimento(corpo, estudio)
         self._cliente.aplicar(quadro)
 
+        # Depois do modo, porque escolher("parado") desliga o seguir — e aqui
+        # ele volta, se a outra ponte ainda esta seguindo.
+        self._passar_seguir(seguir)
+        self._visto = assinatura
+
+    def _trocar_movimento(self, corpo, estudio):
         if self._movimento is not None and estudio is not None:
             # A especificacao que chega e conferida de novo AQUI, pelo motor
             # desta maquina: velocidade, raio e cerca de pan/tilt saem das
@@ -262,11 +281,6 @@ class Seguidor:
                 # maquinas) nao pode impedir a CENA de entrar. Luz certa
                 # parada e muito melhor que luz errada mexendo.
                 self._aviso("[seguidor] modo recusado: {}".format(erro))
-
-        # Depois do modo, porque escolher("parado") ali em cima desliga o
-        # seguir — e aqui ele volta, se a outra ponte ainda esta seguindo.
-        self._passar_seguir(seguir)
-        self._visto = assinatura
 
     def _passar_seguir(self, seguir):
         """O alvo da camera vai ao motor DESTA maquina, que confere tudo de
