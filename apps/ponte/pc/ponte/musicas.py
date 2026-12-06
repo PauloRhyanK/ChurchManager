@@ -83,11 +83,49 @@ def _qual_rotulo(texto):
 _CIFRA_NA_LINHA = re.compile(r"\[(?:[A-G](?:#|b)?(?:m|maj|min|dim|aug|sus|add|M)?\d*(?:\([^)\]]*\))?(?:/[A-G](?:#|b)?)?)\]")
 
 
+_INVISIVEIS = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff\u00ad"), None)
+
+
 def _limpar(linha):
+    # Letra copiada de site ou PDF traz "linhas em branco" com caractere
+    # invisivel (espaco de largura zero): sem tirar, nada era dividido e a
+    # musica inteira virava um Verso 1 (06/12/2026).
+    linha = linha.translate(_INVISIVEIS).replace("\u00a0", " ").replace("\u2028", "\n").replace("\u2029", "\n")
     linha = _CIFRA_NA_LINHA.sub("", linha)       # "[G]Te amo [D/F#]Deus" -> "Te amo Deus"
     linha = linha.replace("\t", " ").rstrip()
     linha = re.sub(r"\s{2,}", " ", linha)
     return linha.strip()
+
+
+def _rotular_sem_rotulo(partes, ordem, sem_rotulo):
+    """Os blocos sem rotulo ja viraram versos (um por linha em branco) e a
+    copia igual ja aponta para o primeiro. Aqui o bloco que MAIS repete (2 ou
+    mais vezes, sem empate) vira o Refrao, e os versos sao renumerados na
+    ordem em que aparecem. Devolve (ordem, rotulou)."""
+    soltas = [p for p in partes if p["id"] in sem_rotulo]
+    if len(soltas) < 2 or any(p["tipo"] == "refrao" for p in partes):
+        return ordem, False
+    vezes = {p["id"]: ordem.count(p["id"]) for p in soltas}
+    maior = max(vezes.values())
+    campeas = [pid for pid, n in vezes.items() if n == maior]
+    if maior < 2 or len(campeas) != 1:
+        return ordem, False
+    novo, n = {}, 0
+    ocupados = {p["id"] for p in partes if p["id"] not in sem_rotulo}
+    for p in soltas:
+        if p["id"] == campeas[0]:
+            p.update(tipo="refrao", nome=NOMES["refrao"])
+            alvo = "r"
+        else:
+            n += 1
+            while SIGLAS["verso"] + str(n) in ocupados:
+                n += 1
+            alvo = SIGLAS["verso"] + str(n)
+            p["nome"] = NOMES["verso"] + " " + str(n)
+        novo[p["id"]] = alvo
+    for p in soltas:
+        p["id"] = novo[p["id"]]
+    return [novo.get(pid, pid) for pid in ordem], True
 
 
 def ler_mapa(texto, titulo=""):
@@ -101,11 +139,23 @@ def ler_mapa(texto, titulo=""):
     avisos = []
     partes, ordem, por_chave = [], [], {}
     contagem = {}
+    sem_rotulo = set()
+    recados = []          # "//..." antes de qualquer parte: entra na proxima
     atual = None
-    linhas_cruas = str(texto or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    linhas_cruas = (str(texto or "").replace("\r\n", "\n").replace("\r", "\n")
+                    .replace("\u2028", "\n").replace("\u2029", "\n").split("\n"))
     meta = {"titulo": titulo.strip(), "artista": "", "tom": ""}
 
     def nova_parte(tipo, numero, nome=None):
+        # Recado no FIM da parte anterior ("// bateria entra") fala do que vem
+        # depois: passa para o comeco desta.
+        if partes:
+            anterior, fim = partes[-1]["linhas"], []
+            while anterior and (anterior[-1] == "" or _recado(anterior[-1])):
+                linha = anterior.pop()
+                if linha:
+                    fim.insert(0, linha)
+            recados[:0] = fim
         contagem[tipo] = contagem.get(tipo, 0) + 1
         n = numero if numero is not None else (contagem[tipo] if tipo in ("verso", "outro") else None)
         sigla = SIGLAS[tipo] + (str(n) if n is not None else "")
@@ -131,14 +181,34 @@ def ler_mapa(texto, titulo=""):
             if atual is not None and atual["linhas"] and atual["linhas"][-1] != "":
                 atual["linhas"].append("")       # quebra de slide sugerida pelo proprio mapa
             continue
-        if linha.startswith("//") or linha.startswith("#"):
+        if linha.startswith("#"):
+            continue
+        if linha.startswith("//"):
+            # Recado para quem canta: vale para o que vem DEPOIS. Fica na parte
+            # aberta (o montador de slides o poe no inicio do proximo slide)
+            # ou espera a proxima parte comecar.
+            if atual is not None:
+                atual["linhas"].append(linha)
+            else:
+                recados.append(linha)
             continue
         if linha_de_acordes(linha) or _SO_TEMPO.match(linha):
             m = re.match(r"^\s*tom\s*[:\-]?\s*([A-G][#b]?m?)\b", linha, re.IGNORECASE)
             if m:
                 meta["tom"] = m.group(1)
             continue
-        seguinte_vazia = i + 1 >= len(linhas_cruas) or not linhas_cruas[i + 1].strip()
+        seguinte_vazia = i + 1 >= len(linhas_cruas) or not _limpar(linhas_cruas[i + 1])
+        # "ÚNICO" / "FERNANDINHO" / linha em branco: titulo e artista em duas
+        # linhas no topo (como o Holyrics e muitos sites copiam).
+        if (not meta["titulo"] and not partes and i == 0 and i + 2 < len(linhas_cruas)
+                and _limpar(linhas_cruas[1]) and not _limpar(linhas_cruas[2])
+                and len(linha) <= 40 and len(_limpar(linhas_cruas[1])) <= 40
+                and not _qual_rotulo(linha) and not _qual_rotulo(_limpar(linhas_cruas[1]))
+                and not _SO_TEMPO.match(_limpar(linhas_cruas[1]))):
+            meta["titulo"] = linha
+            meta["artista"] = _limpar(linhas_cruas[1])
+            linhas_cruas[1] = ""
+            continue
         if (not meta["titulo"] and not partes and i < 3 and not _qual_rotulo(linha)
                 and (seguinte_vazia or re.search(r"\s[\-–|]\s", linha)
                      or _SO_TEMPO.match(linhas_cruas[i + 1] if i + 1 < len(linhas_cruas) else ""))):
@@ -161,14 +231,18 @@ def ler_mapa(texto, titulo=""):
                     continue
             atual = nova_parte(tipo, numero)
             ordem.extend([atual["id"]] * reps)
+            atual["linhas"].extend(recados)
+            recados = []
             if resto:
                 atual["linhas"].append(resto)
             continue
         if atual is None:
             atual = nova_parte("verso", None)
             atual["_sem_rotulo"] = True
+            sem_rotulo.add(atual["id"])
             ordem.append(atual["id"])
-            avisos.append("Um trecho sem rótulo virou \"{}\". Confira.".format(atual["nome"]))
+            atual["linhas"].extend(recados)
+            recados = []
         rep = _REPETE.search(linha)
         if rep and len(linha) > 6:
             vezes = int(next(g for g in rep.groups() if g))
@@ -194,6 +268,12 @@ def ler_mapa(texto, titulo=""):
         else:
             vistas.setdefault(assinatura, parte["id"])
     ordem = [trocar.get(pid, pid) for pid in ordem]
+    if sem_rotulo:
+        ordem, rotulou = _rotular_sem_rotulo(partes, ordem, sem_rotulo)
+        if rotulou:
+            avisos.append("Sem rótulos: dividi pelas linhas em branco e o trecho que mais repete virou Refrão. Confira.")
+        else:
+            avisos.append("Trechos sem rótulo viraram versos. Confira.")
     vazias = [p["id"] for p in partes if not p["linhas"]]
     if vazias:
         avisos.append("Partes sem letra: {} (instrumental?)".format(", ".join(vazias)))
@@ -238,7 +318,9 @@ def slides_da_parte(parte, linhas_por_slide=2, max_chars=40):
     for b in blocos:
         atual, letra = [], 0
         for linha in b:
-            if not _recado(linha) and letra == linhas_por_slide:
+            # O recado abre o slide seguinte (vale para o que vem depois),
+            # e a letra cheia tambem.
+            if (_recado(linha) and letra > 0) or (not _recado(linha) and letra == linhas_por_slide):
                 slides.append(atual)
                 atual, letra = [], 0
             atual.append(linha)

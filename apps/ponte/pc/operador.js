@@ -493,13 +493,44 @@ function motivoSemCulto(o, oque) {
   return '';
 }
 
+// A lista de musicas do Holyrics (a coluna "Letras" da direita dele). Entra no
+// Louvor sempre, e e o que sobra quando o ChurchManager nao tem culto de hoje.
+let LH = null, lhEm = 0, lhBuscando = false;
+async function buscarListaHolyrics() {
+  if (lhBuscando) return;
+  lhBuscando = true;
+  try {
+    const r = await fetch('/api/letras/lista', {cache: 'no-store'});
+    const j = await r.json();
+    LH = r.ok ? (j.musicas || []) : {erro: j.erro || 'o Holyrics não respondeu'};
+  } catch (e) { LH = {erro: 'sem resposta da Ponte'}; }
+  lhEm = Date.now(); lhBuscando = false;
+  if (D) desenhar();
+}
+setInterval(() => { if (D && abaAtual(D.operador) === 'louvor' && Date.now() - lhEm > 10000) buscarListaHolyrics(); }, 1000);
+
+function htmlListaHolyrics(musicasDoDia) {
+  if (LH === null) { buscarListaHolyrics(); return '<p class="nota" style="margin-top:10px">Lendo a lista do Holyrics…</p>'; }
+  if (!Array.isArray(LH)) return '<p class="nota" style="margin-top:10px">Lista do Holyrics: ' + esc(LH.erro) + '</p>';
+  const ja = new Set(musicasDoDia.map(m => String(m.holyrics_id || '')).filter(Boolean));
+  const lista = LH.filter(m => !ja.has(String(m.id)));
+  if (!lista.length) return musicasDoDia.length ? '' : '<p class="vazio-ctx">A lista do Holyrics também está vazia.</p>';
+  return '<div class="titulo-area" style="margin:12px 0 4px">Lista do Holyrics · ' + lista.length + '</div><ul class="lista">' +
+    lista.map((m, n) => '<li class="item"><span class="ord">' + (n + 1) + '</span><span class="nome">' + esc(m.titulo) + '</span>' +
+      '<button type="button" class="bt peq" data-letra-editar="' + esc(m.id) + '" data-tit="' + esc(m.titulo) + '">Editar letra</button>' +
+      botao('Projetar', {tipo: 'musica', holyrics_id: m.id, titulo: m.titulo}, 'peq forte') + '</li>').join('') + '</ul>';
+}
+
 function ctxLouvor(p, o) {
   const musicas = (C && C.musicas) || [];
   const atual = p.louvor && p.louvor.musica ? p.louvor.musica.id : null;
   const criar = '<div class="linha-botoes" style="margin-top:8px"><button type="button" class="bt peq" data-letra-nova="">+ Nova letra</button>' +
     '<button type="button" class="bt peq" data-letra-acervo>Editar letra do acervo…</button></div>';
   const motivo = motivoSemCulto(o, 'O louvor');
-  if (!musicas.length) return motivo + '<p class="vazio-ctx">Nenhuma música para hoje. Use a busca acima para achar no acervo do Holyrics.</p>' + criar;
+  if (!musicas.length) {
+    const doHolyrics = htmlListaHolyrics([]);
+    return (doHolyrics.includes('class="lista"') ? '' : motivo) + doHolyrics + criar;
+  }
   return '<ul class="lista">' + musicas.map((m, n) => '<li class="item' + (m.id === atual ? ' atual' : '') + '">' +
     '<span class="ord">' + (n + 1) + '</span><span class="nome">' + esc(m.titulo) + '</span>' +
     (m.tom ? '<span class="det">' + esc(m.tom) + '</span>' : '') +
@@ -507,7 +538,7 @@ function ctxLouvor(p, o) {
     (m.holyrics_id ? '<button type="button" class="bt peq" data-letra-editar="' + esc(m.holyrics_id) + '" data-tit="' + esc(m.titulo) + '">Editar letra</button>' +
       botao(m.id === atual ? 'Do início' : 'Projetar', {tipo: 'musica', do_dia: m.id}, 'peq' + (m.id === atual ? '' : ' forte'))
       : '<button type="button" class="bt peq forte" data-letra-nova="' + esc(m.titulo) + '" title="Ainda não tem letra no Holyrics">Criar letra</button>') +
-    '</li>').join('') + '</ul>' + criar;
+    '</li>').join('') + '</ul>' + htmlListaHolyrics(musicas) + criar;
 }
 
 function ctxPalavra(p, o) {

@@ -310,20 +310,85 @@ def texto_do_pdf(dados):
     if _tem_pymupdf():
         import fitz
         doc = fitz.open(stream=dados, filetype="pdf")
-        texto = "\n".join(p.get_text() for p in doc)
+        # Por blocos: cada paragrafo (estrofe) separado por linha em branco.
+        blocos = []
+        for p in doc:
+            for b in p.get_text("blocks"):
+                if len(b) > 4 and str(b[4]).strip():
+                    blocos.append(str(b[4]).strip())
+        texto = "\n\n".join(blocos)
         return texto, None if texto.strip() else "o PDF não tem texto (digitalizado?): cole a letra"
     try:
         import pypdf
         import io
         leitor = pypdf.PdfReader(io.BytesIO(dados))
-        texto = "\n".join((p.extract_text() or "") for p in leitor.pages)
-        return texto, None if texto.strip() else "o PDF não tem texto (digitalizado?): cole a letra"
+        paginas = []
+        for p in leitor.pages:
+            try:
+                # "layout" guarda o espaco entre as estrofes como linha em
+                # branco; sem ele a musica inteira vinha num bloco so.
+                paginas.append(p.extract_text(extraction_mode="layout") or "")
+            except TypeError:
+                paginas.append(p.extract_text() or "")
+        texto = "\n\n".join(paginas)
+        texto = "\n".join(linha.strip() for linha in texto.splitlines())
+        texto = re.sub(r"\n{3,}", "\n\n", texto).strip()
+        if texto:
+            return texto, None
     except ImportError:
         pass
+    except Exception:
+        pass        # PDF que o pypdf nao abre: tenta a leitura simples abaixo
     texto = _texto_simples(dados)
     if not texto.strip():
         return "", "não consegui ler o texto deste PDF aqui. Cole a letra, ou instale o PyMuPDF neste PC."
     return texto, "leitura simples do PDF: confira as quebras de linha"
+
+
+def texto_do_docx(dados):
+    """Texto de um .docx (Word/Google Docs exportado): um paragrafo por linha;
+    paragrafo vazio vira linha em branco (a quebra entre estrofes)."""
+    import io
+    import zipfile
+    from xml.etree import ElementTree
+    try:
+        with zipfile.ZipFile(io.BytesIO(dados)) as z:
+            xml = z.read("word/document.xml")
+    except (zipfile.BadZipFile, KeyError):
+        raise ErroMidia("isso não é um .docx")
+    w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    raiz = ElementTree.fromstring(xml)
+    linhas = []
+    for par in raiz.iter(w + "p"):
+        pedacos = []
+        for no in par.iter():
+            if no.tag == w + "t" and no.text:
+                pedacos.append(no.text)
+            elif no.tag in (w + "br", w + "cr"):
+                pedacos.append("\n")
+            elif no.tag == w + "tab":
+                pedacos.append(" ")
+        linhas.append("".join(pedacos))
+    texto = "\n".join(linhas)
+    return texto, None if texto.strip() else "o documento não tem texto"
+
+
+def texto_de_arquivo(nome, dados):
+    """(texto, aviso) de um PDF, .docx ou .txt de letra."""
+    ext = os.path.splitext(str(nome or "").lower())[1]
+    if dados[:5] == b"%PDF-" or ext == ".pdf":
+        return texto_do_pdf(dados)
+    if ext == ".docx" or dados[:2] == b"PK":
+        return texto_do_docx(dados)
+    if ext in (".txt", ".text", ".md", "") :
+        for cod in ("utf-8-sig", "cp1252", "latin-1"):
+            try:
+                return dados.decode(cod), None
+            except UnicodeDecodeError:
+                continue
+    if ext == ".doc":
+        raise ErroMidia(".doc antigo não dá para ler: salve como .docx ou PDF")
+    raise ErroMidia("tipo de arquivo não suportado: use PDF, .docx ou .txt")
 
 
 def _texto_simples(dados):

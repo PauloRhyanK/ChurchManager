@@ -1,0 +1,6 @@
+# So para LER PDF de letra/mapa (editor de letras). NINGUEM precisa rodar isto:
+# a ponte do PC principal instala sozinha, em segundo plano (app.py,
+# _instalar_leitor_pdf). Fica fora do requirements.txt porque o atualizador
+# desfaz tudo se o pip falhar, e isso travaria todos os PCs.
+# pypdf e Python puro; o modo "layout" guarda a linha em branco entre estrofes.
+pypdf==5.1.0
