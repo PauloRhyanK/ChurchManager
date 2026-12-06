@@ -33,6 +33,14 @@ test('UpdateSongDto aceita o documento e preserva null (sem tempo, sem clima)', 
   assert.equal(dto.rows?.[3].time, 12.5);
 });
 
+test('UpdateSongDto: timeSource aceita MANUAL, AI e SYNC e recusa outros valores', async () => {
+  for (const timeSource of ['MANUAL', 'AI', 'SYNC']) {
+    const dto = await parse(UpdateSongDto, { rows: [{ id: 'a', type: 'lyric', text: 'x', time: 1, timeSource }] });
+    assert.equal(dto.rows?.[0].timeSource, timeSource);
+  }
+  await rejects(UpdateSongDto, { rows: [{ id: 'a', type: 'lyric', text: 'x', time: 1, timeSource: 'XYZ' }] });
+});
+
 test('UpdateSongDto: vínculo com o Holyrics é texto livre curto; vazio vira null', async () => {
   assert.equal((await parse(UpdateSongDto, { holyricsId: ' 1741522267781 ' })).holyricsId, '1741522267781');
   assert.equal((await parse(UpdateSongDto, { holyricsId: '' })).holyricsId, null);

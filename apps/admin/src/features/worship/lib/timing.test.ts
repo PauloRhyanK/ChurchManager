@@ -45,6 +45,8 @@ describe("tempo dos slides", () => {
     expect(slideStates(deriveSong(r).slides, 60)).toEqual(["OK", "OK", "CHECK"]);
     r = r.map((x) => (x.id === "c" ? { ...x, timeSource: "AI" as const } : x));
     expect(slideStates(deriveSong(r).slides, null)).toEqual(["OK", "AI", "OK"]);
+    r = r.map((x) => (x.id === "c" ? { ...x, timeSource: "SYNC" as const } : x));
+    expect(slideStates(deriveSong(r).slides, null)).toEqual(["OK", "SYNC", "OK"]);
   });
 
   it("slide no ar: o último cujo tempo já passou, pulando os sem tempo", () => {
