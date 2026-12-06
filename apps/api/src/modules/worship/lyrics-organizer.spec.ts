@@ -99,3 +99,13 @@ test('letra vazia ou só de espaços devolve documento vazio', () => {
   assert.deepEqual(organizeLyrics(''), []);
   assert.deepEqual(organizeLyrics(' \n\t\n'), []);
 });
+
+test('cabeçalho "Primeira/Segunda Parte" e "Parte N" viram Verso; Pré-Refrão segue Pré-Refrão', () => {
+  const kinds = (raw: string) => deriveSong(organizeLyrics(raw)).parts.map((p) => p.kind);
+  assert.deepEqual(kinds('[Primeira Parte]\nA\n\n[Segunda Parte]\nB'), ['VERSE', 'VERSE']);
+  assert.deepEqual(kinds('[Parte 2]\nA'), ['VERSE']);
+  assert.deepEqual(kinds('[Terceira Parte]\nA'), ['VERSE']);
+  assert.deepEqual(kinds('[Pré-Refrão]\nA'), ['PRE_CHORUS']);
+  const { slides } = deriveSong(organizeLyrics('[Primeira Parte]\nA luz'));
+  assert.deepEqual(slides.map((s) => s.lines), [['A LUZ']]);
+});
