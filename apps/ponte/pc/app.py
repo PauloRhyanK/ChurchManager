@@ -1236,6 +1236,27 @@ def luz_cena(nome):
     return jsonify({"cena": str(nome), "canais": len(look)})
 
 
+_relatos_da_luz = []
+
+
+@app.post("/api/luz/relato")
+def luz_relato():
+    """A caixa-preta do PC do som (06/12/2026): os maiores saltos de canal nos
+    4 s depois de uma troca de movimento. Vai para o "Aconteceu agora": se a
+    luz piscou, diz qual canal pulou."""
+    dados = request.get_json(silent=True) or {}
+    saltos = [x for x in (dados.get("saltos") or []) if isinstance(x, dict)][:6]
+    rotulo = str(dados.get("rotulo") or "")[:60]
+    _relatos_da_luz.append({"em": time.time(), "rotulo": rotulo, "saltos": saltos, "quadros": dados.get("quadros")})
+    del _relatos_da_luz[:-10]
+    if saltos:
+        texto = "; ".join("canal {} {}→{} ({} ms)".format(x.get("canal"), x.get("de"), x.get("para"), x.get("ms")) for x in saltos[:4])
+        _anotar("Troca de movimento " + rotulo + ": salto na luz", False, texto, "luz")
+    else:
+        _anotar("Troca de movimento " + rotulo, True, "sem salto na luz (caixa-preta do PC do som)", "luz")
+    return jsonify({"ok": True})
+
+
 @app.get("/api/luz/quadro")
 def luz_quadro():
     """O que DEVERIA estar no ar. Quem busca isto e o PC do som.
