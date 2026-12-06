@@ -283,6 +283,20 @@ ponte._contexto["obs"].pedir("StopStream"); _reler()
 codigo, corpo = agir({"tipo": "consertar"})
 conferir("fora do ar responde o que fez", codigo == 200 and corpo.get("titulo") == "Consertar" and corpo.get("detalhe"), (codigo, corpo))
 
+print("\nAviso na tarja do telao, devolvendo o Pix (06/12/2026)")
+holy = ponte._contexto["holyrics"]
+agir({"tipo": "pix", "ligar": True})
+holy.alerta.update({"text": "PIX 02.127.145/0001-83", "show": True})
+codigo, corpo = agir({"tipo": "aviso", "texto": "Carro ABC-1234 com o farol aceso", "destino": "telao"})
+conferir("aviso vai na tarja (alerta), nao em tela cheia", codigo == 200 and holy.alerta.get("text") == "Carro ABC-1234 com o farol aceso" and holy.alerta.get("show"), holy.alerta)
+conferir("avisa que o Pix volta", "Pix volta" in corpo.get("detalhe", ""), corpo)
+codigo, corpo = agir({"tipo": "aviso_tirar_telao"})
+conferir("tirar o aviso devolve o Pix", holy.alerta.get("text") == "PIX 02.127.145/0001-83" and holy.alerta.get("show"), holy.alerta)
+holy.alerta.update({"text": "", "show": False})
+agir({"tipo": "aviso", "texto": "Culto de jovens sábado", "destino": "telao"})
+agir({"tipo": "aviso_tirar_telao"})
+conferir("sem Pix antes: a tarja some", holy.alerta.get("show") is False, holy.alerta)
+
 print("\n" + "-" * 58)
 print("FALHAS: {}".format(len(FALHAS)))
 for f in FALHAS:
