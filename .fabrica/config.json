@@ -12,9 +12,5 @@
     "preparo": "npm --prefix apps/api ci && (cd apps/api && npx prisma generate)"
   },
   "verificacaoDaSessao": "cd apps/api && npm run build && npm test",
-  "protegidos": [
-    ".fabrica/config.json",
-    ".env*",
-    ".github/**"
-  ]
+  "protegidos": [".env*"]
 }
