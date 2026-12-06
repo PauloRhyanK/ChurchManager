@@ -59,6 +59,26 @@ conferir("somado tambem passa", mov.atual() == "lento+respiro" and len(cli.aplic
 s._aplicar({"versao": 8, "canais": {"49": 100}, "modo": "respiro"})
 conferir("cena nova: aplica e o movimento ja esta trocado", len(cli.aplicados) == 2 and mov.atual() == "respiro")
 
+print("\n3. O PC do som se apresenta com a versao (o painel avisa se estiver atrasado)")
+import urllib.request  # noqa: E402
+vistos = []
+
+
+class Resp:
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def read(self): return b'{"versao": 1, "canais": {}, "modo": "parado"}'
+
+
+_abrir = urllib.request.urlopen
+urllib.request.urlopen = lambda req, timeout=None: (vistos.append(dict(req.header_items())) or Resp())
+s2 = seguidor.Seguidor("http://x", Cliente(), movimento=movimento.Movimento(GRUPOS, MODOS))
+s2.apresentar = lambda: {"X-Ponte-Maquina": "PC do som", "X-Ponte-Papel": "som", "X-Ponte-Versao": "abc123"}
+s2._buscar()
+urllib.request.urlopen = _abrir
+cab = {k.lower(): v for k, v in vistos[0].items()}
+conferir("manda nome, papel e versao", cab.get("x-ponte-versao") == "abc123" and cab.get("x-ponte-papel") == "som", cab)
+
 print("\n" + "-" * 58)
 print("FALHAS: {}".format(len(FALHAS)))
 sys.exit(1 if FALHAS else 0)
