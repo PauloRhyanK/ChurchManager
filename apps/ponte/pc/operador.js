@@ -314,7 +314,11 @@ function desenharTelao(p) {
   // das partes em cima, como o Holyrics (06/12/2026). So imagens (a pasta da
   // pregacao): a tira de miniaturas de antes.
   const comLetra = !vazio && slides.length > 1 && slides.some(s => s.linhas && s.linhas.length);
-  if (comLetra) {
+  // Versiculo no telao: o Holyrics nao conta o texto; vem da Biblia da Ponte.
+  const ehVerso = !vazio && !comLetra && (tv.tipo === 'verse' || /^\S+\s+\d+[.:]\d+/.test(tv.nome || ''));
+  if (ehVerso) {
+    h = '<div class="col-esq">' + h + '</div><div class="col-letra">' + htmlVersiculoNoAr(tv.nome) + '</div>';
+  } else if (comLetra) {
     h = '<div class="col-esq">' + h + '</div><div class="col-letra">' + htmlFaixaDasPartes(slides, i) + htmlLetraEmLista(slides, i) + '</div>';
   } else if (!vazio && slides.length > 1) {
     h += '<div class="tira">' + slides.map((s, n) => '<button type="button" class="mini' + (n === i ? ' atual' : '') + '" data-a="' +
@@ -323,13 +327,34 @@ function desenharTelao(p) {
   }
   if (h !== telaoAntes) {
     telaoAntes = h;
-    $('telao').classList.toggle('com-letra', comLetra);
+    $('telao').classList.toggle('com-letra', comLetra || ehVerso);
     $('telao').innerHTML = h;
     const at = $('telao').querySelector('.mini.atual');
     if (at) at.scrollIntoView({block: 'nearest', inline: 'center'});
     const lista = $('telao').querySelector('.letra-lista'), linha = lista && lista.querySelector('.ll.atual');
     if (linha) lista.scrollTop = Math.max(0, linha.offsetTop - lista.clientHeight / 3);
   }
+}
+
+// -- versiculo no ar: anterior, atual e proximo (Biblia da Ponte) ------------------
+const VERSOS = {};      // nome do Holyrics -> resposta de /api/biblia (ou {erro})
+async function buscarVersiculo(nome) {
+  VERSOS[nome] = {carregando: true};
+  try {
+    const r = await fetch('/api/biblia?ref=' + encodeURIComponent(nome));
+    const j = await r.json();
+    VERSOS[nome] = r.ok ? j : {erro: j.erro || 'não deu'};
+  } catch (e) { VERSOS[nome] = {erro: 'sem resposta da Ponte'}; }
+  telaoAntes = ''; if (D) desenhar();
+}
+function htmlVersiculoNoAr(nome) {
+  const v = VERSOS[nome];
+  if (!v) { buscarVersiculo(nome); return '<p class="nota">Lendo o versículo…</p>'; }
+  if (v.carregando) return '<p class="nota">Lendo o versículo…</p>';
+  if (v.erro) return '<p class="nota">' + esc(v.erro) + '</p>';
+  const linha = (x, classe, rotulo) => x ? '<div class="vv ' + classe + '"><div class="vr">' + esc(rotulo) + ' · ' + esc(x.referencia) + '</div><div class="vt">' + esc(x.texto) + '</div></div>' : '';
+  return '<div class="versos">' + linha(v.anterior, 'ant', 'Anterior') + linha(v.atual, 'atual', 'No ar') + linha(v.proximo, 'prox', 'Próximo') + '</div>' +
+    '<p class="credito-biblia">Texto da ' + esc(v.credito || 'Bíblia Livre') + '. Pode não ser a mesma versão do telão.</p>';
 }
 
 // A parte de cada slide: o Holyrics so marca o primeiro slide de cada parte
@@ -1231,7 +1256,8 @@ function desenharResultados(aviso) {
   el.innerHTML = livros + resultados.map((r, n) => {
     const sel = n === selecao ? ' sel' : '';
     if (r.tipo === 'versiculo') return '<div class="res' + sel + '" data-n="' + n + '"><span class="tipo">Versículo</span><span class="nome">' +
-      esc(r.ref.texto) + '</span><button type="button" class="bt peq forte" data-proj="' + n + '">Projetar</button></div>';
+      esc(r.ref.texto) + (r.ref.trecho ? '<small class="trecho">' + esc(r.ref.trecho) + '</small>' : '') +
+      '</span><button type="button" class="bt peq forte" data-proj="' + n + '">Projetar</button></div>';
     return '<div class="res' + sel + '" data-n="' + n + '"><span class="tipo">Música</span><span class="nome">' + esc(r.m.titulo) +
       (r.m.artista ? '<small>' + esc(r.m.artista) + '</small>' : '') + '</span>' + (r.m.do_dia ? '<span class="selo">do dia</span>' : '') +
       (r.m.holyrics_id ? '<button type="button" class="bt peq" data-letra-editar="' + esc(r.m.holyrics_id) + '" data-tit="' + esc(r.m.titulo) + '">Editar</button>' +
