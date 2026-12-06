@@ -275,6 +275,14 @@ try:
 finally:
     obs_dispositivos.dispositivos, obs_dispositivos.reativar = _disp, _reat
 
+print("\nChave de fenda (consertar), 06/12/2026")
+ponte._contexto["obs"].pedir("StartStream"); _reler()
+codigo, corpo = agir({"tipo": "consertar"})
+conferir("com a live no ar pede confirmacao", codigo == 409 and corpo.get("confirmar"), (codigo, corpo))
+ponte._contexto["obs"].pedir("StopStream"); _reler()
+codigo, corpo = agir({"tipo": "consertar"})
+conferir("fora do ar responde o que fez", codigo == 200 and corpo.get("titulo") == "Consertar" and corpo.get("detalhe"), (codigo, corpo))
+
 print("\n" + "-" * 58)
 print("FALHAS: {}".format(len(FALHAS)))
 for f in FALHAS:
