@@ -386,7 +386,7 @@ body.em-tour::after { content: ''; position: fixed; inset: 0; z-index: 899; }
 @media (max-width: 1100px) { .telao.com-letra { grid-template-columns: 1fr; } }
 
 /* tela compacta: tudo cabe numa tela de 1600x800 sem rolar (06/12/2026) */
-.barra { grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; padding: 8px 14px; gap: 10px; }
+.barra { grid-template-columns: auto minmax(0, 1fr) auto auto auto auto auto auto; padding: 8px 14px; gap: 10px; }
 .bt-tema { padding: 0 9px; }
 .status { flex-wrap: nowrap; }
 .sinal { height: 26px; padding: 0 8px; font-size: 11px; }
@@ -496,3 +496,7 @@ dialog.janela-leve input[type="time"] { font-size: 28px; font-weight: 700; text-
 .faixa-auto { display: flex; gap: 12px; align-items: center; justify-content: center; flex-wrap: wrap; padding: 6px 12px;
   background: var(--ambar-fundo); color: var(--texto); border-bottom: 1px solid var(--ambar); font-size: 13px; }
 .relogio[data-culto]:not([data-culto=""])::after { content: attr(data-culto); display: block; font-size: 10px; font-weight: 600; color: var(--suave); letter-spacing: .02em; line-height: 1; }
+.bt.bt-chave[aria-pressed="true"] { border-color: var(--azul); color: var(--azul); background: color-mix(in srgb, var(--azul) 14%, transparent); }
+
+@media (max-width: 1800px) { #bt-atalho-aviso .rot-bt, #bt-atalho-palco .rot-bt { display: none; } #bt-atalho-aviso, #bt-atalho-palco { padding: 0 9px; } }
+.janela-leve .presets { display: flex; flex-wrap: wrap; gap: 6px; }

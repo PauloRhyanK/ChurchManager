@@ -257,8 +257,16 @@ class Movimento:
                 self._depois_da_troca(antes)
             return None
         chave = str(nome)
-        if chave not in self._modos:
+        # SOMAR (06/12/2026): "lento+onda" roda os efeitos dos dois juntos.
+        # Cada parte precisa existir aqui, e o estrobo (perigoso) nunca soma.
+        partes = [p for p in chave.split("+") if p]
+        if not partes or any(p not in self._modos for p in partes):
             raise ErroMovimento("nao existe o modo {!r}".format(chave))
+        if len(partes) > 1 and any(self._modos[p]["perigoso"] for p in partes):
+            raise ErroMovimento("o estrobo nao soma com outro movimento")
+        if len(partes) > 4:
+            raise ErroMovimento("no maximo 4 movimentos somados")
+        chave = "+".join(dict.fromkeys(partes))
         with self._lock:
             antes = self._assinatura()
             self._atual = chave
@@ -290,8 +298,7 @@ class Movimento:
         o que veio pela rede. O nome do modo chega de fora; a decisao sobre o
         que aquele nome autoriza fica aqui.
         """
-        modo = self._modos.get(str(nome or ""))
-        return bool(modo and modo["perigoso"])
+        return any(bool((self._modos.get(p) or {}).get("perigoso")) for p in str(nome or "").split("+") if p)
 
     # -- aplicacao -----------------------------------------------------------
 
@@ -314,7 +321,8 @@ class Movimento:
             if seguindo:
                 return self._aplicar_seguir(quadro, t)
             return self._aplicar_estudio(quadro, t)
-        for efeito in self._modos[chave]["efeitos"]:
+        efeitos = [e for parte in chave.split("+") for e in self._modos[parte]["efeitos"]]
+        for efeito in efeitos:
             try:
                 self._um_efeito(quadro, t, efeito)
             except Exception:
