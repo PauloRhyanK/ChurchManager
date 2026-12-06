@@ -250,6 +250,8 @@ def montar_contexto(config):
                                                 conf_seguir.get("velocidade"))
         # A caixinha "Transição suave", como ficou da ultima vez.
         contexto["movimento"].definir_suave(_luz_suave_gravada())
+        # Os movimentos criados pela tela (06/12/2026).
+        contexto["movimento"].definir_criados(_movimentos_criados_gravados())
     except Exception as erro:
         print("[aviso] movimento desligado: {}".format(erro))
         contexto["movimento"] = None
@@ -979,6 +981,26 @@ def _luz_suave_gravada():
         return True
 
 
+def _arquivo_movimentos():
+    return os.path.join(DADOS, "_movimentos_criados.json")
+
+
+def _movimentos_criados_gravados():
+    try:
+        with open(_arquivo_movimentos(), encoding="utf-8") as arq:
+            dados = json.load(arq)
+        return dados if isinstance(dados, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _gravar_movimentos_criados(dados):
+    temporario = _arquivo_movimentos() + ".tmp"
+    with open(temporario, "w", encoding="utf-8") as arq:
+        json.dump(dados, arq, ensure_ascii=False)
+    os.replace(temporario, _arquivo_movimentos())
+
+
 def _luz_suave_definir(ligar):
     motor = _contexto.get("movimento")
     if motor is None:
@@ -1249,6 +1271,11 @@ def luz_quadro():
     # A transicao suave e calculada LA, junto com o movimento. Um seguidor
     # antigo ignora a chave e continua trocando seco, como antes.
     corpo["suave"] = bool(motor.suave()) if motor else False
+    # Movimentos criados pela tela que estao no ar: vao as PECAS, e o PC do
+    # som monta os efeitos com os grupos e limites dele (06/12/2026).
+    criados = motor.criados_em_uso(corpo["modo"]) if motor else {}
+    if criados:
+        corpo["criados"] = criados
     _estudio_no_quadro(corpo, motor)    # so acrescenta algo com o estudio em uso
     seguir = motor.seguir() if motor else None
     if seguir is not None:
@@ -2764,8 +2791,11 @@ def _retrato_do_painel():
             "modo": (motor.atual() if motor else None) or "parado",
             "suave": bool(motor.suave()) if motor else False,
             # Os perigosos (estrobo) nao entram no painel do culto.
-            "modos": [{"id": m["id"], "nome": m["nome"], "descricao": m["descricao"]}
+            "modos": [{"id": m["id"], "nome": m["nome"], "descricao": m["descricao"],
+                       "criado": m.get("criado", False), "pecas": m.get("pecas", [])}
                       for m in (motor.catalogo() if motor else []) if not m["perigoso"]],
+            "pecas": {"grupos": motor.grupos_para_pecas() if motor else [],
+                      "tipos": [{"id": k, "nome": v["nome"], "mexe": v["mexe"]} for k, v in mod_movimento.PECAS.items()]},
         }
         # A luz do teto seguindo ALGUEM pela camera (/seguir). Nao confundir
         # com "seguindo", que e a luz seguindo a MUSICA.
@@ -2969,6 +2999,53 @@ def _acao_do_painel(dados, origem):
             if _ao_vivo["valor"] is not None:
                 _ao_vivo["valor"].luz_mexida()
             titulo = "Movimento da luz: " + (escolhido or "parado")
+            resultado = {"ok": True, "titulo": titulo, "detalhe": "tudo certo"}
+        elif tipo in ("movimento_salvar", "movimento_apagar", "movimento_previa"):
+            # Criar movimento (06/12/2026): pecas prontas, prévia ao vivo, salvar.
+            motor = _contexto.get("movimento")
+            if motor is None:
+                return {"erro": "o movimento de luz não está disponível neste PC"}, 400
+            criados = _movimentos_criados_gravados()
+            if tipo == "movimento_apagar":
+                ident = str(dados.get("id") or "")
+                if ident not in criados:
+                    return {"erro": "esse movimento não existe"}, 404
+                del criados[ident]
+                _gravar_movimentos_criados(criados)
+                motor.definir_criados(criados)
+                if ident in str(motor.atual() or "").split("+"):
+                    motor.escolher(None)
+                titulo = "Movimento apagado"
+            else:
+                pedido = {"nome": str(dados.get("nome") or "Prévia"), "pecas": dados.get("pecas") or []}
+                try:
+                    limpo = mod_movimento.validar_criado(pedido, {g["id"]: motor._grupos[g["id"]] for g in motor.grupos_para_pecas()})
+                except mod_movimento.ErroMovimento as erro:
+                    return {"erro": str(erro)}, 400
+                if tipo == "movimento_previa":
+                    motor.definir_criados(dict(criados, c__previa={"nome": "Prévia", "pecas": limpo["pecas"]}))
+                    motor.escolher("c__previa")
+                    titulo = "Prévia do movimento na luz"
+                else:
+                    ident = str(dados.get("id") or "")
+                    if ident not in criados:
+                        base = "c_" + re.sub(r"[^a-z0-9]+", "_", mod_musicas.sem_acento(limpo["nome"]))[:24].strip("_")
+                        ident, n = base or "c_mov", 2
+                        while ident in criados:
+                            ident, n = "{}_{}".format(base, n), n + 1
+                    criados[ident] = {"nome": limpo["nome"], "pecas": limpo["pecas"]}
+                    _gravar_movimentos_criados(criados)
+                    motor.definir_criados(criados)
+                    motor.escolher(ident)
+                    titulo = "Movimento salvo: " + limpo["nome"]
+            cliente = _contexto.get("luzes")
+            if cliente is not None:
+                try:
+                    cliente.reenviar()
+                except Exception:
+                    pass
+            if _ao_vivo["valor"] is not None:
+                _ao_vivo["valor"].luz_mexida()
             resultado = {"ok": True, "titulo": titulo, "detalhe": "tudo certo"}
         elif tipo == "luz_suave":
             # A caixinha "Transição suave": trocar de movimento esmaece em vez

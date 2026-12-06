@@ -399,6 +399,6 @@ DO_PAINEL = (
     "telao_slide", "telao_tirar", "imagem", "pix", "recado", "slides_palavra",
     "palavra_slide", "palavra_tirar", "palavra_assumir",
     "louvor_tirar", "louvor_voltar", "louvor_slide", "louvor_parte",
-    "modo_luz", "luz_suave",
+    "modo_luz", "luz_suave", "movimento_salvar", "movimento_apagar", "movimento_previa",
     "pregador_link", "musico_link", "live", "visibilidade",
 )

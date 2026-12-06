@@ -193,7 +193,8 @@ class Seguidor:
             self._movimento.definir_suave(corpo.get("suave") is True)
         assinatura = (corpo.get("versao"), corpo.get("modo"),
                       json.dumps(estudio, sort_keys=True) if estudio is not None else None,
-                      seguir is not None)
+                      seguir is not None,
+                      json.dumps(corpo.get("criados"), sort_keys=True) if corpo.get("criados") else None)
         if assinatura == self._visto:
             self._passar_seguir(seguir)
             return      # nada mudou; o caso comum, e sai barato
@@ -263,6 +264,13 @@ class Seguidor:
         self._visto = assinatura
 
     def _trocar_movimento(self, corpo, estudio):
+        # Movimentos criados na tela da outra ponte: chegam as PECAS, e este
+        # motor monta os efeitos com os grupos e limites DESTA maquina.
+        if self._movimento is not None and corpo.get("criados") and hasattr(self._movimento, "definir_criados"):
+            try:
+                self._movimento.definir_criados(corpo["criados"], substituir=False)
+            except Exception as erro:
+                self._aviso("[seguidor] movimento criado recusado: {}".format(erro))
         if self._movimento is not None and estudio is not None:
             # A especificacao que chega e conferida de novo AQUI, pelo motor
             # desta maquina: velocidade, raio e cerca de pan/tilt saem das
