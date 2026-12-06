@@ -20,3 +20,7 @@ A API não tem ESLint. Avisos (warnings) de lint no admin são tolerados; erros 
 - Push na `main` = deploy de produção. O trabalho entra pela `qa`.
 - Textos novos de interface e mensagens em pt-BR.
 - Ciclo: Implementar → Testar → Inspecionar o diff → Corrigir → Testar → Validar o comportamento observado pelo usuário.
+
+## Merge pela fila
+
+A `main` só aceita merge com o selo `fabrica/fila`, que só a fila da Fábrica (KusterTech Flow) grava. PR de sessão abre com o rótulo `fila` (`gh pr create --label fila`, ou `gh pr edit <n> --add-label fila`) e a fila roda `verificacaoDaSessao` de `.fabrica/config.json` sobre a `main`, revisa e mergeia, um de cada vez. Nunca mergeie direto nem desligue a regra.
