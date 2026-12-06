@@ -35,6 +35,7 @@ const CONFIRMACOES = {
   encerrar_culto: {titulo: 'Encerrar o culto?', texto: 'Para a transmissão e a gravação.\nA luz, o telão e o som continuam como estão.', sim: 'Encerrar culto'},
   visibilidade: {titulo: 'Abrir a transmissão para o público?', texto: 'Qualquer pessoa vai poder achar a live no canal.', sim: 'Tornar pública'},
   luz_apagar: {titulo: 'Apagar toda a luz?', texto: 'O palco fica escuro, inclusive a luz da frente.', sim: 'Apagar'},
+  obs_reativar: {titulo: 'Reativar câmeras e áudio agora?', texto: 'A transmissão ou a gravação está no ar: a imagem e o som piscam por 1 a 3 segundos.', sim: 'Reativar'},
   momento_aplicar: {titulo: 'Aplicar mesmo assim?', texto: 'As ações escolhidas tiram algo do ar, iniciam a transmissão ou apagam a luz.', sim: 'Aplicar'},
 };
 
@@ -365,7 +366,8 @@ function desenharContexto(p, o) {
 function ctxPreparacao(p, o) {
   const t = p.transmissao, c = o.canal;
   let h = '<div class="grupo-checa">';
-  h += checa(t ? 'ok' : 'falha', 'OBS', t ? 'conectado' : 'não responde. O notebook está ligado, com o OBS aberto?');
+  h += checa(t ? 'ok' : 'falha', 'OBS', t ? 'conectado. Câmera preta ou sem som? Reative os dispositivos.' : 'não responde. O notebook está ligado, com o OBS aberto?',
+    t ? botao('Reativar câmeras e áudio', {tipo: 'obs_reativar'}, 'peq') : '');
   h += checa(p.telao ? 'ok' : 'falha', 'Holyrics', p.telao ? 'conectado' : 'não responde. Ele está aberto neste PC?');
   const luz = (p.sistemas || []).find(x => x.nome === 'Luz');
   h += checa(!p.luz ? 'neutro' : (luz && luz.estado === 'erro' ? 'falha' : 'ok'), 'Luz',
@@ -742,7 +744,9 @@ function desenharTransmissao(p, o) {
   const auds = (t && t.audios) || [];
   const audH = auds.map(a => '<div class="aud-linha"><span>' + esc(a.nome) + '</span><div class="barra-aud ' +
     (a.cor === 'vermelho' ? 'estourando' : a.cor === 'amarelo' || a.cor === 'ambar' ? 'alto' : '') + '"><span style="width:' +
-    Math.max(0, Math.min(100, a.nivel || 0)) + '%"></span></div><span>' + esc(a.estado) + '</span></div>').join('');
+    Math.max(0, Math.min(100, a.nivel || 0)) + '%"></span></div><span>' + esc(a.estado) + '</span></div>').join('') +
+    (t ? '<div class="linha-botoes" style="margin-top:6px">' + botao('Reativar câmeras e áudio', {tipo: 'obs_reativar'}, 'peq',
+      ' title="Desmarca e marca de novo o dispositivo de cada câmera e áudio no OBS (como nas propriedades)"') + '</div>' : '');
   const html = cenasH + '|' + cortarH + '|' + saidas + '|' + audH;
   if (html === txAntes) return;
   txAntes = html;

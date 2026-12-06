@@ -3851,6 +3851,11 @@ def _na_janela_do_culto(agora):
     `depois_min`. Sem nenhuma das duas, nao ha janela: vale a regra antiga.
     """
     conf = _config.get("vigia_tv") or {}
+    # Desde 06/12/2026: com a Ponte ligada, o vigia liga a TV e abre o retorno
+    # o tempo todo (sem depender da hora do culto). `sempre: false` volta a
+    # usar a janela do culto.
+    if conf.get("sempre", True) is not False:
+        return True
     if conf.get("janela_do_culto"):
         return mod_vigia_tv._dentro_da_janela(conf["janela_do_culto"], agora)
     # A janela pode atravessar a meia-noite: um culto as 00:10 tem a janela
@@ -5774,6 +5779,22 @@ def _acao_do_operador(dados):
             _pedir_estado_ja()
             titulo = ("Prévia: " if previa else "No ar: ") + (_nome_de_cena(cena) or cena)
             resultado = {"ok": True, "titulo": titulo, "detalhe": "confirmado pelo OBS"}
+        elif tipo == "obs_reativar":
+            cliente = _contexto.get("obs")
+            if cliente is None:
+                return {"erro": "a transmissão está desligada neste PC"}, 400
+            with _tranca_estado:
+                obs = dict(_estado.get("obs") or {})
+            if (obs.get("transmitindo") or obs.get("gravando")) and not dados.get("confirmado"):
+                return {"erro": "As câmeras e o áudio piscam por 1 a 3 segundos enquanto reiniciam.", "confirmar": True}, 409
+            from ponte import obs_dispositivos
+            feitos = obs_dispositivos.reativar(cliente, so=str(dados.get("fonte") or "") or None)
+            if not feitos:
+                return {"erro": "não achei fonte de câmera ou de áudio no OBS"}, 404
+            certos = [f["nome"] for f in feitos if f["ok"]]
+            errados = [f["nome"] + " (" + f["texto"] + ")" for f in feitos if not f["ok"]]
+            resultado = {"ok": not errados, "titulo": "Câmeras e áudio reativados" if not errados else "Reativei parte das fontes",
+                         "detalhe": ", ".join(certos) + ("; não deu: " + ", ".join(errados) if errados else "")}
         elif tipo == "obs_cortar":
             cliente = _contexto.get("obs")
             if cliente is None:
@@ -6913,7 +6934,7 @@ def main():
             anotar=lambda titulo, ok, detalhe: _anotar(titulo, ok, detalhe, "ponte"))
         _chegada.ligar_vigia(_vigia["valor"])
         _vigia["valor"].comecar()
-        print("  [retorno] vigia ligado: na janela do culto liga a TV e abre o retorno; fora dela, reabre se cair")
+        print("  [retorno] vigia ligado: liga a TV e abre o retorno sozinho, e insiste se cair")
     elif SIMULAR and _maquina["principal"] is None:
         # Uma TV de mentira, para ver o ciclo inteiro sem a TV da igreja.
         from ponte import simulados
