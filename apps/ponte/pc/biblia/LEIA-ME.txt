@@ -1,0 +1,12 @@
+Bíblia Livre (BL) — usada pela Ponte para mostrar no painel o texto do
+versículo no ar, o anterior e o próximo (o Holyrics não entrega esse texto).
+
+Copyright © 2018 Diego Santos, Mario Sérgio e Marco Teles
+http://sites.google.com/site/biblialivre/
+Licença Creative Commons Atribuição 3.0 Brasil
+http://creativecommons.org/licenses/by/3.0/br/
+"Reprodução permitida desde que devidamente mencionados fonte e autores."
+
+Fonte do arquivo: eBible.org, porbr2018 (USFM de 28/11/2026), convertido para
+biblia-livre.json.gz (notas de rodapé e referências cruzadas retiradas).
+O painel mostra o crédito acima sempre que mostra o texto.
