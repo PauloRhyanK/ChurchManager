@@ -557,3 +557,11 @@ dialog.janela-leve.janela-larga { width: min(640px, 94vw); }
 .etapa.atual, .etapa:hover, .etapa:focus-visible { padding: 0 16px 0 20px; }
 .etapa { min-width: 24px; }
 .etapa:last-child { margin-right: 0; }
+
+/* 06/12/2026: sem rolagem lateral na Luz e nas cenas do OBS; nomes inteiros */
+.area-luz .fila { flex-wrap: wrap; overflow: visible; row-gap: 6px; }
+.area-luz .luz { width: auto; min-width: 88px; }
+.area-luz .luz .rot { overflow: visible; text-overflow: clip; }
+.tx-baixo .cenas { max-height: none; overflow: visible; }
+.tx-baixo .cena .nome-cena { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tx-baixo { grid-template-columns: 170px minmax(0, 1fr); }

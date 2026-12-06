@@ -258,6 +258,12 @@ function sinal(classe, texto, titulo) {
   return '<span class="sinal ' + classe + '" title="' + esc(titulo || texto) + '"><i></i>' + esc(texto) + '</span>';
 }
 
+// O PC do som em versao diferente da web, com este PC em dia (06/12/2026).
+function somAtrasado(p) {
+  const at = p.atualizacao || {};
+  const som = (p.maquinas || []).find(m => m.papel === 'som' && !m.esta && m.viva);
+  return !!(som && som.versao && at.la && at.aqui === at.la && som.versao !== at.la);
+}
 function desenharStatus(p, o) {
   const t = p.transmissao, s = [];
   if (!t) s.push(sinal('falha', 'OBS', 'O OBS não responde'));
@@ -282,6 +288,7 @@ function desenharStatus(p, o) {
   const luz = (p.sistemas || []).find(x => x.nome === 'Luz');
   if (!p.luz) s.push(sinal('', 'LUZ DESLIGADA'));
   else if (luz && luz.estado === 'erro') s.push(sinal('falha', 'LUZ', luz.detalhe));
+  else if (somAtrasado(p)) s.push(sinal('atencao', 'LUZ · ATUALIZE O PC DO SOM', 'O PC do som está numa versão antiga da Ponte: a troca de movimento pode piscar. Atualize nele.'));
   else s.push(sinal('ok', 'LUZ', 'Envio da luz ativo (sem confirmação física)'));
   const net = p.internet;
   if (net && net.estado === 'caiu') s.push(sinal('falha', 'SEM INTERNET', net.detalhe));
@@ -659,7 +666,7 @@ function ctxHoje(p, o) {
 function ctxLouvor(p, o) {
   const musicas = (C && C.musicas) || [];
   const atual = p.louvor && p.louvor.musica ? p.louvor.musica.id : null;
-  const criar = '<div class="linha-botoes" style="margin-top:8px"><button type="button" class="bt peq bt-ic" data-letra-nova="">+ Nova letra</button>' +
+  const criar = '<div class="linha-botoes" style="margin-top:8px"><button type="button" class="bt peq" data-letra-nova="">+ Nova letra</button>' +
     '<button type="button" class="bt peq" data-letra-acervo>Editar letra do acervo…</button></div>';
   const motivo = motivoSemCulto(o, 'O louvor');
   if (!musicas.length) {
@@ -1307,7 +1314,7 @@ function desenharResultados(aviso) {
 function rodapeDaBusca() {
   const q = $('busca').value.trim();
   if (q.length < 2 || resultados.some(r => r.tipo === 'versiculo')) return '';
-  return '<div class="res-rodape"><button type="button" class="bt peq bt-ic" data-letra-nova="' + esc(q) + '">+ Nova letra “' + esc(q.slice(0, 40)) + '”</button></div>';
+  return '<div class="res-rodape"><button type="button" class="bt peq" data-letra-nova="' + esc(q) + '">+ Nova letra “' + esc(q.slice(0, 40)) + '”</button></div>';
 }
 
 // Abrir o editor de letra (letra.js) de qualquer lugar do painel.

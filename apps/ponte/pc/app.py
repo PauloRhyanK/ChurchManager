@@ -278,6 +278,11 @@ def montar_contexto(config):
                 intervalo=float(conf_seg.get("intervalo", 0.25)),
                 saneamento=conf_seg.get("saneamento") or {},
             )
+            # Se apresenta ao principal (nome, papel, versao), como os outros pedidos.
+            contexto["seguidor"].apresentar = lambda: {
+                "X-Ponte-Maquina": __import__("urllib.parse").parse.quote(_maquina.get("nome") or "PC do som"),
+                "X-Ponte-Papel": _maquina.get("papel") or "som",
+                "X-Ponte-Versao": _atualizacao.get("aqui") or ""}
             contexto["seguidor"].comecar()
             print("[seguidor] buscando o quadro em {}".format(conf_seg["url"]))
         except Exception as erro:
