@@ -1011,11 +1011,62 @@ $('bt-acoes').addEventListener('click', async () => {
 
 let resultados = [], selecao = 0, buscaSeq = 0, buscaTimer = null;
 
-$('busca').addEventListener('input', () => {
+// -- completar sozinho (06/12/2026) ------------------------------------------------
+// "mal" -> Malaquias, "joa" -> João: so quando o comeco ja nao deixa duvida. O
+// pedaco completado fica SELECIONADO: digitar por cima continua, Backspace
+// desfaz, Tab/→/espaco aceitam. Musicas: o titulo da primeira musica achada.
+const LIVROS_BIBLIA = ["Gênesis", "Êxodo", "Levítico", "Números", "Deuteronômio", "Josué", "Juízes", "Rute", "1 Samuel", "2 Samuel", "1 Reis", "2 Reis", "1 Crônicas", "2 Crônicas", "Esdras", "Neemias", "Ester", "Jó", "Salmos", "Provérbios", "Eclesiastes", "Cânticos", "Isaías", "Jeremias", "Lamentações", "Ezequiel", "Daniel", "Oseias", "Joel", "Amós", "Obadias", "Jonas", "Miqueias", "Naum", "Habacuque", "Sofonias", "Ageu", "Zacarias", "Malaquias", "Mateus", "Marcos", "Lucas", "João", "Atos", "Romanos", "1 Coríntios", "2 Coríntios", "Gálatas", "Efésios", "Filipenses", "Colossenses", "1 Tessalonicenses", "2 Tessalonicenses", "1 Timóteo", "2 Timóteo", "Tito", "Filemom", "Hebreus", "Tiago", "1 Pedro", "2 Pedro", "1 João", "2 João", "3 João", "Judas", "Apocalipse"];
+let completar = lembrar('completar', '1') === '1';
+function marcarCompletar() { $('bt-completar').setAttribute('aria-pressed', String(completar)); }
+marcarCompletar();
+$('bt-completar').addEventListener('click', () => { completar = !completar; guardar('completar', completar ? '1' : '0'); marcarCompletar(); $('busca').focus(); });
+
+// Poe `completo` no campo, com o que passa do que foi digitado selecionado.
+function sugerir(completo, digitadoNormal) {
+  const el = $('busca');
+  let n = 0, pos = 0;
+  while (pos < completo.length && n < digitadoNormal.length) {
+    const c = semAcento(completo[pos]);
+    if (c.trim()) n += c.length;
+    pos++;
+  }
+  if (pos >= completo.length) return false;
+  el.value = completo;
+  el.setSelectionRange(pos, completo.length);
+  return true;
+}
+function livroPara(texto) {
+  const m = /^\s*([123])?\s*([a-zà-ú]+)$/i.exec(texto);
+  if (!m) return null;
+  const chave = (m[1] || '') + semAcento(m[2]);
+  if (chave.replace(/^\d/, '').length < 2) return null;
+  const achados = LIVROS_BIBLIA.filter(l => semAcento(l).replace(/\s/g, '').startsWith(chave));
+  return achados.length === 1 ? {nome: achados[0], chave} : null;
+}
+function temSugestao() { const el = $('busca'); return el.selectionStart < el.selectionEnd && el.selectionEnd === el.value.length; }
+function aceitarSugestao(espaco) {
+  const el = $('busca');
+  let v = el.value;
+  if (espaco && !v.endsWith(' ')) v += ' ';
+  el.value = v; el.setSelectionRange(v.length, v.length);
+  clearTimeout(buscaTimer); buscaTimer = setTimeout(buscar, 120);
+}
+
+$('busca').addEventListener('input', ev => {
   clearTimeout(buscaTimer);
   buscaTimer = setTimeout(buscar, 180);
+  if (!completar || !ev.inputType || !ev.inputType.startsWith('insert')) return;
+  const el = $('busca');
+  if (el.selectionEnd !== el.value.length) return;
+  const livro = livroPara(el.value);
+  if (livro) sugerir(livro.nome, livro.chave);
 });
 $('busca').addEventListener('keydown', ev => {
+  if (temSugestao() && (ev.key === 'Tab' || ev.key === 'ArrowRight' || ev.key === 'End' || ev.key === ' ')) {
+    ev.preventDefault();
+    aceitarSugestao(ev.key === ' ' || Boolean(livroPara($('busca').value)));
+    return;
+  }
   if (ev.key === 'ArrowDown') { selecao = Math.min(resultados.length - 1, selecao + 1); desenharResultados(); ev.preventDefault(); }
   else if (ev.key === 'ArrowUp') { selecao = Math.max(0, selecao - 1); desenharResultados(); ev.preventDefault(); }
   else if (ev.key === 'Enter') { ev.preventDefault(); if (resultados[selecao]) projetar(resultados[selecao]); }
@@ -1043,8 +1094,20 @@ async function buscar() {
     (r.musicas || []).forEach(m => resultados.push({tipo: 'musica', m}));
     selecao = 0;
     desenharResultados(r.aviso);
+    completarMusica(q);
   } catch (e) { /* a proxima tecla tenta de novo */ }
 }
+
+function completarMusica(q) {
+  const el = $('busca');
+  if (!completar || document.activeElement !== el || r_versiculo()) return;
+  // So se a pessoa nao mexeu enquanto a busca ia e o cursor esta no fim.
+  if (el.value.trim() !== q || el.selectionStart !== el.value.length || el.selectionEnd !== el.value.length) return;
+  const m = resultados.find(x => x.tipo === 'musica');
+  if (!m || !semAcento(m.m.titulo).startsWith(semAcento(el.value))) return;
+  sugerir(m.m.titulo, semAcento(el.value).replace(/\s/g, ''));
+}
+function r_versiculo() { return resultados.some(x => x.tipo === 'versiculo') || Boolean(livroPara($('busca').value)); }
 
 function desenharResultados(aviso) {
   const el = $('resultados');
