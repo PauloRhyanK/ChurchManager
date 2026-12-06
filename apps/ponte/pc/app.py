@@ -60,6 +60,7 @@ from ponte import vs_reaper as mod_vs_reaper
 from ponte import recepcao as mod_recepcao
 from ponte import telao as mod_telao
 from ponte import telas as mod_telas
+from ponte import agenda_projetor as mod_agenda_projetor
 from ponte import relogio as mod_relogio
 from ponte import repertorio as mod_repertorio
 from ponte import saude_envio as mod_saude_envio
@@ -5382,6 +5383,24 @@ def api_parear():
     return resposta
 
 
+def _agenda_projetor():
+    return _pecas.get("agenda_projetor")
+
+
+@app.get("/api/agenda/telas")
+def agenda_telas():
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    agenda = _agenda_projetor()
+    if agenda is None:
+        return jsonify({"erro": "só o PC da projeção abre a agenda no projetor"}), 400
+    try:
+        return jsonify({"telas": agenda.telas(), **agenda.retrato()})
+    except mod_agenda_projetor.ErroAgenda as erro:
+        return jsonify({"erro": str(erro)}), 502
+
+
 @app.post("/api/acesso/celular")
 def api_acesso_celular():
     """"Abrir no celular" (06/12/2026): um codigo de pareamento de uso unico,
@@ -5608,6 +5627,7 @@ def _retrato_do_operador():
             "so_acompanha": not getattr(g, "local", True) and not _acesso.pode_comandar(
                 _acesso.quem(request.cookies.get(mod_acesso.COOKIE))),
             "anterior": _projecao.anterior(),
+            "agenda": _agenda_projetor().retrato() if _agenda_projetor() is not None else None,
             "fonte_culto": _resumo_da_fonte_do_culto(),
         },
     }
@@ -5888,6 +5908,21 @@ def _acao_do_operador(dados):
             _pedir_estado_ja()
             titulo = ("Prévia: " if previa else "No ar: ") + (_nome_de_cena(cena) or cena)
             resultado = {"ok": True, "titulo": titulo, "detalhe": "confirmado pelo OBS"}
+        elif tipo == "agenda_projetor":
+            agenda = _agenda_projetor()
+            if agenda is None:
+                return {"erro": "só o PC da projeção abre a agenda no projetor"}, 400
+            if dados.get("ligar") is False:
+                agenda.fechar()
+                resultado = {"ok": True, "titulo": "Agenda tirada do projetor", "detalhe": "a janela da agenda foi fechada"}
+            else:
+                try:
+                    tela = agenda.abrir(str(dados.get("tela") or "") or None)
+                except mod_agenda_projetor.ErroAgenda as erro:
+                    return {"erro": str(erro)}, 400
+                resultado = {"ok": True, "titulo": "Agenda no projetor",
+                             "detalhe": "aberta em {} ({}x{})".format(tela.get("monitor") or tela.get("nome"),
+                                                                    tela.get("largura"), tela.get("altura"))}
         elif tipo == "obs_reativar":
             cliente = _contexto.get("obs")
             if cliente is None:
@@ -7026,6 +7061,12 @@ def main():
     _retomar_ordem(_config)
     _chegada = _montar_chegada()
     _carregar_maquina()
+    # A agenda da semana direto no projetor (so no PC principal, o do Holyrics).
+    if _maquina["principal"] is None:
+        _telas_falsas = [{"nome": "\\\\.\\DISPLAY1", "monitor": "Monitor do operador", "x": 0, "y": 0, "largura": 1600, "altura": 900, "principal": True},
+                         {"nome": "\\\\.\\DISPLAY2", "monitor": "Projetor", "x": 1600, "y": 0, "largura": 1920, "altura": 1080, "principal": False}]
+        _pecas["agenda_projetor"] = mod_agenda_projetor.AgendaNoProjetor(
+            DADOS, (lambda: _telas_falsas) if SIMULAR else mod_telas.ler_disposicao, simular=SIMULAR)
     # O leitor de PDF das letras (pypdf), em segundo plano e so no principal.
     if _maquina["principal"] is None and not SIMULAR:
         threading.Thread(target=_instalar_leitor_pdf, daemon=True).start()

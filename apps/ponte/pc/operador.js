@@ -655,9 +655,42 @@ function ctxOfertorio(p) {
 // ou para o telao (publico). O rascunho fica na tela: redesenhar nao apaga.
 let avisoDestino = lembrar('aviso_destino', 'telao');
 const NOME_DESTINO = {palco: 'Palco (retorno)', telao: 'Telão (público)'};
+// A agenda da semana direto no projetor: a Ponte abre a pagina em tela cheia
+// no monitor escolhido (sem a pergunta do Holyrics nem o navegador atras).
+let AG = null, agBuscando = false;
+async function buscarTelasDaAgenda() {
+  if (agBuscando) return;
+  agBuscando = true;
+  try { const r = await fetch('/api/agenda/telas', {cache: 'no-store'}); AG = await r.json(); if (!r.ok) AG = {erro: AG.erro || 'não deu certo', telas: []}; }
+  catch (e) { AG = {erro: 'sem resposta da Ponte', telas: []}; }
+  agBuscando = false;
+  if (D) desenhar();
+}
+function htmlAgenda() {
+  const ag = D.operador.agenda;
+  if (!ag) return '';
+  if (AG === null) buscarTelasDaAgenda();
+  const telas = (AG && AG.telas) || [];
+  const escolhida = ag.tela || (telas.find(t => !t.principal) || {}).nome || '';
+  const opcoes = telas.map(t => '<option value="' + esc(t.nome) + '"' + (t.nome === escolhida ? ' selected' : '') + '>' +
+    esc((t.monitor || t.nome) + ' · ' + t.largura + 'x' + t.altura + (t.principal ? ' (principal)' : '')) + '</option>').join('');
+  return '<div class="aviso-novo" style="margin-bottom:12px"><div class="cab"><span class="titulo-area">Agenda da semana no projetor</span>' +
+    (ag.aberta ? '<span class="marca-ar">NO PROJETOR</span>' : '') + '</div>' +
+    '<div class="linha-botoes">' + (telas.length ? '<select id="agenda-tela" class="bt peq" title="Em qual tela abrir">' + opcoes + '</select>' :
+      '<span class="nota">' + esc(AG && AG.erro ? AG.erro : 'lendo as telas…') + '</span>') +
+    '<button type="button" class="bt peq forte" data-agenda-abrir>' + (ag.aberta ? 'Abrir de novo' : 'Abrir no projetor') + '</button>' +
+    (ag.aberta ? botao('Tirar', {tipo: 'agenda_projetor', ligar: false}, 'peq') : '') + '</div>' +
+    '<p class="nota">Abre ' + esc(ag.url.replace(/^https?:\/\//, '')) + ' em tela cheia direto no projetor, sem passar pelo Holyrics.</p></div>';
+}
+document.addEventListener('click', ev => {
+  if (!ev.target.closest('[data-agenda-abrir]')) return;
+  const sel = $('agenda-tela');
+  agir({tipo: 'agenda_projetor', ligar: true, tela: sel ? sel.value : ''}, ev.target.closest('button'));
+});
+
 function ctxAvisos(p) {
   const recados = p.recados || [], salvos = D.operador.avisos || [];
-  let h = '<div class="aviso-novo">' +
+  let h = htmlAgenda() + '<div class="aviso-novo">' +
     '<div class="cab"><span class="titulo-area">Escrever aviso</span><div class="alternar" role="radiogroup" aria-label="Onde o aviso aparece">' +
     ['telao', 'palco'].map(d => '<button type="button" role="radio" data-aviso-destino="' + d + '" aria-checked="' + (avisoDestino === d) + '">' + NOME_DESTINO[d] + '</button>').join('') +
     '</div></div>' +
