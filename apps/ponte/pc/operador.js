@@ -297,18 +297,85 @@ function desenharTelao(p) {
     botao(preta ? 'Voltar imagem' : 'Tela preta', {tipo: 'telao_preta', ligar: !preta}, preta ? 'forte' : '', !p.telao ? ' disabled' : '') +
     '</div>' + htmlProximoDaLista() + (D.operador.anterior ? botao('↩ Voltar a: ' + esc(String(D.operador.anterior.titulo || '').slice(0, 28)), {tipo: 'voltar_anterior'}, 'peq', D.operador.anterior.ref ? '' : ' disabled title="não dá para reabrir daqui"') : '') +
     '</div>';
-  if (!vazio && slides.length > 1) {
+  // Com letra (musica, texto): a letra inteira em lista ao lado, com a faixa
+  // das partes em cima, como o Holyrics (06/12/2026). So imagens (a pasta da
+  // pregacao): a tira de miniaturas de antes.
+  const comLetra = !vazio && slides.length > 1 && slides.some(s => s.linhas && s.linhas.length);
+  if (comLetra) {
+    h = '<div class="col-esq">' + h + '</div><div class="col-letra">' + htmlFaixaDasPartes(slides, i) + htmlLetraEmLista(slides, i) + '</div>';
+  } else if (!vazio && slides.length > 1) {
     h += '<div class="tira">' + slides.map((s, n) => '<button type="button" class="mini' + (n === i ? ' atual' : '') + '" data-a="' +
       acao({tipo: 'telao_slide', para: n}) + '">' + (s.imagem ? '<img alt="" src="' + srcDaImagem(s.imagem) + '">' : esc(textoDe(s))) +
       '<span class="n">' + (n + 1) + '</span></button>').join('') + '</div>';
   }
   if (h !== telaoAntes) {
     telaoAntes = h;
+    $('telao').classList.toggle('com-letra', comLetra);
     $('telao').innerHTML = h;
     const at = $('telao').querySelector('.mini.atual');
     if (at) at.scrollIntoView({block: 'nearest', inline: 'center'});
+    const lista = $('telao').querySelector('.letra-lista'), linha = lista && lista.querySelector('.ll.atual');
+    if (linha) lista.scrollTop = Math.max(0, linha.offsetTop - lista.clientHeight / 3);
   }
 }
+
+// A parte de cada slide: o Holyrics so marca o primeiro slide de cada parte
+// (slide_description); os seguintes herdam.
+function partesDosSlides(slides) {
+  let atual = '';
+  return slides.map(s => { if (s.descricao) atual = s.descricao; return atual; });
+}
+function corDaParteDoSlide(nome) {
+  const n = semAcento(nome);
+  if (!n) return 'p-outra';
+  if (n.includes('pre')) return 'p-pre';
+  if (n.includes('refr') || n.includes('coro') || n.includes('chorus')) return 'p-refrao';
+  if (n.includes('ponte') || n.includes('bridge')) return 'p-ponte';
+  if (/intro|final|instrument|solo|fim|outro|tag/.test(n)) return 'p-outra';
+  return 'p-verso';
+}
+function htmlFaixaDasPartes(slides, i) {
+  const partes = partesDosSlides(slides);
+  if (!partes.some(Boolean)) return '';
+  const blocos = [];
+  partes.forEach((nome, n) => {
+    const ult = blocos[blocos.length - 1];
+    if (ult && ult.nome === nome) ult.fim = n; else blocos.push({nome, ini: n, fim: n});
+  });
+  return '<div class="faixa-partes">' + blocos.map(b => '<button type="button" class="fp ' + corDaParteDoSlide(b.nome) +
+    (i >= b.ini && i <= b.fim ? ' atual' : '') + '" style="flex:' + (b.fim - b.ini + 1) + '" title="' + esc(b.nome || 'sem nome') + ' · slides ' +
+    (b.ini + 1) + '–' + (b.fim + 1) + '" data-a="' + acao({tipo: 'telao_slide', para: b.ini}) + '">' + esc(b.nome || '·') + '</button>').join('') + '</div>';
+}
+function htmlLetraEmLista(slides, i) {
+  const partes = partesDosSlides(slides);
+  return '<div class="letra-lista" role="list">' + slides.map((s, n) => {
+    const recados = (s.instrucoes || []).map(x => (x.para && x.para !== 'Banda' ? x.para + ': ' : '') + x.texto).join(' · ');
+    return '<button type="button" role="listitem" class="ll ' + corDaParteDoSlide(partes[n]) + (n === i ? ' atual' : (n === i + 1 ? ' prox' : '')) +
+      '" data-a="' + acao({tipo: 'telao_slide', para: n}) + '"><span class="n">' + (n + 1) + '</span><span class="bp"></span><span class="t">' +
+      (s.descricao ? '<b class="parte">' + esc(s.descricao) + '</b>' : '') +
+      esc((s.linhas || []).join('\n') || (s.imagem ? '(imagem)' : '')) +
+      (recados ? '<i class="recado">// ' + esc(recados) + '</i>' : '') + (n === i + 1 ? '<em class="eprox">próximo</em>' : '') + '</span></button>';
+  }).join('') + '</div>';
+}
+
+// Teclado, como no Holyrics: fora da busca e dos campos de texto.
+document.addEventListener('keydown', ev => {
+  if (ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  if (typeof tourPasso !== 'undefined' && tourPasso >= 0) return;
+  if (ev.target.closest && ev.target.closest('input,textarea,select,[contenteditable]')) return;
+  if (document.querySelector('dialog[open]')) return;
+  if (!D || !D.painel || !D.painel.telao) return;
+  const tv = D.painel.telao_ao_vivo, vazio = !tv || tv.vazio;
+  let corpo = null;
+  if (['ArrowDown', 'ArrowRight', 'PageDown', ' '].includes(ev.key)) corpo = vazio ? null : {tipo: 'telao_slide', para: 'proximo'};
+  else if (['ArrowUp', 'ArrowLeft', 'PageUp'].includes(ev.key)) corpo = vazio ? null : {tipo: 'telao_slide', para: 'anterior'};
+  else if (ev.key === 'Home') corpo = vazio ? null : {tipo: 'telao_slide', para: 0};
+  else if (ev.key === 'F10') corpo = {tipo: 'telao_preta', ligar: !(D.painel.telao || {}).preta};
+  else if (ev.key === 'Escape') corpo = vazio ? null : {tipo: 'telao_tirar'};
+  if (!corpo) return;
+  ev.preventDefault();
+  agir(corpo);
+});
 
 // O proximo da lista do culto, um toque (projetar e sempre um pedido).
 function htmlProximoDaLista() {

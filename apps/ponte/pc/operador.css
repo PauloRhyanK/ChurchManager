@@ -354,3 +354,33 @@ body.em-tour::after { content: ''; position: fixed; inset: 0; z-index: 899; }
 .busca .completar { position: absolute; right: 40px; height: 26px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 700;
   border: 1px solid var(--borda-forte); background: transparent; color: var(--fraco); cursor: pointer; }
 .busca .completar[aria-pressed="true"] { color: var(--azul); border-color: var(--azul); background: color-mix(in srgb, var(--azul) 14%, transparent); }
+
+/* letra em lista ao lado do telao, como o Holyrics (06/12/2026) */
+.telao.com-letra { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: start; }
+.telao.com-letra .col-esq { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.telao.com-letra .lado-telao { width: auto; }
+.telao.com-letra .passar { margin-top: 0; }
+.col-letra { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.faixa-partes { display: flex; gap: 3px; }
+.fp { min-width: 0; height: 24px; border-radius: 5px; border: 1px solid transparent; font-size: 11px; font-weight: 700; padding: 0 4px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; opacity: .75; }
+.fp.atual { opacity: 1; outline: 2px solid var(--texto); outline-offset: 1px; }
+.letra-lista { max-height: 46vh; overflow-y: auto; border: 1px solid var(--borda); border-radius: 10px; background: #0B0F17; scrollbar-width: thin; position: relative; }
+.ll { display: flex; gap: 8px; width: 100%; text-align: left; padding: 7px 10px 7px 6px; border: 0; border-bottom: 1px solid var(--borda);
+  background: transparent; color: var(--suave); cursor: pointer; font-size: 13px; line-height: 1.35; }
+.ll:hover { background: #121a28; color: var(--texto); }
+.ll .n { flex: 0 0 22px; text-align: right; font-variant-numeric: tabular-nums; color: var(--fraco); }
+.ll .bp { flex: 0 0 4px; border-radius: 2px; }
+.ll .t { flex: 1; white-space: pre-line; text-transform: uppercase; }
+.ll .parte { display: block; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 2px; }
+.ll .recado { display: block; font-style: italic; text-transform: none; color: var(--ambar); font-size: 12px; margin-top: 2px; }
+.ll .eprox { display: inline-block; margin-left: 6px; font-style: normal; font-size: 10px; text-transform: none; color: var(--azul); }
+.ll.prox { background: color-mix(in srgb, var(--azul) 10%, transparent); color: var(--texto); }
+.ll.atual { background: color-mix(in srgb, var(--verde) 18%, transparent); color: var(--texto); font-weight: 700; }
+.ll.atual .n { color: var(--verde); }
+.p-verso .bp, .fp.p-verso { background: #7F77DD; } .fp.p-verso { color: #fff; } .p-verso .parte { color: #AFA9EC; }
+.p-refrao .bp, .fp.p-refrao { background: #1D9E75; } .fp.p-refrao { color: #fff; } .p-refrao .parte { color: #5DCAA5; }
+.p-ponte .bp, .fp.p-ponte { background: #D85A30; } .fp.p-ponte { color: #fff; } .p-ponte .parte { color: #F0997B; }
+.p-pre .bp, .fp.p-pre { background: #BA7517; } .fp.p-pre { color: #fff; } .p-pre .parte { color: #EF9F27; }
+.p-outra .bp, .fp.p-outra { background: #5F5E5A; } .fp.p-outra { color: #fff; } .p-outra .parte { color: #B4B2A9; }
+@media (max-width: 1100px) { .telao.com-letra { grid-template-columns: 1fr; } }
