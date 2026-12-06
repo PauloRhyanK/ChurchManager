@@ -221,7 +221,10 @@ function formatLyrics(input, opt) {
       if (o.expand && m && m.index > 0) { times = Math.min(+m[1], 12); lyric = lyric.slice(0, m.index).trim(); }
       for (let k = 0; k < times; k++) items.push({ t: 'lyric', text: lyric, repFirst: times > 1 && k === 0, repLast: times > 1 && k === times - 1 });
     }
-    for (const c of comments) items.push({ t: 'comment', text: c });
+    // Comentario numa linha so dele vale para o que vem DEPOIS: vai para o
+    // inicio do proximo slide. Comentario no fim de uma linha de letra fica
+    // no slide dessa linha.
+    for (const c of comments) items.push({ t: 'comment', text: c, proximo: !lyric });
   }
 
   // 2) agrupamento em slides
@@ -246,7 +249,7 @@ function formatLyrics(input, opt) {
     if (it.t === 'comment') {
       flush();
       const lines = wrapComment(it.text, o.maxCom);
-      if (slides.length) last().post.push(...lines); else pre.push(...lines);
+      if (it.proximo || !slides.length) pre.push(...lines); else last().post.push(...lines);
       sectionStart = slides.length;
       continue;
     }

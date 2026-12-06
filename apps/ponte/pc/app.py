@@ -4202,6 +4202,37 @@ def _montar_seguir(cliente=None):
     rastreador.ligar(True)
 
 
+def _instalar_leitor_pdf():
+    """pip install -r requirements-letras.txt (pypdf), em segundo plano e so
+    se faltar. Mesmo motivo do OpenCV para nao ir no requirements.txt: um pip
+    que falha desfaria a atualizacao de todos os PCs. Sem ele, o PDF e lido
+    pela leitura simples (sem as quebras entre estrofes)."""
+    try:
+        import pypdf  # noqa: F401
+        return
+    except ImportError:
+        pass
+    try:
+        import fitz  # noqa: F401
+        return
+    except ImportError:
+        pass
+    print("[letras] instalando o leitor de PDF (so na primeira vez)...")
+    try:
+        saida = subprocess.run(
+            [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "-q",
+             "-r", os.path.join(RAIZ, "requirements-letras.txt")],
+            capture_output=True, text=True, timeout=600)
+        if saida.returncode == 0:
+            import importlib
+            importlib.invalidate_caches()
+            print("[letras] leitor de PDF instalado")
+        else:
+            print("[letras] nao consegui instalar o leitor de PDF; tento de novo na proxima partida")
+    except Exception as erro:
+        print("[letras] nao consegui instalar o leitor de PDF: {}".format(str(erro)[:120]))
+
+
 def _instalar_opencv(cliente=None):
     """pip install -r requirements-seguir.txt, em segundo plano.
 
@@ -6433,7 +6464,8 @@ def conteudo_pdf():
         return jsonify({"erro": "nenhum arquivo"}), 400
     dados = arquivo.read(mod_midia.LIMITE_BYTES + 1)
     try:
-        texto, aviso = mod_midia.texto_do_pdf(dados)
+        # PDF, .docx ou .txt (06/12/2026: varios arquivos de uma vez na tela).
+        texto, aviso = mod_midia.texto_de_arquivo(arquivo.filename, dados)
     except mod_midia.ErroMidia as erro:
         return jsonify({"erro": str(erro)}), 400
     titulo = os.path.splitext(mod_midia.nome_seguro(arquivo.filename, ""))[0].replace("-", " ")
@@ -6926,6 +6958,9 @@ def main():
     _retomar_ordem(_config)
     _chegada = _montar_chegada()
     _carregar_maquina()
+    # O leitor de PDF das letras (pypdf), em segundo plano e so no principal.
+    if _maquina["principal"] is None and not SIMULAR:
+        threading.Thread(target=_instalar_leitor_pdf, daemon=True).start()
 
     servidor = _config.get("servidor") or {}
     host = servidor.get("host", "127.0.0.1")

@@ -75,3 +75,8 @@ dialog.dlg-tela[open] { display: flex; flex-direction: column; }
   .letra-dir { border-left: 0; border-top: 1px solid var(--borda); }
   .letra-campos { grid-template-columns: 1fr 1fr; }
 }
+
+/* varios arquivos de uma vez (06/12/2026) */
+.letra-fila { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; padding: 8px 12px;
+  border-radius: 10px; background: var(--area-2, #161D2A); border: 1px solid var(--borda-forte, #334); }
+#dlg-letra.soltando { outline: 3px dashed var(--azul, #5B8CFF); outline-offset: -8px; }
