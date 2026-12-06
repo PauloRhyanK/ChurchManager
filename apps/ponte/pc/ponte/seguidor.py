@@ -39,6 +39,7 @@ class Seguidor:
         self._aviso = aviso
         self._saneamento = self._ler_saneamento(saneamento or {})
         self._ja_reclamou = set()
+        self.apresentar = None      # funcao -> cabecalhos X-Ponte-* (o app.py preenche)
 
         self._parar = threading.Event()
         self._thread = None
@@ -169,7 +170,15 @@ class Seguidor:
         # "sabe=estudio" so AVISA a outra ponte de que este seguidor entende
         # a chave "estudio" do quadro, para a tela de la poder dizer se a
         # animacao vai aparecer na igreja. Uma ponte antiga ignora o aviso.
-        requisicao = urllib.request.Request(self._url + "?sabe=estudio,seguir", method="GET")
+        # Desde 06/12/2026 o seguidor se apresenta (nome, papel, versao): e
+        # assim que o painel do principal sabe se o PC do som esta atualizado.
+        cabecalhos = {}
+        if self.apresentar is not None:
+            try:
+                cabecalhos = {k: str(v) for k, v in (self.apresentar() or {}).items() if v}
+            except Exception:
+                cabecalhos = {}
+        requisicao = urllib.request.Request(self._url + "?sabe=estudio,seguir", method="GET", headers=cabecalhos)
         with urllib.request.urlopen(requisicao, timeout=self._timeout) as resposta:
             return json.loads(resposta.read().decode("utf-8"))
 
