@@ -3949,8 +3949,7 @@ def _na_janela_do_culto(agora):
 
 
 def _hora_do_culto():
-    culto = _chegada.culto() if _chegada is not None else None
-    return (culto or {}).get("hora")
+    return _hora_do_culto_hoje()[0]
 
 
 def _escolher_luz(cena):
@@ -5701,6 +5700,7 @@ def _retrato_do_operador():
             "anterior": _projecao.anterior(),
             "agenda": _agenda_projetor().retrato() if _agenda_projetor() is not None else None,
             "fonte_culto": _resumo_da_fonte_do_culto(),
+            "automatico": _retrato_automatico(),
         },
     }
 
@@ -5893,6 +5893,263 @@ def _corrigir_canal():
             "detalhe": valor.get("texto") or ""}, 200
 
 
+# =============================================================================
+#  HORARIOS DO CULTO (06/12/2026): acoes que rodam X minutos antes, o pedido de
+#  "Iniciar transmissao agora?", a janela da live e o desfazer depois de X min.
+#  Nada aqui inicia transmissao, grava ou apaga a luz sozinho: esses passos sao
+#  sempre de uma pessoa (mod_operador.passo_critico).
+# =============================================================================
+CAMINHO_HORA_CULTO = os.path.join(DADOS, "_hora_do_culto.json")
+_automatico = {"feitos": set(), "cancelados": set(), "avisados": set(),
+               "transmissao_dispensada": None, "live_dispensada": None}
+LIVE_ANTES_MIN = 20
+ATRASO_MAXIMO_S = 15 * 60       # Ponte aberta tarde: so roda o que passou ha menos que isto
+
+
+def _hoje_str():
+    return time.strftime("%Y-%m-%d")
+
+
+def _chave_auto(cue_id):
+    return _hoje_str() + "|" + str(cue_id)
+
+
+def _ler_hora_guardada():
+    try:
+        with open(CAMINHO_HORA_CULTO, "r", encoding="utf-8") as arq:
+            return json.load(arq) or {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _guardar_hora_do_culto(hora):
+    try:
+        os.makedirs(os.path.dirname(CAMINHO_HORA_CULTO), exist_ok=True)
+        with open(CAMINHO_HORA_CULTO, "w", encoding="utf-8") as arq:
+            json.dump({"dia": _hoje_str(), "hora": hora, "ultima": hora}, arq)
+    except OSError:
+        pass
+
+
+def _hora_do_churchmanager_hoje():
+    repertorio = _pecas.get("repertorio")
+    try:
+        culto = repertorio.culto() if repertorio is not None and hasattr(repertorio, "culto") else None
+    except Exception:
+        culto = None
+    if culto and str(culto.get("date") or "")[:10] == _hoje_str() and culto.get("startTime"):
+        return str(culto["startTime"])[:5]
+    return None
+
+
+def _hora_do_culto_hoje():
+    """(hora, de_onde): a informada hoje na janela, a do ChurchManager, a da chegada."""
+    guardada = _ler_hora_guardada()
+    if guardada.get("dia") == _hoje_str() and guardada.get("hora"):
+        return guardada["hora"], "painel"
+    cm = _hora_do_churchmanager_hoje()
+    if cm:
+        return cm, "ChurchManager"
+    culto = _chegada.culto() if _chegada is not None else None
+    if (culto or {}).get("hora"):
+        return culto["hora"], "chegada"
+    return None, None
+
+
+def _inicio_do_culto_ts():
+    hora, _ = _hora_do_culto_hoje()
+    if not hora:
+        return None
+    try:
+        h, m = [int(x) for x in hora.split(":")[:2]]
+    except ValueError:
+        return None
+    agora = time.localtime()
+    return time.mktime((agora.tm_year, agora.tm_mon, agora.tm_mday, h, m, 0, 0, 0, -1))
+
+
+def _cena_no_ar():
+    with _tranca_estado:
+        return (_estado.get("obs") or {}).get("no_ar")
+
+
+def _agendar_desfazer(cue, cena_antes):
+    """Os passos com "desfazer depois de X min" voltam sozinhos (Pix some, a
+    camera volta a cena de antes, a agenda fecha)."""
+    for item in cue.get("desfazer") or []:
+        passo = item.get("passo") or {}
+        minutos = float(item.get("min") or 0)
+        if not passo or minutos <= 0:
+            continue
+
+        def desfazer(passo=passo, nome=str(cue.get("nome") or cue.get("id"))):
+            if "obs_voltar" in passo:
+                if not cena_antes:
+                    return
+                tipo = "SetCurrentProgramScene" if passo["obs_voltar"] == "ar" else "SetCurrentPreviewScene"
+                passo = {"obs": {"requestType": tipo, "requestData": {"sceneName": cena_antes}}}
+            feitos = executar({"passos": [passo]}, _contexto)
+            ok = all(f.get("estado") != "erro" for f in feitos)
+            _anotar("Desfeito sozinho: " + nome, ok, _o_que_falhou(feitos) if not ok else "", "ponte")
+        threading.Timer(minutos * 60, desfazer).start()
+
+
+def _rodar_automatico(cue):
+    """Roda os passos de um momento na hora marcada. Passos criticos (iniciar
+    ou parar transmissao/gravacao, apagar a luz) ficam de fora: sao de uma pessoa."""
+    passos = [p for p in (cue.get("passos") or []) if isinstance(p, dict) and not mod_operador.passo_critico(p)]
+    if not passos:
+        return
+    if not _tranca_de_cue.acquire(timeout=20):
+        _anotar("Automático: " + str(cue.get("nome")), False, "outra ação estava rodando", "ponte")
+        return
+    cena_antes = _cena_no_ar()
+    try:
+        feitos = executar({"passos": passos}, _contexto)
+    finally:
+        _tranca_de_cue.release()
+    _agendar_desfazer(cue, cena_antes)
+    # O ponteiro do culto anda para o momento, se ele ainda esta para tras.
+    with _tranca_ordem:
+        momentos = list(_ordem["momentos"])
+        atual = _ordem.get("atual")
+    if cue.get("id") in momentos and (atual is None or momentos.index(cue["id"]) > atual):
+        _marcar_momento(cue["id"])
+    ok = all(f.get("estado") != "erro" for f in feitos)
+    _anotar("Automático: " + str(cue.get("nome") or cue.get("id")), ok, _o_que_falhou(feitos) if not ok else "na hora marcada", "ponte")
+
+
+def _olhar_horarios(agora=None):
+    """Uma volta do agendador. Devolve o que fez (para os testes)."""
+    agora = agora or time.time()
+    inicio = _inicio_do_culto_ts()
+    feito = []
+    if inicio is None or _estado_do_culto.retrato()["estado"] in ("pos", "finalizado"):
+        return feito
+    for cue in list(_cues_por_id.values()):
+        antes = cue.get("antes_min")
+        if not antes:
+            continue
+        chave = _chave_auto(cue.get("id"))
+        alvo = inicio - float(antes) * 60
+        if chave in _automatico["feitos"] or chave in _automatico["cancelados"]:
+            continue
+        if agora >= alvo - 60 and chave not in _automatico["avisados"]:
+            _automatico["avisados"].add(chave)
+        if alvo <= agora <= alvo + ATRASO_MAXIMO_S:
+            _automatico["feitos"].add(chave)
+            threading.Thread(target=_rodar_automatico, args=(cue,), daemon=True).start()
+            feito.append(cue.get("id"))
+    return feito
+
+
+def _vigiar_horarios():
+    while True:
+        try:
+            _olhar_horarios()
+        except Exception as erro:
+            print("  [horarios] tropecou: {}".format(str(erro)[:120]))
+        time.sleep(10)
+
+
+def _retrato_automatico():
+    """O que o painel mostra: a hora do culto, o que roda no proximo minuto
+    (com Cancelar), o pedido da transmissao e a janela da live."""
+    hora, de_onde = _hora_do_culto_hoje()
+    guardada = _ler_hora_guardada()
+    inicio = _inicio_do_culto_ts()
+    agora = time.time()
+    em_breve = []
+    if inicio is not None:
+        for cue in _cues_por_id.values():
+            antes = cue.get("antes_min")
+            chave = _chave_auto(cue.get("id"))
+            if not antes or chave in _automatico["feitos"] or chave in _automatico["cancelados"]:
+                continue
+            alvo = inicio - float(antes) * 60
+            if alvo - 60 <= agora < alvo:
+                em_breve.append({"id": cue.get("id"), "nome": cue.get("nome") or cue.get("id"), "em_s": int(alvo - agora)})
+    conf = _conf_operador()
+    with _tranca_estado:
+        obs = dict(_estado.get("obs") or {})
+    antes_tx = int(conf.get("transmissao_antes_min") or 0)
+    pedir_tx = bool(inicio is not None and antes_tx > 0 and obs and not obs.get("transmitindo")
+                    and inicio - antes_tx * 60 <= agora <= inicio + 30 * 60
+                    and _automatico["transmissao_dispensada"] != _hoje_str()
+                    and _estado_do_culto.retrato()["estado"] != "pos")
+    _, canal = _canal_da_igreja()
+    yt = _yt_painel.get("dados") or {}
+    pedir_live = bool(inicio is not None and canal is not None and inicio - LIVE_ANTES_MIN * 60 <= agora <= inicio
+                      and _automatico["live_dispensada"] != _hoje_str() and not obs.get("transmitindo"))
+    repertorio = _pecas.get("repertorio")
+    try:
+        culto = repertorio.culto() if repertorio is not None and hasattr(repertorio, "culto") else None
+    except Exception:
+        culto = None
+    sugestao_titulo = yt.get("titulo") or ""
+    if culto and str(culto.get("date") or "")[:10] == _hoje_str() and culto.get("name"):
+        sugestao_titulo = "{} · {}".format(culto["name"], time.strftime("%d/%m/%Y"))
+    return {"hora": hora, "de_onde": de_onde,
+            "sugestao_hora": hora or _hora_do_churchmanager_hoje() or guardada.get("ultima") or "",
+            "em_breve": em_breve, "pedir_transmissao": pedir_tx,
+            "live": {"pedir": pedir_live, "titulo": sugestao_titulo, "atual": yt.get("titulo"),
+                     "publica": yt.get("publica")}}
+
+
+def _preparar_live(titulo, descricao, privacidade):
+    """(corpo, codigo). Muda a live de hoje (ativa ou agendada) ou cria uma."""
+    if privacidade not in ("public", "unlisted", "private"):
+        privacidade = "unlisted"
+    if not titulo:
+        return {"erro": "escreva o título da live"}, 400
+    _, canal = _canal_da_igreja()
+    if canal is None or not canal["cliente"].autorizado():
+        return {"erro": "o canal do YouTube não está autorizado neste PC (tela YouTube)"}, 409
+    cliente = canal["cliente"]
+    try:
+        atual = cliente.transmissao("active") or cliente.transmissao("upcoming")
+        if atual:
+            cliente.atualizar(atual, titulo=titulo, descricao=descricao or None, privacidade=privacidade)
+            feito = "atualizada"
+        else:
+            id_stream, _ = _chave_do_obs_no_youtube(cliente)
+            if not id_stream:
+                return {"erro": "não consegui saber qual chave o OBS usa"}, 409
+            cliente.preparar(titulo, id_stream, privacidade=privacidade, descricao=descricao or None)
+            feito = "criada"
+    except mod_youtube.ErroYouTube as erro:
+        return {"erro": "o YouTube recusou: " + str(erro)[:140]}, 400
+    _yt_painel["pedir"] = True
+    return {"ok": True, "titulo": "Live " + feito + ": " + titulo,
+            "detalhe": {"public": "pública", "unlisted": "não listada", "private": "privada"}[privacidade]}, 200
+
+
+def _vigiar_chave_do_youtube():
+    """A chave do OBS e conferida sozinha de 2 em 2 minutos e, se estiver
+    errada, corrigida — SO com o OBS fora do ar (06/12/2026). Com a live no ar
+    nunca troca: so o painel avisa. `operador.chave_automatica: false` desliga."""
+    ultimo = {"estado": None}
+    while True:
+        time.sleep(120)
+        try:
+            if _conf_operador().get("chave_automatica", True) is False or _contexto.get("obs") is None:
+                continue
+            with _tranca_estado:
+                obs = dict(_estado.get("obs") or {})
+            if not obs or obs.get("transmitindo"):
+                continue
+            valor = _conferir_canal()
+            if valor.get("estado") == "outro" and valor.get("pode_corrigir"):
+                corpo, codigo = _corrigir_canal()
+                _anotar("Chave do YouTube corrigida sozinha", codigo == 200 and bool(corpo.get("ok")),
+                        corpo.get("detalhe") or corpo.get("erro") or "", "ponte")
+            elif valor.get("estado") != ultimo["estado"] and valor.get("estado") == "certo":
+                _anotar("Chave do YouTube conferida", True, valor.get("texto") or "", "ponte")
+            ultimo["estado"] = valor.get("estado")
+        except Exception as erro:
+            print("  [youtube] conferir a chave tropecou: {}".format(str(erro)[:120]))
+
+
 def _acao_do_operador(dados):
     dados = dados if isinstance(dados, dict) else {}
     tipo = str(dados.get("tipo") or "")
@@ -5933,11 +6190,36 @@ def _acao_do_operador(dados):
                         "confirmar": True}, 409
             if not _tranca_de_cue.acquire(blocking=False):
                 return {"erro": "outra ação ainda está rodando. Espere um instante.", "ocupado": True}, 409
+            cena_antes = _cena_no_ar()
             try:
                 feitos = executar({"passos": passos}, _contexto)
             finally:
                 _tranca_de_cue.release()
+            _agendar_desfazer(cue, cena_antes)
             resultado = _resultado_de(feitos, "Ações de " + str(cue.get("nome", momento)))
+        elif tipo == "hora_culto":
+            hora = str(dados.get("hora") or "").strip()
+            if not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", hora):
+                return {"erro": "a hora tem que ser assim: 18:00"}, 400
+            _guardar_hora_do_culto(hora)
+            resultado = {"ok": True, "titulo": "Culto às " + hora, "detalhe": "os horários automáticos contam a partir daqui"}
+        elif tipo == "automatico_cancelar":
+            _automatico["cancelados"].add(_chave_auto(str(dados.get("id") or "")))
+            resultado = {"ok": True, "titulo": "Ação automática cancelada", "detalhe": "não roda hoje"}
+        elif tipo == "transmissao_dispensar":
+            _automatico["transmissao_dispensada"] = _hoje_str()
+            resultado = {"ok": True, "titulo": "Aviso da transmissão dispensado", "detalhe": "inicie pelo botão Transmitir"}
+        elif tipo == "live_dispensar":
+            _automatico["live_dispensada"] = _hoje_str()
+            resultado = {"ok": True, "titulo": "Dados da live", "detalhe": "dá para mudar na tela YouTube"}
+        elif tipo == "live_dados":
+            corpo, codigo = _preparar_live(str(dados.get("titulo") or "").strip()[:100],
+                                           str(dados.get("descricao") or "")[:4800],
+                                           str(dados.get("privacidade") or "unlisted"))
+            if codigo != 200:
+                return corpo, codigo
+            _automatico["live_dispensada"] = _hoje_str()
+            resultado = corpo
         elif tipo == "culto_novo":
             # Ao abrir a Ponte: deixa o painel pronto para um culto novo. Nunca
             # no meio de um culto: com gravacao ou transmissao no ar, ou com o
@@ -7151,6 +7433,9 @@ def main():
         _contexto["agenda_projetor"] = _pecas["agenda_projetor"]
         # ...e abrem Spotify ou paginas neste PC (passo "abrir"). Na simulacao, nao.
         _contexto["abrir_no_pc"] = None if SIMULAR else _abrir_no_pc
+    # Horarios do culto: acoes X minutos antes (so no principal).
+    if _maquina["principal"] is None:
+        threading.Thread(target=_vigiar_horarios, daemon=True).start()
     # O leitor de PDF das letras (pypdf), em segundo plano e so no principal.
     if _maquina["principal"] is None and not SIMULAR:
         threading.Thread(target=_instalar_leitor_pdf, daemon=True).start()
@@ -7259,6 +7544,7 @@ def main():
         _procurador["valor"].comecar()
     if _contexto.get("youtube"):
         threading.Thread(target=_vigiar_youtube, daemon=True).start()
+        threading.Thread(target=_vigiar_chave_do_youtube, daemon=True).start()
         if _maquina["principal"] is None:
             _recepcao["valor"] = _montar_recepcao()
             _recepcao["valor"].comecar()

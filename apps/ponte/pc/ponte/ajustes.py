@@ -120,6 +120,15 @@ def _acoes_dos_momentos(valor):
     for momento, passos in valor.items():
         if not re.fullmatch(r"[\w\-]{1,60}", str(momento)):
             raise ValueError("momento com id estranho")
+        # Desde 06/12/2026 um momento pode ser {"antes_min": 20, "passos": [...]}:
+        # roda sozinho X minutos antes do culto.
+        antes = None
+        if isinstance(passos, dict):
+            if passos.get("antes_min") not in (None, ""):
+                antes = int(passos["antes_min"])
+                if not 1 <= antes <= 240:
+                    raise ValueError("antes do culto: de 1 a 240 minutos")
+            passos = passos.get("passos") or []
         if not isinstance(passos, list) or len(passos) > 12:
             raise ValueError("até 12 ações por momento")
         limpos = []
@@ -160,8 +169,44 @@ def _acoes_dos_momentos(valor):
                     raise ValueError("letras na transmissão: cena e fonte do OBS")
                 limpos.append({"tipo": "letras", "cena": str(p["cena"])[:80], "fonte": str(p["fonte"])[:80],
                                "visivel": bool(p.get("visivel", True))})
-        saida[str(momento)] = limpos
+        for limpo, cru in zip(limpos, passos):
+            # "desfazer depois de X min" (Pix, imagem, agenda, telao, letras)
+            if cru.get("desfazer_min") not in (None, "", 0, "0") and limpo["tipo"] in DESFAZ:
+                n = int(cru["desfazer_min"])
+                if not 1 <= n <= 120:
+                    raise ValueError("desfazer: de 1 a 120 minutos")
+                limpo["desfazer_min"] = n
+        saida[str(momento)] = {"antes_min": antes, "passos": limpos} if antes else limpos
     return saida
+
+
+# Acoes que sabem se desfazer sozinhas depois de X minutos.
+DESFAZ = ("pix", "camera", "agenda", "telao", "letras")
+
+
+def passos_do_momento(valor):
+    """A lista de passos de tela, aceite o formato antigo (lista) ou o novo (dict)."""
+    return valor.get("passos") or [] if isinstance(valor, dict) else (valor or [])
+
+
+def antes_do_culto(valor):
+    return valor.get("antes_min") if isinstance(valor, dict) else None
+
+
+def desfazer_do_passo(p):
+    """O passo do motor que desfaz `p` (formato de tela), ou None. A camera
+    volta a cena que estava no ar ANTES (o app.py resolve "obs_voltar")."""
+    if p["tipo"] == "pix":
+        return {"holyrics": {"action": "SetAlert", "payload": {"show": not p.get("ligar", True)}}}
+    if p["tipo"] == "agenda":
+        return {"agenda": "fechar" if p.get("estado", "abrir") == "abrir" else "abrir"}
+    if p["tipo"] == "telao":
+        return {"holyrics": {"action": "SetF10", "payload": {"enable": False}}} if p["estado"] == "preto" else None
+    if p["tipo"] == "letras":
+        return {"obs_fonte": {"cena": p["cena"], "fonte": p["fonte"], "visivel": not p["visivel"]}}
+    if p["tipo"] == "camera":
+        return {"obs_voltar": p["destino"]}
+    return None
 
 
 def passos_da_cue(passos):
@@ -276,6 +321,8 @@ CAMPOS = {
                          "Link da playlist (https://open.spotify.com/playlist/…).", False),
     "operador.acoes_dos_momentos": ("Ações de cada momento", "Culto", _acoes_dos_momentos,
                                     "Câmera, luz, telão e letras que \"Ações do momento\" aplica. Mudar de momento não aciona nada.", False),
+    "operador.transmissao_antes_min": ("Pedir para iniciar a transmissão (min antes do culto)", "Culto", _inteiro(0, 60),
+                                       "A Ponte mostra um aviso grande \"Iniciar transmissão agora?\" esse tanto de minutos antes do culto. 0 desliga. Nunca inicia sozinha.", False),
     "painel.momento_do_louvor": ("Momentos de louvor (ids)", "Culto", _lista_de_ids, "Separados por espaço.", False),
     "painel.momento_da_palavra": ("Momentos da Palavra (ids)", "Culto", _lista_de_ids, "Separados por espaço.", False),
 }
@@ -313,7 +360,12 @@ def aplicar(config, ajustes):
     acoes = (ajustes or {}).get("operador.acoes_dos_momentos") or {}
     for cue in novo.get("cues") or []:
         if isinstance(cue, dict) and str(cue.get("id")) in acoes:
-            cue["passos"] = passos_da_cue(acoes[str(cue["id"])])
+            valor = acoes[str(cue["id"])]
+            passos = passos_do_momento(valor)
+            cue["passos"] = passos_da_cue(passos)
+            cue["antes_min"] = antes_do_culto(valor)
+            cue["desfazer"] = [{"min": p["desfazer_min"], "passo": desfazer_do_passo(p)}
+                               for p in passos if p.get("desfazer_min") and desfazer_do_passo(p)]
             cue["_da_tela"] = True
     return novo
 
