@@ -47,7 +47,9 @@ $ABRIR = {
     # (maquina.yaml). Uma ponte antiga, que ainda nao foi reiniciada, nao tem
     # essa pagina; abrir nela daria "nao encontrado" na cara de quem so quer
     # comecar, entao cai para o painel.
-    $destino = "$painel/aqui"
+    # ?inicio=1: no PC principal, abre o painel do operador com o tour rapido
+    # (06/12/2026). Nos outros PCs a pagina ignora o parametro.
+    $destino = "$painel/aqui?inicio=1"
     try { Invoke-WebRequest $destino -UseBasicParsing -TimeoutSec 4 | Out-Null }
     catch { $destino = $painel }
     if (Test-Path $chrome) { Start-Process $chrome "--app=$destino --window-size=1280,900" }

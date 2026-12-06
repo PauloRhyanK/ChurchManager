@@ -208,6 +208,21 @@ m.volta_ao_reabrir = True
 r = m.passar(200)
 conferir("e entrou quando a TV aceitou", r["estado"] == "no_ar", r["estado"])
 
+print("\n10. Windows: tamanho pelo nome parado (cache) nao esconde a conexao")
+import os as _os
+m = Mundo()
+_real = _os.path.getsize
+_os.path.getsize = lambda caminho: 0
+try:
+    m.escrever("CLIENT CONNECTED")
+    r = m.passar(10)
+    conferir("le pelo arquivo aberto e ve a TV no ar", r["estado"] == "no_ar", r["estado"])
+    m.escrever("client disconnected")
+    r = m.passar(5)
+    conferir("minusculas tambem contam", m.vigia._leitor.sessao is False, m.vigia._leitor.sessao)
+finally:
+    _os.path.getsize = _real
+
 print("\n" + "-" * 58)
 print("FALHAS: {}".format(len(FALHAS)))
 sys.exit(1 if FALHAS else 0)
