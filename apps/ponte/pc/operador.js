@@ -348,8 +348,8 @@ function desenharContexto(p, o) {
   const aba = abaAtual(o);
   let h = '';
   if (aba === 'preparacao') h = ctxPreparacao(p, o);
-  else if (aba === 'louvor') h = ctxLouvor(p);
-  else if (aba === 'palavra') h = ctxPalavra(p);
+  else if (aba === 'louvor') h = ctxLouvor(p, o);
+  else if (aba === 'palavra') h = ctxPalavra(p, o);
   else if (aba === 'ofertorio') h = ctxOfertorio(p);
   else if (aba === 'encerramento') h = ctxEncerrar(p, o);
   else if (aba === 'lista') h = ctxLista(o);
@@ -381,6 +381,16 @@ function ctxPreparacao(p, o) {
   const grav = t && t.gravando;
   h += checa(grav ? 'ok' : 'atencao', 'Gravação', grav ? 'gravando' : 'comece a gravar antes do culto. Ela continua mesmo sem internet.',
     t && !grav ? botao('Gravar', {tipo: 'gravar', ligar: true}, 'peq') : '');
+  const f = o.fonte_culto || {};
+  if (f.fonte === 'cultos') {
+    const hoje = new Date().toLocaleDateString('sv-SE');
+    const deHoje = f.culto && String(f.culto.data || '').slice(0, 10) === hoje;
+    h += checa(deHoje ? 'ok' : (f.erro && !f.culto ? 'falha' : 'atencao'), 'Culto no ChurchManager',
+      deHoje ? (f.culto.nome || 'culto de hoje') + ' — músicas e Palavra carregadas'
+        : (f.culto ? 'o carregado é de ' + String(f.culto.data || '').slice(0, 10).split('-').reverse().join('/') + ', não de hoje'
+          : (f.erro ? 'não deu para ler: ' + f.erro : 'nenhum culto de hoje cadastrado: Louvor e Palavra ficam vazios')),
+      '<a class="bt peq" href="/conteudo">Escolher culto</a>');
+  }
   h += '</div>' + htmlRotina();
   if (o.culto.estado !== 'culto') {
     h += '<div class="chamada"><div><div class="t" style="font-weight:700">Tudo pronto?</div><div class="nota">Pode começar com pendências. Iniciar o culto não liga nada.</div></div>' +
@@ -467,12 +477,27 @@ document.addEventListener('click', async ev => {
   buscarGuia();
 });
 
-function ctxLouvor(p) {
+// Por que o louvor/palavra veio vazio: sem culto cadastrado no ChurchManager,
+// erro ao ler, ou fonte local. Texto para o operador saber o que fazer.
+function motivoSemCulto(o, oque) {
+  const f = (o && o.fonte_culto) || {};
+  if (f.fonte !== 'cultos') return '';
+  if (f.erro && !f.culto) return '<p class="aviso-ctx">Não deu para ler o ChurchManager: ' + esc(f.erro) + '. ' + oque + ' aparece assim que a internet voltar.</p>';
+  if (!f.culto) return '<p class="aviso-ctx"><strong>Nenhum culto de hoje no ChurchManager.</strong> Cadastre o culto de hoje em Cultos (no ChurchManager), com as músicas e a Palavra; ' +
+    'a Ponte puxa sozinha em até 5 minutos, ou escolha o culto em <a href="/conteudo">Conteúdo</a>.</p>';
+  const hoje = new Date().toLocaleDateString('sv-SE');
+  if (f.culto.data && String(f.culto.data).slice(0, 10) !== hoje) return '<p class="aviso-ctx">O culto carregado é de ' +
+    esc(String(f.culto.data).slice(0, 10).split('-').reverse().join('/')) + ' (' + esc(f.culto.nome || '') + '), não de hoje. Se hoje tem culto, cadastre-o no ChurchManager ou escolha em <a href="/conteudo">Conteúdo</a>.</p>';
+  return '';
+}
+
+function ctxLouvor(p, o) {
   const musicas = (C && C.musicas) || [];
   const atual = p.louvor && p.louvor.musica ? p.louvor.musica.id : null;
   const criar = '<div class="linha-botoes" style="margin-top:8px"><button type="button" class="bt peq" data-letra-nova="">+ Nova letra</button>' +
     '<button type="button" class="bt peq" data-letra-acervo>Editar letra do acervo…</button></div>';
-  if (!musicas.length) return '<p class="vazio-ctx">Nenhuma música para hoje. Use a busca acima para achar no acervo do Holyrics.</p>' + criar;
+  const motivo = motivoSemCulto(o, 'O louvor');
+  if (!musicas.length) return motivo + '<p class="vazio-ctx">Nenhuma música para hoje. Use a busca acima para achar no acervo do Holyrics.</p>' + criar;
   return '<ul class="lista">' + musicas.map((m, n) => '<li class="item' + (m.id === atual ? ' atual' : '') + '">' +
     '<span class="ord">' + (n + 1) + '</span><span class="nome">' + esc(m.titulo) + '</span>' +
     (m.tom ? '<span class="det">' + esc(m.tom) + '</span>' : '') +
@@ -483,10 +508,10 @@ function ctxLouvor(p) {
     '</li>').join('') + '</ul>' + criar;
 }
 
-function ctxPalavra(p) {
+function ctxPalavra(p, o) {
   const w = p.palavra;
   const slides = (C && C.palavra) || [];
-  if (!w || !w.ativa) return '<p class="vazio-ctx">Sem slides da Palavra para hoje. Versículos: digite na busca (ex.: Rm 8:28).</p>';
+  if (!w || !w.ativa) return motivoSemCulto(o, 'A Palavra') + '<p class="vazio-ctx">Sem slides da Palavra para hoje. Versículos: digite na busca (ex.: Rm 8:28).</p>';
   let h = '<div class="linha-botoes" style="margin-bottom:8px"><strong>' + esc(w.titulo || 'Palavra') + '</strong>' +
     (w.pregador ? '<span class="nota">' + esc(w.pregador) + '</span>' : '') + '<span style="flex:1"></span>' +
     (w.visivel ? botao('← Anterior', {tipo: 'palavra_slide', para: 'anterior'}, 'peq') + botao('Próximo →', {tipo: 'palavra_slide', para: 'proximo'}, 'peq forte') +
@@ -1138,3 +1163,128 @@ function modeloGenerico() {
     grupos: grupos.map((g, i) => ({id: g.id, nome: g.nome, membros: ['g' + i]}))};
 }
 window.addEventListener('resize', () => { if ($('dlg-luz').open) desenharDetalhesDaLuz(); });
+
+// -- tour rapido ao abrir ----------------------------------------------------------
+// A Ponte abre o PC principal em /?inicio=1: deixa o painel pronto para um culto
+// novo (so na preparacao, nunca no meio de um culto), mostra em 30 segundos
+// onde fica cada coisa e termina na aba Preparacao, com o resto escurecido.
+// O link "Tour rápido" do rodape repete o tour sem mexer no culto.
+const TOUR = [
+  {alvo: '.area-tx', titulo: 'Transmissão', texto: 'A câmera e a live. À esquerda a prévia, à direita o que está NO AR. Embaixo: as cenas do OBS, Gravar e Transmitir. Nada liga sozinho: só quando você toca.'},
+  {alvo: '.area-proj .busca', alvo2: '#telao', titulo: 'Projeção', texto: 'O telão. Busque uma música ou um versículo aqui (ex.: Jo 3:16), veja o que está no telão e use Avançar, Voltar, Tirar ou Tela preta.'},
+  {alvo: '.area-luz', titulo: 'Luz', texto: 'As cenas de luz prontas (Louvor, Pregação, Oração…) e o movimento. Toque numa cena e confira no palco: a luz não avisa se acendeu.'},
+  {alvo: '#linha', titulo: 'Momentos do culto', texto: 'Marque aqui em que parte do culto estamos. Trocar de momento só muda o painel; as ações de cada momento ficam em "Ações do momento".'},
+  {alvo: '.area-proj .contexto', titulo: 'Comece pela preparação', texto: 'Siga os itens desta lista antes do culto: OBS, Holyrics, luz, canal da transmissão, gravação e a rotina de cada lugar. Quando estiver tudo verde, toque em "Iniciar culto".', fim: true},
+];
+let tourPasso = -1;
+
+function tourCaixa() {
+  let el = $('tour');
+  if (el) return el;
+  el = document.createElement('div');
+  el.id = 'tour';
+  el.innerHTML = '<div class="tour-foco" id="tour-foco"></div><div class="tour-cartao" id="tour-cartao" role="dialog" aria-live="polite">' +
+    '<div class="tour-conta" id="tour-conta"></div><h3 id="tour-titulo"></h3><p id="tour-texto"></p>' +
+    '<div class="linha-botoes"><button type="button" class="bt peq" id="tour-pular">Pular</button><span style="flex:1"></span>' +
+    '<button type="button" class="bt peq" id="tour-voltar">← Voltar</button><button type="button" class="bt peq forte" id="tour-prox">Próximo →</button></div></div>';
+  document.body.appendChild(el);
+  $('tour-pular').onclick = () => tourFechar();
+  $('tour-voltar').onclick = () => tourIr(tourPasso - 1);
+  $('tour-prox').onclick = () => (TOUR[tourPasso].fim ? tourFechar() : tourIr(tourPasso + 1));
+  window.addEventListener('resize', () => { if (tourPasso >= 0) tourPosicionar(); });
+  window.addEventListener('scroll', () => { if (tourPasso >= 0) tourPosicionar(); }, true);
+  document.addEventListener('keydown', ev => {
+    if (tourPasso < 0) return;
+    if (ev.key === 'Escape') tourFechar();
+    else if (ev.key === 'ArrowRight' || ev.key === 'Enter') { ev.preventDefault(); $('tour-prox').click(); }
+    else if (ev.key === 'ArrowLeft' && tourPasso > 0) tourIr(tourPasso - 1);
+  }, true);
+  return el;
+}
+
+function tourRet() {
+  const ps = TOUR[tourPasso];
+  const els = [ps.alvo, ps.alvo2].filter(Boolean).map(s => document.querySelector(s)).filter(Boolean);
+  if (!els.length) return null;
+  const rs = els.map(e => e.getBoundingClientRect());
+  return {left: Math.min(...rs.map(r => r.left)), top: Math.min(...rs.map(r => r.top)),
+    right: Math.max(...rs.map(r => r.right)), bottom: Math.max(...rs.map(r => r.bottom))};
+}
+
+function tourPosicionar() {
+  const r = tourRet(), foco = $('tour-foco'), cartao = $('tour-cartao');
+  const m = 6, W = window.innerWidth, H = window.innerHeight;
+  if (!r) { foco.style.cssText = 'left:50%;top:50%;width:0;height:0'; }
+  else {
+    foco.style.left = (r.left - m) + 'px'; foco.style.top = (r.top - m) + 'px';
+    foco.style.width = (r.right - r.left + 2 * m) + 'px'; foco.style.height = (r.bottom - r.top + 2 * m) + 'px';
+  }
+  const cw = cartao.offsetWidth, ch = cartao.offsetHeight;
+  let x, y;
+  if (!r) { x = (W - cw) / 2; y = (H - ch) / 2; }
+  else if (W - r.right > cw + 24) { x = r.right + 16; y = r.top; }          // a direita
+  else if (r.left > cw + 24) { x = r.left - cw - 16; y = r.top; }           // a esquerda
+  else if (H - r.bottom > ch + 24) { x = r.left; y = r.bottom + 16; }        // embaixo
+  else { x = (W - cw) / 2; y = Math.max(12, r.top - ch - 16); }              // em cima
+  cartao.style.left = Math.max(12, Math.min(x, W - cw - 12)) + 'px';
+  cartao.style.top = Math.max(12, Math.min(y, H - ch - 12)) + 'px';
+}
+
+function tourIr(n) {
+  if (n < 0 || n >= TOUR.length) return;
+  tourPasso = n;
+  const ps = TOUR[n];
+  tourCaixa().hidden = false;
+  document.body.classList.add('em-tour');
+  if (ps.fim) { abaFixada = 'preparacao'; if (D) desenhar(); }
+  $('tour-conta').textContent = (n + 1) + ' de ' + TOUR.length;
+  $('tour-titulo').textContent = ps.titulo;
+  $('tour-texto').textContent = ps.texto;
+  $('tour-voltar').hidden = n === 0;
+  $('tour-prox').textContent = ps.fim ? 'Começar a preparação' : 'Próximo →';
+  const alvo = document.querySelector(ps.alvo);
+  if (alvo) alvo.scrollIntoView({block: 'nearest', inline: 'nearest'});
+  requestAnimationFrame(tourPosicionar);
+  setTimeout(tourPosicionar, 300);
+  $('tour-prox').focus({preventScroll: true});
+}
+
+function tourFechar() {
+  tourPasso = -1;
+  const el = $('tour');
+  if (el) el.hidden = true;
+  document.body.classList.remove('em-tour');
+  abaFixada = 'preparacao';
+  if (D) { contextoAntes = D.operador.contexto; desenhar(); }
+}
+
+async function tourComecar(novoCulto) {
+  if (novoCulto) {
+    try {
+      const j = (await enviar({tipo: 'culto_novo'})).json;
+      if (j && j.titulo) mostrarUltima(j.titulo + (j.detalhe ? ' — ' + j.detalhe : ''), j.ok !== false);
+    } catch (e) { /* sem resposta: o tour segue, so nao zerou */ }
+    await consultar();
+  }
+  if (D) contextoAntes = D.operador.contexto;
+  abaFixada = 'preparacao';
+  if (D) desenhar();
+  tourIr(0);
+}
+
+(function () {
+  const nav = document.querySelector('.rodape .atalhos');
+  if (nav) {
+    const a = document.createElement('a');
+    a.href = '#'; a.textContent = 'Tour rápido';
+    a.addEventListener('click', ev => { ev.preventDefault(); tourComecar(false); });
+    nav.insertBefore(a, nav.firstChild);
+  }
+  const q = new URLSearchParams(location.search);
+  if (q.get('inicio')) {
+    history.replaceState(null, '', location.pathname);
+    // espera o primeiro retrato para as areas terem tamanho
+    const esperar = () => (D ? tourComecar(true) : setTimeout(esperar, 200));
+    esperar();
+  }
+})();

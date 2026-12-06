@@ -18,7 +18,7 @@ import threading
 import time
 
 import yaml
-from flask import Flask, Response, g, jsonify, request, send_from_directory
+from flask import Flask, Response, g, jsonify, redirect, request, send_from_directory
 
 from ponte import agenda as mod_agenda
 from ponte import letras_cm as mod_letras_cm
@@ -2116,7 +2116,13 @@ def _montar_cofre():
 
 @app.get("/aqui")
 def pagina_aqui():
-    """A pagina DESTE PC: a que abre sozinha quando ele liga."""
+    """A pagina DESTE PC: a que abre sozinha quando ele liga.
+
+    No PC principal (o do Holyrics) a Ponte abre direto no painel do
+    operador, com o tour rapido e a aba de preparacao (?inicio=1). O passo a
+    passo antigo continua em /chegada e em /aqui?guia=1."""
+    if _maquina["principal"] is None and _maquina["papel"] == "holyrics" and not request.args.get("guia"):
+        return redirect("/?inicio=1")
     return send_from_directory(RAIZ, "aqui.html")
 
 
@@ -5493,8 +5499,24 @@ def _retrato_do_operador():
             "so_acompanha": not getattr(g, "local", True) and not _acesso.pode_comandar(
                 _acesso.quem(request.cookies.get(mod_acesso.COOKIE))),
             "anterior": _projecao.anterior(),
+            "fonte_culto": _resumo_da_fonte_do_culto(),
         },
     }
+
+
+def _resumo_da_fonte_do_culto():
+    """De onde vem o louvor e a palavra, para as abas dizerem POR QUE estao
+    vazias (sem culto cadastrado, erro de rede). Nao vai a rede: e o ultimo
+    estado lido pela thread do repertorio."""
+    fonte = _fonte_cultos()
+    if fonte is None:
+        return {"fonte": "local"}
+    try:
+        e = fonte.estado()
+    except Exception:
+        return {"fonte": "cultos"}
+    return {"fonte": "cultos", "erro": e.get("erro"), "sem_culto": bool(e.get("sem_culto")) and not e.get("culto"),
+            "culto": e.get("culto"), "fixo": e.get("fixo")}
 
 
 @app.get("/api/operador")
@@ -5707,6 +5729,24 @@ def _acao_do_operador(dados):
             finally:
                 _tranca_de_cue.release()
             resultado = _resultado_de(feitos, "Ações de " + str(cue.get("nome", momento)))
+        elif tipo == "culto_novo":
+            # Ao abrir a Ponte: deixa o painel pronto para um culto novo. Nunca
+            # no meio de um culto: com gravacao ou transmissao no ar, ou com o
+            # culto em andamento, nao mexe em nada.
+            with _tranca_estado:
+                obs = dict(_estado.get("obs") or {})
+            antes = _estado_do_culto.retrato()["estado"]
+            if obs.get("gravando") or obs.get("transmitindo") or antes == "culto":
+                return {"ok": True, "titulo": "Culto em andamento",
+                        "detalhe": "o painel continua onde estava", "mantido": True}, 200
+            _estado_do_culto.ir("preparacao")
+            if antes in ("pos", "finalizado"):
+                if _chegada is not None: _chegada.recomecar()     # segundo culto do dia: checklist zerado
+            with _tranca_ordem:
+                primeiro = _ordem["momentos"][0] if _ordem.get("momentos") else None
+            if primeiro is not None:
+                _marcar_momento(primeiro)
+            resultado = {"ok": True, "titulo": "Culto novo", "detalhe": "painel na preparação; nenhum equipamento foi acionado"}
         elif tipo == "estado":
             novo = str(dados.get("estado") or "")
             if novo not in mod_operador.ESTADOS:
