@@ -1134,6 +1134,17 @@ function livroPara(texto) {
   const achados = LIVROS_BIBLIA.filter(l => semAcento(l).replace(/\s/g, '').startsWith(chave));
   return achados.length === 1 ? {nome: achados[0], chave} : null;
 }
+// Os livros que o comeco digitado pode ser, contando os numerados: "tessa" ->
+// 1 Tessalonicenses e 2 Tessalonicenses; "joa" -> João, 1 João, 2 João, 3 João.
+function livrosPossiveis(texto) {
+  const m = /^\s*([123])?\s*([a-zà-ú]+)$/i.exec(texto || '');
+  if (!m) return [];
+  const palavra = semAcento(m[2]);
+  if (palavra.length < 2) return [];
+  const comNumero = l => semAcento(l).replace(/\s/g, '');
+  const semNumero = l => comNumero(l).replace(/^\d/, '');
+  return LIVROS_BIBLIA.filter(l => m[1] ? comNumero(l).startsWith(m[1] + palavra) : semNumero(l).startsWith(palavra)).slice(0, 8);
+}
 function temSugestao() { const el = $('busca'); return el.selectionStart < el.selectionEnd && el.selectionEnd === el.value.length; }
 function aceitarSugestao(espaco) {
   const el = $('busca');
@@ -1200,13 +1211,24 @@ function completarMusica(q) {
 }
 function r_versiculo() { return resultados.some(x => x.tipo === 'versiculo') || Boolean(livroPara($('busca').value)); }
 
+function htmlLivrosPossiveis() {
+  const livros = livrosPossiveis($('busca').value.slice(0, $('busca').selectionStart || undefined));
+  if (livros.length < 2) return '';
+  return '<div class="res-livros"><span class="tipo">Livro</span>' + livros.map(l =>
+    '<button type="button" class="bt peq" data-livro="' + esc(l) + '">' + esc(l) + '</button>').join('') + '</div>';
+}
 function desenharResultados(aviso) {
   const el = $('resultados');
+  const livros = htmlLivrosPossiveis();
+  if (livros) {
+    el.innerHTML = livros + (resultados.length ? '' : '<div class="res-vazio">Toque no livro e digite o capítulo e o versículo.</div>');
+    if (!resultados.length) { el.hidden = false; return; }
+  }
   if (!resultados.length) {
     el.innerHTML = '<div class="res-vazio">Nada encontrado.' + (aviso ? ' ' + esc(aviso) : '') + '</div>' + rodapeDaBusca();
     el.hidden = false; return;
   }
-  el.innerHTML = resultados.map((r, n) => {
+  el.innerHTML = livros + resultados.map((r, n) => {
     const sel = n === selecao ? ' sel' : '';
     if (r.tipo === 'versiculo') return '<div class="res' + sel + '" data-n="' + n + '"><span class="tipo">Versículo</span><span class="nome">' +
       esc(r.ref.texto) + '</span><button type="button" class="bt peq forte" data-proj="' + n + '">Projetar</button></div>';
@@ -1237,6 +1259,13 @@ document.addEventListener('click', ev => {
 });
 
 $('resultados').addEventListener('click', ev => {
+  const livro = ev.target.closest('[data-livro]');
+  if (livro) {
+    const el = $('busca');
+    el.value = livro.dataset.livro + ' '; el.focus(); el.setSelectionRange(el.value.length, el.value.length);
+    clearTimeout(buscaTimer); buscaTimer = setTimeout(buscar, 60);
+    return;
+  }
   const b = ev.target.closest('[data-proj]');
   if (b) { projetar(resultados[Number(b.dataset.proj)], b); return; }
   const linha = ev.target.closest('[data-n]');
