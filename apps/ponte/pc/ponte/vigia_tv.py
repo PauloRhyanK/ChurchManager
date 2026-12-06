@@ -123,8 +123,15 @@ class LeitorDoSunshine:
         self.sessao = None
 
     def ler(self):
+        # O tamanho vem do arquivo ABERTO (seek ao fim), nao de getsize(): no
+        # Windows, com o Sunshine segurando o registro aberto, o tamanho pelo
+        # nome pode ficar parado (o Python 3.12+ le um cache do sistema), e a
+        # Ponte nunca via o CLIENT CONNECTED novo (06/12/2026: a TV conectava
+        # e o painel nao reconhecia).
         try:
-            tamanho = os.path.getsize(self._caminho)
+            with open(self._caminho, "rb") as arq:
+                arq.seek(0, os.SEEK_END)
+                tamanho = arq.tell()
         except OSError:
             self.sessao = None
             self._lido = 0
@@ -158,8 +165,9 @@ class LeitorDoSunshine:
         corte = texto.rfind(b"\n")
         self._resto = texto[corte + 1:] if corte >= 0 else texto
         inteiro = texto[:corte + 1] if corte >= 0 else b""
-        entrou = inteiro.rfind(b"CLIENT CONNECTED")
-        saiu = inteiro.rfind(b"CLIENT DISCONNECTED")
+        minusculo = inteiro.lower()
+        entrou = minusculo.rfind(b"client connected")
+        saiu = minusculo.rfind(b"client disconnected")
         if entrou >= 0 or saiu >= 0:
             self.sessao = entrou > saiu
         elif self.sessao is None:
