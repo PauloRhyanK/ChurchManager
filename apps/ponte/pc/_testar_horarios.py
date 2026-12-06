@@ -5,7 +5,8 @@ import tempfile
 import time
 
 os.environ["PONTE_SIMULAR"] = "1"
-os.environ.setdefault("PONTE_DADOS", tempfile.mkdtemp())
+os.environ["PONTE_ESTADO"] = tempfile.mkdtemp()   # nunca a pasta comum: a hora gravada vazaria
+os.environ["PONTE_DADOS"] = os.environ["PONTE_ESTADO"]
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import app as ponte  # noqa: E402
 from ponte import ajustes, simulados  # noqa: E402
