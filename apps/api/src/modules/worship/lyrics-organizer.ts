@@ -38,7 +38,7 @@ function headerKind(line: string): PartKind | null {
 }
 
 /** Minúsculas, sem acento nem pontuação: para comparar estrofes e nomes. */
-function plain(text: string): string {
+export function plain(text: string): string {
   return text
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
