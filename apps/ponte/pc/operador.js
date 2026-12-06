@@ -20,10 +20,15 @@ let modoCamera = lembrar('modo', 'ar');
 let ocupados = new Set();
 
 const ABAS = [
-  ['lista', 'Lista'], ['preparacao', 'Preparação'], ['louvor', 'Louvor'], ['avisos', 'Avisos'],
-  ['ofertorio', 'Ofertório'], ['palavra', 'Palavra'], ['encerramento', 'Encerrar'], ['celulares', 'Celulares e live'],
+  // 06/12/2026: de 8 abas para 4. "Hoje" junta Louvor, Palavra e a lista do
+  // culto numa lista so; "Preparação" vira "Encerrar" no pos-culto; "Mais"
+  // junta Ofertório e Celulares e live.
+  ['hoje', 'Hoje'], ['preparacao', 'Preparação'], ['avisos', 'Avisos'], ['mais', 'Mais'],
 ];
-const ABA_DO_TIPO = {geral: 'avisos'};
+const ABA_DO_TIPO = {geral: 'avisos', louvor: 'hoje', palavra: 'hoje', lista: 'hoje',
+  ofertorio: 'mais', celulares: 'mais', encerramento: 'preparacao'};
+// Depois do culto (ou no momento de encerrar) a aba Preparação mostra o encerramento.
+const emEncerramento = o => ['pos', 'finalizado'].includes((o.culto || {}).estado) || o.contexto === 'encerramento';
 
 // -- falar com a Ponte ----------------------------------------------------------
 
@@ -404,7 +409,7 @@ function abaAtual(o) {
 function desenharAbas(o) {
   const doMomento = ABA_DO_TIPO[o.contexto] || o.contexto;
   const sel = abaAtual(o);
-  const html = ABAS.map(([id, nome]) => '<button type="button" role="tab" class="aba' + (id === doMomento ? ' do-momento' : '') +
+  const html = ABAS.map(([id, nome]) => [id, id === 'preparacao' && emEncerramento(o) ? 'Encerrar' : nome]).map(([id, nome]) => '<button type="button" role="tab" class="aba' + (id === doMomento ? ' do-momento' : '') +
     '" aria-selected="' + (id === sel) + '" data-aba="' + id + '">' + nome + '</button>').join('');
   if ($('abas').innerHTML !== html) $('abas').innerHTML = html;
 }
@@ -424,13 +429,10 @@ let contextoHtml = '';
 function desenharContexto(p, o) {
   const aba = abaAtual(o);
   let h = '';
-  if (aba === 'preparacao') h = ctxPreparacao(p, o);
-  else if (aba === 'louvor') h = ctxLouvor(p, o);
-  else if (aba === 'palavra') h = ctxPalavra(p, o);
-  else if (aba === 'ofertorio') h = ctxOfertorio(p);
-  else if (aba === 'encerramento') h = ctxEncerrar(p, o);
-  else if (aba === 'lista') h = ctxLista(o);
-  else if (aba === 'celulares') h = ctxCelulares(p);
+  if (aba === 'preparacao') h = emEncerramento(o) ? ctxEncerrar(p, o) : ctxPreparacao(p, o);
+  else if (aba === 'hoje') h = ctxHoje(p, o);
+  else if (aba === 'mais') h = '<div class="titulo-area secao-hoje">Ofertório</div>' + ctxOfertorio(p) +
+    '<div class="titulo-area secao-hoje">Celulares e live</div>' + ctxCelulares(p);
   else h = ctxAvisos(p);
   if (h !== contextoHtml) {
     contextoHtml = h; $('contexto').innerHTML = h;
@@ -583,7 +585,7 @@ async function buscarListaHolyrics() {
   lhEm = Date.now(); lhBuscando = false;
   if (D) desenhar();
 }
-setInterval(() => { if (D && abaAtual(D.operador) === 'louvor' && Date.now() - lhEm > 10000) buscarListaHolyrics(); }, 1000);
+setInterval(() => { if (D && abaAtual(D.operador) === 'hoje' && Date.now() - lhEm > 10000) buscarListaHolyrics(); }, 1000);
 
 function htmlListaHolyrics(musicasDoDia) {
   if (LH === null) { buscarListaHolyrics(); return '<p class="nota" style="margin-top:10px">Lendo a lista do Holyrics…</p>'; }
@@ -595,6 +597,20 @@ function htmlListaHolyrics(musicasDoDia) {
     lista.map((m, n) => '<li class="item"><span class="ord">' + (n + 1) + '</span><span class="nome">' + esc(m.titulo) + '</span>' +
       '<button type="button" class="bt peq" data-letra-editar="' + esc(m.id) + '" data-tit="' + esc(m.titulo) + '">Editar letra</button>' +
       botao('Projetar', {tipo: 'musica', holyrics_id: m.id, titulo: m.titulo}, 'peq forte') + '</li>').join('') + '</ul>';
+}
+
+// "Hoje": o culto numa lista so, em blocos na ordem do culto. O aviso de "sem
+// culto no ChurchManager" aparece uma vez, em cima.
+function ctxHoje(p, o) {
+  const semAviso = Object.assign({}, o, {fonte_culto: null});
+  let h = motivoSemCulto(o, 'O louvor e a Palavra');
+  h += '<div class="titulo-area secao-hoje">Louvor</div>' + ctxLouvor(p, semAviso);
+  const w = p.palavra;
+  h += '<div class="titulo-area secao-hoje">Palavra</div>' + (w && w.ativa ? ctxPalavra(p, semAviso)
+    : '<p class="nota">Sem slides da Palavra hoje. Versículo: digite na busca (ex.: marcos 1 3).</p>');
+  const L = o.lista || {itens: []};
+  if (L.itens.length) h += '<div class="titulo-area secao-hoje">Lista do culto</div>' + ctxLista(o);
+  return h;
 }
 
 function ctxLouvor(p, o) {
