@@ -6377,6 +6377,50 @@ def _acao_do_operador(dados):
                 resultado = {"ok": True, "titulo": "Agenda no projetor",
                              "detalhe": "aberta em {} ({}x{})".format(tela.get("monitor") or tela.get("nome"),
                                                                     tela.get("largura"), tela.get("altura"))}
+        elif tipo == "consertar":
+            # O botao da chave de fenda (06/12/2026): tenta resolver o que costuma
+            # travar — cameras e audio do OBS, o retorno da TV e a chave do
+            # YouTube (esta so fora do ar). O sensor ja faz sozinho; isto e o
+            # "faz agora" de quem esta vendo o problema.
+            with _tranca_estado:
+                obs = dict(_estado.get("obs") or {})
+            no_ar = bool(obs.get("transmitindo") or obs.get("gravando"))
+            if no_ar and not dados.get("confirmado"):
+                return {"erro": "As câmeras e o áudio piscam por 1 a 3 segundos enquanto reiniciam.", "confirmar": True}, 409
+            partes, ok = [], True
+            cliente = _contexto.get("obs")
+            if cliente is not None:
+                from ponte import obs_dispositivos
+                try:
+                    feitos = obs_dispositivos.reativar(cliente)
+                    bons = [f["nome"] for f in feitos if f["ok"]]
+                    ruins = [f["nome"] for f in feitos if not f["ok"]]
+                    if not feitos:
+                        partes.append("nenhuma câmera ou áudio de dispositivo no OBS")
+                    if bons:
+                        partes.append("reativei " + ", ".join(bons))
+                    if ruins:
+                        partes.append("não consegui reativar " + ", ".join(ruins))
+                    ok = ok and all(f["ok"] for f in feitos)
+                except Exception as erro:
+                    partes.append("OBS: " + str(erro)[:80]); ok = False
+            else:
+                partes.append("OBS não responde"); ok = False
+            vigia = _vigia.get("valor")
+            if vigia is not None:
+                vigia.tentar_agora()
+                partes.append("TV: tentando abrir o retorno")
+            if not obs.get("transmitindo") and _canal_da_igreja()[1] is not None:
+                try:
+                    valor = _conferir_canal()
+                    if valor.get("estado") == "outro" and valor.get("pode_corrigir"):
+                        corpo_c, _ = _corrigir_canal()
+                        partes.append("chave do YouTube corrigida" if corpo_c.get("ok") else "chave do YouTube: " + str(corpo_c.get("erro") or ""))
+                    elif valor.get("estado") == "certo":
+                        partes.append("chave do YouTube certa")
+                except Exception:
+                    pass
+            resultado = {"ok": ok, "titulo": "Consertar", "detalhe": "; ".join(partes)}
         elif tipo == "obs_reativar":
             cliente = _contexto.get("obs")
             if cliente is None:
