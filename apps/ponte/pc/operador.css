@@ -348,3 +348,9 @@ body.em-tour::after { content: ''; position: fixed; inset: 0; z-index: 899; }
 .cel-url { text-align: center; font-family: ui-monospace, Consolas, monospace; font-size: 15px; word-break: break-all; }
 .cel-qr svg path { stroke: none !important; fill: #000 !important; }
 .cel-qr svg rect { stroke: none !important; fill: #fff !important; }
+
+/* completar a busca (06/12/2026) */
+.busca input { padding-right: 96px; }
+.busca .completar { position: absolute; right: 40px; height: 26px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 700;
+  border: 1px solid var(--borda-forte); background: transparent; color: var(--fraco); cursor: pointer; }
+.busca .completar[aria-pressed="true"] { color: var(--azul); border-color: var(--azul); background: color-mix(in srgb, var(--azul) 14%, transparent); }
