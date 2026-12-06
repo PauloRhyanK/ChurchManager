@@ -1520,3 +1520,10 @@ document.querySelectorAll('[data-cel-perfil]').forEach(b => b.addEventListener('
   document.querySelectorAll('[data-cel-perfil]').forEach(x => x.setAttribute('aria-checked', String(x === b)));
   gerarQrCelular();
 }));
+
+// -- tema claro / escuro (botao sol e lua) -------------------------------------------
+$('bt-tema').addEventListener('click', () => {
+  const claro = document.documentElement.dataset.tema !== 'claro';
+  if (claro) document.documentElement.dataset.tema = 'claro'; else delete document.documentElement.dataset.tema;
+  guardar('tema', claro ? 'claro' : 'escuro');
+});
