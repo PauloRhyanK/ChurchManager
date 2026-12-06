@@ -266,13 +266,16 @@ async function salvarLetra(modo, botao) {
     const r = await letraApi('/api/conteudo/salvar', {mapa: m, modo, holyrics_id: L.alvo ? L.alvo.id : null, confirmado: modo !== 'guardar'});
     if (r.status !== 200) { mostrarUltima(r.j.erro || 'não deu certo', false); return; }
     if (modo === 'guardar') { mostrarUltima('Guardada em Conteúdo › Preparadas: ' + r.j.titulo, true); return; }
+    const cm = r.j.churchmanager;
+    const noCM = cm ? ' · ' + cm.texto : '';
+    if (cm && !cm.ok) setTimeout(() => mostrarUltima(r.j.titulo + ': ' + cm.texto, false), 2500);
     if (r.j.assistido || r.j.editor) {
       L.pronto = {texto: r.j.texto, motivo: [r.j.motivo, r.j.instrucao].filter(Boolean).join('. ')};
-      mostrarUltima(r.j.editor ? 'O Holyrics abriu o editor preenchido: salve lá' : 'O Holyrics não deixou gravar: o texto está pronto para colar', !!r.j.editor);
+      mostrarUltima((r.j.editor ? 'O Holyrics abriu o editor preenchido: salve lá' : 'O Holyrics não deixou gravar: o texto está pronto para colar') + noCM, !!r.j.editor);
       desenharSlidesDaLetra();
       return;
     }
-    mostrarUltima('Gravada no Holyrics: ' + r.j.titulo, true);
+    mostrarUltima('Gravada no Holyrics: ' + r.j.titulo + noCM, true);
     if (r.j.holyrics_id) L.alvo = {id: String(r.j.holyrics_id), titulo: r.j.titulo};
     desenharLetra();
   } finally {

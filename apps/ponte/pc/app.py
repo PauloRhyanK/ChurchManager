@@ -6564,6 +6564,7 @@ def conteudo_salvar():
         _guardar_preparada(mapa, texto, dados.get("holyrics_id") if modo == "atualizar" else None, conf)
         _anotar("Música: " + mapa["titulo"], True, "preparada para colar no Holyrics", _autor())
         return jsonify({"ok": True, "assistido": True, "texto": texto, "titulo": mapa["titulo"],
+                        "churchmanager": _espelhar_no_cm(mapa, dados.get("holyrics_id") if modo == "atualizar" else None, modo),
                         "motivo": str(erro), "instrucao": erro.alternativa + " Ela também ficou em Conteúdo › Preparadas "
                         "(pesquisa web do Holyrics ou arquivo de importação)."}), 200
     except Exception as erro:
@@ -6572,9 +6573,43 @@ def conteudo_salvar():
         _guardar_preparada(mapa, texto, None, conf)
         _anotar("Música aberta no editor do Holyrics: " + mapa["titulo"], True, "falta salvar no Holyrics", _autor())
         return jsonify({"ok": True, "assistido": False, "editor": True, "texto": texto, "titulo": mapa["titulo"],
+                        "churchmanager": _espelhar_no_cm(mapa, dados.get("holyrics_id") if modo == "atualizar" else None, modo),
                         "instrucao": "O Holyrics abriu o editor de música já preenchido. Confira e clique em Salvar lá."})
     _anotar("Música gravada: " + mapa["titulo"], True, modo, _autor())
-    return jsonify({"ok": True, "assistido": False, "holyrics_id": feito["id"], "titulo": mapa["titulo"]})
+    return jsonify({"ok": True, "assistido": False, "holyrics_id": feito["id"], "titulo": mapa["titulo"],
+                    "churchmanager": _espelhar_no_cm(mapa, feito.get("id"), modo)})
+
+
+def _espelhar_no_cm(mapa, holyrics_id, modo):
+    """A mesma letra vai para a base de musicas do ChurchManager (06/12/2026):
+    atualiza a musica de mesmo titulo, ou cria. Nunca passa por cima de uma
+    musica que ja tem tempos marcados la (o ChurchManager pede confirmacao):
+    so avisa. Falha aqui nunca desfaz o que foi para o Holyrics.
+    Devolve {ok, texto} para a tela, ou None quando a Ponte nao le o ChurchManager."""
+    cm = _letras_cm()
+    if cm is None or modo not in ("nova", "atualizar"):
+        return None
+    titulo = mod_musicas.titulo_normal(mapa.get("titulo"))
+    try:
+        achada = next((m for m in cm.buscar(mapa.get("titulo") or "")
+                       if mod_musicas.titulo_normal(m.get("title")) == titulo), None)
+        if achada:
+            cm.atualizar(achada.get("id"), mapa, False, holyrics_id)
+            texto = "atualizada no ChurchManager"
+        else:
+            cm.criar(mapa, holyrics_id)
+            texto = "criada no ChurchManager"
+    except mod_letras_cm.ErroCM as falha:
+        if falha.status == 409:
+            texto = "no ChurchManager ela já tem tempos marcados: não troquei a letra lá (atualize pelo ChurchManager)"
+        else:
+            texto = "não foi para o ChurchManager: " + str(falha)[:120]
+        _anotar("Letra no ChurchManager: " + str(mapa.get("titulo")), False, texto, _autor())
+        return {"ok": False, "texto": texto}
+    except Exception as falha:
+        return {"ok": False, "texto": "não foi para o ChurchManager: " + str(falha)[:120]}
+    _anotar("Letra no ChurchManager: " + str(mapa.get("titulo")), True, texto, _autor())
+    return {"ok": True, "texto": texto}
 
 
 def _fonte_cultos():
