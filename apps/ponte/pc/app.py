@@ -2538,7 +2538,10 @@ _pecas = {
 _maquinas_vistas = {}
 _yt_painel = {"em": 0.0, "dados": None, "pedir": True}
 _atualizacao = {"aqui": None, "la": None, "em": None, "erro": None, "aplicando": False,
-                "faltam": None}
+                "faltam": None, "aplicando_desde": None}
+# Uma atualizacao leva menos de um minuto. Se passar disto sem a Ponte religar,
+# algo travou: o painel volta a oferecer o botao, com o motivo (06/12/2026).
+ATUALIZACAO_TRAVADA_S = 180
 CAMINHO_REMOTO = os.path.join(DADOS, "_remoto.json")
 
 # controle do painel -> (cue que liga, cue que desliga). Se a igreja nao tem
@@ -2681,6 +2684,9 @@ def _sistemas_do_painel():
 
 def _retrato_da_atualizacao():
     a = _atualizacao
+    if a["aplicando"] and a.get("aplicando_desde") and time.time() - a["aplicando_desde"] > ATUALIZACAO_TRAVADA_S:
+        a["aplicando"] = False
+        a["erro"] = "a atualização não terminou em 3 minutos. Tente de novo; se repetir, feche e abra a Ponte."
     # `faltam` e a lista dos arquivos que a web tem e este PC nao tem igual.
     # Quando a web manda essa lista, e ELA que decide; a comparacao das duas
     # impressoes da pasta inteira so vale contra uma web antiga.
@@ -2692,7 +2698,7 @@ def _retrato_da_atualizacao():
     # nao quer dizer "atras da web": o PC de quem desenvolve esta A FRENTE, e
     # o botao Atualizar ali traria o codigo antigo por cima do novo.
     desligada = _maquina.get("atualizar") in ("nunca", "false", "nao", "manual")
-    return {"aqui": a["aqui"], "la": a["la"], "erro": a["erro"], "aplicando": a["aplicando"],
+    return {"aqui": a["aqui"], "codigo": a.get("codigo"), "la": a["la"], "erro": a["erro"], "aplicando": a["aplicando"],
             "disponivel": disponivel and not desligada, "desligada": desligada,
             "faltam": (a["faltam"] or [])[:8]}
 
@@ -4305,6 +4311,9 @@ def _vigiar_atualizacao():
     quem acabou de saber que saiu uma versao nao quer esperar tanto.)"""
     try:
         _atualizacao["aqui"] = mod_versao.calcular(RAIZ)
+        # A impressao do codigo NESTA partida: so muda quando a Ponte religa
+        # com outro codigo. E por ela que o painel sabe que deve recarregar.
+        _atualizacao["codigo"] = _atualizacao["aqui"]
     except Exception as erro:
         _atualizacao["erro"] = str(erro)[:120]
         return
@@ -4342,6 +4351,8 @@ def painel_atualizar():
     if _estado_do_culto.retrato()["estado"] == "culto":
         return jsonify({"erro": "o culto está em andamento. Atualize depois de encerrar."}), 409
     _atualizacao["aplicando"] = True
+    _atualizacao["aplicando_desde"] = time.time()
+    _atualizacao["erro"] = None
 
     def trabalhar():
         try:
