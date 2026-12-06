@@ -500,3 +500,5 @@ dialog.janela-leve input[type="time"] { font-size: 28px; font-weight: 700; text-
 
 @media (max-width: 1800px) { #bt-atalho-aviso .rot-bt, #bt-atalho-palco .rot-bt { display: none; } #bt-atalho-aviso, #bt-atalho-palco { padding: 0 9px; } }
 .janela-leve .presets { display: flex; flex-wrap: wrap; gap: 6px; }
+dialog.janela-leve.janela-larga { width: min(640px, 94vw); }
+.peca-mov select { width: auto !important; flex: 1 1 0; min-width: 0; }
