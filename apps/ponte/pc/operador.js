@@ -1020,14 +1020,29 @@ function coresDaCena(o, c) {
 // Ajustes rapidos (discretos: so abrem a pedido). Movem um grupo por cima da
 // cena salva; os outros grupos ficam como estao. Salvar e outro botao.
 let ajustesAbertos = false;
+let somarLuz = lembrar('somar_luz', '0') === '1';
+document.addEventListener('click', ev => {
+  if (!ev.target.closest('#bt-somar')) return;
+  somarLuz = !somarLuz; guardar('somar_luz', somarLuz ? '1' : '0'); if (D) desenhar();
+});
 const CORES_RAPIDAS = [['vermelho', '#ff0000'], ['laranja', '#ff5a00'], ['ambar', '#ffa000'], ['amarelo', '#ffdc00'],
   ['verde', '#00ff28'], ['ciano', '#00dcff'], ['azul', '#0028ff'], ['roxo', '#8c00ff'], ['rosa', '#ff28a0'], ['branco', '#ffffff']];
 function htmlAjustesDeLuz(p, o) {
   if (!p.luz) return '';
   const aj = o.luz_ajustes || {ajustes: {}}, modos = p.luz.modos || [];
+  // SOMAR (06/12/2026): ligado, tocar num movimento junta ao que ja roda
+  // ("lento+onda"); tocar de novo tira. Parado limpa tudo.
+  const ativos = (p.luz.modo && p.luz.modo !== 'parado') ? p.luz.modo.split('+') : [];
+  const alvoDe = id => {
+    if (id === 'parado' || !somarLuz) return id;
+    const lista = ativos.includes(id) ? ativos.filter(x => x !== id) : ativos.concat(id);
+    return lista.length ? lista.join('+') : 'parado';
+  };
   let h = '<div class="fila" role="group" aria-label="Movimento da luz">' +
-    '<span class="nota">Movimento:</span>' + [{id: 'parado', nome: 'Parado'}].concat(modos).map(m => botao(esc(m.nome), {tipo: 'modo_luz', modo: m.id},
-      'peq' + ((p.luz.modo || 'parado') === m.id ? ' forte' : ''))).join('') +
+    '<span class="nota">Movimento:</span>' + [{id: 'parado', nome: 'Parado'}].concat(modos).map(m => botao(esc(m.nome), {tipo: 'modo_luz', modo: alvoDe(m.id)},
+      'peq' + ((m.id === 'parado' ? !ativos.length : ativos.includes(m.id)) ? ' forte' : ''))).join('') +
+    '<button type="button" class="bt peq bt-chave" id="bt-somar" aria-pressed="' + somarLuz + '" title="Ligado: tocar num movimento soma ao que já roda">Somar</button>' +
+    botao('Suave', {tipo: 'luz_suave', ligar: !p.luz.suave}, 'peq bt-chave', ' aria-pressed="' + !!p.luz.suave + '" title="Troca de movimento esmaece em vez de saltar"') +
     '<span style="flex:1"></span><button type="button" class="bt peq" id="bt-ajustes">' + (ajustesAbertos ? 'Fechar ajustes' : 'Ajustes') + '</button></div>';
   if (aj.ajustado) h += '<div class="chamada"><span class="nota">Ajustado: difere da cena salva "' + esc(aj.cena) + '".</span><span>' +
     botao('Desfazer', {tipo: 'luz_desfazer'}, 'peq') + ' <button type="button" class="bt peq" id="bt-salvar-cena">Salvar como cena…</button></span></div>';
@@ -1682,3 +1697,45 @@ function desenharAutomatico(o) {
     };
   }
 }
+
+// -- digitar em qualquer lugar vai para a busca (06/12/2026) --------------------------
+// So letras e numeros: setas, espaco, Home, F10, Esc e "/" continuam atalhos.
+document.addEventListener('keydown', ev => {
+  if (ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  if (ev.key.length !== 1 || !/[\p{L}\p{N}]/u.test(ev.key)) return;
+  if (ev.target.closest && ev.target.closest('input,textarea,select,[contenteditable]')) return;
+  if (document.querySelector('dialog[open]') || (typeof tourPasso !== 'undefined' && tourPasso >= 0)) return;
+  const el = $('busca');
+  ev.preventDefault();
+  el.focus();
+  el.value = ev.key;
+  el.setSelectionRange(1, 1);
+  el.dispatchEvent(new InputEvent('input', {inputType: 'insertText', data: ev.key, bubbles: true}));
+});
+
+// -- atalhos: aviso no telao e recado do palco, sem ir ate a aba (06/12/2026) ----------
+function abrirAtalhoDeAviso(destino) {
+  const palco = destino === 'palco';
+  const salvos = ((D && D.operador.avisos) || []).filter(a => (a.destino || 'telao') === destino);
+  const recados = palco ? ((D && D.painel.recados) || []) : [];
+  const presets = salvos.map(a => botao(esc(a.nome), {tipo: 'aviso', preset: a.id}, 'peq', ' title="' + esc(a.texto) + '"')).join('') +
+    recados.map(r => botao(esc(r.nome), {tipo: 'recado', id: r.id}, 'peq')).join('');
+  const d = janela('dlg-atalho-aviso', '<form method="dialog"><h3>' + (palco ? 'Recado para o palco' : 'Aviso no telão') + '</h3>' +
+    '<p class="nota">' + (palco ? 'Só o retorno do palco vê.' : 'O público vê no telão.') + '</p>' +
+    '<textarea id="atalho-texto" rows="3" maxlength="240" placeholder="' + (palco ? 'Ex.: FALTAM 5 MINUTOS' : 'Ex.: Culto de jovens sábado às 19h') + '"></textarea>' +
+    (presets ? '<div class="presets">' + presets + '</div>' : '') +
+    '<div class="linha-botoes">' + botao(palco ? 'Limpar recado' : 'Tirar do telão', palco ? {tipo: 'aviso_limpar_palco'} : {tipo: 'telao_tirar'}, 'peq') +
+    '<span style="flex:1"></span><button type="button" class="bt" value="fechar" id="atalho-fechar">Fechar</button>' +
+    '<button type="button" class="bt forte" id="atalho-enviar">' + (palco ? 'Mandar ao palco' : 'Mostrar no telão') + '</button></div></form>');
+  setTimeout(() => $('atalho-texto') && $('atalho-texto').focus(), 30);
+  $('atalho-fechar').onclick = () => d.close();
+  $('atalho-enviar').onclick = async () => {
+    const texto = $('atalho-texto').value.trim();
+    if (!texto) { $('atalho-texto').focus(); return; }
+    const r = await agir({tipo: 'aviso', texto, destino}, $('atalho-enviar'));
+    if (r && r.ok !== false && !r.erro) d.close();
+  };
+  $('atalho-texto').onkeydown = ev => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); $('atalho-enviar').click(); } };
+}
+$('bt-atalho-aviso').addEventListener('click', () => abrirAtalhoDeAviso('telao'));
+$('bt-atalho-palco').addEventListener('click', () => abrirAtalhoDeAviso('palco'));

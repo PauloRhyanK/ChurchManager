@@ -62,6 +62,7 @@ from ponte import telao as mod_telao
 from ponte import telas as mod_telas
 from ponte import agenda_projetor as mod_agenda_projetor
 from ponte import biblia as mod_biblia
+from ponte import sensor_obs as mod_sensor_obs
 from ponte import relogio as mod_relogio
 from ponte import repertorio as mod_repertorio
 from ponte import saude_envio as mod_saude_envio
@@ -973,7 +974,9 @@ def _luz_suave_gravada():
         with open(CAMINHO_LUZ_SUAVE, encoding="utf-8") as arquivo:
             return bool(json.load(arquivo).get("ligada"))
     except (OSError, ValueError, AttributeError):
-        return False
+        # Sem escolha gravada: SUAVE ligada de fabrica (06/12/2026). Trocar
+        # de movimento sem esmaecer da um tranco visivel no palco.
+        return True
 
 
 def _luz_suave_definir(ligar):
@@ -2950,7 +2953,7 @@ def _acao_do_painel(dados, origem):
             if motor is None:
                 return {"erro": "o movimento de luz não está disponível neste PC"}, 400
             nome = str(dados.get("modo") or "parado")
-            if any(m["id"] == nome and m["perigoso"] for m in motor.catalogo()):
+            if motor.e_perigoso(nome):
                 return {"erro": "esse movimento só pode ser ligado no estúdio de luz"}, 403
             try:
                 escolhido = motor.escolher(None if nome == "parado" else nome)
@@ -6124,6 +6127,18 @@ def _preparar_live(titulo, descricao, privacidade):
             "detalhe": {"public": "pública", "unlisted": "não listada", "private": "privada"}[privacidade]}, 200
 
 
+def _vigiar_dispositivos():
+    sensor = mod_sensor_obs.Sensor(lambda: _contexto.get("obs"), lambda: _pecas.get("medidor"),
+                                   lambda titulo, ok, detalhe: _anotar(titulo, ok, detalhe, "ponte"))
+    while True:
+        time.sleep(5)
+        try:
+            if _conf_operador().get("reativar_sozinho", True) is not False:
+                sensor.olhar()
+        except Exception as erro:
+            print("  [sensor] tropecou: {}".format(str(erro)[:120]))
+
+
 def _vigiar_chave_do_youtube():
     """A chave do OBS e conferida sozinha de 2 em 2 minutos e, se estiver
     errada, corrigida — SO com o OBS fora do ar (06/12/2026). Com a live no ar
@@ -7433,6 +7448,10 @@ def main():
         _contexto["agenda_projetor"] = _pecas["agenda_projetor"]
         # ...e abrem Spotify ou paginas neste PC (passo "abrir"). Na simulacao, nao.
         _contexto["abrir_no_pc"] = None if SIMULAR else _abrir_no_pc
+    # Sensor de camera e audio travados: reativa sozinho, inclusive no ar
+    # (so no principal, que e quem fala com o OBS). operador.reativar_sozinho: false desliga.
+    if _maquina["principal"] is None and not SIMULAR:
+        threading.Thread(target=_vigiar_dispositivos, daemon=True).start()
     # Horarios do culto: acoes X minutos antes (so no principal).
     if _maquina["principal"] is None:
         threading.Thread(target=_vigiar_horarios, daemon=True).start()
