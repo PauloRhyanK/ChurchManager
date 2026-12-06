@@ -455,3 +455,5 @@ html[data-tema="claro"] .rodape { background: #FFFFFF; }
 html[data-tema="claro"] .aviso-novo textarea, html[data-tema="claro"] dialog input, html[data-tema="claro"] dialog textarea, html[data-tema="claro"] select { background: #FFFFFF; color: var(--texto); }
 .secao-hoje { margin: 12px 0 6px; padding-top: 8px; border-top: 1px solid var(--borda); }
 .corpo-contexto > .secao-hoje:first-child, .corpo-contexto > .aviso-ctx + .secao-hoje { border-top: 0; margin-top: 2px; padding-top: 0; }
+.res-livros { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--borda); }
+.res-livros .tipo { font-size: 11px; color: var(--suave); text-transform: uppercase; letter-spacing: .06em; margin-right: 4px; }
