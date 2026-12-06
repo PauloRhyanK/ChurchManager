@@ -207,6 +207,49 @@ conferir("encerrar nao apaga a luz", ponte._luz_escolhida.get("cena") == "louvor
 conferir("culto vai para pos-culto", ponte._estado_do_culto.retrato()["estado"] == "pos")
 agir({"tipo": "estado", "estado": "preparacao"})
 
+print("\nCulto novo ao abrir (06/12/2026)")
+m0 = ponte._ordem_agora().get("atual_id")
+ponte._estado_do_culto.ir("preparacao")
+codigo, corpo = agir({"tipo": "momento", "momento": "pregacao"})
+codigo, corpo = agir({"tipo": "culto_novo"})
+conferir("em preparacao: nao mexe", codigo == 200 and corpo.get("mantido"), corpo)
+conferir("em preparacao: o momento marcado fica", ponte._ordem_agora().get("atual_id") == "pregacao")
+ponte._estado_do_culto.ir("culto")
+codigo, corpo = agir({"tipo": "culto_novo"})
+conferir("culto em andamento: nao mexe", corpo.get("mantido") and ponte._estado_do_culto.retrato()["estado"] == "culto", corpo)
+ponte._estado_do_culto.ir("finalizado")
+ponte._contexto["obs"].pedir("StartRecord"); _reler()
+codigo, corpo = agir({"tipo": "culto_novo"})
+conferir("gravando: nao mexe", corpo.get("mantido") and ponte._estado_do_culto.retrato()["estado"] == "finalizado", corpo)
+ponte._contexto["obs"].pedir("StopRecord"); _reler()
+ponte._contexto["obs"].pedir("StartStream"); _reler()
+codigo, corpo = agir({"tipo": "culto_novo"})
+conferir("live no ar: nao mexe", corpo.get("mantido") and ponte._estado_do_culto.retrato()["estado"] == "finalizado", corpo)
+ponte._contexto["obs"].pedir("StopStream"); _reler()
+zerou = []
+if ponte._chegada is None:
+    ponte._chegada = ponte._montar_chegada()
+_rec = ponte._chegada.recomecar if ponte._chegada is not None else None
+if ponte._chegada is not None:
+    ponte._chegada.recomecar = lambda: zerou.append(1)
+codigo, corpo = agir({"tipo": "culto_novo"})
+if _rec is not None:
+    ponte._chegada.recomecar = _rec
+conferir("finalizado: volta a preparacao", codigo == 200 and not corpo.get("mantido")
+         and ponte._estado_do_culto.retrato()["estado"] == "preparacao", corpo)
+conferir("finalizado: volta ao primeiro momento", ponte._ordem_agora().get("atual_id") == ponte._ordem["momentos"][0])
+conferir("finalizado: zera o checklist da chegada", ponte._chegada is not None and zerou == [1], zerou)
+conferir("retrato traz fonte_culto", "fonte_culto" in cliente.get("/api/operador").get_json()["operador"])
+papel = ponte._maquina.get("papel")
+ponte._maquina["papel"] = "holyrics"
+try:
+    r = cliente.get("/aqui?inicio=1")
+    conferir("/aqui?inicio=1 no principal vai ao painel com o tour", r.status_code == 302 and r.headers["Location"].endswith("/?inicio=1"), r.status_code)
+    r = cliente.get("/aqui")
+    conferir("/aqui sem inicio (links do painel antigo) continua no passo a passo", r.status_code == 200)
+finally:
+    ponte._maquina["papel"] = papel
+
 print("\n" + "-" * 58)
 print("FALHAS: {}".format(len(FALHAS)))
 for f in FALHAS:

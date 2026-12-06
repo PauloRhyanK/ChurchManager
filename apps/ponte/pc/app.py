@@ -2118,10 +2118,11 @@ def _montar_cofre():
 def pagina_aqui():
     """A pagina DESTE PC: a que abre sozinha quando ele liga.
 
-    No PC principal (o do Holyrics) a Ponte abre direto no painel do
-    operador, com o tour rapido e a aba de preparacao (?inicio=1). O passo a
-    passo antigo continua em /chegada e em /aqui?guia=1."""
-    if _maquina["principal"] is None and _maquina["papel"] == "holyrics" and not request.args.get("guia"):
+    No PC principal (o do Holyrics), quando quem abre e o LANCADOR
+    (iniciar-ponte.ps1 abre /aqui?inicio=1), a Ponte vai direto ao painel do
+    operador, com o tour rapido e a aba de preparacao. Os links de /aqui do
+    painel antigo (sem ?inicio) continuam abrindo o passo a passo."""
+    if _maquina["principal"] is None and _maquina["papel"] == "holyrics" and request.args.get("inicio"):
         return redirect("/?inicio=1")
     return send_from_directory(RAIZ, "aqui.html")
 
@@ -5742,11 +5743,16 @@ def _acao_do_operador(dados):
                 obs = dict(_estado.get("obs") or {})
             antes = _estado_do_culto.retrato()["estado"]
             if obs.get("gravando") or obs.get("transmitindo") or antes == "culto":
-                return {"ok": True, "titulo": "Culto em andamento",
+                return {"ok": True, "titulo": "Culto em andamento" if antes == "culto" else "Gravação ou live no ar",
                         "detalhe": "o painel continua onde estava", "mantido": True}, 200
+            if antes == "preparacao":
+                # Ja em preparacao (reabriu a Ponte, ou o dia virou): nada a
+                # zerar, e o momento que o operador ja marcou fica.
+                return {"ok": True, "titulo": "Preparação", "detalhe": "o painel continua onde estava", "mantido": True}, 200
+            # Pos-culto ou finalizado: e o segundo culto do dia.
             _estado_do_culto.ir("preparacao")
-            if antes in ("pos", "finalizado"):
-                if _chegada is not None: _chegada.recomecar()     # segundo culto do dia: checklist zerado
+            if _chegada is not None:
+                _chegada.recomecar()
             with _tranca_ordem:
                 primeiro = _ordem["momentos"][0] if _ordem.get("momentos") else None
             if primeiro is not None:
