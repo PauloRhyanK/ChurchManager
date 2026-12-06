@@ -540,3 +540,20 @@ dialog.janela-leve.janela-larga { width: min(640px, 94vw); }
 .etapa { min-width: 0; padding: 0 14px 0 18px; }
 .etapa:first-child { padding-left: 12px; }
 @media (max-width: 1800px) { #bt-acoes .rot-longo { display: none; } #bt-acoes { padding: 0 10px; } }
+
+/* icones nas listas (06/12/2026) */
+.bt.bt-ic { width: 34px; padding: 0; display: inline-grid; place-items: center; }
+.bt.bt-ic svg { width: 16px; height: 16px; }
+.bt.forte.bt-ic svg path[d^="M8 5"] { fill: currentColor; }
+/* momentos do topo: encolhem para caber todos; o atual e o do mouse mostram o nome inteiro */
+.linha { overflow: hidden; }
+.etapa { flex: 1 1 0; min-width: 34px; overflow: hidden; text-overflow: ellipsis; transition: flex-grow .15s ease; }
+.etapa.atual, .etapa:hover, .etapa:focus-visible { flex: 0 0 auto; }
+/* Acoes do momento: so o raio */
+#bt-acoes .rot-curto, #bt-acoes .rot-longo { display: none; }
+#bt-acoes { padding: 0 9px; }
+.etapa { min-width: 26px; padding: 0 8px 0 14px; }
+.etapa:first-child { padding-left: 8px; }
+.etapa.atual, .etapa:hover, .etapa:focus-visible { padding: 0 16px 0 20px; }
+.etapa { min-width: 24px; }
+.etapa:last-child { margin-right: 0; }
