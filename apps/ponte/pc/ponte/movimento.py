@@ -234,6 +234,19 @@ class Movimento:
                 saida[parte] = {"nome": m["nome"], "pecas": m["pecas"]}
         return saida
 
+    def canais_de_cabeca(self):
+        """Os canais (indice 0-511) de pan e tilt: o freio das cabecas usa."""
+        saida = []
+        for g in self._grupos.values():
+            for k in ("pan", "tilt"):
+                if g.get(k) is None:
+                    continue
+                for base in g["bases"]:
+                    c = base + int(g[k]) - 1
+                    if 0 <= c < 512:
+                        saida.append(c)
+        return sorted(set(saida))
+
     def grupos_para_pecas(self):
         """[{id, mexe, brilho}] para a tela de criar movimento."""
         return [{"id": n, "mexe": g.get("pan") is not None and g.get("tilt") is not None,
