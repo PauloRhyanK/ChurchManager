@@ -59,8 +59,11 @@ m = musicas.ler_mapa(MAPA)
 conferir("titulo e artista", (m["titulo"], m["artista"]) == ("Bondade de Deus", "Isaias Saad"), m["titulo"])
 conferir("tom", m["tom"] == "G")
 conferir("ordem com repeticoes e refrao reescrito como repeticao", m["ordem"] == ["i", "v1", "r", "v2", "r", "r", "p", "r"], m["ordem"])
-conferir("cifra e recado da banda fora da letra",
-         all("G" != l and "//" not in l for p in m["partes"] for l in p["linhas"]))
+conferir("cifra fora da letra", all("G" != l for p in m["partes"] for l in p["linhas"]))
+# Desde 06/12/2026 o recado // fica (o Holyrics mostra para quem canta) e o do
+# fim de uma parte abre a parte seguinte.
+conferir("recado do fim do refrao abre o verso 2",
+         [p for p in m["partes"] if p["id"] == "v2"][0]["linhas"][0] == "// bateria entra", m["partes"])
 conferir("(2x) na linha repete a linha", [p for p in m["partes"] if p["id"] == "p"][0]["linhas"] == ["Tua bondade me segue"] * 2)
 conferir("rotulo de uma letra so com marca", musicas.ler_mapa("Galileu\n\nE eu canto\nE louvo")["partes"][0]["linhas"] == ["E eu canto", "E louvo"])
 conferir("sem titulo avisa", "Sem título" in " ".join(musicas.ler_mapa("Te amo\nTe adoro")["avisos"]))

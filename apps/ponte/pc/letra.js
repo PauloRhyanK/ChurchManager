@@ -21,6 +21,9 @@ const L = {
   comparacao: null,
   pronto: null,       // {texto, motivo}: quando o Holyrics nao deixou gravar
   seq: 0,
+  fila: [],           // arquivos que ainda vao abrir (varios PDF/DOCX/TXT de uma vez)
+  filaTotal: 0,
+  filaNome: '',
 };
 
 async function letraApi(caminho, corpo) {
@@ -34,7 +37,7 @@ async function letraApi(caminho, corpo) {
 // -- abrir -------------------------------------------------------------------------
 
 function abrirLetraNova(titulo) {
-  Object.assign(L, {fonte: 'colar', mapa: null, analise: null, alvo: null, rascunho: '', titulo: titulo || '', comparacao: null, pronto: null});
+  Object.assign(L, {fonte: 'colar', mapa: null, analise: null, alvo: null, rascunho: '', titulo: titulo || '', comparacao: null, pronto: null, fila: [], filaTotal: 0, filaNome: ''});
   $('dlg-letra').showModal();
   desenharLetra();
   setTimeout(() => { const t = $('letra-colar'); if (t) t.focus(); }, 30);
@@ -72,7 +75,7 @@ function desenharLetra() {
 }
 
 function desenharInicioDaLetra() {
-  const abas = [['colar', 'Colar letra'], ['holyrics', 'Do Holyrics'], ['arquivo', 'PDF ou link']];
+  const abas = [['colar', 'Colar letra'], ['holyrics', 'Do Holyrics'], ['arquivo', 'Arquivos ou link']];
   let h = '<div class="alternar letra-fontes" role="tablist">' + abas.map(([id, nome]) =>
     '<button type="button" role="tab" data-letra-fonte="' + id + '" aria-checked="' + (L.fonte === id) + '">' + nome + '</button>').join('') + '</div>';
   if (L.fonte === 'colar') {
@@ -84,8 +87,10 @@ function desenharInicioDaLetra() {
       '<input id="letra-busca" class="letra-campo" type="search" autocomplete="off" placeholder="Título ou artista" value="' + esc(L.titulo) + '">' +
       '<ul class="lista" id="letra-acervo"><li class="nota">Digite para procurar.</li></ul>';
   } else {
-    h += '<p class="nota">O mapa da banda em PDF (com texto, não foto) ou um link do Google Drive/Docs aberto para “qualquer pessoa com o link”.</p>' +
-      '<div class="linha-botoes"><label class="bt forte" style="display:inline-flex;align-items:center">Escolher PDF…<input type="file" id="letra-pdf" accept="application/pdf" hidden></label></div>' +
+    h += '<p class="nota">Um ou VÁRIOS arquivos de letra: PDF (com texto, não foto), Word (.docx) ou .txt. Pode arrastar todos para esta janela: ' +
+      'cada um abre organizado (na ordem do nome do arquivo), você confere, grava e toca em Próximo arquivo. Ou um link do Google Drive/Docs aberto para “qualquer pessoa com o link”.</p>' +
+      '<div class="linha-botoes"><label class="bt forte" style="display:inline-flex;align-items:center">Escolher arquivos…<input type="file" id="letra-pdf" multiple ' +
+      'accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" hidden></label></div>' +
       '<label class="rot" for="letra-link" style="margin-top:12px">Link do Drive ou Docs</label>' +
       '<div class="linha-botoes"><input id="letra-link" class="letra-campo" style="flex:1" placeholder="https://drive.google.com/…"><button type="button" class="bt" id="letra-baixar">Trazer</button></div>';
   }
@@ -155,14 +160,25 @@ function desenharSlidesDaLetra() {
       '<textarea readonly id="letra-pronto-texto">' + esc(L.pronto.texto) + '</textarea><button type="button" class="bt peq" id="letra-copiar">Copiar texto</button></div>';
   }
   const pode = !a.problemas.length;
+  // Ja existe no acervo com o mesmo titulo: o normal e SUBSTITUIR (a letra
+  // colada traz a ordem e os comentarios preparados para hoje).
+  const mesma = editando ? null : (a.parecidas || []).find(p => p.motivo === 'mesmo título');
   const dis = pode ? '' : ' disabled';
   h += '<div class="letra-gravar">' +
     (editando ? '<button type="button" class="bt forte" data-letra-salvar="atualizar"' + dis + '>Atualizar no Holyrics</button>' +
       '<button type="button" class="bt" data-letra-comparar' + dis + '>Ver diferença</button>' +
       '<button type="button" class="bt" data-letra-salvar="versao"' + dis + '>Salvar como versão</button>'
-      : '<button type="button" class="bt forte" data-letra-salvar="nova"' + dis + '>Salvar no Holyrics</button>') +
+      : (mesma ? '<button type="button" class="bt forte" data-letra-substituir="' + esc(mesma.id) + '" data-tit="' + esc(mesma.titulo) + '"' + dis +
+          ' title="Troca a letra da música que já está no acervo (ordem e comentários de hoje)">Substituir “' + esc(mesma.titulo) + '” no acervo</button>' +
+          '<button type="button" class="bt" data-letra-salvar="nova"' + dis + '>Salvar como nova</button>'
+        : '<button type="button" class="bt forte" data-letra-salvar="nova"' + dis + '>Salvar no Holyrics</button>')) +
     '<button type="button" class="bt" data-letra-salvar="guardar"' + dis + ' title="Fica em Conteúdo › Preparadas">Guardar para depois</button>' +
     '<button type="button" class="bt" id="letra-so-copiar">Só copiar</button></div>';
+  if (L.filaTotal > 1) {
+    const n = L.filaTotal - L.fila.length;
+    h = '<div class="letra-fila"><span><b>Arquivo ' + n + ' de ' + L.filaTotal + '</b> · ' + esc(L.filaNome) + '</span>' +
+      (L.fila.length ? '<button type="button" class="bt peq forte" id="letra-proximo">Próximo arquivo →</button>' : '<span class="nota">último</span>') + '</div>' + h;
+  }
   $('letra-dir').innerHTML = h;
 }
 
@@ -323,6 +339,14 @@ $('dlg-letra').addEventListener('click', async ev => {
   if (add) { lerEditorDaLetra(); L.mapa.ordem.push(add.dataset.ordemAdd); desenharOrdemDaLetra(); reorganizarLetra(); return; }
   const remO = t.closest('[data-ordem-rem]');
   if (remO) { lerEditorDaLetra(); L.mapa.ordem.splice(Number(remO.dataset.ordemRem), 1); desenharOrdemDaLetra(); reorganizarLetra(); return; }
+  if (t.closest('#letra-proximo')) { abrirProximoDaFila(); return; }
+  const subs = t.closest('[data-letra-substituir]');
+  if (subs) {
+    // Vira a edicao da musica do acervo e grava por cima (com a confirmacao de sempre).
+    L.alvo = {id: subs.dataset.letraSubstituir, titulo: subs.dataset.tit};
+    salvarLetra('atualizar', subs).then(desenharLetra);
+    return;
+  }
   const sal = t.closest('[data-letra-salvar]');
   if (sal) { salvarLetra(sal.dataset.letraSalvar, sal); return; }
   if (t.closest('[data-letra-comparar]')) {
@@ -354,14 +378,42 @@ $('dlg-letra').addEventListener('change', ev => {
   sec.className = 'letra-parte ' + corDaParte(sel.value);
   reorganizarLetra().then(desenharOrdemDaLetra);
 });
-$('dlg-letra').addEventListener('change', async ev => {
-  if (ev.target.id !== 'letra-pdf') return;
-  const f = ev.target.files[0]; if (!f) return;
+// -- varios arquivos: uma fila, um de cada vez no editor ---------------------------
+function entrarNaFila(arquivos) {
+  const validos = [...arquivos].filter(f => /\.(pdf|docx|txt)$/i.test(f.name));
+  if (!validos.length) { mostrarUltima('Use PDF, .docx ou .txt', false); return; }
+  // Na ordem do nome (01-..., 02-...): e a ordem em que costumam vir do culto.
+  validos.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', {numeric: true}));
+  L.fila = validos; L.filaTotal = validos.length;
+  abrirProximoDaFila();
+}
+
+async function abrirProximoDaFila() {
+  const f = L.fila.shift();
+  if (!f) { L.filaTotal = 0; L.filaNome = ''; return false; }
+  Object.assign(L, {mapa: null, analise: null, alvo: null, comparacao: null, pronto: null, filaNome: f.name});
   const fd = new FormData(); fd.append('arquivo', f);
   try {
     const r = await fetch('/api/conteudo/pdf', {method: 'POST', headers: {'X-Ponte-Operador': '1'}, body: fd});
     const j = await r.json();
-    if (r.status !== 200) { mostrarUltima(j.erro || 'não consegui ler o PDF', false); return; }
+    if (r.status !== 200) {
+      mostrarUltima(f.name + ': ' + (j.erro || 'não consegui ler'), false);
+      return L.fila.length ? abrirProximoDaFila() : false;
+    }
     receberLetra(j);
   } catch (e) { mostrarUltima('Sem resposta da Ponte', false); }
+  return true;
+}
+
+$('dlg-letra').addEventListener('change', ev => {
+  if (ev.target.id !== 'letra-pdf' || !ev.target.files.length) return;
+  entrarNaFila(ev.target.files);
+});
+$('dlg-letra').addEventListener('dragover', ev => { if (ev.dataTransfer && [...ev.dataTransfer.types].includes('Files')) { ev.preventDefault(); $('dlg-letra').classList.add('soltando'); } });
+$('dlg-letra').addEventListener('dragleave', ev => { if (ev.target === $('dlg-letra')) $('dlg-letra').classList.remove('soltando'); });
+$('dlg-letra').addEventListener('drop', ev => {
+  if (!ev.dataTransfer || !ev.dataTransfer.files.length) return;
+  ev.preventDefault();
+  $('dlg-letra').classList.remove('soltando');
+  entrarNaFila(ev.dataTransfer.files);
 });
