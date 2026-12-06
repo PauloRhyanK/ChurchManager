@@ -1,6 +1,6 @@
-import type { DerivedSlide, WorshipRow } from "./document";
+import type { DerivedSlide, TimeSource, WorshipRow } from "./document";
 
-export type SlideState = "NONE" | "OK" | "CHECK" | "AI";
+export type SlideState = "NONE" | "OK" | "CHECK" | "AI" | "SYNC";
 
 const round = (t: number) => Math.max(0, Math.round(t * 100) / 100);
 
@@ -18,7 +18,7 @@ export function nudgeSlide(rows: WorshipRow[], rowId: string, delta: number): Wo
   );
 }
 
-/** Sem tempo, Certo, Conferir (fora de ordem ou depois do fim do áudio) ou IA (sugerido, ainda não conferido). */
+/** Sem tempo, Certo, Conferir (fora de ordem ou depois do fim do áudio) IA ou Sincronizado (sugerido, ainda não conferido). */
 export function slideStates(slides: DerivedSlide[], duration: number | null): SlideState[] {
   let previous = -1;
   return slides.map((s) => {
@@ -26,7 +26,8 @@ export function slideStates(slides: DerivedSlide[], duration: number | null): Sl
     const wrong = s.time <= previous || (duration !== null && s.time > duration);
     previous = Math.max(previous, s.time);
     if (wrong) return "CHECK";
-    return s.timeSource === "AI" ? "AI" : "OK";
+    if (s.timeSource === "AI") return "AI";
+    return s.timeSource === "SYNC" ? "SYNC" : "OK";
   });
 }
 
@@ -50,7 +51,7 @@ export type Times = (number | null)[];
 export const timesOf = (slides: DerivedSlide[]): Times => slides.map((s) => s.time);
 
 /** Grava um tempo por slide (null apaga). `source` diz de onde veio. */
-export function applyTimes(rows: WorshipRow[], slides: DerivedSlide[], times: Times, source: "MANUAL" | "AI" = "MANUAL"): WorshipRow[] {
+export function applyTimes(rows: WorshipRow[], slides: DerivedSlide[], times: Times, source: TimeSource = "MANUAL"): WorshipRow[] {
   const byRow = new Map(slides.map((s, i) => [s.rowId, times[i] ?? null]));
   return rows.map((r) => {
     if (!byRow.has(r.id)) return r;

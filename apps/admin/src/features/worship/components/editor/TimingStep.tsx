@@ -62,6 +62,7 @@ const STATE_META: Record<SlideState, { label: string; className: string }> = {
   OK: { label: "Certo", className: "text-green-800 dark:text-green-400" },
   CHECK: { label: "Conferir", className: "text-amber-800 dark:text-amber-300" },
   AI: { label: "IA", className: "text-muted-foreground" },
+  SYNC: { label: "Sincronizado", className: "text-muted-foreground" },
 };
 
 const FINE_STEPS = [-0.5, -0.1, 0.1, 0.5];
