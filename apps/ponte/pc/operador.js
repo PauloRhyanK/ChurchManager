@@ -40,6 +40,7 @@ const CONFIRMACOES = {
   encerrar_culto: {titulo: 'Encerrar o culto?', texto: 'Para a transmissão e a gravação.\nA luz, o telão e o som continuam como estão.', sim: 'Encerrar culto'},
   visibilidade: {titulo: 'Abrir a transmissão para o público?', texto: 'Qualquer pessoa vai poder achar a live no canal.', sim: 'Tornar pública'},
   luz_apagar: {titulo: 'Apagar toda a luz?', texto: 'O palco fica escuro, inclusive a luz da frente.', sim: 'Apagar'},
+  consertar: {titulo: 'Consertar agora?', texto: 'A transmissão ou a gravação está no ar: câmeras e áudio piscam por 1 a 3 segundos.', sim: 'Consertar'},
   obs_reativar: {titulo: 'Reativar câmeras e áudio agora?', texto: 'A transmissão ou a gravação está no ar: a imagem e o som piscam por 1 a 3 segundos.', sim: 'Reativar'},
   momento_aplicar: {titulo: 'Aplicar mesmo assim?', texto: 'As ações escolhidas tiram algo do ar, iniciam a transmissão ou apagam a luz.', sim: 'Aplicar'},
 };
@@ -267,6 +268,9 @@ function desenharStatus(p, o) {
   if (!tl) s.push(sinal('falha', 'TELÃO', 'O Holyrics não responde'));
   else if (tl.preta) s.push(sinal('atencao', 'TELÃO PRETO'));
   else s.push(sinal('ok', 'TELÃO'));
+  // A TV do altar (o retorno do palco), 06/12/2026.
+  const tv = (p.equipamentos || []).find(x => x.nome === 'TV do altar');
+  if (tv) s.push(sinal({verde: 'ok', ambar: 'atencao', vermelho: 'falha'}[tv.cor] || '', 'TV', 'TV do altar: ' + (tv.estado || '')));
   const luz = (p.sistemas || []).find(x => x.nome === 'Luz');
   if (!p.luz) s.push(sinal('', 'LUZ DESLIGADA'));
   else if (luz && luz.estado === 'erro') s.push(sinal('falha', 'LUZ', luz.detalhe));
@@ -470,8 +474,7 @@ function desenharContexto(p, o) {
 function ctxPreparacao(p, o) {
   const t = p.transmissao, c = o.canal;
   let h = '<div class="grupo-checa">';
-  h += checa(t ? 'ok' : 'falha', 'OBS', t ? 'conectado. Câmera preta ou sem som? Reative os dispositivos.' : 'não responde. O notebook está ligado, com o OBS aberto?',
-    t ? botao('Reativar câmeras e áudio', {tipo: 'obs_reativar'}, 'peq') : '');
+  h += checa(t ? 'ok' : 'falha', 'OBS', t ? 'conectado. Câmera ou som travado a Ponte reativa sozinha; a chave de fenda no topo força agora.' : 'não responde. O notebook está ligado, com o OBS aberto?');
   h += checa(p.telao ? 'ok' : 'falha', 'Holyrics', p.telao ? 'conectado' : 'não responde. Ele está aberto neste PC?');
   const luz = (p.sistemas || []).find(x => x.nome === 'Luz');
   h += checa(!p.luz ? 'neutro' : (luz && luz.estado === 'erro' ? 'falha' : 'ok'), 'Luz',
@@ -817,6 +820,7 @@ function ctxAvisos(p) {
     (avisoDestino === 'palco' ? botao('Limpar recado do palco', {tipo: 'aviso_limpar_palco'}, 'peq') : botao('Tirar do telão', {tipo: 'telao_tirar'}, 'peq')) + '</div></div>';
   h += '<div class="titulo-area" style="margin:14px 0 6px">Pré-sets</div>';
   if (!salvos.length && !recados.length) h += '<p class="nota">Nenhum ainda. Escreva acima e toque em “Salvar como pré-set”.</p>';
+  h += '<p class="nota">Dica: escreva um campo entre chaves, como <b>{nome}</b> ou <b>{placa}</b> (“O carro {modelo} placa {placa} está com o farol aceso”). Ao usar o pré-set, a Ponte pergunta o valor.</p>';
   h += '<div class="presets">' + salvos.map(a => '<span class="preset"><button type="button" class="bt peq" data-a="' + acao({tipo: 'aviso', preset: a.id}) + '" title="' +
       esc(a.texto) + '"><span class="dest">' + (a.destino === 'palco' ? 'PALCO' : 'TELÃO') + '</span>' + esc(a.nome) + '</button>' +
       '<button type="button" class="bt peq x" data-aviso-apagar="' + esc(a.id) + '" title="Apagar este pré-set" aria-label="Apagar ' + esc(a.nome) + '">×</button></span>').join('') +
@@ -927,9 +931,7 @@ function desenharTransmissao(p, o) {
   const auds = (t && t.audios) || [];
   const audH = auds.map(a => '<div class="aud-linha"><span>' + esc(a.nome) + '</span><div class="barra-aud ' +
     (a.cor === 'vermelho' ? 'estourando' : a.cor === 'amarelo' || a.cor === 'ambar' ? 'alto' : '') + '"><span style="width:' +
-    Math.max(0, Math.min(100, a.nivel || 0)) + '%"></span></div><span>' + esc(a.estado) + '</span></div>').join('') +
-    (t ? '<div class="linha-botoes" style="margin-top:6px">' + botao('Reativar câmeras e áudio', {tipo: 'obs_reativar'}, 'peq',
-      ' title="Desmarca e marca de novo o dispositivo de cada câmera e áudio no OBS (como nas propriedades)"') + '</div>' : '');
+    Math.max(0, Math.min(100, a.nivel || 0)) + '%"></span></div><span>' + esc(a.estado) + '</span></div>').join('');
   const html = cenasH + '|' + cortarH + '|' + saidas + '|' + audH;
   if (html === txAntes) return;
   txAntes = html;
@@ -1724,6 +1726,7 @@ function abrirAtalhoDeAviso(destino) {
   const d = janela('dlg-atalho-aviso', '<form method="dialog"><h3>' + (palco ? 'Recado para o palco' : 'Aviso no telão') + '</h3>' +
     '<p class="nota">' + (palco ? 'Só o retorno do palco vê.' : 'O público vê no telão.') + '</p>' +
     '<textarea id="atalho-texto" rows="3" maxlength="240" placeholder="' + (palco ? 'Ex.: FALTAM 5 MINUTOS' : 'Ex.: Culto de jovens sábado às 19h') + '"></textarea>' +
+    '<p class="nota">Pré-set com campo: escreva {nome} no texto e salve na aba Avisos.</p>' +
     (presets ? '<div class="presets">' + presets + '</div>' : '') +
     '<div class="linha-botoes">' + botao(palco ? 'Limpar recado' : 'Tirar do telão', palco ? {tipo: 'aviso_limpar_palco'} : {tipo: 'telao_tirar'}, 'peq') +
     '<span style="flex:1"></span><button type="button" class="bt" value="fechar" id="atalho-fechar">Fechar</button>' +
@@ -1821,3 +1824,32 @@ document.addEventListener('change', ev => {
   }
   $('dlg-movimento').innerHTML = htmlEditorMovimento();
 });
+
+
+// -- chave de fenda: tenta resolver camera, audio, TV e chave do YouTube -------------
+$('bt-consertar').addEventListener('click', ev => agir({tipo: 'consertar'}, ev.currentTarget));
+
+// -- pre-sets de aviso com variaveis: "{nome} favor ir à recepção" -------------------
+// Ao usar, a Ponte pergunta o valor de cada {campo} e manda o texto pronto.
+const CAMPOS_DO_TEXTO = t => [...new Set((String(t || '').match(/\{([^{}]{1,30})\}/g) || []).map(x => x.slice(1, -1).trim()))];
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-a]');
+  if (!b) return;
+  let corpo; try { corpo = JSON.parse(b.dataset.a); } catch (e) { return; }
+  if (corpo.tipo !== 'aviso' || !corpo.preset) return;
+  const a = ((D && D.operador.avisos) || []).find(x => x.id === corpo.preset);
+  const campos = a ? CAMPOS_DO_TEXTO(a.texto) : [];
+  if (!campos.length) return;
+  ev.stopImmediatePropagation(); ev.preventDefault();
+  const d = janela('dlg-aviso-var', '<form method="dialog"><h3>' + esc(a.nome) + '</h3><p class="nota">' + esc(a.texto) + '</p>' +
+    campos.map((c, n) => '<label class="nota" for="var-' + n + '">' + esc(c) + '</label><input id="var-' + n + '" data-var="' + esc(c) + '" maxlength="80">').join('') +
+    '<div class="linha-botoes"><button value="nao" class="bt">Cancelar</button><span style="flex:1"></span><button value="sim" class="bt forte">' +
+    (a.destino === 'palco' ? 'Mandar ao palco' : 'Mostrar no telão') + '</button></div></form>');
+  setTimeout(() => $('var-0') && $('var-0').focus(), 30);
+  d.onclose = () => {
+    if (d.returnValue !== 'sim') return;
+    let texto = a.texto;
+    d.querySelectorAll('[data-var]').forEach(i => { texto = texto.split('{' + i.dataset.var + '}').join(i.value.trim()); });
+    agir({tipo: 'aviso', texto, destino: a.destino || 'telao'});
+  };
+}, true);
