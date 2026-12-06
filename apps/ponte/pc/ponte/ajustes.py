@@ -183,7 +183,10 @@ def passos_da_cue(passos):
         elif p["tipo"] == "cronometro":
             # Contagem regressiva do Holyrics ate a hora. NAO TESTADO na igreja
             # (06/12/2026): se o Holyrics recusar, so este passo fica vermelho.
-            saida.append({"holyrics": {"action": "ShowCountdown", "payload": {"time": p["ate"]}}})
+            # Exige Holyrics 2.20.0 ou mais novo.
+            # exact_time: sem ele o Holyrics le "18:00" como 18 MINUTOS (doc da
+            # API Server, ShowCountdown v2.20.0); com ele, "ate as 18:00".
+            saida.append({"holyrics": {"action": "ShowCountdown", "payload": {"time": p["ate"], "exact_time": True}}})
         elif p["tipo"] == "pix":
             saida.append({"holyrics": {"action": "SetAlert", "payload": {"show": bool(p.get("ligar", True))}}})
         else:

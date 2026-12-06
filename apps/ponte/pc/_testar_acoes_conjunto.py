@@ -31,7 +31,7 @@ for ruim, nome in (({"tipo": "abrir", "endereco": "file:///C:/x.bat"}, "arquivo 
 
 passos = ajustes.passos_da_cue(tela["abertura"])
 conferir("passos da abertura", passos == [{"agenda": "abrir"}, {"abrir": {"endereco": "spotify:playlist:5QCrPwy3yw4zbJk5fOUeKq", "tocar": True}},
-                                         {"holyrics": {"action": "ShowCountdown", "payload": {"time": "18:00"}}}], passos)
+                                         {"holyrics": {"action": "ShowCountdown", "payload": {"time": "18:00", "exact_time": True}}}], passos)
 conferir("pix vira o alerta do Holyrics", ajustes.passos_da_cue(tela["ofertorio"])[0] == {"holyrics": {"action": "SetAlert", "payload": {"show": True}}})
 
 
@@ -51,7 +51,7 @@ ctx = {"agenda_projetor": agenda, "holyrics": holy, "abrir_no_pc": lambda e, t: 
 r = cues.executar({"passos": passos}, ctx)
 conferir("os tres passos deram certo", [x["estado"] for x in r] == ["ok", "ok", "ok"], r)
 conferir("agenda aberta, Spotify aberto e tocando, cronometro pedido", agenda.aberta and abertos == [("spotify:playlist:5QCrPwy3yw4zbJk5fOUeKq", True)]
-         and holy.pedidos == [("ShowCountdown", {"time": "18:00"})])
+         and holy.pedidos == [("ShowCountdown", {"time": "18:00", "exact_time": True})])
 r = cues.executar({"passos": passos}, {"holyrics": holy})
 conferir("sem agenda e sem abrir (simulacao): pulados, o resto segue", [x["estado"] for x in r] == ["pulado", "pulado", "ok"], r)
 
