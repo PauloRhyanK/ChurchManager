@@ -40,6 +40,11 @@ class Seguidor:
         self._saneamento = self._ler_saneamento(saneamento or {})
         self._ja_reclamou = set()
         self.apresentar = None      # funcao -> cabecalhos X-Ponte-* (o app.py preenche)
+        self._modo_visto = None
+        # Caixa-preta (06/12/2026): o cliente grava os quadros logo depois de
+        # cada troca de movimento e o resumo vai para o principal.
+        if hasattr(cliente, "ao_gravar"):
+            cliente.ao_gravar = self._relatar
 
         self._parar = threading.Event()
         self._thread = None
@@ -272,7 +277,31 @@ class Seguidor:
         self._passar_seguir(seguir)
         self._visto = assinatura
 
+    def _relatar(self, resumo):
+        """Manda o resumo da caixa-preta ao principal (POST /api/luz/relato)."""
+        import threading as _t
+
+        def mandar():
+            try:
+                cab = {"Content-Type": "application/json"}
+                if self.apresentar is not None:
+                    cab.update({k: str(v) for k, v in (self.apresentar() or {}).items() if v})
+                pedido = urllib.request.Request(self._url.replace("/api/luz/quadro", "/api/luz/relato"),
+                                                data=json.dumps(resumo).encode("utf-8"), method="POST", headers=cab)
+                with urllib.request.urlopen(pedido, timeout=self._timeout):
+                    pass
+            except Exception:
+                pass        # a caixa-preta nunca atrapalha a luz
+        _t.Thread(target=mandar, daemon=True).start()
+
     def _trocar_movimento(self, corpo, estudio):
+        modo = corpo.get("modo") or "parado"
+        if self._modo_visto is not None and modo != self._modo_visto and hasattr(self._cliente, "gravar_trecho"):
+            try:
+                self._cliente.gravar_trecho(4.0, "{} → {}".format(self._modo_visto, modo))
+            except Exception:
+                pass
+        self._modo_visto = modo
         # Movimentos criados na tela da outra ponte: chegam as PECAS, e este
         # motor monta os efeitos com os grupos e limites DESTA maquina.
         if self._movimento is not None and corpo.get("criados") and hasattr(self._movimento, "definir_criados"):

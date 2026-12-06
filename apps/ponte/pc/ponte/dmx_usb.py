@@ -33,6 +33,14 @@ PROTOCOLOS = ("arquivo", "enttec_pro", "open_dmx")
 # sinal), entao neste protocolo o reenvio e sempre de mesa: ~30 por segundo.
 INTERVALO_OPEN_DMX = 1.0 / 30.0
 
+# FREIO DAS CABECAS (06/12/2026): pan e tilt nunca andam mais que isto por
+# quadro. A 30 quadros/s, 8 passos sao 240 por segundo (a volta toda em ~1 s);
+# os movimentos do culto andam bem menos que isso. O que o freio pega e o SALTO
+# (troca de movimento, cena nova): muita cabeca movel apaga ou gira a roda de
+# cor quando e mandada de um lado ao outro de uma vez — a "piscada".
+FREIO_PAN_TILT = 8
+SALTO_RELEVANTE = 40      # caixa-preta: so conta salto maior que isto
+
 
 class ErroUsbDmx(Exception):
     pass
@@ -56,6 +64,24 @@ def pacote_enttec_pro(quadro):
     return b"\x7e\x06" + bytes([len(corpo) & 0xFF, len(corpo) >> 8]) + corpo + b"\xe7"
 
 
+def resumir_trecho(g):
+    """Os maiores saltos entre dois quadros seguidos: {rotulo, quadros, saltos:
+    [{canal (1-512), de, para, ms depois da troca}]}, os 6 maiores acima de
+    SALTO_RELEVANTE."""
+    saltos = {}
+    quadros = g["quadros"]
+    for (_, a), (t, b) in zip(quadros, quadros[1:]):
+        if a is None or b is None:
+            continue
+        for i in range(min(len(a), len(b))):
+            d = abs(b[i] - a[i])
+            if d > SALTO_RELEVANTE and d > saltos.get(i, (0,))[0]:
+                saltos[i] = (d, a[i], b[i], int((t - g["inicio"]) * 1000))
+    maiores = sorted(saltos.items(), key=lambda x: -x[1][0])[:6]
+    return {"rotulo": g["rotulo"], "quadros": len(quadros),
+            "saltos": [{"canal": i + 1, "de": v[1], "para": v[2], "ms": v[3]} for i, v in maiores]}
+
+
 class ClienteUsbDmx:
     def __init__(self, protocolo, porta=None, arquivo=None, reenvio_segundos=0.5, abrir=None,
                  modulador=None):
@@ -74,6 +100,10 @@ class ClienteUsbDmx:
         # Uma escrita serial por vez: o laco e o aplicar() rodam em threads
         # diferentes, e dois quadros intercalados viram lixo no fio.
         self._envio = threading.Lock()
+        self._ultimo_enviado = None
+        # Caixa-preta: os quadros enviados logo depois de uma troca de movimento.
+        self._gravando = None        # {"ate", "inicio", "rotulo", "quadros": [(t, bytes)]}
+        self.ao_gravar = None        # funcao(resumo), o seguidor preenche
         self._quadro = bytes(512)
         self._tranca = threading.Lock()
         self._serial = None
@@ -115,6 +145,8 @@ class ClienteUsbDmx:
             if self._modulador is not None and self._modulador.ativo():
                 quadro = bytes(self._modulador.aplicar(
                     bytearray(quadro), time.monotonic() - self._nascimento))
+            quadro = self._frear(quadro)
+            self._registrar(quadro)
             if self.protocolo == "arquivo":
                 if self._arquivo:
                     with open(self._arquivo, "w", encoding="utf-8") as arq:
@@ -139,6 +171,46 @@ class ClienteUsbDmx:
             except Exception:
                 pass
             self._serial = None
+
+    def _frear(self, quadro):
+        canais = []
+        if self._modulador is not None and hasattr(self._modulador, "canais_de_cabeca"):
+            try:
+                canais = self._modulador.canais_de_cabeca()
+            except Exception:
+                canais = []
+        if canais and self._ultimo_enviado is not None:
+            novo = bytearray(quadro)
+            for c in canais:
+                antes, alvo = self._ultimo_enviado[c], novo[c]
+                if alvo > antes + FREIO_PAN_TILT:
+                    novo[c] = antes + FREIO_PAN_TILT
+                elif alvo < antes - FREIO_PAN_TILT:
+                    novo[c] = antes - FREIO_PAN_TILT
+            quadro = bytes(novo)
+        self._ultimo_enviado = quadro
+        return quadro
+
+    def gravar_trecho(self, segundos, rotulo):
+        """Liga a caixa-preta por `segundos` (troca de movimento)."""
+        agora = time.monotonic()
+        self._gravando = {"ate": agora + float(segundos), "inicio": agora, "rotulo": rotulo,
+                          "quadros": [(agora, self._ultimo_enviado)] if self._ultimo_enviado else []}
+
+    def _registrar(self, quadro):
+        g = self._gravando
+        if g is None:
+            return
+        agora = time.monotonic()
+        if agora <= g["ate"]:
+            g["quadros"].append((agora, quadro))
+            return
+        self._gravando = None
+        if self.ao_gravar is not None:
+            try:
+                self.ao_gravar(resumir_trecho(g))
+            except Exception:
+                pass
 
     def _laco(self):
         while not self._parar.wait(self._reenvio):
