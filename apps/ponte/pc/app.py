@@ -2612,6 +2612,16 @@ def _resumo_do_momento(cue):
                          else "mostra o telão")
             elif acao == "CloseCurrentPresentation":
                 frase = "fecha o que está no telão"
+            elif acao == "ShowCountdown":
+                frase = "cronômetro até " + str((dados.get("payload") or {}).get("time") or "")
+            elif acao == "SetAlert":
+                frase = "mostra o Pix no telão" if (dados.get("payload") or {}).get("show") else "tira o Pix do telão"
+        elif "agenda" in passo:
+            frase = "abre a agenda no projetor" if str(passo["agenda"]) != "fechar" else "fecha a agenda do projetor"
+        elif "abrir" in passo:
+            alvo = str((passo["abrir"] or {}).get("endereco") or "")
+            frase = ("abre o Spotify" if alvo.startswith("spotify:") else "abre " + alvo.split("/")[2] if alvo.count("/") >= 2 else "abre " + alvo) + \
+                (" e toca" if (passo["abrir"] or {}).get("tocar") else "")
         if frase and frase not in frases:
             frases.append(frase)
     if not frases:
@@ -5394,6 +5404,28 @@ def api_parear():
     return resposta
 
 
+def _abrir_no_pc(endereco, tocar=False):
+    """(ok, texto). Abre um link do Spotify (no aplicativo) ou uma pagina neste
+    PC. Com `tocar`, manda a tecla tocar/pausar alguns segundos depois: o
+    Spotify abre a playlist parado. So enderecos que a tela de ajustes aceita."""
+    from ponte import ajustes as _aj
+    endereco = _aj.endereco_para_abrir(endereco)
+    if not _aj._ABRIR.match(endereco):
+        return False, "endereço não permitido"
+    try:
+        if sys.platform.startswith("win"):
+            os.startfile(endereco)        # noqa: S606 - so spotify: e https:, validados acima
+        else:
+            import webbrowser
+            webbrowser.open(endereco)
+    except Exception as erro:
+        return False, "não abriu: " + str(erro)[:100]
+    if tocar:
+        threading.Timer(6.0, lambda: mod_sistema.tecla_play_pause(False)).start()
+        return True, "aberto; a música começa em alguns segundos"
+    return True, "aberto"
+
+
 def _agenda_projetor():
     return _pecas.get("agenda_projetor")
 
@@ -7078,6 +7110,10 @@ def main():
                          {"nome": "\\\\.\\DISPLAY2", "monitor": "Projetor", "x": 1600, "y": 0, "largura": 1920, "altura": 1080, "principal": False}]
         _pecas["agenda_projetor"] = mod_agenda_projetor.AgendaNoProjetor(
             DADOS, (lambda: _telas_falsas) if SIMULAR else mod_telas.ler_disposicao, simular=SIMULAR)
+        # As acoes dos momentos tambem abrem a agenda (ponte/cues.py, passo "agenda").
+        _contexto["agenda_projetor"] = _pecas["agenda_projetor"]
+        # ...e abrem Spotify ou paginas neste PC (passo "abrir"). Na simulacao, nao.
+        _contexto["abrir_no_pc"] = None if SIMULAR else _abrir_no_pc
     # O leitor de PDF das letras (pypdf), em segundo plano e so no principal.
     if _maquina["principal"] is None and not SIMULAR:
         threading.Thread(target=_instalar_leitor_pdf, daemon=True).start()

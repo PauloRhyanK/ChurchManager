@@ -19,6 +19,8 @@ ROTULOS = {
     "holyrics": "Holyrics",
     "luzes": "Luzes",
     "esperar": "Esperar",
+    "agenda": "Agenda no projetor",
+    "abrir": "Abrir no PC",
 }
 
 
@@ -55,6 +57,10 @@ def _um_passo(numero, tipo, dados, contexto):
             return _passo_luzes(numero, rotulo, dados, contexto)
         if tipo == "esperar":
             return _passo_esperar(numero, rotulo, dados)
+        if tipo == "agenda":
+            return _passo_agenda(numero, rotulo, dados, contexto)
+        if tipo == "abrir":
+            return _passo_abrir(numero, rotulo, dados, contexto)
         return _resultado(
             numero, rotulo, "erro", "tipo de passo desconhecido: {}".format(tipo)
         )
@@ -164,6 +170,28 @@ def _passo_holyrics(numero, rotulo, dados, contexto):
         raise
 
     return _resultado(numero, rotulo, "ok", acao)
+
+
+def _passo_agenda(numero, rotulo, dados, contexto):
+    agenda = contexto.get("agenda_projetor")
+    if agenda is None:
+        return _resultado(numero, rotulo, "pulado", "só o PC da projeção abre a agenda")
+    if str(dados) == "fechar":
+        agenda.fechar()
+        return _resultado(numero, rotulo, "ok", "agenda fechada")
+    tela = agenda.abrir()
+    return _resultado(numero, rotulo, "ok", "aberta em {}".format(tela.get("monitor") or tela.get("nome")))
+
+
+def _passo_abrir(numero, rotulo, dados, contexto):
+    """Abre um endereco no PC (Spotify, uma pagina). `abrir_no_pc(endereco,
+    tocar)` vem do app.py; na simulacao nao existe e o passo e pulado."""
+    abrir = contexto.get("abrir_no_pc")
+    dados = dados if isinstance(dados, dict) else {"endereco": str(dados)}
+    if abrir is None:
+        return _resultado(numero, rotulo, "pulado", "simulação: nada foi aberto")
+    ok, texto = abrir(str(dados.get("endereco") or ""), bool(dados.get("tocar")))
+    return _resultado(numero, rotulo, "ok" if ok else "erro", texto)
 
 
 def _passo_luzes(numero, rotulo, dados, contexto):
