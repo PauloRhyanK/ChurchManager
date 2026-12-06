@@ -469,3 +469,30 @@ html[data-tema="claro"] .aviso-novo textarea, html[data-tema="claro"] dialog inp
 .vv.ant, .vv.prox { opacity: .85; }
 .credito-biblia { font-size: 10px; color: var(--fraco); margin: 2px 0 0; }
 .res .trecho { display: block; font-size: 12px; color: var(--suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 640px; }
+
+/* cenas do OBS em coluna ao lado das imagens, com bolinha (06/12/2026) */
+.tx-visual { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 8px; align-items: start; }
+.tx-visual .cenas { flex-direction: column; flex-wrap: nowrap; align-items: stretch; overflow-x: hidden; overflow-y: auto;
+  max-height: calc(15vh + 40px); gap: 4px; padding: 0 2px 0 0; }
+.tx-visual .cena { height: 26px; padding: 0 8px; border-width: 1px; border-radius: 6px; font-size: 12px; justify-content: flex-start;
+  width: 100%; background: var(--area-2); border-color: var(--borda); }
+.tx-visual .cena.no-ar { border-color: var(--vermelho); background: var(--area-2); }
+.tx-visual .cena.previa { border-color: var(--verde); background: var(--area-2); }
+.tx-visual .cena .nome-cena { white-space: nowrap; }
+.bola-cena { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: transparent; border: 1px solid var(--borda-forte); }
+.bola-cena.ar { background: var(--vermelho); border-color: var(--vermelho); box-shadow: 0 0 0 3px color-mix(in srgb, var(--vermelho) 25%, transparent); }
+.bola-cena.pre { background: var(--verde); border-color: var(--verde); }
+.tx-visual .imagens { justify-content: start; }
+.tx-visual .aviso-cenas { font-size: 11px; }
+
+/* janelas leves e faixa do automatico (06/12/2026) */
+dialog.janela-leve { width: min(420px, 92vw); padding: 18px 20px; }
+dialog.janela-leve::backdrop { background: rgba(5, 8, 14, .35); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+dialog.janela-leve form { display: flex; flex-direction: column; gap: 8px; }
+dialog.janela-leve h3 { font-size: 18px; }
+dialog.janela-leve input, dialog.janela-leve textarea, dialog.janela-leve select { width: 100%; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--borda-forte); background: var(--area-2); color: var(--texto); font: inherit; }
+dialog.janela-leve input[type="time"] { font-size: 28px; font-weight: 700; text-align: center; height: 56px; }
+.faixa-auto { display: flex; gap: 12px; align-items: center; justify-content: center; flex-wrap: wrap; padding: 6px 12px;
+  background: var(--ambar-fundo); color: var(--texto); border-bottom: 1px solid var(--ambar); font-size: 13px; }
+.relogio[data-culto]:not([data-culto=""])::after { content: attr(data-culto); display: block; font-size: 10px; font-weight: 600; color: var(--suave); letter-spacing: .02em; line-height: 1; }

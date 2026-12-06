@@ -73,20 +73,31 @@ let acoesEdit = null;      // copia em edicao de operador.acoes_dos_momentos
 function editorDeAcoes(c) {
   const v = acoesEdit || c.valor || {};
   return C.momentos.map(m => {
-    const lista = v[m.id];
+    // Lista (formato antigo) ou {antes_min, passos} (06/12/2026).
+    const bruto = v[m.id];
+    const lista = bruto && !Array.isArray(bruto) ? bruto.passos : bruto;
+    const antes = bruto && !Array.isArray(bruto) ? bruto.antes_min : null;
     const atual = (C.acoes_atuais || {})[m.id] || {};
     let h = '<div style="border-bottom:1px solid var(--borda);padding:6px 0"><div class="linha-botoes"><b style="flex:1">' + esc(m.nome) + '</b>' +
       (lista ? '<button class="bt peq" data-acao-volta="' + esc(m.id) + '">Usar o config.yaml</button>' : '<button class="bt peq" data-acao-edita="' + esc(m.id) + '">Editar</button>') + '</div>';
     if (!lista) return h + '<div class="nota">' + esc(atual.resumo || 'sem ações') + (atual.da_tela ? ' (pela tela)' : '') + '</div></div>';
+    h += '<div class="linha-botoes" style="margin-top:4px"><span class="nota">Quando:</span><select data-ap-quando="' + m.id + '" style="width:auto">' +
+      '<option value=""' + (!antes ? ' selected' : '') + '>ao entrar no momento (pelo botão)</option>' +
+      '<option value="1"' + (antes ? ' selected' : '') + '>sozinho, minutos antes do culto:</option></select>' +
+      (antes ? '<input type="number" min="1" max="240" data-ap-antes="' + m.id + '" value="' + antes + '" style="width:70px"> <span class="nota">min antes</span>' : '') + '</div>';
     h += lista.map((p, n) => '<div class="linha-botoes" style="margin-top:4px">' +
       '<select data-ap="' + m.id + '" data-n="' + n + '" data-k="tipo" style="width:auto">' + [['camera', 'Câmera'], ['luz', 'Luz'], ['telao', 'Telão'], ['letras', 'Letras na transmissão'], ['pix', 'Pix no telão'],
           ['agenda', 'Agenda no projetor'], ['abrir', 'Abrir no PC (Spotify, página)'], ['cronometro', 'Cronômetro do Holyrics']]
         .map(([k, r]) => '<option value="' + k + '"' + (p.tipo === k ? ' selected' : '') + '>' + r + '</option>').join('') + '</select>' + camposDoPasso(m.id, n, p) +
+      '<span class="nota" style="margin-left:6px">' + (DESFAZ.includes(p.tipo) ? 'desfazer depois de <input type="number" min="0" max="120" data-ap="' + m.id + '" data-n="' + n + '" data-k="desfazer_min" value="' + (p.desfazer_min || '') + '" placeholder="—" style="width:56px"> min' : '') + '</span>' +
       '<button class="bt peq" data-ap-tira="' + m.id + '" data-n="' + n + '">✕</button></div>').join('') +
       '<button class="bt peq" style="margin-top:4px" data-ap-mais="' + m.id + '">+ ação</button></div>';
     return h;
   }).join('');
 }
+const DESFAZ = ['pix', 'camera', 'agenda', 'telao', 'letras'];
+// Os passos de um momento em edicao, nos dois formatos.
+function passosEdit(id) { const v = acoesEdit[id]; return Array.isArray(v) ? v : v.passos; }
 function opcoes(lista, atual) { return lista.map(o => '<option' + (o === atual ? ' selected' : '') + '>' + esc(o) + '</option>').join(''); }
 function camposDoPasso(mid, n, p) {
   const a = 'data-ap="' + mid + '" data-n="' + n + '"';
@@ -124,15 +135,31 @@ document.addEventListener('click', ev => {
   acoesEdit = JSON.parse(JSON.stringify(acoesEdit || c.valor || {}));
   if (ed) acoesEdit[ed.dataset.acaoEdita] = [passoPadrao('camera')];
   if (volta) delete acoesEdit[volta.dataset.acaoVolta];
-  if (mais) acoesEdit[mais.dataset.apMais].push(passoPadrao('luz'));
-  if (tira) acoesEdit[tira.dataset.apTira].splice(Number(tira.dataset.n), 1);
+  if (mais) passosEdit(mais.dataset.apMais).push(passoPadrao('luz'));
+  if (tira) passosEdit(tira.dataset.apTira).splice(Number(tira.dataset.n), 1);
   mudouAcoes();
 });
 document.addEventListener('change', ev => {
+  if (ev.target.closest('[data-ap-quando],[data-ap-antes],[data-ap]') && !acoesEdit) {
+    // Momento que ja veio salvo da tela: comeca a editar a partir do valor salvo.
+    const c = C && C.campos.find(x => x.caminho === 'operador.acoes_dos_momentos');
+    acoesEdit = JSON.parse(JSON.stringify((c && c.valor) || {}));
+  }
+  const q = ev.target.closest('[data-ap-quando],[data-ap-antes]');
+  if (q) {
+    ev.stopPropagation();
+    const id = q.dataset.apQuando || q.dataset.apAntes;
+    const passos = passosEdit(id);
+    const n = q.dataset.apQuando !== undefined ? (q.value ? 20 : 0) : Math.max(0, Math.min(240, parseInt(q.value, 10) || 0));
+    acoesEdit[id] = n ? {antes_min: n, passos} : passos;
+    mudouAcoes(); return;
+  }
   const el = ev.target.closest('[data-ap]'); if (!el) return;
   ev.stopPropagation();
-  const p = acoesEdit[el.dataset.ap][Number(el.dataset.n)];
-  if (el.dataset.k === 'tipo') acoesEdit[el.dataset.ap][Number(el.dataset.n)] = passoPadrao(el.value);
+  const lista = passosEdit(el.dataset.ap);
+  const p = lista[Number(el.dataset.n)];
+  if (el.dataset.k === 'desfazer_min') { const n = parseInt(el.value, 10); if (n > 0) p.desfazer_min = Math.min(120, n); else delete p.desfazer_min; mudouAcoes(); return; }
+  if (el.dataset.k === 'tipo') lista[Number(el.dataset.n)] = passoPadrao(el.value);
   else p[el.dataset.k] = ['visivel', 'ligar', 'tocar'].includes(el.dataset.k) ? el.value === '1' : el.value;
   mudouAcoes();
 }, true);
