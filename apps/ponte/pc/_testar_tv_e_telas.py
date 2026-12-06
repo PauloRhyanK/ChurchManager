@@ -140,8 +140,8 @@ m.tv.ligar()
 m.tv.app = "com.webos.app.hdmi2"
 conferir("a lista de aplicativos livres e do config", m.andar(40)["estado"] == "no_ar")
 
-print("\nA TV responde, mas o retorno nao conecta: ai sim ha limite (insistir_a_cada_s: 0, o modo de antes)")
-m = Mundo({"insistir_a_cada_s": 0})
+print("\nA TV responde, mas o retorno nao conecta: ai sim ha limite (sempre: false, o modo de antes)")
+m = Mundo({"sempre": False})
 m.tv.ligar()
 m.tv.conecta = False
 r = m.andar(600)
