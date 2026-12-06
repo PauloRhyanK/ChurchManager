@@ -160,6 +160,7 @@ function desenhar() {
   const p = D.painel, o = D.operador;
   $('faixa-sim').hidden = !p.simulacao;
   $('bt-celular').hidden = o.autor !== 'PC da projeção';     // so o PC da projecao gera o QR
+  desenharAutomatico(o);
   const fn = $('faixa-negado');
   if (o.so_acompanha) { fn.textContent = 'Este aparelho só acompanha (' + o.autor + '). Os botões não comandam nada.'; fn.hidden = false; }
   $('relogio').textContent = p.hora || '--:--';
@@ -890,7 +891,8 @@ marcarModo();
 
 // Um botao de cena do OBS (usado na Transmissao e no Ofertorio).
 function htmlCena(c) {
-  const tag = c.no_ar ? '<span class="tag">NO AR</span>' : (c.previa ? '<span class="tag">PRÉVIA</span>' : '');
+  // Bolinha: vermelha = no ar, verde = na previa (06/12/2026: sem as etiquetas grandes).
+  const tag = c.no_ar ? '<span class="bola-cena ar" title="no ar"></span>' : (c.previa ? '<span class="bola-cena pre" title="na prévia"></span>' : '<span class="bola-cena"></span>');
   return '<button type="button" class="cena' + (c.no_ar ? ' no-ar' : '') + (c.previa ? ' previa' : '') + '" data-a="' +
     acao({tipo: 'obs_cena', cena: c.id, destino: modoCamera}) + '" title="' + esc((c.nome || c.id) + (c.audio ? ' · áudio: ' + c.audio : '')) + '"' +
     (c.no_ar && modoCamera === 'ar' ? ' disabled' : '') + '>' + tag + '<span class="nome-cena">' + esc(c.nome || c.id) + '</span>' +
@@ -1562,7 +1564,8 @@ async function tourComecar(novoCulto) {
   if (q.get('inicio')) {
     history.replaceState(null, '', location.pathname);
     // espera o primeiro retrato para as areas terem tamanho
-    const esperar = () => (D ? tourComecar(true) : setTimeout(esperar, 200));
+    // Antes do tour: a janelinha "Que horas começa o culto?" (06/12/2026).
+    const esperar = () => (D ? perguntarHora().then(() => tourComecar(true)) : setTimeout(esperar, 200));
     esperar();
   }
 })();
@@ -1606,3 +1609,76 @@ $('bt-tema').addEventListener('click', () => {
   if (claro) document.documentElement.dataset.tema = 'claro'; else delete document.documentElement.dataset.tema;
   guardar('tema', claro ? 'claro' : 'escuro');
 });
+
+
+// -- horarios do culto (06/12/2026) ---------------------------------------------------
+// Janelas pequenas, com o fundo desfocado: a hora do culto (antes do tour e ao
+// tocar no relogio), o pedido "Iniciar transmissão agora?" (nunca inicia
+// sozinha) e os dados da live 20 min antes. A faixa avisa o que roda sozinho
+// no proximo minuto, com Cancelar.
+function janela(id, html) {
+  let d = $(id);
+  if (!d) { d = document.createElement('dialog'); d.id = id; d.className = 'janela-leve'; document.body.appendChild(d); }
+  d.innerHTML = html;
+  if (!d.open) d.showModal();
+  return d;
+}
+function perguntarHora() {
+  return new Promise(resolve => {
+    const a = (D && D.operador.automatico) || {};
+    const d = janela('dlg-hora', '<form method="dialog"><h3>Que horas começa o culto?</h3>' +
+      '<p class="nota">Os horários automáticos (abertura, transmissão, live) contam a partir daqui.' + (a.de_onde === 'ChurchManager' ? ' Veio do ChurchManager.' : '') + '</p>' +
+      '<input type="time" id="hora-culto" value="' + esc(a.sugestao_hora || '') + '" required>' +
+      '<div class="linha-botoes"><button value="pular" class="bt" type="submit">Agora não</button><span style="flex:1"></span>' +
+      '<button value="ok" class="bt forte" type="submit">Confirmar</button></div></form>');
+    setTimeout(() => { const i = $('hora-culto'); if (i) { i.focus(); } }, 30);
+    d.onclose = async () => {
+      const hora = ($('hora-culto') || {}).value;
+      if (d.returnValue !== 'pular' && hora) await enviar({tipo: 'hora_culto', hora});
+      consultar(); resolve();
+    };
+  });
+}
+$('relogio').style.cursor = 'pointer';
+$('relogio').title = 'Hora do culto: toque para mudar';
+$('relogio').addEventListener('click', () => perguntarHora());
+
+let faixaAutoAntes = '', pedidoTxVisto = false, liveVista = false;
+function desenharAutomatico(o) {
+  const a = o.automatico || {};
+  let f = $('faixa-auto');
+  if (!f) { f = document.createElement('div'); f.id = 'faixa-auto'; f.className = 'faixa-auto'; $('faixa-atualizar').after(f); }
+  const h = (a.em_breve || []).map(x => '<span><b>Em ' + x.em_s + ' s:</b> ' + esc(x.nome) + ' roda sozinho.</span>' +
+    botao('Cancelar', {tipo: 'automatico_cancelar', id: x.id}, 'peq')).join('');
+  if (h !== faixaAutoAntes) { faixaAutoAntes = h; f.innerHTML = h; f.hidden = !h; }
+  const rel = $('relogio');
+  rel.dataset.culto = a.hora ? 'culto ' + a.hora : '';
+  if (a.pedir_transmissao && !pedidoTxVisto && !document.querySelector('dialog[open]')) {
+    pedidoTxVisto = true;
+    const d = janela('dlg-transmitir', '<form method="dialog"><h3>Iniciar a transmissão agora?</h3>' +
+      '<p class="nota">O culto começa às ' + esc(a.hora || '') + '. O OBS começa a enviar para o YouTube.</p>' +
+      '<div class="linha-botoes"><button value="nao" class="bt">Agora não</button><span style="flex:1"></span>' +
+      '<button value="sim" class="bt ar grande">Transmitir</button></div></form>');
+    d.onclose = () => {
+      if (d.returnValue === 'sim') agir({tipo: 'transmitir', ligar: true, confirmado: true});
+      else agir({tipo: 'transmissao_dispensar'});
+    };
+  }
+  const L = a.live || {};
+  if (L.pedir && !liveVista && !document.querySelector('dialog[open]')) {
+    liveVista = true;
+    const publica = L.publica === false ? 'unlisted' : 'public';
+    const d = janela('dlg-live', '<form method="dialog"><h3>Dados da live de hoje</h3>' +
+      '<p class="nota">Faltam 20 minutos ou menos. Confira o que vai aparecer no YouTube.</p>' +
+      '<label class="nota" for="live-titulo">Título</label><input id="live-titulo" maxlength="100" value="' + esc(L.titulo || L.atual || '') + '">' +
+      '<label class="nota" for="live-desc">Descrição (opcional)</label><textarea id="live-desc" rows="3" maxlength="4800"></textarea>' +
+      '<label class="nota" for="live-priv">Quem vê</label><select id="live-priv">' +
+      [['public', 'Pública'], ['unlisted', 'Não listada (só com o link)'], ['private', 'Privada']].map(([v, r]) => '<option value="' + v + '"' + (v === publica ? ' selected' : '') + '>' + r + '</option>').join('') +
+      '</select><div class="linha-botoes"><button value="nao" class="bt">Agora não</button><span style="flex:1"></span>' +
+      '<button value="sim" class="bt forte">Salvar no YouTube</button></div></form>');
+    d.onclose = () => {
+      if (d.returnValue === 'sim') agir({tipo: 'live_dados', titulo: $('live-titulo').value, descricao: $('live-desc').value, privacidade: $('live-priv').value});
+      else agir({tipo: 'live_dispensar'});
+    };
+  }
+}
