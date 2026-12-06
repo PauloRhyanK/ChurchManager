@@ -176,9 +176,14 @@ function htmlPecas(lista, emFila) {
 function htmlEndereco(pequeno) {
   const c = ch(), local = (G.d.painel_local || '').replace(/^https?:\/\//, '');
   const web = c && c.endereco;
+  // O QR aponta para /parear do PC principal (no Wi-Fi da igreja). O que ja
+  // pareia sozinho e o "Abrir no celular" do PC da projeção.
   return `<div class="endereco ${pequeno ? 'pequeno' : ''}"><div class="l">Controle tudo pelo celular</div>
     <div class="u">${e(web || local)}</div>
-    <div class="s">${web ? 'Sem internet: ' + e(local) : 'no Wi-Fi da igreja'}</div></div>`;
+    <div class="s">${web ? 'Sem internet: ' + e(local) : 'no Wi-Fi da igreja'}</div>
+    ${local ? `<img class="qr-aqui" src="/api/aqui/qr" alt="QR do painel no Wi-Fi da igreja" width="${pequeno ? 120 : 160}" height="${pequeno ? 120 : 160}"
+      style="background:#fff;padding:6px;border-radius:8px;margin-top:8px">
+    <div class="s">Leia o QR no Wi-Fi da igreja e digite o código que o PC da projeção mostra em “Abrir no celular”.</div>` : ''}</div>`;
 }
 
 // -------------------------------------------------------------------------

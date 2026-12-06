@@ -36,7 +36,7 @@ casos = {
     "Jo 3:16": "Jo 3:16", "jo 3.16": "Jo 3:16", "João 3:16-18": "Jo 3:16-18", "Sl 23": "Sl 23",
     "salmos 91:1": "Sl 91:1", "1 Co 13:4-7": "1Co 13:4-7", "1co 13": "1Co 13", "I Pedro 5:7": "1Pe 5:7",
     "Jó 1:21": "Jó 1:21", "Is 53:5": "Is 53:5", "Os 6:6": "Os 6:6", "rom 8:28": "Rm 8:28",
-    "Ap 22": "Ap 22", "gálatas 5 22": None, "Bondade de Deus": None, "Jo": None, "xyz 3:16": None,
+    "Ap 22": "Ap 22", "gálatas 5 22": "Gl 5:22", "Bondade de Deus": None, "Jo": None, "xyz 3:16": None,
 }
 for texto, esperado in casos.items():
     ref = op.ler_referencia(texto)

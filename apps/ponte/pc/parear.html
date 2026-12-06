@@ -15,7 +15,7 @@
 <body>
 <form class="caixa" id="f">
   <h2 style="font-size:20px">Parear este aparelho</h2>
-  <p class="nota">No PC da projeção, abra Configurações › Aparelhos e gere um código. Ele vale 10 minutos e uma vez só.</p>
+  <p class="nota">No PC da projeção, toque em “Abrir no celular” e leia o QR (pareia sozinho), ou gere um código em Configurações › Aparelhos. O código vale 10 minutos e uma vez só.</p>
   <label class="nota" for="codigo">Código</label>
   <input id="codigo" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required>
   <label class="nota" for="nome">Nome deste aparelho</label>
@@ -24,8 +24,7 @@
   <p id="msg" class="nota" aria-live="polite"></p>
 </form>
 <script>
-document.getElementById('f').addEventListener('submit', async ev => {
-  ev.preventDefault();
+async function parear() {
   const msg = document.getElementById('msg');
   const r = await fetch('/api/parear', {method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({codigo: document.getElementById('codigo').value, nome: document.getElementById('nome').value})});
@@ -33,7 +32,24 @@ document.getElementById('f').addEventListener('submit', async ev => {
   if (!r.ok) { msg.textContent = j.erro || 'não deu certo'; return; }
   msg.textContent = 'Pareado como ' + j.aparelho.perfil + '. Abrindo o painel…';
   setTimeout(() => { location.href = '/operador'; }, 900);
-});
+}
+document.getElementById('f').addEventListener('submit', ev => { ev.preventDefault(); parear(); });
+// Veio pelo QR do PC da projeção ("Abrir no celular"): o codigo esta no
+// endereco. Preenche, tira do endereco e pareia sozinho.
+(function () {
+  const q = new URLSearchParams(location.search);
+  const codigo = (q.get('codigo') || '').replace(/\D/g, '').slice(0, 6);
+  if (!codigo) return;
+  history.replaceState(null, '', location.pathname);
+  document.getElementById('codigo').value = codigo;
+  const nome = document.getElementById('nome');
+  let salvo = '';
+  try { salvo = localStorage.getItem('ponte.nome_aparelho') || ''; } catch (e) { /* sem armazenamento */ }
+  nome.value = salvo || ('Celular ' + new Date().toLocaleDateString('pt-BR') + ' ' + new Date().toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'}));
+  document.getElementById('msg').textContent = 'Pareando este celular…';
+  parear();
+})();
+document.getElementById('nome').addEventListener('change', ev => { try { localStorage.setItem('ponte.nome_aparelho', ev.target.value); } catch (e) { /* sem armazenamento */ } });
 </script>
 </body>
 </html>
