@@ -61,6 +61,7 @@ from ponte import recepcao as mod_recepcao
 from ponte import telao as mod_telao
 from ponte import telas as mod_telas
 from ponte import agenda_projetor as mod_agenda_projetor
+from ponte import biblia as mod_biblia
 from ponte import relogio as mod_relogio
 from ponte import repertorio as mod_repertorio
 from ponte import saude_envio as mod_saude_envio
@@ -5426,6 +5427,34 @@ def _abrir_no_pc(endereco, tocar=False):
     return True, "aberto"
 
 
+_biblia = mod_biblia.Biblia()
+
+
+def _nomes_do_livro(numero):
+    livro = mod_operador.LIVROS[int(numero) - 1]
+    return livro[1], livro[2]
+
+
+@app.get("/api/biblia")
+def api_biblia():
+    """O versiculo de `ref` (ex.: "Mc 1.31", "Jo 3:16-18") com o anterior e o
+    proximo, da Biblia da Ponte. Para o painel ver o que o Holyrics nao conta."""
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    if not _biblia.existe():
+        return jsonify({"erro": "a Bíblia não está nesta Ponte"}), 404
+    ref = mod_operador.ler_referencia(str(request.args.get("ref") or "")[:60])
+    if ref is None:
+        return jsonify({"erro": "não entendi a referência"}), 400
+    trecho = _biblia.trecho(ref, _nomes_do_livro)
+    if trecho is None:
+        return jsonify({"erro": "esse versículo não está na Bíblia da Ponte"}), 404
+    resposta = jsonify(trecho)
+    resposta.headers["Cache-Control"] = "max-age=3600"
+    return resposta
+
+
 def _agenda_projetor():
     return _pecas.get("agenda_projetor")
 
@@ -5724,6 +5753,14 @@ def operador_busca():
     except Exception:
         do_dia = []
     corpo = mod_operador.buscar(consulta, acervo, do_dia)
+    # O texto do versiculo achado, da Biblia da Ponte (06/12/2026).
+    if corpo.get("versiculo"):
+        try:
+            trecho = _biblia.trecho(corpo["versiculo"], _nomes_do_livro) if _biblia.existe() else None
+        except Exception:
+            trecho = None
+        if trecho:
+            corpo["versiculo"]["trecho"] = trecho["atual"]["texto"][:240]
     corpo["aviso"] = aviso
     return jsonify(corpo)
 

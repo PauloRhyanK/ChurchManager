@@ -457,3 +457,15 @@ html[data-tema="claro"] .aviso-novo textarea, html[data-tema="claro"] dialog inp
 .corpo-contexto > .secao-hoje:first-child, .corpo-contexto > .aviso-ctx + .secao-hoje { border-top: 0; margin-top: 2px; padding-top: 0; }
 .res-livros { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--borda); }
 .res-livros .tipo { font-size: 11px; color: var(--suave); text-transform: uppercase; letter-spacing: .06em; margin-right: 4px; }
+
+/* versiculo no ar: anterior, atual e proximo (Biblia da Ponte, 06/12/2026) */
+.versos { display: flex; flex-direction: column; gap: 6px; max-height: calc(21vh + 120px); overflow-y: auto; }
+.vv { border: 1px solid var(--borda); border-radius: 10px; padding: 8px 10px; background: var(--area-2); }
+.vv .vr { font-size: 11px; font-weight: 700; letter-spacing: .04em; color: var(--suave); text-transform: uppercase; margin-bottom: 3px; }
+.vv .vt { font-size: 14px; line-height: 1.45; }
+.vv.atual { border-color: var(--verde); background: color-mix(in srgb, var(--verde) 12%, transparent); }
+.vv.atual .vr { color: var(--verde); }
+.vv.atual .vt { font-size: 16px; font-weight: 600; }
+.vv.ant, .vv.prox { opacity: .85; }
+.credito-biblia { font-size: 10px; color: var(--fraco); margin: 2px 0 0; }
+.res .trecho { display: block; font-size: 12px; color: var(--suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 640px; }
