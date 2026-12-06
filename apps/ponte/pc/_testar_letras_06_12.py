@@ -55,6 +55,40 @@ try:
 except midia.ErroMidia as erro:
     conferir(".doc antigo e recusado com explicacao", ".docx" in str(erro), erro)
 
+print("\n4. A letra salva vai tambem para o ChurchManager")
+os.environ.setdefault("PONTE_SIMULAR", "1")
+import app as ponte  # noqa: E402
+from ponte import letras_cm  # noqa: E402
+pedidos = []
+base = {"Bondade de Deus": {"id": "11111111-1111-1111-1111-111111111111", "title": "Bondade de Deus"}, "Com Tempos": {"id": "22222222-2222-2222-2222-222222222222", "title": "Com Tempos"}}
+
+
+def falso(metodo, endereco, corpo=None, params=None):
+    pedidos.append((metodo, endereco.rsplit("/songs", 1)[1], corpo))
+    if metodo == "GET":
+        q = (params or {}).get("q", "")
+        return 200, {"items": [m for t, m in base.items() if q.lower() in t.lower()]}
+    if metodo == "PUT" and endereco.endswith("/22222222-2222-2222-2222-222222222222"):
+        return 409, {"message": "música com tempos marcados"}
+    return 200, {"id": "novo", "title": (corpo or {}).get("title")}
+
+
+ponte._pecas["letras_cm"] = letras_cm.LetrasChurchManager("https://x", "igreja", "chave", enviar=falso)
+_contexto_app = ponte.app.test_request_context("/")
+_contexto_app.push()
+mapa = musicas.ler_mapa("Bondade de Deus\n\n//Todos\nTe amo\nTe louvo")
+r = ponte._espelhar_no_cm(mapa, "77", "nova")
+conferir("mesmo titulo: atualiza", r["ok"] and pedidos[-1][0] == "PUT" and pedidos[-1][1] == "/11111111-1111-1111-1111-111111111111", (r, pedidos[-1][:2]))
+conferir("leva o comentario e o id do Holyrics", "//Todos" in pedidos[-1][2]["parts"][0]["lines"] and pedidos[-1][2]["holyricsId"] == "77", pedidos[-1][2])
+r = ponte._espelhar_no_cm(musicas.ler_mapa("Musica Nova\n\nLa la"), None, "nova")
+conferir("titulo novo: cria", r["ok"] and pedidos[-1][0] == "POST", (r, pedidos[-1][:2]))
+r = ponte._espelhar_no_cm(musicas.ler_mapa("Com Tempos\n\nLa la"), None, "atualizar")
+conferir("com tempos marcados: nao troca, avisa", not r["ok"] and "tempos" in r["texto"], r)
+n = len(pedidos)
+conferir("versao nao vai", ponte._espelhar_no_cm(mapa, None, "versao") is None and len(pedidos) == n)
+ponte._pecas["letras_cm"] = None
+conferir("sem ChurchManager ligado: nada", ponte._espelhar_no_cm(mapa, None, "nova") is None)
+
 print("\n" + "-" * 58)
 print("FALHAS: {}".format(len(FALHAS)))
 sys.exit(1 if FALHAS else 0)
