@@ -250,6 +250,31 @@ try:
 finally:
     ponte._maquina["papel"] = papel
 
+print("\nReativar cameras e audio do OBS (06/12/2026)")
+from ponte import obs_dispositivos
+_disp, _reat = obs_dispositivos.dispositivos, obs_dispositivos.reativar
+chamadas = []
+obs_dispositivos.reativar = lambda cliente, so=None: (chamadas.append(so) or
+    [f for f in [{"nome": "Câmera", "ok": True, "texto": "reativado"}, {"nome": "Mesa", "ok": True, "texto": "reativado"}]
+     if so is None or f["nome"] == so])
+try:
+    ponte._contexto["obs"].pedir("StartStream"); _reler()
+    codigo, corpo = agir({"tipo": "obs_reativar"})
+    conferir("live no ar: pede confirmacao (409)", codigo == 409 and corpo.get("confirmar") and chamadas == [], (codigo, corpo))
+    ponte._contexto["obs"].pedir("StopStream"); ponte._contexto["obs"].pedir("StartRecord"); _reler()
+    codigo, corpo = agir({"tipo": "obs_reativar"})
+    conferir("gravando: pede confirmacao (409)", codigo == 409 and chamadas == [], (codigo, corpo))
+    codigo, corpo = agir({"tipo": "obs_reativar", "confirmado": True})
+    conferir("confirmado: reativa todas", codigo == 200 and corpo.get("ok") and chamadas == [None], (codigo, corpo))
+    ponte._contexto["obs"].pedir("StopRecord"); _reler()
+    codigo, corpo = agir({"tipo": "obs_reativar", "fonte": "Mesa"})
+    conferir("fora do ar: reativa sem perguntar, so a fonte pedida", codigo == 200 and chamadas[-1] == "Mesa" and "Mesa" in corpo.get("detalhe", ""), (codigo, corpo))
+    obs_dispositivos.reativar = lambda cliente, so=None: []
+    codigo, corpo = agir({"tipo": "obs_reativar"})
+    conferir("sem fontes de dispositivo: 404", codigo == 404, (codigo, corpo))
+finally:
+    obs_dispositivos.dispositivos, obs_dispositivos.reativar = _disp, _reat
+
 print("\n" + "-" * 58)
 print("FALHAS: {}".format(len(FALHAS)))
 for f in FALHAS:
