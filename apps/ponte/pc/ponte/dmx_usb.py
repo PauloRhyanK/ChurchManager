@@ -1,22 +1,19 @@
-"""Interface USB-DMX (SL3000 e parecidas): ADAPTADOR AINDA NAO VALIDADO.
+"""Interface USB-DMX (SL3000 da Sour Light e parecidas).
 
-Spec §2/§5.5: a SL3000 foi comprada e ainda sera instalada. A Lumikit por
-Art-Net continua sendo a luz do culto. Este adaptador so existe para a
-subetapa isolada de teste, FORA de culto, com volta garantida a Lumikit
-(trocar luzes.driver de volta para artnet/agente e reabrir a Ponte).
-
-O protocolo da SL3000 NAO foi identificado. Pesquisa de 29/11/2026: nao ha
-documentacao publica; a familia Nicolaudie/Sunlite usa um protocolo USB
-proprio (o OLA tem uma implementacao, "SIUDI") e exige o quadro inteiro
-reenviado o tempo todo, senao entra em espera. Antes de escrever o protocolo
-real, conferir no Gerenciador de Dispositivos do Windows o VID/PID e o
-driver (docs/LUZ-USB-DMX.md).
+Desde 06/12/2026 a luz da igreja sai pela SL3000, ligada no USB do PC do som
+(protocolo open_dmx, abaixo). Ela NAO e Sunlite/SIUDI: e um conversor FTDI
+FT232R (VID 0403, PID 6001), e quem gera o sinal DMX e o proprio PC.
+A volta para a Lumikit continua sendo trocar luzes.driver para artnet/agente
+e reabrir a Ponte (docs/LUZ-USB-DMX.md).
 
 Protocolos aqui:
   arquivo     ENSAIO: grava cada quadro num arquivo; nao fala com hardware.
   enttec_pro  candidato generico (Enttec DMX USB Pro e clones FTDI com o
-              mesmo protocolo: label 6). Precisa do pyserial. Nao e o da
-              SL3000 a menos que o teste diga.
+              mesmo protocolo: label 6). Precisa do pyserial. NAO VALIDADO.
+  open_dmx    o da SL3000, testado na luz em 06/12/2026 (FTDI FT232R):
+              Open DMX cru pela serial, 250000 baud 8N2, break +
+              mark-after-break, start code 0, 512 canais, reenviado ~30 vezes
+              por segundo. Precisa do pyserial (requirements-usb-dmx.txt).
 Mesma interface dos outros drivers: aplicar(canais), reenviar(),
 descrever(). Reenvia o quadro inteiro de tempos em tempos.
 """
@@ -26,7 +23,15 @@ import os
 import threading
 import time
 
-PROTOCOLOS = ("arquivo", "enttec_pro")
+PROTOCOLOS = ("arquivo", "enttec_pro", "open_dmx")
+
+# open_dmx — VALIDADO NA LUZ em 06/12/2026, PC do som, SL3000 da Sour Light
+# (chip FTDI FT232R, VID 0403 PID 6001, COM3). A SL3000 e um conversor
+# USB-serial "burro": quem gera o sinal DMX e o PC. 250000 baud, 8N2, break +
+# mark-after-break, start code 0, 512 canais. A D1 acendeu vermelha no teste.
+# O quadro precisa ser repetido SEM PARAR (sem fluxo, os refletores perdem o
+# sinal), entao neste protocolo o reenvio e sempre de mesa: ~30 por segundo.
+INTERVALO_OPEN_DMX = 1.0 / 30.0
 
 
 class ErroUsbDmx(Exception):
@@ -52,13 +57,23 @@ def pacote_enttec_pro(quadro):
 
 
 class ClienteUsbDmx:
-    def __init__(self, protocolo, porta=None, arquivo=None, reenvio_segundos=0.5, abrir=None):
+    def __init__(self, protocolo, porta=None, arquivo=None, reenvio_segundos=0.5, abrir=None,
+                 modulador=None):
         if protocolo not in PROTOCOLOS:
             raise ErroUsbDmx("protocolo USB-DMX desconhecido: {} (conhecidos: {})".format(protocolo, ", ".join(PROTOCOLOS)))
         self.protocolo = protocolo
         self._porta = porta
         self._arquivo = arquivo
         self._reenvio = max(0.05, float(reenvio_segundos))
+        if protocolo == "open_dmx":
+            self._reenvio = INTERVALO_OPEN_DMX
+        # Movimento: igual ao ClienteArtNet, calculado numa COPIA na hora de
+        # enviar, nunca gravado no quadro base ("parado" devolve a cena).
+        self._modulador = modulador
+        self._nascimento = time.monotonic()
+        # Uma escrita serial por vez: o laco e o aplicar() rodam em threads
+        # diferentes, e dois quadros intercalados viram lixo no fio.
+        self._envio = threading.Lock()
         self._quadro = bytes(512)
         self._tranca = threading.Lock()
         self._serial = None
@@ -82,17 +97,36 @@ class ClienteUsbDmx:
             raise ErroUsbDmx("falta o pyserial neste PC para a interface USB-DMX")
         if not self._porta:
             raise ErroUsbDmx("luzes.porta vazia (ex.: COM3)")
-        self._serial = serial.Serial(self._porta, baudrate=57600, timeout=1)
+        if self.protocolo == "open_dmx":
+            self._serial = serial.Serial(self._porta, baudrate=250000, bytesize=8,
+                                         parity="N", stopbits=2, timeout=1, write_timeout=1)
+        else:
+            self._serial = serial.Serial(self._porta, baudrate=57600, timeout=1)
         return self._serial
 
     def _enviar(self):
+        with self._envio:
+            self._enviar_travado()
+
+    def _enviar_travado(self):
         with self._tranca:
             quadro = self._quadro
         try:
+            if self._modulador is not None and self._modulador.ativo():
+                quadro = bytes(self._modulador.aplicar(
+                    bytearray(quadro), time.monotonic() - self._nascimento))
             if self.protocolo == "arquivo":
                 if self._arquivo:
                     with open(self._arquivo, "w", encoding="utf-8") as arq:
                         json.dump({"em": time.time(), "canais": {i + 1: v for i, v in enumerate(quadro) if v}}, arq)
+            elif self.protocolo == "open_dmx":
+                porta = self._conectar()
+                porta.break_condition = True
+                time.sleep(0.0002)          # break (minimo 88 us)
+                porta.break_condition = False
+                time.sleep(0.00002)         # mark after break
+                porta.write(b"\x00" + quadro)
+                porta.flush()
             else:
                 self._conectar().write(pacote_enttec_pro(quadro))
             self._enviados += 1
@@ -132,6 +166,7 @@ class ClienteUsbDmx:
         self._parar.set()
 
     def descrever(self):
-        return "USB-DMX ({}{}) — NÃO VALIDADO; {}".format(
+        return "USB-DMX ({}{}){}; {}".format(
             self.protocolo, ", " + self._porta if self._porta else "",
+            "" if self.protocolo == "open_dmx" else " — NÃO VALIDADO",
             "erro: " + self._erro if self._erro else "{} quadros enviados".format(self._enviados))

@@ -109,6 +109,20 @@ de abrir junto com o Windows, e liga a ponte.
 - **PC do som** já roda a versão antiga, que leva a luz. O instalador **se recusa** a
   instalar por cima: a troca é feita com calma, para a luz não cair.
 
+### A luz pela SL3000 (PC do som)
+
+Desde 06/12/2026 a luz sai pela interface USB-DMX **SL3000** (Sour Light), ligada
+no USB do PC do som (COM3). Esse PC precisa do **pyserial**, que fica fora do
+`requirements.txt` de propósito (se o pip falhar, a atualização é desfeita em todos
+os PCs). Só no PC do som, uma vez:
+
+```
+python -m pip install -r requirements-usb-dmx.txt
+```
+
+No `config.yaml` dele: `luzes: { driver: usb_dmx, protocolo: open_dmx, porta: COM3, teste_usb_dmx: true }`.
+Sem o pyserial, a Ponte avisa "falta o pyserial neste PC para a interface USB-DMX".
+
 ## O PC do som não pode dormir nem perder a rede
 
 É ele que leva a luz até os refletores. Em 12/11/2026 ele saiu da rede duas vezes no
