@@ -94,7 +94,7 @@ conferir("anotou a queda e a volta", len(m.registro) == 2, m.registro)
 r = m.passar(600)
 conferir("no ar, nao mexe mais", m.reaberturas == 1)
 
-print("\n4. A TV nao volta: tenta de 2 em 2 minutos, para na terceira")
+print("\n4. A TV nao volta: tenta de 2 em 2 minutos, pede uma pessoa na terceira e segue de 5 em 5")
 m = Mundo(volta_ao_reabrir=False)
 m.escrever("CLIENT CONNECTED"); m.passar(10)
 m.escrever("CLIENT DISCONNECTED")
@@ -105,16 +105,30 @@ r = m.passar(quando + 110 - m.agora)
 conferir("nao repete antes de 2 minutos", m.reaberturas == 1, m.reaberturas)
 r = m.passar(30)
 conferir("repete depois de 2 minutos", m.reaberturas == 2, m.reaberturas)
-r = m.passar(900)
-conferir("parou em 3 tentativas", m.reaberturas == 3, m.reaberturas)
+r = m.passar(200)
+conferir("pediu uma pessoa na terceira", m.reaberturas == 3, m.reaberturas)
 conferir("estado desistiu", r["estado"] == "desistiu" and r["tentativas"] == 3, r)
+quando = m.vigia.retrato()["ultima_tentativa"]
+r = m.passar(quando + 280 - m.agora)
+conferir("depois da terceira, nao insiste antes de 5 minutos", m.reaberturas == 3 and r["estado"] == "desistiu",
+         (m.reaberturas, r["estado"]))
+r = m.passar(40)
+conferir("mas segue tentando de 5 em 5 minutos", m.reaberturas == 4 and r["estado"] == "desistiu", (m.reaberturas, r))
+m.volta_ao_reabrir = True
+r = m.passar(320)
+conferir("e quando a TV aceita, volta ao ar sozinho", m.reaberturas == 5 and r["estado"] == "no_ar", (m.reaberturas, r["estado"]))
+m.volta_ao_reabrir = False
+m.escrever("CLIENT DISCONNECTED")
+r = m.passar(900)
+conferir("caiu de novo: conta do zero", r["estado"] == "desistiu" and m.reaberturas >= 8, (m.reaberturas, r))
 m.tv_ligada = False
 r = m.passar(30)
 conferir("TV desligada", r["estado"] == "tv_desligada", r)
+antes = m.reaberturas
 m.tv_ligada = True
 m.volta_ao_reabrir = True
 r = m.passar(200)
-conferir("TV sumiu e voltou: tenta de novo", m.reaberturas == 4 and r["estado"] == "no_ar", (m.reaberturas, r["estado"]))
+conferir("TV sumiu e voltou: tenta de novo", m.reaberturas == antes + 1 and r["estado"] == "no_ar", (m.reaberturas, r["estado"]))
 
 print("\n5. Outro aplicativo na tela: nao mexe")
 m = Mundo()

@@ -35,6 +35,16 @@ Luz › Detalhes: cada cena salva no desenho do templo visto de cima (modelo de
 `/templo`) e a cor de cada grupo. Só mostra; "Aplicar esta cena" é o único
 botão que manda para a luz. Os pré-sets de aviso ficam em `_avisos.json`.
 
+TV do altar (vigia do retorno, `ponte/vigia_tv.py`): faixa logo abaixo do
+telão e sinal **TV** na barra de cima. Mostra o que o vigia vê (no ar,
+reconectando, TV desligada, desistiu, pausado) e tem **Reconectar agora**
+(liga a TV pela rede, abre o retorno e confere no Sunshine), **Reabrir** (com
+o retorno no ar, pede confirmação), **Pausar vigia** / **Voltar a vigiar**.
+Tocar no sinal **TV** leva até a faixa. Quando o vigia não dá conta sozinho
+(desistiu, outro app na TV, fora do horário, pausado), aparece também no
+rodapé. Depois de `max_falhas` o vigia não para: segue tentando a cada
+`insistir_a_cada_s` (5 min) até a TV voltar.
+
 Editor de letra (`letra.js`): cria ou edita uma letra sem sair do painel.
 A letra vem colada, do acervo do Holyrics, de um PDF ou de um link do Drive;
 a Ponte separa as partes e monta os slides (`/api/conteudo/mapa`, que só

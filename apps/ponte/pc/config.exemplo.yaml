@@ -982,7 +982,8 @@ web:
 #   ativo: true
 #   espera_s: 25          # sem retorno por quanto tempo antes de agir
 #   intervalo_s: 120      # entre uma tentativa e outra
-#   max_falhas: 3
+#   max_falhas: 3          # depois disto pede uma pessoa, mas segue tentando:
+#   insistir_a_cada_s: 300 # de quanto em quanto tempo, depois de max_falhas
 #   janela: ["18:30", "22:30"]   # se quiser restringir ao horário de culto
 #   log: 'C:\Program Files\Sunshine\config\sunshine.log'
 #

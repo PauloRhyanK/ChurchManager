@@ -32,8 +32,10 @@ DENTRO DA JANELA DO CULTO (20/11/2026), o vigia faz o ciclo inteiro sozinho:
 O QUE CONTINUA VALENDO SEMPRE:
   - nao mexe quando ha outro aplicativo na tela (alguem usando de proposito);
   - o limite de falhas vale so para ABRIR: a TV responde mas o retorno nao
-    conecta. Depois de `max_falhas` ele pede uma pessoa, e volta a tentar no
-    proximo ciclo da TV (quando ela sumir e reaparecer).
+    conecta. Depois de `max_falhas` ele pede uma pessoa, mas NAO para: segue
+    tentando, mais espacado (`insistir_a_cada_s`, 5 min), ate a TV voltar ou
+    alguem pausar (29/11/2026: a TV solta sozinha e ninguem percebe). Quando
+    a TV some e reaparece, o ciclo recomeca do zero.
 E SO A MEDIDA PINTA DE VERDE: a tentativa so conta como certa quando o
 Sunshine registra a TV de volta. O script terminar sem erro nao basta.
 
@@ -202,6 +204,7 @@ class VigiaDaTV:
         self._assentar = float(conf.get("assentar_s", 12))
         self._ligar_a_cada = float(conf.get("ligar_a_cada_s", 30))
         self._entre_aberturas = float(conf.get("entre_aberturas_s", 45))
+        self._insistir = float(conf.get("insistir_a_cada_s", 300))
         self._apps_livres = tuple(conf.get("apps_livres") or APPS_LIVRES)
         self._janela_do_culto = janela_do_culto
         self._ligar = ligar
@@ -396,8 +399,11 @@ class VigiaDaTV:
                                else "ligue a TV no controle")
         if not self._armado and not culto:
             return self._mudar("fechado")
-        if self._desistiu:
-            return self._mudar("desistiu", "a TV responde, mas o retorno não conectou")
+        if self._desistiu and not self._agora_mesmo:
+            # Pediu uma pessoa, mas segue tentando, mais espacado.
+            if self._ultima_tentativa is not None and agora - self._ultima_tentativa < self._insistir:
+                return self._mudar("desistiu", "a TV responde, mas o retorno não conectou; "
+                                   "tento de novo a cada {} min".format(int(round(self._insistir / 60)) or 1))
         if not culto and not _dentro_da_janela(self._janela, agora):
             return self._mudar("fora_da_janela")
 
@@ -412,6 +418,8 @@ class VigiaDaTV:
             if self._armado and agora - self._sem_sessao_desde < self._espera:
                 return self._mudar("caiu")
         intervalo = self._entre_aberturas if culto else self._intervalo
+        if self._desistiu and not self._agora_mesmo:
+            intervalo = self._insistir
         if self._ultima_tentativa is not None and agora - self._ultima_tentativa < intervalo:
             return self._mudar("abrindo" if culto else "caiu", "esperando para tentar de novo")
 
@@ -429,9 +437,12 @@ class VigiaDaTV:
             return self._mudar("no_ar")
 
         primeira_vez = not self._armado
-        self._mudar("abrindo" if primeira_vez else "reconectando", "mandando a TV abrir o retorno")
-        self._nota("Abrindo o retorno na TV" if primeira_vez else "Reabrindo o retorno na TV", True,
-                   "abrir o Moonlight e entrar neste PC")
+        insistindo = self._desistiu and not self._agora_mesmo
+        self._mudar("desistiu" if insistindo else ("abrindo" if primeira_vez else "reconectando"),
+                    "mandando a TV abrir o retorno")
+        if not insistindo:   # insistindo de 5 em 5 min, nao enche o "Aconteceu agora"
+            self._nota("Abrindo o retorno na TV" if primeira_vez else "Reabrindo o retorno na TV", True,
+                       "abrir o Moonlight e entrar neste PC")
         with self._tranca:
             self._ultima_tentativa = self._agora()
         try:
@@ -467,8 +478,10 @@ class VigiaDaTV:
             hora, "abrir" if primeira_vez else "reabrir", "entrou" if primeira_vez else "voltou",
             falhas, self._max_falhas, str(texto)[:120]))
         if falhas >= self._max_falhas:
-            self._nota("O retorno não abriu sozinho: abra pelo controle", False,
-                       "{} tentativas sem a TV conectar. Tento de novo quando ela for religada.".format(falhas))
+            if falhas == self._max_falhas:
+                self._nota("O retorno não abriu sozinho: abra pelo controle", False,
+                           "{} tentativas sem a TV conectar. Sigo tentando a cada {} min.".format(
+                               falhas, int(round(self._insistir / 60)) or 1))
             return self._mudar("desistiu", "a TV responde, mas o retorno não conectou")
         self._nota("A TV não conectou ao retorno ({} de {})".format(falhas, self._max_falhas), False, str(texto)[:120])
         return self._mudar("abrindo" if culto else "caiu", "a TV não conectou; tento de novo")
