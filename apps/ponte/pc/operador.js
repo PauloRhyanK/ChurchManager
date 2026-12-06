@@ -154,6 +154,7 @@ consultar();
 function desenhar() {
   const p = D.painel, o = D.operador;
   $('faixa-sim').hidden = !p.simulacao;
+  $('bt-celular').hidden = o.autor !== 'PC da projeção';     // so o PC da projecao gera o QR
   const fn = $('faixa-negado');
   if (o.so_acompanha) { fn.textContent = 'Este aparelho só acompanha (' + o.autor + '). Os botões não comandam nada.'; fn.hidden = false; }
   $('relogio').textContent = p.hora || '--:--';
@@ -1323,3 +1324,36 @@ async function tourComecar(novoCulto) {
     esperar();
   }
 })();
+
+// -- abrir no celular: QR que ja pareia ---------------------------------------
+// So o PC da projecao gera o codigo (uso unico, 10 min). O QR leva o codigo no
+// endereco; a pagina /parear do celular pareia sozinha e abre o painel.
+let celPerfil = 'operador', celTimer = null;
+async function gerarQrCelular() {
+  $('cel-qr').textContent = 'Gerando…'; $('cel-url').textContent = ''; $('cel-validade').textContent = '';
+  clearInterval(celTimer);
+  try {
+    const r = await fetch('/api/acesso/celular', {method: 'POST', cache: 'no-store',
+      headers: {'Content-Type': 'application/json', 'X-Ponte-Operador': '1'}, body: JSON.stringify({perfil: celPerfil})});
+    const j = await r.json();
+    if (!r.ok) { $('cel-qr').textContent = j.erro || 'não deu certo'; return; }
+    $('cel-qr').innerHTML = j.qr;
+    $('cel-url').textContent = j.endereco;
+    const fim = Date.now() + j.validade_s * 1000;
+    const contar = () => {
+      const s = Math.max(0, Math.round((fim - Date.now()) / 1000));
+      $('cel-validade').textContent = s ? 'Vale uma vez, por mais ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') +
+        '. Sem o QR: abra o endereço acima e digite o código ' + j.codigo + '.' : 'Venceu. Toque em Gerar outro.';
+      if (!s) clearInterval(celTimer);
+    };
+    contar(); celTimer = setInterval(contar, 1000);
+  } catch (e) { $('cel-qr').textContent = 'Sem resposta da Ponte'; }
+}
+$('bt-celular').addEventListener('click', () => { $('dlg-celular').showModal(); gerarQrCelular(); });
+$('cel-outro').addEventListener('click', gerarQrCelular);
+$('dlg-celular').addEventListener('close', () => clearInterval(celTimer));
+document.querySelectorAll('[data-cel-perfil]').forEach(b => b.addEventListener('click', () => {
+  celPerfil = b.dataset.celPerfil;
+  document.querySelectorAll('[data-cel-perfil]').forEach(x => x.setAttribute('aria-checked', String(x === b)));
+  gerarQrCelular();
+}));

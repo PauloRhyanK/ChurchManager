@@ -89,6 +89,28 @@ conferir("versao nao vai", ponte._espelhar_no_cm(mapa, None, "versao") is None a
 ponte._pecas["letras_cm"] = None
 conferir("sem ChurchManager ligado: nada", ponte._espelhar_no_cm(mapa, None, "nova") is None)
 
+print("\n5. Versiculo com espaco: 'marcos 1 3'")
+from ponte.operador import ler_referencia  # noqa: E402
+for texto, esperado in (("marcos 1 3", "Mc 1:3"), ("Marcos 1 3-5", "Mc 1:3-5"), ("marcos 1 3 a 5", "Mc 1:3-5"),
+                        ("1 co 13 4", "1Co 13:4"), ("jo 3:16", "Jo 3:16"), ("Salmos 23", "Sl 23")):
+    achado = ler_referencia(texto)
+    conferir(texto, achado is not None and achado["referencia"] == esperado, achado and achado["referencia"])
+conferir("palavra solta nao e versiculo", ler_referencia("Bondade") is None)
+
+print("\n6. QR do celular")
+cli = ponte.app.test_client()
+r = cli.post("/api/acesso/celular", json={"perfil": "operador"}, headers={"X-Ponte-Operador": "1"})
+j = r.get_json()
+conferir("PC local gera codigo e QR", r.status_code == 200 and "/parear?codigo=" in j["url"] and j["qr"].startswith("<svg"), r.status_code)
+codigo = j["url"].rsplit("=", 1)[1]
+r = cli.post("/api/parear", json={"codigo": codigo, "nome": "Celular"}, environ_base={"REMOTE_ADDR": "192.168.0.77"})
+conferir("o codigo do QR pareia", r.status_code == 200 and "ponte_aparelho" in r.headers.get("Set-Cookie", ""), r.status_code)
+r = cli.post("/api/parear", json={"codigo": codigo, "nome": "Outro"}, environ_base={"REMOTE_ADDR": "192.168.0.78"})
+conferir("e vale uma vez so", r.status_code == 403, r.status_code)
+r = cli.post("/api/acesso/celular", json={}, headers={"X-Ponte-Operador": "1"}, environ_base={"REMOTE_ADDR": "192.168.0.77"})
+conferir("outro aparelho da rede nao gera codigo", r.status_code == 403, r.status_code)
+conferir("QR do /aqui sai", cli.get("/api/aqui/qr").status_code == 200)
+
 print("\n" + "-" * 58)
 print("FALHAS: {}".format(len(FALHAS)))
 sys.exit(1 if FALHAS else 0)

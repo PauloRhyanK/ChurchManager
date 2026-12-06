@@ -21,6 +21,9 @@
     <span class="relogio" id="relogio">--:--</span>
   </div>
   <nav class="linha" id="linha" aria-label="Momentos do culto"></nav>
+  <button type="button" class="bt-acoes" id="bt-celular" title="Mostra um QR: o celular que ler abre este painel já pareado">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>Abrir no celular
+  </button>
   <button type="button" class="bt-acoes" id="bt-acoes" title="Aplicar câmera, telão e luz configurados para o momento atual">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>Ações do momento
   </button>
@@ -100,6 +103,25 @@
 </footer>
 
 <div class="menu" id="menu-estado" role="menu" hidden></div>
+
+<dialog id="dlg-celular" aria-labelledby="cel-titulo">
+  <form method="dialog" class="cel">
+    <h3 id="cel-titulo">Abrir no celular</h3>
+    <p class="nota">Aponte a câmera do celular para o QR. Ele abre o painel já pareado: o celular precisa estar no Wi-Fi da igreja.</p>
+    <div class="alternar" role="radiogroup" aria-label="O que o celular pode fazer">
+      <button type="button" role="radio" data-cel-perfil="operador" aria-checked="true">Comanda</button>
+      <button type="button" role="radio" data-cel-perfil="acompanhar" aria-checked="false">Só acompanha</button>
+    </div>
+    <div class="cel-qr" id="cel-qr">Gerando…</div>
+    <div class="cel-url" id="cel-url"></div>
+    <p class="nota" id="cel-validade"></p>
+    <div class="linha-botoes">
+      <button type="button" class="bt" id="cel-outro">Gerar outro</button>
+      <span style="flex:1"></span>
+      <button value="fechar" class="bt forte">Fechar</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="dlg-confirmar">
   <form method="dialog">

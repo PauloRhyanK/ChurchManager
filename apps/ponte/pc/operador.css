@@ -340,3 +340,11 @@ dialog.dlg-largo { width: min(1180px, 96vw); max-height: 92vh; }
 .tour-cartao p { margin: 0 0 12px; line-height: 1.5; color: var(--texto, inherit); }
 .tour-conta { font-size: 12px; color: var(--suave); text-transform: uppercase; letter-spacing: .06em; }
 body.em-tour::after { content: ''; position: fixed; inset: 0; z-index: 899; }
+
+/* abrir no celular (06/12/2026) */
+#dlg-celular .cel { display: flex; flex-direction: column; gap: 10px; width: min(380px, 86vw); }
+.cel-qr { align-self: center; background: #fff; padding: 10px; border-radius: 12px; min-height: 280px; min-width: 280px; display: grid; place-items: center; color: #111; }
+.cel-qr svg { display: block; width: 260px; height: 260px; }
+.cel-url { text-align: center; font-family: ui-monospace, Consolas, monospace; font-size: 15px; word-break: break-all; }
+.cel-qr svg path { stroke: none !important; fill: #000 !important; }
+.cel-qr svg rect { stroke: none !important; fill: #fff !important; }
