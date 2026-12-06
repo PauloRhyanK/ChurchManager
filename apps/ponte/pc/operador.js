@@ -120,6 +120,14 @@ document.addEventListener('click', ev => {
   agir(JSON.parse(alvo.dataset.a), alvo);
 });
 const acao = obj => esc(JSON.stringify(obj));
+// Icones das listas (06/12/2026): lapis = editar, play = projetar, volta = do inicio.
+const IC = {
+  lapis: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
+  play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
+  inicio: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v4h4"/></svg>',
+  novo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M17 15v6M14 18h6"/></svg>',
+};
+const ic = nome => ' title="' + nome + '" aria-label="' + nome + '"';
 const botao = (rotulo, obj, classe, extra) =>
   '<button type="button" class="bt ' + (classe || '') + '" data-a="' + acao(obj) + '"' + (extra || '') + '>' + rotulo + '</button>';
 
@@ -219,7 +227,7 @@ function desenharLinha(p, o) {
       if (at != null && m.indice < at) classe += ' feito';
       else if (m.indice === at) classe += ' atual';
       else if ((at == null && m.indice === 0) || m.indice === at + 1) classe += ' proximo';
-      return '<button type="button" class="' + classe + '" title="' + esc((m.hora ? m.hora + ' · ' : '') + (m.resumo ? 'Ações: ' + m.resumo : 'sem ações ligadas')) +
+      return '<button type="button" class="' + classe + '" title="' + esc(m.nome + ' — ' + (m.hora ? m.hora + ' · ' : '') + (m.resumo ? 'Ações: ' + m.resumo : 'sem ações ligadas')) +
         ' (trocar aqui não aciona nada)" data-a="' + acao({tipo: 'momento', item: m.id}) + '"' + (m.indice === at ? ' aria-current="step"' : '') + '>' + esc(m.nome) + '</button>';
     }).join('');
     if ($('linha').innerHTML !== html) $('linha').innerHTML = html;
@@ -232,7 +240,7 @@ function desenharLinha(p, o) {
     if (atual != null && m.indice < atual) classe += ' feito';
     else if (m.indice === atual) classe += ' atual';
     else if ((atual == null && m.indice === 0) || m.indice === atual + 1) classe += ' proximo';
-    return '<button type="button" class="' + classe + '" title="' + esc(m.resumo ? 'Ações configuradas: ' + m.resumo : '') +
+    return '<button type="button" class="' + classe + '" title="' + esc(m.nome + (m.resumo ? ' — Ações configuradas: ' + m.resumo : '')) +
       ' (trocar aqui não aciona nada)" data-a="' + acao({tipo: 'momento', momento: m.id, versao: p.ordem.versao}) + '"' +
       (m.indice === atual ? ' aria-current="step"' : '') + '>' + esc(m.nome) + '</button>';
   }).join('');
@@ -630,8 +638,8 @@ function htmlListaHolyrics(musicasDoDia) {
   if (!lista.length) return musicasDoDia.length ? '' : '<p class="vazio-ctx">A lista do Holyrics também está vazia.</p>';
   return '<div class="titulo-area" style="margin:12px 0 4px">Lista do Holyrics · ' + lista.length + '</div><ul class="lista">' +
     lista.map((m, n) => '<li class="item"><span class="ord">' + (n + 1) + '</span><span class="nome">' + esc(m.titulo) + '</span>' +
-      '<button type="button" class="bt peq" data-letra-editar="' + esc(m.id) + '" data-tit="' + esc(m.titulo) + '">Editar letra</button>' +
-      botao('Projetar', {tipo: 'musica', holyrics_id: m.id, titulo: m.titulo}, 'peq forte') + '</li>').join('') + '</ul>';
+      '<button type="button" class="bt peq bt-ic" data-letra-editar="' + esc(m.id) + '" data-tit="' + esc(m.titulo) + '"' + ic('Editar letra') + '>' + IC.lapis + '</button>' +
+      botao(IC.play, {tipo: 'musica', holyrics_id: m.id, titulo: m.titulo}, 'peq forte bt-ic', ic('Projetar')) + '</li>').join('') + '</ul>';
 }
 
 // "Hoje": o culto numa lista so, em blocos na ordem do culto. O aviso de "sem
@@ -651,7 +659,7 @@ function ctxHoje(p, o) {
 function ctxLouvor(p, o) {
   const musicas = (C && C.musicas) || [];
   const atual = p.louvor && p.louvor.musica ? p.louvor.musica.id : null;
-  const criar = '<div class="linha-botoes" style="margin-top:8px"><button type="button" class="bt peq" data-letra-nova="">+ Nova letra</button>' +
+  const criar = '<div class="linha-botoes" style="margin-top:8px"><button type="button" class="bt peq bt-ic" data-letra-nova="">+ Nova letra</button>' +
     '<button type="button" class="bt peq" data-letra-acervo>Editar letra do acervo…</button></div>';
   const motivo = motivoSemCulto(o, 'O louvor');
   if (!musicas.length) {
@@ -662,9 +670,9 @@ function ctxLouvor(p, o) {
     '<span class="ord">' + (n + 1) + '</span><span class="nome">' + esc(m.titulo) + '</span>' +
     (m.tom ? '<span class="det">' + esc(m.tom) + '</span>' : '') +
     (m.id === atual ? '<span class="marca-ar">NO TELÃO</span>' : '') +
-    (m.holyrics_id ? '<button type="button" class="bt peq" data-letra-editar="' + esc(m.holyrics_id) + '" data-tit="' + esc(m.titulo) + '">Editar letra</button>' +
-      botao(m.id === atual ? 'Do início' : 'Projetar', {tipo: 'musica', do_dia: m.id}, 'peq' + (m.id === atual ? '' : ' forte'))
-      : '<button type="button" class="bt peq forte" data-letra-nova="' + esc(m.titulo) + '" title="Ainda não tem letra no Holyrics">Criar letra</button>') +
+    (m.holyrics_id ? '<button type="button" class="bt peq bt-ic" data-letra-editar="' + esc(m.holyrics_id) + '" data-tit="' + esc(m.titulo) + '"' + ic('Editar letra') + '>' + IC.lapis + '</button>' +
+      botao(m.id === atual ? IC.inicio : IC.play, {tipo: 'musica', do_dia: m.id}, 'peq bt-ic' + (m.id === atual ? '' : ' forte'), ic(m.id === atual ? 'Do início' : 'Projetar'))
+      : '<button type="button" class="bt peq forte bt-ic" data-letra-nova="' + esc(m.titulo) + '" title="Criar letra (ainda não tem no Holyrics)" aria-label="Criar letra">' + IC.novo + '</button>') +
     '</li>').join('') + '</ul>' + htmlListaHolyrics(musicas) + criar;
 }
 
@@ -682,7 +690,7 @@ function ctxPalavra(p, o) {
     const nome = s.titulo || s.referencia || (s.texto || '').slice(0, 80) || ('slide ' + (n + 1));
     return '<li class="item' + (atual ? ' atual' : '') + '"><span class="ord">' + (n + 1) + '</span><span class="nome">' + esc(nome) + '</span>' +
       (s.referencia && s.titulo ? '<span class="det">' + esc(s.referencia) + '</span>' : '') +
-      (atual ? '<span class="marca-ar">NO TELÃO</span>' : botao('Mostrar', {tipo: 'palavra_slide', para: n}, 'peq')) + '</li>';
+      (atual ? '<span class="marca-ar">NO TELÃO</span>' : botao(IC.play, {tipo: 'palavra_slide', para: n}, 'peq bt-ic', ic('Mostrar no telão'))) + '</li>';
   }).join('') + '</ul>';
   if (w.aviso) h += '<p class="nota" style="margin-top:8px">' + esc(w.aviso) + '</p>';
   return h;
@@ -703,7 +711,7 @@ function ctxLista(o) {
     }
     return '<li class="item' + (atual ? ' atual' : '') + '"><span class="ord">' + (n + 1) + '</span>' +
       '<span class="det" style="width:80px">' + (ROTULO_ITEM[it.tipo] || it.tipo) + '</span><span class="nome">' + esc(it.titulo) + '</span>' + extra +
-      (atual ? '<span class="marca-ar">ÚLTIMO</span>' : '') + botao(atual ? 'De novo' : 'Projetar', {tipo: 'lista_projetar', uid: it.uid}, 'peq' + (atual ? '' : ' forte')) + '</li>';
+      (atual ? '<span class="marca-ar">ÚLTIMO</span>' : '') + botao(atual ? IC.inicio : IC.play, {tipo: 'lista_projetar', uid: it.uid}, 'peq bt-ic' + (atual ? '' : ' forte'), ic(atual ? 'De novo' : 'Projetar')) + '</li>';
   }).join('') + '</ul><p class="nota" style="margin-top:8px"><a href="/conteudo">Montar e reorganizar a lista →</a></p>';
 }
 
@@ -1286,12 +1294,12 @@ function desenharResultados(aviso) {
     const sel = n === selecao ? ' sel' : '';
     if (r.tipo === 'versiculo') return '<div class="res' + sel + '" data-n="' + n + '"><span class="tipo">Versículo</span><span class="nome">' +
       esc(r.ref.texto) + (r.ref.trecho ? '<small class="trecho">' + esc(r.ref.trecho) + '</small>' : '') +
-      '</span><button type="button" class="bt peq forte" data-proj="' + n + '">Projetar</button></div>';
+      '</span><button type="button" class="bt peq forte bt-ic" data-proj="' + n + '"' + ic('Projetar') + '>' + IC.play + '</button></div>';
     return '<div class="res' + sel + '" data-n="' + n + '"><span class="tipo">Música</span><span class="nome">' + esc(r.m.titulo) +
       (r.m.artista ? '<small>' + esc(r.m.artista) + '</small>' : '') + '</span>' + (r.m.do_dia ? '<span class="selo">do dia</span>' : '') +
-      (r.m.holyrics_id ? '<button type="button" class="bt peq" data-letra-editar="' + esc(r.m.holyrics_id) + '" data-tit="' + esc(r.m.titulo) + '">Editar</button>' +
-        '<button type="button" class="bt peq forte" data-proj="' + n + '">Projetar</button>'
-        : '<button type="button" class="bt peq" data-letra-nova="' + esc(r.m.titulo) + '">Criar letra</button>') + '</div>';
+      (r.m.holyrics_id ? '<button type="button" class="bt peq bt-ic" data-letra-editar="' + esc(r.m.holyrics_id) + '" data-tit="' + esc(r.m.titulo) + '"' + ic('Editar letra') + '>' + IC.lapis + '</button>' +
+        '<button type="button" class="bt peq forte bt-ic" data-proj="' + n + '"' + ic('Projetar') + '>' + IC.play + '</button>'
+        : '<button type="button" class="bt peq bt-ic" data-letra-nova="' + esc(r.m.titulo) + '"' + ic('Criar letra') + '>' + IC.novo + '</button>') + '</div>';
   }).join('') + (aviso ? '<div class="res-vazio">' + esc(aviso) + '</div>' : '') + rodapeDaBusca();
   el.hidden = false;
 }
@@ -1299,7 +1307,7 @@ function desenharResultados(aviso) {
 function rodapeDaBusca() {
   const q = $('busca').value.trim();
   if (q.length < 2 || resultados.some(r => r.tipo === 'versiculo')) return '';
-  return '<div class="res-rodape"><button type="button" class="bt peq" data-letra-nova="' + esc(q) + '">+ Nova letra “' + esc(q.slice(0, 40)) + '”</button></div>';
+  return '<div class="res-rodape"><button type="button" class="bt peq bt-ic" data-letra-nova="' + esc(q) + '">+ Nova letra “' + esc(q.slice(0, 40)) + '”</button></div>';
 }
 
 // Abrir o editor de letra (letra.js) de qualquer lugar do painel.
