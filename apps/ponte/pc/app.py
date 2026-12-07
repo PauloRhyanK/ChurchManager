@@ -407,7 +407,7 @@ def rodar_cue(cue_id):
             "ocupado": True,
         }), 409
     try:
-        resultados = executar(cue, _contexto)
+        resultados = executar(_sem_luz(cue), _contexto)
     finally:
         _tranca_de_cue.release()
 
@@ -562,7 +562,7 @@ def _transicionar(indice_alvo, versao_cliente=None):
             except Exception as erro:
                 print("  [painel] nao consegui encerrar o louvor: {}".format(erro))
         cue = _cues_por_id.get(momento_id) or {}
-        resultados = executar(cue, _contexto)
+        resultados = executar(_sem_luz(cue), _contexto)
     finally:
         _tranca_de_cue.release()
 
@@ -1242,6 +1242,9 @@ def luz_cena(nome):
 
 _relatos_da_luz = []
 _aviso_na_tarja = {"texto": None, "antes": None}    # o aviso na tarja e o que ela tinha antes
+# O recado que a Ponte pos no retorno do palco (SetTextCommunicationPanel): o
+# Holyrics nao conta, entao a Ponte guarda para mostrar no painel (06/12/2026).
+_recado_no_palco = {"texto": None}
 
 
 @app.post("/api/luz/relato")
@@ -1885,7 +1888,7 @@ def _cue_interna(cue_id):
     if not _tranca_de_cue.acquire(blocking=False):
         return False, "outra cue esta rodando — tente de novo em instantes"
     try:
-        resultados = executar(cue, _contexto)
+        resultados = executar(_sem_luz(cue), _contexto)
     finally:
         _tranca_de_cue.release()
     ruins = [p for p in resultados if p.get("estado") == "erro"]
@@ -2918,6 +2921,37 @@ def _ir_para_cue(cue_id):
     return {"ok": codigo == 200 and bool(corpo.get("ok")), "detalhe": corpo.get("detalhe") or corpo.get("erro") or ""}
 
 
+# -- luz fixa no culto (06/12/2026) ------------------------------------------------
+# A igreja usa a mesma luz o culto inteiro: com a luz fixa ligada (o padrao), os
+# momentos (e o automatico dos horarios) nao trocam a cena de luz. O operador
+# troca na mao, pela Luz do painel. Nas acoes em lote o passo de luz vem
+# desmarcado, mas quem marcar roda.
+CAMINHO_LUZ_FIXA = os.path.join(DADOS, "_luz_fixa.json")
+
+
+def _luz_fixa():
+    try:
+        with open(CAMINHO_LUZ_FIXA, "r", encoding="utf-8") as arq:
+            return bool((json.load(arq) or {}).get("ligada", True))
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
+def _definir_luz_fixa(ligar):
+    with open(CAMINHO_LUZ_FIXA, "w", encoding="utf-8") as arq:
+        json.dump({"ligada": bool(ligar)}, arq)
+
+
+def _sem_luz(cue):
+    """A cue sem os passos de luz, se a luz fixa estiver ligada."""
+    if not isinstance(cue, dict) or not _luz_fixa():
+        return cue
+    passos = [p for p in (cue.get("passos") or []) if not (isinstance(p, dict) and "luzes" in p)]
+    if not passos:
+        return cue      # a cue e SO de luz (um botao de cena): e pedido explicito, roda
+    return dict(cue, passos=passos)
+
+
 def _rodar_cue_do_painel(cue_id):
     cue = _cues_por_id.get(cue_id)
     if cue is None:
@@ -2925,7 +2959,7 @@ def _rodar_cue_do_painel(cue_id):
     if not _tranca_de_cue.acquire(blocking=False):
         return {"erro": "outra ação ainda está rodando. Espere um instante.", "ocupado": True}, 409
     try:
-        passos = executar(cue, _contexto)
+        passos = executar(_sem_luz(cue), _contexto)
     finally:
         _tranca_de_cue.release()
     ok = all(p["estado"] != "erro" for p in passos)
@@ -5686,7 +5720,7 @@ def _momentos_do_operador(ordem):
             "tipo": mod_operador.tipo_do_momento(momento["id"], cue, _config),
             "resumo": _resumo_do_momento(cue),
             "acoes": [{"indice": i, "texto": _resumo_do_momento({"passos": [p]}) or "passo " + str(i + 1),
-                       "critico": mod_operador.passo_critico(p)} for i, p in enumerate(passos)],
+                       "critico": mod_operador.passo_critico(p), "luz": "luzes" in p} for i, p in enumerate(passos)],
         })
     return lista
 
@@ -5698,7 +5732,7 @@ def _acoes_da_cue(cue_id):
     cue = _cues_por_id.get(cue_id) or {}
     passos = [p for p in (cue.get("passos") or []) if isinstance(p, dict)]
     return [{"indice": i, "texto": _resumo_do_momento({"passos": [p]}) or "passo " + str(i + 1),
-             "critico": mod_operador.passo_critico(p)} for i, p in enumerate(passos)]
+             "critico": mod_operador.passo_critico(p), "luz": "luzes" in p} for i, p in enumerate(passos)]
 
 
 def _programacao():
@@ -5814,6 +5848,8 @@ def _retrato_do_operador():
             "fonte_culto": _resumo_da_fonte_do_culto(),
             "automatico": _retrato_automatico(),
             "pastas_palavra": _pastas_da_palavra(),
+            "recado_palco": _recado_no_palco["texto"],
+            "luz_fixa": _luz_fixa(),
         },
     }
 
@@ -6118,7 +6154,7 @@ def _rodar_automatico(cue):
         return
     cena_antes = _cena_no_ar()
     try:
-        feitos = executar({"passos": passos}, _contexto)
+        feitos = executar(_sem_luz({"passos": passos}), _contexto)
     finally:
         _tranca_de_cue.release()
     _agendar_desfazer(cue, cena_antes)
@@ -6299,6 +6335,10 @@ def _acao_do_operador(dados):
             if codigo != 200:
                 return corpo, codigo
             resultado = corpo
+        elif tipo == "luz_fixa":
+            _definir_luz_fixa(bool(dados.get("ligar")))
+            resultado = {"ok": True, "titulo": "Luz fixa " + ("ligada" if dados.get("ligar") else "desligada"),
+                         "detalhe": "os momentos não trocam a luz" if dados.get("ligar") else "os momentos voltam a trocar a luz"}
         elif tipo == "momento_aplicar":
             momento = str(dados.get("momento") or "")
             cue = _cues_por_id.get(momento)
@@ -6576,6 +6616,7 @@ def _acao_do_operador(dados):
                 return {"erro": "o telão está desligado neste PC"}, 400
             if destino == "palco":
                 cliente.pedir("SetTextCommunicationPanel", {"text": texto, "show": True})
+                _recado_no_palco["texto"] = texto
                 resultado = {"ok": True, "titulo": "Recado no palco: " + texto.split("\n")[0][:40],
                              "detalhe": "só o retorno do palco vê"}
             else:
@@ -6623,6 +6664,7 @@ def _acao_do_operador(dados):
             if cliente is None:
                 return {"erro": "o telão está desligado neste PC"}, 400
             cliente.pedir("SetTextCommunicationPanel", {"text": "", "show": False})
+            _recado_no_palco["texto"] = None
             resultado = {"ok": True, "titulo": "Recado do palco limpo", "detalhe": "tudo certo"}
         elif tipo == "aviso_salvar":
             # So grava o pre-set: nao mostra nada em lugar nenhum.
