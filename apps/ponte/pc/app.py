@@ -5712,6 +5712,13 @@ def _nomes_do_livro(numero):
 _versoes_biblia = {"lista": None, "em": 0.0}
 
 
+def _ler_ref_tolerante(texto):
+    """ler_referencia, aceitando o nome que o Holyrics da ao versiculo no ar com a
+    versao no fim ("João 3:16 (NVI)"): o que vem depois do ultimo numero sai."""
+    texto = str(texto or "")[:60]
+    return mod_operador.ler_referencia(texto) or mod_operador.ler_referencia(re.sub(r"^(.*\d)\D*$", r"\1", texto))
+
+
 def _ler_versoes_biblia():
     if _versoes_biblia["lista"] is not None and time.time() - _versoes_biblia["em"] < 300:
         return _versoes_biblia["lista"]
@@ -5770,7 +5777,7 @@ def api_biblia():
         return barrado
     if not _biblia.existe():
         return jsonify({"erro": "a Bíblia não está nesta Ponte"}), 404
-    ref = mod_operador.ler_referencia(str(request.args.get("ref") or "")[:60])
+    ref = _ler_ref_tolerante(request.args.get("ref"))
     if ref is None:
         return jsonify({"erro": "não entendi a referência"}), 400
     trecho = _biblia.trecho(ref, _nomes_do_livro)
@@ -6783,15 +6790,24 @@ def _acao_do_operador(dados):
             cliente = _contexto.get("holyrics")
             if cliente is None:
                 return {"erro": "o telão está desligado neste PC"}, 400
-            ref = mod_operador.ler_referencia(dados.get("referencia"))
+            ref = _ler_ref_tolerante(dados.get("referencia"))
             if ref is None:
                 return {"erro": "não entendi a referência. Ex.: Jo 3:16, Sl 23, 1Co 13:4-7"}, 400
             condutor = _pecas.get("condutor")
             if condutor is not None and condutor.tem_musica():
                 condutor.encerrar()
-            _projecao.mostrar({"tipo": "versiculo", "ref": ref, "titulo": ref["texto"]},
-                              conf_versiculo=_conf_operador().get("versiculo"))
-            resultado = {"ok": True, "titulo": "Versículo: " + ref["texto"], "detalhe": "aceito pelo Holyrics"}
+            conf_v = dict(_conf_operador().get("versiculo") or {})
+            # Versao so desta vez (06/12/2026): os botoes ACF/NVI... do versiculo no
+            # ar reprojetam nele, sem mudar a padrao (a caixinha da busca).
+            versao = str(dados.get("versao") or "").strip()
+            if versao:
+                conhecidas = {v["id"] for v in _ler_versoes_biblia()}
+                if not re.fullmatch(r"[\w\-]{1,30}", versao) or (conhecidas and versao not in conhecidas):
+                    return {"erro": "essa Bíblia não está instalada no Holyrics"}, 400
+                conf_v["versao"] = versao
+            _projecao.mostrar({"tipo": "versiculo", "ref": ref, "titulo": ref["texto"]}, conf_versiculo=conf_v)
+            resultado = {"ok": True, "titulo": "Versículo: " + ref["texto"] + (" (" + versao + ")" if versao else ""),
+                         "detalhe": "aceito pelo Holyrics"}
         elif tipo == "aviso":
             # Texto digitado na hora, ou um pre-set salvo (preset: id).
             preset = _avisos.pegar(dados.get("preset")) if dados.get("preset") else None
