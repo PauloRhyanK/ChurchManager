@@ -1159,25 +1159,34 @@ function desenharLuz(p, o) {
   let h;
   if (!l) h = '<p class="nota">A luz está desligada neste PC (luzes.driver: nenhum).</p>';
   else {
-    h = '<div class="fila" role="group" aria-label="Cenas de luz">' + (l.cenas || []).map(c => {
+    // Escondidas (Organizar) nao aparecem, a nao ser a que esta no ar agora.
+    const vis = (l.cenas || []).filter(c => !c.oculta || l.cena === c.id);
+    h = '<div class="luz-rot">Cena</div><div class="luz-cenas" role="group" aria-label="Cenas de luz">' + vis.map(c => {
       const cores = coresDaCena(o, c).slice(0, 6);
-      return '<button type="button" class="luz' + (l.cena === c.id ? ' atual' : '') + '" data-a="' + acao({tipo: 'luz_cena', cena: c.id}) + '">' +
-        '<span class="amostra">' + cores.map(cor => '<span style="background:' + esc(typeof cor === 'string' ? cor : (cor.cor || '#333')) + '"></span>').join('') +
+      return '<button type="button" class="luz-card' + (l.cena === c.id ? ' atual' : '') + '" data-a="' + acao({tipo: 'luz_cena', cena: c.id}) + '"' +
+        (l.cena === c.id ? ' aria-current="true"' : '') + '><span class="amostra">' +
+        cores.map(cor => '<span style="background:' + esc(typeof cor === 'string' ? cor : (cor.cor || '#333')) + '"></span>').join('') +
         '</span><span class="rot">' + esc(c.nome) + '</span></button>';
-    }).join('') + '<button type="button" class="luz apagar' + (l.cena === 'apagar' ? ' atual' : '') + '" data-a="' + acao({tipo: 'luz_apagar'}) + '">' +
-      '<span class="amostra"></span><span class="rot">Apagar tudo</span></button></div>';
+    }).join('') + '<button type="button" class="luz-card apagar' + (l.cena === 'apagar' ? ' atual' : '') + '" data-a="' + acao({tipo: 'luz_apagar'}) +
+      '" title="Apagar todas as luzes"><span class="rot">Apagar</span></button></div>';
+    if (!vis.length) h += '<p class="nota">Todas as cenas estão escondidas. Use a engrenagem para mostrar.</p>';
   }
   h += htmlAjustesDeLuz(p, o);
   if (h !== luzAntes) { luzAntes = h; $('luzes').innerHTML = h; }
   if (l && l.cena !== luzNoPalco) { luzNoPalco = l.cena; desenharDetalhesDaLuz(); }
   const aj = o.luz_ajustes || {};
   const cenaId = aj.ajustado ? aj.cena : l && l.cena;
-  const bfx = '<button type="button" class="bt peq bt-chave" id="bt-luz-fixa" aria-pressed="' + !!o.luz_fixa + '" data-a="' + acao({tipo: 'luz_fixa', ligar: !o.luz_fixa}) +
-    '" title="' + (o.luz_fixa ? 'Ligada: os momentos não trocam a luz. Troque na mão aqui.' : 'Desligada: cada momento troca a luz como configurado.') + '">Luz fixa</button>';
-  if (!$('bt-luz-fixa')) $('bt-luz-detalhes').insertAdjacentHTML('beforebegin', bfx);
-  else if ($('bt-luz-fixa').outerHTML !== bfx) $('bt-luz-fixa').outerHTML = bfx;
-  $('luz-nota').textContent = l ? (cenaId ? 'cena: ' + ((l.cenas || []).find(c => c.id === cenaId) || {nome: cenaId}).nome + (aj.ajustado ? ' (ajustada)' : '') : 'cena desconhecida') +
-    ' · enviado, sem confirmação física' : '';
+  // Interruptor "Fixa" (os momentos nao trocam a luz).
+  const fx = '<button type="button" class="interruptor" role="switch" id="bt-luz-fixa" aria-checked="' + !!o.luz_fixa + '" data-a="' + acao({tipo: 'luz_fixa', ligar: !o.luz_fixa}) +
+    '" title="' + (o.luz_fixa ? 'Ligada: os momentos não trocam a luz; troque na mão aqui.' : 'Desligada: cada momento troca a luz como configurado.') + '">Fixa<i></i></button>';
+  if ($('luz-fixa-slot').innerHTML !== fx) $('luz-fixa-slot').innerHTML = l ? fx : '';
+  $('bt-ajustes').setAttribute('aria-pressed', String(ajustesAbertos));
+  $('bt-ajustes').hidden = $('bt-luz-organizar').hidden = !l;
+  const nomeCena = cenaId ? (cenaId === 'apagar' ? 'Apagada' : ((l.cenas || []).find(c => c.id === cenaId) || {nome: cenaId}).nome) : '—';
+  const mov = l && l.modo && l.modo !== 'parado' ? l.modo.split('+').map(id => ((l.modos || []).find(m => m.id === id) || {nome: id}).nome).join(' + ') : 'Parado';
+  $('luz-nota').textContent = l ? nomeCena + (aj.ajustado ? ' (ajustada)' : '') + ' · ' + mov : '';
+  $('luz-nota').title = l ? 'Enviado para a luz, sem confirmação física: confira no palco.' : '';
+  if ($('dlg-luz-org') && $('dlg-luz-org').open) desenharOrganizarLuz();
 }
 
 // As cores de uma cena: do retrato do operador (por grupo); a da propria cena
@@ -1193,9 +1202,9 @@ function coresDaCena(o, c) {
 // cena salva; os outros grupos ficam como estao. Salvar e outro botao.
 let ajustesAbertos = false;
 let somarLuz = lembrar('somar_luz', '0') === '1';
-document.addEventListener('click', ev => {
-  if (!ev.target.closest('#bt-somar')) return;
-  somarLuz = !somarLuz; guardar('somar_luz', somarLuz ? '1' : '0'); if (D) desenhar();
+document.addEventListener('change', ev => {
+  if (ev.target.id === 'ck-somar') { somarLuz = ev.target.checked; guardar('somar_luz', somarLuz ? '1' : '0'); luzAntes = ''; if (D) desenhar(); }
+  if (ev.target.id === 'ck-suave') agir({tipo: 'luz_suave', ligar: ev.target.checked});
 });
 const CORES_RAPIDAS = [['vermelho', '#ff0000'], ['laranja', '#ff5a00'], ['ambar', '#ffa000'], ['amarelo', '#ffdc00'],
   ['verde', '#00ff28'], ['ciano', '#00dcff'], ['azul', '#0028ff'], ['roxo', '#8c00ff'], ['rosa', '#ff28a0'], ['branco', '#ffffff']];
@@ -1210,13 +1219,18 @@ function htmlAjustesDeLuz(p, o) {
     const lista = ativos.includes(id) ? ativos.filter(x => x !== id) : ativos.concat(id);
     return lista.length ? lista.join('+') : 'parado';
   };
-  let h = '<div class="fila" role="group" aria-label="Movimento da luz">' +
-    '<span class="nota">Movimento:</span>' + [{id: 'parado', nome: 'Parado'}].concat(modos).map(m => botao(esc(m.nome), {tipo: 'modo_luz', modo: alvoDe(m.id)},
-      'peq' + ((m.id === 'parado' ? !ativos.length : ativos.includes(m.id)) ? ' forte' : ''))).join('') +
-    '<button type="button" class="bt peq" id="bt-novo-movimento" title="Montar um movimento com peças prontas">+ Novo</button>' +
-    '<button type="button" class="bt peq bt-chave" id="bt-somar" aria-pressed="' + somarLuz + '" title="Ligado: tocar num movimento soma ao que já roda">Somar</button>' +
-    botao('Suave', {tipo: 'luz_suave', ligar: !p.luz.suave}, 'peq bt-chave', ' aria-pressed="' + !!p.luz.suave + '" title="Troca de movimento esmaece em vez de saltar"') +
-    '<span style="flex:1"></span><button type="button" class="bt peq" id="bt-ajustes">' + (ajustesAbertos ? 'Fechar ajustes' : 'Ajustes') + '</button></div>';
+  // Redesenho (06/12/2026): uma barra so com Parado e os movimentos visiveis; o
+  // + cria; Suave e Somar viram caixinhas. Ajustes foi para o icone do topo.
+  const visiveis = modos.filter(m => !m.oculto || ativos.includes(m.id));
+  let h = '<div class="luz-rot">Movimento</div><div class="luz-mov" role="group" aria-label="Movimento da luz">' +
+    [{id: 'parado', nome: 'Parado'}].concat(visiveis).map(m => {
+      const ligado = m.id === 'parado' ? !ativos.length : ativos.includes(m.id);
+      return '<button type="button" class="seg' + (ligado ? ' ligado' : '') + '" aria-pressed="' + ligado + '" data-a="' + acao({tipo: 'modo_luz', modo: alvoDe(m.id)}) +
+        '"' + (m.descricao ? ' title="' + esc(m.descricao) + '"' : '') + '>' + esc(m.nome) + '</button>';
+    }).join('') +
+    '<button type="button" class="seg seg-mais" id="bt-novo-movimento" title="Criar um movimento com peças prontas" aria-label="Novo movimento">+</button></div>' +
+    '<div class="luz-opcoes"><label title="A troca de movimento esmaece em vez de saltar"><input type="checkbox" id="ck-suave"' + (p.luz.suave ? ' checked' : '') + '> Suave</label>' +
+    '<label title="Tocar num movimento junta ao que já roda; tocar de novo tira"><input type="checkbox" id="ck-somar"' + (somarLuz ? ' checked' : '') + '> Somar</label></div>';
   if (aj.ajustado) h += '<div class="chamada"><span class="nota">Ajustado: difere da cena salva "' + esc(aj.cena) + '".</span><span>' +
     botao('Desfazer', {tipo: 'luz_desfazer'}, 'peq') + ' <button type="button" class="bt peq" id="bt-salvar-cena">Salvar como cena…</button></span></div>';
   if (!ajustesAbertos) return h;
@@ -1233,7 +1247,7 @@ function htmlAjustesDeLuz(p, o) {
   return h;
 }
 document.addEventListener('click', ev => {
-  if (ev.target.id === 'bt-ajustes') { ajustesAbertos = !ajustesAbertos; luzAntes = ''; desenhar(); }
+  if (ev.target.closest('#bt-ajustes')) { ajustesAbertos = !ajustesAbertos; luzAntes = ''; desenhar(); }
   if (ev.target.id === 'bt-salvar-cena') {
     const nome = prompt('Nome da cena (uma que já existe será sobrescrita, com confirmação):', '');
     if (nome && nome.trim()) agir({tipo: 'luz_salvar_cena', nome: nome.trim()});
@@ -2041,3 +2055,44 @@ document.addEventListener('click', ev => {
   });
   $('linha').addEventListener('mouseout', ev => { if (!ev.relatedTarget || !ev.relatedTarget.closest || !ev.relatedTarget.closest('.etapa')) dica.hidden = true; });
 })();
+
+// -- organizar a luz (06/12/2026) ---------------------------------------------------
+// Olho: mostra ou esconde no painel (nao apaga; momento que usa continua
+// funcionando). Lixeira: exclui de verdade o que da para excluir (cena salva na
+// mesa, movimento criado). As do config.yaml so escondem.
+const OLHO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const OLHO_FECHADO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4M6.1 6.1C3.5 7.8 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.9-2"/></svg>';
+const LIXEIRA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+function linhaOrganizar(qual, item, escondido, podeExcluir, porQue) {
+  return '<li class="org-item' + (escondido ? ' escondido' : '') + '"><span class="nome">' + esc(item.nome) + (escondido ? ' <small>escondido</small>' : '') + '</span>' +
+    botao(escondido ? OLHO_FECHADO : OLHO, {tipo: 'luz_esconder', qual, id: item.id, esconder: !escondido}, 'peq bt-ic',
+      ' title="' + (escondido ? 'Mostrar no painel' : 'Esconder do painel') + '" aria-label="' + (escondido ? 'Mostrar ' : 'Esconder ') + esc(item.nome) + '"') +
+    (podeExcluir ? '<button type="button" class="bt peq bt-ic perigo" data-org-excluir="' + esc(item.id) + '" data-qual="' + qual + '" data-nome="' + esc(item.nome) +
+      '" title="Excluir" aria-label="Excluir ' + esc(item.nome) + '">' + LIXEIRA + '</button>'
+      : '<span class="bt-ic-vazio" title="' + esc(porQue) + '"></span>') + '</li>';
+}
+function desenharOrganizarLuz() {
+  const l = D && D.painel.luz;
+  if (!l) return;
+  const html = '<form method="dialog"><h3>Organizar luz</h3>' +
+    '<p class="nota">O olho mostra ou esconde no painel; escondido continua funcionando nos momentos. A lixeira exclui de vez (só cena salva na mesa e movimento criado aqui).</p>' +
+    '<div class="org-colunas"><div><div class="luz-rot">Cenas</div><ul class="org-lista">' +
+    (l.cenas || []).map(c => linhaOrganizar('cena', c, c.oculta, c.salva, 'Vem do config.yaml: só dá para esconder')).join('') + '</ul></div>' +
+    '<div><div class="luz-rot">Movimentos</div><ul class="org-lista">' +
+    (l.modos || []).map(m => linhaOrganizar('modo', m, m.oculto, m.criado, 'Movimento pronto: só dá para esconder')).join('') + '</ul></div></div>' +
+    '<div class="linha-botoes"><span style="flex:1"></span><button class="bt forte" value="ok">Pronto</button></div></form>';
+  const d = $('dlg-luz-org');
+  if (d && d.open) { if (d.innerHTML !== html) d.innerHTML = html; return; }
+  janela('dlg-luz-org', html).classList.add('janela-larga');
+}
+$('bt-luz-organizar').addEventListener('click', desenharOrganizarLuz);
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-org-excluir]');
+  if (!b) return;
+  ev.preventDefault();
+  const nome = b.dataset.nome, cena = b.dataset.qual === 'cena';
+  if (!(await perguntar({titulo: 'Excluir ' + (cena ? 'a cena' : 'o movimento') + ' “' + nome + '”?', texto: 'Não dá para desfazer. Se for só para tirar do painel, use o olho.', sim: 'Excluir'}))) return;
+  await agir(cena ? {tipo: 'luz_cena_excluir', id: b.dataset.orgExcluir} : {tipo: 'movimento_apagar', id: b.dataset.orgExcluir});
+  await consultar();
+  desenharOrganizarLuz();
+});
