@@ -7954,6 +7954,71 @@ def _som_registrar_rotas():
     app.register_blueprint(som_rotas.criar(_som_estudio, RAIZ, _som_autorizar, _som_so_local, _autor, dono=dono))
 
 
+_LOCAIS = ("", "127.0.0.1", "localhost", "::1", "0.0.0.0")
+
+
+def _obs_do_culto():
+    """Endereco do notebook do OBS que a Ponte principal ja usa."""
+    conf = _config.get("obs") or {}
+    host = str(conf.get("host") or "").strip()
+    if conf.get("ativo") and host not in _LOCAIS:
+        return host
+    return None
+
+
+@app.get("/api/som/descoberta")
+def som_descoberta():
+    """So leitura, como /api/estado: o PC do som pergunta a principal onde
+    fica o notebook do OBS, para preencher o estudio sozinho."""
+    return jsonify({"obs_host": _obs_do_culto()})
+
+
+def _som_preencher():
+    """IP do notebook do OBS e da X32 preenchidos SOZINHOS quando estiverem
+    vazios (nunca troca o que alguem escreveu). O OBS vem da principal; a X32
+    e achada na rede com /xinfo (so leitura). Grava como ajuste: aparece
+    preenchido em Configuracoes › Estudio de som."""
+    global _config
+    if SIMULAR:
+        return
+    conf = _config.get("som") or {}
+    mudancas, notas = {}, []
+    if not str((conf.get("srt") or {}).get("destino") or "").strip():
+        obs = _obs_do_culto()
+        if obs is None and _maquina["principal"] is not None:
+            try:
+                corpo, codigo = _pedir_ao_principal("GET", "/api/som/descoberta", timeout=3.0)
+                obs = corpo.get("obs_host") if codigo == 200 else None
+            except Exception:
+                obs = None
+        if obs:
+            mudancas["som.srt.destino"] = obs
+            notas.append("notebook do OBS em {}".format(obs))
+    if not str((conf.get("x32") or {}).get("host") or "").strip():
+        try:
+            from ponte.som.x32 import descoberta
+            mesas = descoberta.descobrir()
+        except Exception:
+            mesas = []
+        if len(mesas) == 1:
+            mudancas["som.x32.host"] = mesas[0]["ip"]
+            notas.append("{} {} em {}".format(mesas[0]["modelo"], mesas[0]["nome"], mesas[0]["ip"]))
+        elif len(mesas) > 1:
+            notas.append("{} mesas responderam; escolha em Configurações".format(len(mesas)))
+            _som["mesas_achadas"] = mesas
+    if not mudancas:
+        if notas:
+            _anotar("Estúdio de som", True, "; ".join(notas), "som")
+        return
+    antes = copy.deepcopy(_config.get("som") or {})
+    novos = _ajustes.salvar(mudancas)
+    _config = mod_ajustes.aplicar(_config_base["valor"], novos)
+    _anotar("Estúdio de som preenchido sozinho", True, "; ".join(notas), "som")
+    print("  [som] preenchido sozinho: " + "; ".join(notas))
+    if _som["estudio"] is not None:
+        _som_reaplicar(antes)
+
+
 def _som_reaplicar(antes):
     """Configurações salvas: liga, desliga ou reinicia o estúdio na hora."""
     conf = _config.get("som") or {}
@@ -7975,6 +8040,8 @@ def _som_reaplicar(antes):
         _deps["instalador"].em_segundo_plano(["som"], depois=_depois_de_instalar)
     _som_ligar()
     _anotar("Estúdio de som ligado", _som["estudio"] is not None, _som_estudio.motivo or "", "som")
+    if not antes.get("ativo"):
+        threading.Thread(target=_som_preencher, daemon=True).start()
 
 
 def _som_ligar():
@@ -8064,6 +8131,8 @@ def main():
     # Estudio de som (/som): as rotas sempre; o estudio so com som.ativo.
     _som_registrar_rotas()
     _som_ligar()
+    if _maquina["papel"] == "som" or (_config.get("som") or {}).get("ativo"):
+        threading.Thread(target=_som_preencher, daemon=True).start()
     if _deps["grupos"]:
         _deps["instalador"].em_segundo_plano(_deps["grupos"], depois=_depois_de_instalar)
 
