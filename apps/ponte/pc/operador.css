@@ -720,3 +720,10 @@ body.foco-prep .contexto { flex: 1 1 auto; min-height: 0; }
 body.foco-prep .checa { padding: 12px 14px; }
 body.foco-prep .checa .t { font-size: 15px; }
 body.foco-prep .checa .ic { width: 22px; height: 22px; font-size: 13px; }
+/* botao grande de transicao, embaixo do YouTube (06/12/2026) */
+.saidas .bt-transicao { grid-column: 1 / -1; height: 52px; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 15px;
+  border-radius: var(--raio); border: 1px dashed var(--borda-forte); background: transparent; color: var(--suave); }
+.saidas .bt-transicao svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.saidas .bt-transicao.pronta { border: 1px solid var(--vermelho); background: var(--vermelho); color: #fff; }
+.saidas .bt-transicao.pronta:hover { filter: brightness(1.08); }
+.saidas .bt-transicao b { font-weight: 800; }

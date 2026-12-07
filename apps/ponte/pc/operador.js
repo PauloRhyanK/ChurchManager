@@ -1108,6 +1108,16 @@ function desenharTransmissao(p, o) {
     saidas += '<div class="saida' + (t.no_ar ? ' ativa-ar' : '') + '"><div class="topo-s"><span class="rot">YouTube</span><span class="val">' +
       (t.no_ar ? relogio(t.tempo_ms) : 'fora do ar') + '</span></div><div class="sub">' + esc(sub) + '</div>' +
       botao(t.no_ar ? 'Parar transmissão' : 'Transmitir', {tipo: 'transmitir', ligar: !t.no_ar}, t.no_ar ? '' : 'ar') + '</div>';
+    // Botao grande de transicao (06/12/2026): a previa vai para o ar com a
+    // transicao do OBS. Fica no espaco que sobrava embaixo do YouTube.
+    if (modoCamera === 'previa') {
+      const noAr = cenas.find(c => c.no_ar);
+      const igual = previa && noAr && previa.id === noAr.id;
+      saidas += botao('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h13M13 6l6 6-6 6"/></svg><span>' +
+        (!previa ? 'Escolha uma cena na prévia' : (igual ? 'Prévia igual ao ar' : 'Transição: <b>' + esc(previa.nome || previa.id) + '</b> no ar')) + '</span>',
+        {tipo: 'obs_cortar'}, 'bt-transicao' + (previa && !igual ? ' pronta' : ''),
+        (!previa || igual ? ' disabled' : '') + ' title="Passa a prévia para o ar com a transição do OBS"');
+    }
   }
   const auds = (t && t.audios) || [];
   const audH = auds.map(a => '<div class="aud-linha"><span>' + esc(a.nome) + '</span><div class="barra-aud ' +
