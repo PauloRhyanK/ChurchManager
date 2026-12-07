@@ -134,3 +134,21 @@ Tamanho típico: ~400 × ~800 palavras, abaixo de 1 s em Node.
 - **Cifra Club muda o HTML ou bloqueia** → reserva de colar; parser isolado e coberto por fixtures para correção rápida.
 - **Whisper erra em música com banda alta** → `initial_prompt` com a letra, alinhamento tolerante e confiança por slide; Demucs fica como próximo passo.
 - **VPS lenta** (disco já foi causa de 500) → limite de CPU/memória, um job por vez, modelo `small`; medir na `qa` antes da produção.
+
+## Resultados da medição offline (06/12/2026)
+
+Medição fora do app (sem banco nem R2): áudio de 3 louvores do YouTube com legenda manual em português como gabarito (cada legenda = um slide), transcritor `small` int8 local e `alignLyrics`. Transcrições e letras não foram para o repositório.
+
+| | Resultado |
+|---|---|
+| Slides com tempo | 130 de 147 (88%) |
+| A menos de 1 s do gabarito | 65% de todos os slides (74% dos que receberam tempo) |
+| A menos de 2 s | 81% |
+| Tempo de transcrição | 0,34–0,67× a duração da música num Mac sem carga (um caso com a máquina sobrecarregada: 4,3×) |
+
+Observações para a próxima rodada:
+- Frase escrita uma vez e cantada duas vezes seguidas: o alinhador escolhe a repetição de trás; todos os erros acima de 3 s são esse caso (sempre atrasados, +4,9 a +7,2 s).
+- Viés de adiantamento: a mediana sai 0,3–0,9 s antes do gabarito (o recuo de 0,3 s por palavra e o início das palavras no Whisper somam).
+- Com a letra como `initial_prompt`, o Whisper pode "escrever" letra sobre a introdução instrumental (num caso, o 1º slide saiu 7,2 s atrasado).
+- Slides sem tempo são ad-libs ou trechos que o Whisper não ouviu; ficam para marcar à mão, como previsto.
+- Falta medir o tempo de transcrição na VPS antes de ligar a sincronização em produção.
