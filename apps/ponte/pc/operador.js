@@ -185,7 +185,94 @@ function desenhar() {
   desenharLuz(p, o);
   desenharAlertas(p, o);
   desenharAtualizacao(p);
+  desenharFoco(p, o);
 }
+
+// -- modo foco (06/12/2026) -------------------------------------------------------
+// Uma pessoa so cuida de projecao, transmissao e luz. No foco a projecao ocupa a
+// tela; transmissao e luz viram uma linha cada (tocar abre por cima) e o roteiro
+// de hoje fica na coluna da direita. Liga sozinho no Louvor/Pregacao, com o culto
+// em andamento ou com a live no ar; desliga no encerramento. O botao do topo
+// troca na mao, e a escolha vale ate o automatico mudar de ideia.
+let focoMao = null;          // {valor, auto}: escolha manual e o automatico daquela hora
+let gaveta = null;           // 'tx' | 'luz' | null: o que esta aberto por cima no foco
+let resumosAntes = '';
+function focoAutomatico(p, o) {
+  if (emEncerramento(o)) return false;
+  const t = p.transmissao;
+  return o.culto.estado === 'culto' || !!(t && t.no_ar) || ['louvor', 'palavra', 'lista'].includes(o.contexto);
+}
+function emFoco(p, o) {
+  const auto = focoAutomatico(p, o);
+  if (focoMao && focoMao.auto !== auto) focoMao = null;
+  return focoMao ? focoMao.valor : auto;
+}
+function problemasTx(p, o) {
+  const t = p.transmissao;
+  if (!t) return ['falha', 'O OBS não responde'];
+  const rec = t.recepcao || {};
+  if (o.canal && o.canal.estado === 'outro') return ['falha', 'A chave não é do canal da igreja'];
+  if (t.no_ar && ['nao_recebe', 'outra_chave', 'nao_iniciada', 'sem_transmissao'].includes(rec.caso)) return ['falha', rec.texto || 'o YouTube não recebe'];
+  if (o.culto.estado === 'culto' && !t.gravando) return ['atencao', 'Sem gravação'];
+  return null;
+}
+function problemasLuz(p) {
+  if (!p.luz) return null;
+  const luz = (p.sistemas || []).find(x => x.nome === 'Luz');
+  if (luz && luz.estado === 'erro') return ['falha', luz.detalhe || 'a luz não responde'];
+  if (somAtrasado(p)) return ['atencao', 'Atualize o PC do som'];
+  return null;
+}
+function desenharFoco(p, o) {
+  const foco = emFoco(p, o);
+  document.body.classList.toggle('foco', foco);
+  const bf = $('bt-foco');
+  bf.setAttribute('aria-pressed', String(foco));
+  bf.title = foco ? 'Ver tudo: volta o painel completo' : 'Foco: projeção grande e o resto resumido. Liga sozinho no Louvor, na Pregação e com a live no ar.';
+  $('rot-foco').textContent = foco ? 'Ver tudo' : 'Foco';
+  // O contexto (abas + Hoje) muda de lugar: embaixo do telao, ou na coluna.
+  const ctx = document.querySelector('.contexto'), alvo = foco ? $('area-ctx') : $('area-proj');
+  if (ctx.parentNode !== alvo) alvo.appendChild(ctx);
+  $('area-ctx').hidden = !foco;
+  $('resumos').hidden = !foco;
+  if (!foco) gaveta = null;
+  document.querySelector('.area-tx').classList.toggle('gaveta', foco && gaveta === 'tx');
+  document.querySelector('.area-luz').classList.toggle('gaveta', foco && gaveta === 'luz');
+  document.body.classList.toggle('com-gaveta', foco && !!gaveta);
+  if (!foco) return;
+  const t = p.transmissao, cenaAr = (o.cenas_obs || []).find(c => c.no_ar);
+  const ptx = problemasTx(p, o), pl = problemasLuz(p);
+  let tx = !t ? 'OBS sem resposta' : (t.no_ar ? '<b class="ar">● No ar</b> ' + relogio(t.tempo_ms) : 'Fora do ar') +
+    (t && t.gravando ? ' · REC' : '');
+  const txSub = ptx ? esc(ptx[1]) : (cenaAr ? 'Cena: ' + esc(cenaAr.nome || cenaAr.id) : '');
+  const l = p.luz, aj = o.luz_ajustes || {};
+  const cenaId = l && (aj.ajustado ? aj.cena : l.cena);
+  const nomeCena = !l ? 'Desligada neste PC' : (cenaId ? ((l.cenas || []).find(c => c.id === cenaId) || {nome: cenaId === 'apagar' ? 'Apagada' : cenaId}).nome : 'sem cena');
+  const mov = l && l.modo && l.modo !== 'parado' ? 'Movimento: ' + l.modo.split('+').map(id => ((l.modos || []).find(m => m.id === id) || {nome: id}).nome).join(' + ') : (l ? 'Parada' : '');
+  const resumo = (id, rot, linha1, linha2, prob) => '<button type="button" class="resumo' + (prob ? ' ' + prob[0] : '') + (gaveta === id ? ' aberto' : '') +
+    '" data-gaveta="' + id + '" aria-expanded="' + (gaveta === id) + '"><span class="rot-res">' + rot + '</span><span class="l1">' + linha1 + '</span>' +
+    (linha2 ? '<span class="l2">' + linha2 + '</span>' : '') + '<span class="abrir-res" aria-hidden="true">›</span></button>';
+  const h = resumo('tx', 'Transmissão', tx, txSub, ptx) + resumo('luz', 'Luz', esc(nomeCena), pl ? esc(pl[1]) : esc(mov), pl);
+  if (h !== resumosAntes) { resumosAntes = h; $('resumos').innerHTML = h; }
+}
+$('bt-foco').addEventListener('click', () => {
+  if (!D) return;
+  const atual = emFoco(D.painel, D.operador);
+  focoMao = {valor: !atual, auto: focoAutomatico(D.painel, D.operador)};
+  desenhar();
+});
+document.addEventListener('click', ev => {
+  const r = ev.target.closest('[data-gaveta]');
+  if (r) { gaveta = gaveta === r.dataset.gaveta ? null : r.dataset.gaveta; if (D) desenhar(); return; }
+  if (ev.target.closest('[data-fechar-gaveta]')) { gaveta = null; if (D) desenhar(); return; }
+  // Tocar na projecao fecha a gaveta (volta a ser resumo).
+  if (gaveta && ev.target.closest('#area-proj')) { gaveta = null; if (D) desenhar(); }
+});
+document.addEventListener('keydown', ev => {
+  // Com a gaveta aberta o Esc so fecha ela: sem o preventDefault o mesmo Esc tirava
+  // o telao (o atalho do Holyrics, mais abaixo).
+  if (ev.key === 'Escape' && gaveta && !document.querySelector('dialog[open]')) { ev.preventDefault(); gaveta = null; if (D) desenhar(); }
+});
 
 // Atualizacao da Ponte: o painel novo tambem avisa (antes so o painel antigo
 // tinha o botao). O servidor recusa com culto, gravacao ou transmissao no ar.
@@ -645,7 +732,7 @@ function htmlListaHolyrics(musicasDoDia) {
   const ja = new Set(musicasDoDia.map(m => String(m.holyrics_id || '')).filter(Boolean));
   const lista = LH.filter(m => !ja.has(String(m.id)));
   if (!lista.length) return musicasDoDia.length ? '' : '<p class="vazio-ctx">A lista do Holyrics também está vazia.</p>';
-  return '<div class="titulo-area" style="margin:12px 0 4px">Lista do Holyrics · ' + lista.length + '</div><ul class="lista">' +
+  return '<div class="titulo-area sub-hoje">Lista do Holyrics · ' + lista.length + '</div><ul class="lista">' +
     lista.map((m, n) => '<li class="item"><span class="ord">' + (n + 1) + '</span><span class="nome">' + esc(m.titulo) + '</span>' +
       '<button type="button" class="bt peq bt-ic" data-letra-editar="' + esc(m.id) + '" data-tit="' + esc(m.titulo) + '"' + ic('Editar letra') + '>' + IC.lapis + '</button>' +
       botao(IC.play, {tipo: 'musica', holyrics_id: m.id, titulo: m.titulo}, 'peq forte bt-ic', ic('Projetar')) + '</li>').join('') + '</ul>';
@@ -655,30 +742,44 @@ function htmlListaHolyrics(musicasDoDia) {
 // "Palavra"...): um play abre a pasta no telão e Avançar/Voltar passam (06/12/2026).
 function htmlPastasDaPalavra(o) {
   const pastas = o.pastas_palavra || [];
-  if (!pastas.length) return '<p class="nota">Sem slides da Palavra hoje. Ponha as imagens do pregador numa pasta “Pregação” nas imagens do Holyrics, ou cadastre a Palavra no ChurchManager. Versículo: digite na busca.</p>';
+  if (!pastas.length) return '<p class="nota" title="Ponha as imagens do pregador numa pasta “Pregação” nas imagens do Holyrics, ou cadastre a Palavra no ChurchManager.">Sem slides da Palavra hoje. Versículo: digite na busca.</p>';
   return '<ul class="lista">' + pastas.map(x => '<li class="item"><span class="nome">' + esc(x.nome) + '</span><span class="det">' + x.imagens + ' imagens</span>' +
-    botao(IC.play, {tipo: 'pasta_palavra', pasta: x.nome}, 'peq forte bt-ic', ic('Abrir no telão')) + '</li>').join('') + '</ul>' +
-    '<p class="nota">Pasta das imagens do Holyrics. Abra e passe com Avançar e Voltar (ou as setas).</p>';
+    botao(IC.play, {tipo: 'pasta_palavra', pasta: x.nome}, 'peq forte bt-ic', ic('Abrir no telão')) + '</li>').join('') + '</ul>';
 }
 
 // "Hoje": o culto numa lista so, em blocos na ordem do culto. O aviso de "sem
 // culto no ChurchManager" aparece uma vez, em cima.
+// Compacto (06/12/2026): o aviso vira uma linha (o texto inteiro no title), as
+// linhas sao baixas e Nova letra / acervo viram icones no titulo do Louvor, para
+// a Palavra aparecer sem rolar.
+function motivoCurto(o) {
+  const longo = motivoSemCulto(o, 'O louvor e a Palavra');
+  if (!longo) return '';
+  const texto = longo.replace(/<[^>]+>/g, '');
+  const f = (o && o.fonte_culto) || {};
+  const curto = f.erro && !f.culto ? 'Sem contato com o ChurchManager' : (!f.culto ? 'Nenhum culto de hoje no ChurchManager' : 'O culto carregado não é de hoje');
+  return '<p class="aviso-ctx curto" title="' + esc(texto) + '">' + curto + ' · <a href="/conteudo">escolher culto</a></p>';
+}
 function ctxHoje(p, o) {
   const semAviso = Object.assign({}, o, {fonte_culto: null});
-  let h = motivoSemCulto(o, 'O louvor e a Palavra');
-  h += '<div class="titulo-area secao-hoje">Louvor</div>' + ctxLouvor(p, semAviso);
+  let h = '<div class="hoje">' + motivoCurto(o);
+  h += '<div class="titulo-area secao-hoje cab-secao">Louvor<span class="cab-bts">' +
+    '<button type="button" class="bt peq bt-ic" data-letra-nova=""' + ic('Nova letra') + '>' + IC.novo + '</button>' +
+    '<button type="button" class="bt peq bt-ic" data-letra-acervo' + ic('Editar letra do acervo') + '>' + IC.lapis + '</button></span></div>' +
+    ctxLouvor(p, semAviso, true);
   const w = p.palavra;
   h += '<div class="titulo-area secao-hoje">Palavra</div>' + (w && w.ativa ? ctxPalavra(p, semAviso) : htmlPastasDaPalavra(o));
   const L = o.lista || {itens: []};
   if (L.itens.length) h += '<div class="titulo-area secao-hoje">Lista do culto</div>' + ctxLista(o);
-  return h;
+  return h + '</div>';
 }
 
-function ctxLouvor(p, o) {
+function ctxLouvor(p, o, compacto) {
   const musicas = (C && C.musicas) || [];
   const atual = p.louvor && p.louvor.musica ? p.louvor.musica.id : null;
-  const criar = '<div class="linha-botoes" style="margin-top:8px"><button type="button" class="bt peq" data-letra-nova="">+ Nova letra</button>' +
+  let criar = '<div class="linha-botoes" style="margin-top:8px"><button type="button" class="bt peq" data-letra-nova="">+ Nova letra</button>' +
     '<button type="button" class="bt peq" data-letra-acervo>Editar letra do acervo…</button></div>';
+  if (compacto) criar = '';
   const motivo = motivoSemCulto(o, 'O louvor');
   if (!musicas.length) {
     const doHolyrics = htmlListaHolyrics([]);
