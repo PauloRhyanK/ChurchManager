@@ -733,3 +733,8 @@ body.foco-prep .checa .ic { width: 22px; height: 22px; font-size: 13px; }
   border: 1px solid var(--borda-forte); background: var(--area-2); color: var(--suave); }
 .busca .sel-biblia:hover, .busca .sel-biblia:focus { color: var(--texto); border-color: var(--azul); outline: none; }
 .busca .completar { right: 40px; }
+/* versiculo no ar em outra versao (06/12/2026) */
+.versoes-verso { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-bottom: 8px; }
+.chip-versao { height: 26px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--borda-forte); background: var(--area-2); color: var(--suave); font-size: 12px; font-weight: 800; }
+.chip-versao:hover { color: var(--texto); border-color: var(--azul); }
+.chip-versao.ativa { background: var(--azul); border-color: var(--azul); color: #fff; }

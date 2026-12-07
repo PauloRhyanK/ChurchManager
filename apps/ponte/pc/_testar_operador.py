@@ -358,6 +358,15 @@ ida = [{"tipo": "camera", "cena": "1. Abertura", "destino": "previa"}, {"tipo": 
 volta, perdidos = ponte.mod_ajustes.tela_da_cue(ponte.mod_ajustes.passos_da_cue(ida))
 conferir("config.yaml volta ao formato da tela (para a receita somar)", volta == ida and perdidos == 0, volta)
 
+holy = ponte._contexto["holyrics"]
+antes = len(holy.historico)
+codigo, corpo = agir({"tipo": "versiculo", "referencia": "João 3:16 (NVI)", "versao": "pt_nvi"})
+ida = [x for x in holy.historico[antes:] if x[0] == "ShowVerse"]
+conferir("versiculo no ar em outra versao (nome com a versao no fim)", codigo == 200 and ida and ida[-1][1].get("version") == "pt_nvi", (corpo, ida))
+conferir("a versao padrao nao muda", not (ponte._conf_operador().get("versiculo") or {}).get("versao"))
+codigo, corpo = agir({"tipo": "versiculo", "referencia": "Jo 3:16", "versao": "xx_nao"})
+conferir("versao que nao esta no Holyrics: recusa", codigo == 400, corpo)
+
 print("\n" + "-" * 58)
 print("FALHAS: {}".format(len(FALHAS)))
 for f in FALHAS:
