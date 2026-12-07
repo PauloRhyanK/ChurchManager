@@ -89,9 +89,21 @@ export class EventRegistrationsService {
     // Ingresso opcional só no painel e em evento sem ingressos. Se vier: tem de
     // existir, estar ativo e ter vaga; no site, também em janela, gratuito e com
     // login quando exigido. Valida campos e devolve o link de comunidade.
+    // Cada pessoa do envio vira uma inscrição com nome e respostas próprios.
+    const participants = (
+      dto.participants?.length
+        ? dto.participants
+        : [{ name: dto.name, fieldValues: dto.fieldValues }]
+    ).map((p) => ({
+      name: p.name?.trim() || dto.name.trim(),
+      fieldValues: p.fieldValues,
+    }));
+
     let ticketTypeId: string | null = null;
     let communityLink: string | null = null;
-    let fieldValuesToPersist: Array<{ fieldId: string; value: string }> = [];
+    let fieldValuesPerParticipant: Array<
+      Array<{ fieldId: string; value: string }>
+    > = participants.map(() => []);
     if (dto.ticketTypeId) {
       const ticket = await this.prisma.eventTicketType.findFirst({
         where: { id: dto.ticketTypeId, tenantId, eventId },
@@ -112,62 +124,83 @@ export class EventRegistrationsService {
           'É necessário iniciar sessão para se inscrever neste ingresso',
         );
       }
+      if (enforcePublicRules && participants.length > ticket.maxPerOrder) {
+        throw new BadRequestException(
+          `Este ingresso permite no máximo ${ticket.maxPerOrder} pessoa(s) por inscrição`,
+        );
+      }
       ticketTypeId = ticket.id;
       communityLink = ticket.communityLink;
-      fieldValuesToPersist = collectFieldValues(
-        ticket.fieldConfigs.map((fc) => ({
-          fieldId: fc.fieldId,
-          key: fc.field.key,
-          label: fc.field.label,
-          type: fc.field.type,
-          enabled: fc.enabled,
-          required: fc.required,
-        })),
-        dto.fieldValues,
+      const requirements = ticket.fieldConfigs.map((fc) => ({
+        fieldId: fc.fieldId,
+        key: fc.field.key,
+        label: fc.field.label,
+        type: fc.field.type,
+        enabled: fc.enabled,
+        required: fc.required,
+      }));
+      fieldValuesPerParticipant = participants.map((p) =>
+        collectFieldValues(requirements, p.fieldValues),
       );
     }
 
     // O mesmo e-mail pode ter várias inscrições no evento (ex.: mãe que
     // inscreve os filhos com o próprio e-mail); cada uma consome uma vaga.
-    const row = await this.prisma
+    const rows = await this.prisma
       .$transaction(async (tx) => {
-        // Mesma reserva atômica do checkout: a inscrição e a vaga entram (ou
-        // não) juntas, e quem perde a corrida pela última vaga recebe 409.
+        // Mesma reserva atômica do checkout: as inscrições e as vagas entram
+        // (ou não) juntas — o grupo inteiro ou ninguém — e quem perde a
+        // corrida pelas últimas vagas recebe 409.
         if (ticketTypeId) {
           const reserved = await this.ticketTypes.reserveStock(
             tx,
             tenantId,
             ticketTypeId,
-            1,
+            participants.length,
           );
           if (!reserved) {
-            throw new ConflictException('Ingressos esgotados');
+            throw new ConflictException(
+              participants.length > 1
+                ? 'Não há vagas para todas as pessoas desta inscrição'
+                : 'Ingressos esgotados',
+            );
           }
         }
-        return tx.eventRegistration.create({
-          data: {
-            tenantId,
-            eventId,
-            name: dto.name.trim(),
-            email,
-            phone: dto.phone ?? null,
-            message: dto.message ?? null,
-            userId: dto.userId ?? null,
-            ...(fieldValuesToPersist.length > 0
-              ? {
-                  fieldValues: {
-                    create: fieldValuesToPersist.map((fv) => ({
-                      fieldId: fv.fieldId,
-                      value: fv.value,
-                    })),
-                  },
-                }
-              : {}),
-          },
-        });
+        const created = [];
+        for (const [i, participant] of participants.entries()) {
+          const fieldValues = fieldValuesPerParticipant[i];
+          created.push(
+            await tx.eventRegistration.create({
+              data: {
+                tenantId,
+                eventId,
+                name: participant.name,
+                email,
+                phone: dto.phone ?? null,
+                message: dto.message ?? null,
+                userId: dto.userId ?? null,
+                ...(fieldValues.length > 0
+                  ? {
+                      fieldValues: {
+                        create: fieldValues.map((fv) => ({
+                          fieldId: fv.fieldId,
+                          value: fv.value,
+                        })),
+                      },
+                    }
+                  : {}),
+              },
+            }),
+          );
+        }
+        return created;
       }, REGISTRATION_TX_OPTIONS)
       .catch((err: unknown) => this.rethrowRegistrationError(err));
-    return { ...toRegistrationDto(row), communityLink };
+    return {
+      ...toRegistrationDto(rows[0]),
+      communityLink,
+      registrationCount: rows.length,
+    };
   }
 
   /**
