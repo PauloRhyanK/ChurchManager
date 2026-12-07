@@ -2682,7 +2682,8 @@ def _resumo_do_momento(cue):
             elif acao == "CloseCurrentPresentation":
                 frase = "fecha o que está no telão"
             elif acao == "ShowCountdown":
-                frase = "cronômetro até " + str((dados.get("payload") or {}).get("time") or "")
+                ate = str((dados.get("payload") or {}).get("time") or "")
+                frase = "cronômetro até a hora do culto" if ate == "culto" else "cronômetro até " + ate
             elif acao == "SetAlert":
                 frase = "mostra o Pix no telão" if (dados.get("payload") or {}).get("show") else "tira o Pix do telão"
         elif "agenda" in passo:
@@ -3007,8 +3008,28 @@ def _cenas_salvas_na_mesa():
         return set()
 
 
+def _com_hora_do_culto(cue):
+    """Cronometro "ate o culto" (ShowCountdown com time "culto") ganha a hora do
+    culto de hoje. Sem hora conhecida, o passo sai (nao ha ate quando contar)."""
+    if not isinstance(cue, dict):
+        return cue
+    passos, mudou = [], False
+    for p in cue.get("passos") or []:
+        h = p.get("holyrics") if isinstance(p, dict) else None
+        if isinstance(h, dict) and h.get("action") == "ShowCountdown" and (h.get("payload") or {}).get("time") == "culto":
+            mudou = True
+            hora = _hora_do_culto()
+            if hora:
+                passos.append({"holyrics": dict(h, payload=dict(h["payload"], time=hora))})
+            continue
+        passos.append(p)
+    return dict(cue, passos=passos) if mudou else cue
+
+
 def _sem_luz(cue):
-    """A cue sem os passos de luz, se a luz fixa estiver ligada."""
+    """A cue sem os passos de luz, se a luz fixa estiver ligada (e com a hora do
+    culto no cronometro, ver _com_hora_do_culto)."""
+    cue = _com_hora_do_culto(cue)
     if not isinstance(cue, dict) or not _luz_fixa():
         return cue
     passos = [p for p in (cue.get("passos") or []) if not (isinstance(p, dict) and "luzes" in p)]
@@ -4745,9 +4766,14 @@ def api_configuracoes():
                     "tipos": list(mod_ajustes.TIPOS_DE_MOMENTO),
                     "cenas_obs": list(((_estado.get("obs") or {}).get("cenas")) or []),
                     "cenas_luz": sorted(str(n) for n in (_contexto.get("looks") or {}) if str(n) != "apagar"),
-                    "acoes_atuais": {m["id"]: {"resumo": _resumo_do_momento(_cues_por_id.get(m["id"]) or {}),
-                                               "da_tela": bool((_cues_por_id.get(m["id"]) or {}).get("_da_tela"))}
-                                     for m in (ordem.get("momentos") or [])}})
+                    "acoes_atuais": {m["id"]: _acoes_atuais_do_momento(m["id"]) for m in (ordem.get("momentos") or [])}})
+
+
+def _acoes_atuais_do_momento(ident):
+    cue = _cues_por_id.get(ident) or {}
+    tela, perdidos = mod_ajustes.tela_da_cue(cue.get("passos"))
+    return {"resumo": _resumo_do_momento(cue), "da_tela": bool(cue.get("_da_tela")),
+            "passos_tela": tela, "nao_traduzidos": perdidos}
 
 
 def _reindexar_cues():
@@ -5679,6 +5705,62 @@ def _nomes_do_livro(numero):
     return livro[1], livro[2]
 
 
+# -- versao da Biblia no painel (06/12/2026) ---------------------------------------
+# As Biblias instaladas no Holyrics (GetBibleVersionsV2; a V1 e reserva) e a
+# escolhida, que vai no "version" do ShowVerse. A escolha e o mesmo ajuste de
+# Configuracoes > Projecao (operador.versiculo.versao): os dois ficam iguais.
+_versoes_biblia = {"lista": None, "em": 0.0}
+
+
+def _ler_versoes_biblia():
+    if _versoes_biblia["lista"] is not None and time.time() - _versoes_biblia["em"] < 300:
+        return _versoes_biblia["lista"]
+    cliente = _contexto.get("holyrics")
+    if cliente is None:
+        return []
+    cru = []
+    for acao in ("GetBibleVersionsV2", "GetBibleVersions"):
+        try:
+            cru = _desembrulhar(cliente.pedir(acao, {})) or []
+        except Exception:
+            cru = []
+        if cru:
+            break
+    lista, vistos = [], set()
+    for v in cru if isinstance(cru, list) else []:
+        if not isinstance(v, dict):
+            continue
+        ident = str(v.get("version") or v.get("key") or "").strip()
+        if not ident or ident.startswith("#") or ident in vistos:
+            continue
+        vistos.add(ident)
+        lingua = v.get("language") if isinstance(v.get("language"), dict) else {}
+        lista.append({"id": ident, "titulo": str(v.get("title") or ident),
+                      "lingua": str(lingua.get("iso") or ident.split("_")[0])})
+    lista.sort(key=lambda x: (x["lingua"] != "pt", x["titulo"].lower()))
+    _versoes_biblia.update({"lista": lista, "em": time.time()})
+    return lista
+
+
+def _definir_versao_biblia(versao):
+    global _config
+    limpos, erros = _ajustes.validar({"operador.versiculo.versao": versao})
+    if erros:
+        raise ValueError("versão inválida")
+    novos = _ajustes.salvar(limpos)
+    _config = mod_ajustes.aplicar(_config_base["valor"], novos)
+    _reindexar_cues()
+
+
+@app.get("/api/biblia/versoes")
+def api_biblia_versoes():
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    return jsonify({"versoes": _ler_versoes_biblia(),
+                    "atual": str((_conf_operador().get("versiculo") or {}).get("versao") or "")})
+
+
 @app.get("/api/biblia")
 def api_biblia():
     """O versiculo de `ref` (ex.: "Mc 1.31", "Jo 3:16-18") com o anterior e o
@@ -6434,6 +6516,17 @@ def _acao_do_operador(dados):
             if codigo != 200:
                 return corpo, codigo
             resultado = corpo
+        elif tipo == "biblia_versao":
+            versao = str(dados.get("versao") or "").strip()
+            conhecidas = {v["id"] for v in _ler_versoes_biblia()}
+            if versao and conhecidas and versao not in conhecidas:
+                return {"erro": "essa Bíblia não está instalada no Holyrics"}, 400
+            try:
+                _definir_versao_biblia(versao)
+            except ValueError as erro:
+                return {"erro": str(erro)}, 400
+            resultado = {"ok": True, "titulo": "Bíblia: " + (versao or "a padrão do Holyrics"),
+                         "detalhe": "vale a partir do próximo versículo"}
         elif tipo == "luz_fixa":
             _definir_luz_fixa(bool(dados.get("ligar")))
             resultado = {"ok": True, "titulo": "Luz fixa " + ("ligada" if dados.get("ligar") else "desligada"),
@@ -6456,7 +6549,7 @@ def _acao_do_operador(dados):
                 return {"erro": "outra ação ainda está rodando. Espere um instante.", "ocupado": True}, 409
             cena_antes = _cena_no_ar()
             try:
-                feitos = executar({"passos": passos}, _contexto)
+                feitos = executar(_com_hora_do_culto({"passos": passos}), _contexto)
             finally:
                 _tranca_de_cue.release()
             _agendar_desfazer(cue, cena_antes)

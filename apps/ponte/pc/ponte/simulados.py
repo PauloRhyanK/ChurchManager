@@ -257,6 +257,11 @@ class HolyricsSimulado:
                 return {"status": "ok", "data": {"type": self.plano}}
             if acao == "GetVersion":
                 return {"status": "ok", "data": {"version": "2.30.0 (simulado)", "baseDir": ""}}
+            if acao == "GetBibleVersionsV2":
+                return {"status": "ok", "data": [
+                    {"key": "en_kjv", "version": "en_kjv", "title": "King James Version", "language": {"iso": "en"}},
+                    {"key": "pt_acf", "version": "pt_acf", "title": "Almeida Corrigida Fiel", "language": {"iso": "pt"}},
+                    {"key": "pt_nvi", "version": "pt_nvi", "title": "Nova Versão Internacional", "language": {"iso": "pt"}}]}
             if acao == "GetTokenInfo":
                 return {"status": "ok", "data": {"permissions": sorted(self.ACEITAS)}}
             if acao == "popup-createsong":

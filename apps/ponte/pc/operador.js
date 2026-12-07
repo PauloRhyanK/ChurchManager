@@ -416,7 +416,7 @@ let telaoAntes = '';
 const ICONE = {
   voltar: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
   avancar: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
-  tirar: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M9 9l6 4M15 9l-6 4M9 20h6"/></svg>',
+  tirar: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',     // so um X (06/12/2026)
 };
 function desenharTelao(p) {
   const tv = p.telao_ao_vivo, tl = p.telao || {};
@@ -2140,4 +2140,36 @@ document.addEventListener('click', async ev => {
   await agir(cena ? {tipo: 'luz_cena_excluir', id: b.dataset.orgExcluir} : {tipo: 'movimento_apagar', id: b.dataset.orgExcluir});
   await consultar();
   desenharOrganizarLuz();
+});
+
+// -- versao da Biblia (06/12/2026) ------------------------------------------------
+// As Biblias instaladas no Holyrics, numa caixinha da busca. A escolha vale para o
+// proximo versiculo (e e a mesma de Configuracoes > Projecao).
+let bibliaVersoes = null, bibliaEm = 0;
+async function carregarVersoesBiblia() {
+  try {
+    const r = await fetch('/api/biblia/versoes', {cache: 'no-store'});
+    if (!r.ok) return;
+    const j = await r.json();
+    bibliaVersoes = j; bibliaEm = Date.now();
+    const sel = $('biblia-versao');
+    const sigla = v => (v.id.split('_')[1] || v.id).toUpperCase();
+    // Fechada mostra so a sigla (ACF); aberta, o nome inteiro.
+    const op = (id, curta, longa) => '<option value="' + esc(id) + '" data-curta="' + esc(curta) + '" data-longa="' + esc(longa) + '">' + esc(curta) + '</option>';
+    const opcoes = op('', 'Bíblia', 'Bíblia padrão do Holyrics') + (j.versoes || []).map(v => op(v.id, sigla(v), sigla(v) + ' · ' + v.titulo)).join('') +
+      (j.atual && !(j.versoes || []).some(v => v.id === j.atual) ? op(j.atual, j.atual, j.atual) : '');
+    if (sel.dataset.opcoes !== opcoes) { sel.innerHTML = opcoes; sel.dataset.opcoes = opcoes; }
+    if (document.activeElement !== sel) sel.value = j.atual || '';
+    sel.title = 'Versão da Bíblia: ' + (j.atual ? ((j.versoes || []).find(v => v.id === j.atual) || {titulo: j.atual}).titulo : 'a padrão do Holyrics') + '. Vale para o próximo versículo.';
+  } catch (e) { /* sem Holyrics agora: tenta de novo depois */ }
+}
+setInterval(() => { if (Date.now() - bibliaEm > 60000) carregarVersoesBiblia(); }, 5000);
+carregarVersoesBiblia();
+const rotulosBiblia = longo => [...$('biblia-versao').options].forEach(o => { o.textContent = longo ? o.dataset.longa : o.dataset.curta; });
+['focus', 'mousedown'].forEach(n => $('biblia-versao').addEventListener(n, () => rotulosBiblia(true)));
+$('biblia-versao').addEventListener('blur', () => rotulosBiblia(false));
+$('biblia-versao').addEventListener('change', async ev => {
+  rotulosBiblia(false);
+  await agir({tipo: 'biblia_versao', versao: ev.target.value});
+  bibliaEm = 0; carregarVersoesBiblia();
 });
