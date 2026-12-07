@@ -159,8 +159,9 @@ def _acoes_dos_momentos(valor):
                 limpos.append({"tipo": "abrir", "endereco": endereco, "tocar": bool(p.get("tocar"))})
             elif p["tipo"] == "cronometro":
                 ate = str(p.get("ate") or "").strip()
-                if not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", ate):
-                    raise ValueError("cronômetro: hora assim 18:00")
+                # "culto" (06/12/2026): ate a hora do culto de hoje, lida na hora de rodar.
+                if ate != "culto" and not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", ate):
+                    raise ValueError("cronômetro: hora assim 18:00, ou culto")
                 limpos.append({"tipo": "cronometro", "ate": ate})
             elif p["tipo"] == "pix":
                 limpos.append({"tipo": "pix", "ligar": p.get("ligar", True) is not False})
@@ -207,6 +208,45 @@ def desfazer_do_passo(p):
     if p["tipo"] == "camera":
         return {"obs_voltar": p["destino"]}
     return None
+
+
+def tela_da_cue(passos):
+    """O caminho de volta de passos_da_cue (06/12/2026): os passos de uma cue do
+    config.yaml no formato da tela, para o editor comecar do que o momento ja faz.
+    Devolve (passos_da_tela, quantos_nao_deu_para_traduzir)."""
+    tela, perdidos = [], 0
+    for p in passos or []:
+        if not isinstance(p, dict) or len(p) != 1:
+            perdidos += 1
+            continue
+        tipo, dados = next(iter(p.items()))
+        if tipo == "luzes":
+            tela.append({"tipo": "luz", "cena": str(dados)})
+        elif tipo == "obs" and isinstance(dados, dict) and dados.get("requestType") in ("SetCurrentProgramScene", "SetCurrentPreviewScene"):
+            tela.append({"tipo": "camera", "cena": str((dados.get("requestData") or {}).get("sceneName") or ""),
+                         "destino": "ar" if dados["requestType"] == "SetCurrentProgramScene" else "previa"})
+        elif tipo == "obs_fonte" and isinstance(dados, dict):
+            tela.append({"tipo": "letras", "cena": str(dados.get("cena") or ""), "fonte": str(dados.get("fonte") or ""),
+                         "visivel": dados.get("visivel", True) is not False})
+        elif tipo == "agenda":
+            tela.append({"tipo": "agenda", "estado": "fechar" if str(dados) == "fechar" else "abrir"})
+        elif tipo == "abrir" and isinstance(dados, dict):
+            tela.append({"tipo": "abrir", "endereco": str(dados.get("endereco") or ""), "tocar": bool(dados.get("tocar"))})
+        elif tipo == "holyrics" and isinstance(dados, dict):
+            acao, carga = dados.get("action"), dados.get("payload") or {}
+            if acao == "CloseCurrentPresentation":
+                tela.append({"tipo": "telao", "estado": "fechar"})
+            elif acao == "SetF10":
+                tela.append({"tipo": "telao", "estado": "preto" if carga.get("enable") else "visivel"})
+            elif acao == "ShowCountdown" and carga.get("exact_time"):
+                tela.append({"tipo": "cronometro", "ate": str(carga.get("time") or "")})
+            elif acao == "SetAlert" and "show" in carga and len(carga) == 1:
+                tela.append({"tipo": "pix", "ligar": bool(carga.get("show"))})
+            else:
+                perdidos += 1
+        else:
+            perdidos += 1
+    return tela, perdidos
 
 
 def passos_da_cue(passos):
