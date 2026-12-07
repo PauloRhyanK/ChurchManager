@@ -619,3 +619,25 @@ body.foco .area-proj .telao { flex: 1 1 auto; min-height: 0; }
 /* no foco a letra em lista desce ate o fim da area */
 body.foco .letra-lista { max-height: calc(100vh - 320px); }
 body.foco .telao.com-letra { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+/* retorno do palco embaixo do telao, no foco (06/12/2026) */
+.retorno { position: relative; flex: 1 1 auto; min-height: 150px; border-radius: var(--raio); background: #000; border: 1px solid var(--borda-forte);
+  padding: 30px 14px 12px; display: flex; flex-direction: column; gap: 8px; overflow: hidden; color: #fff; }
+.retorno .ret-rot { color: var(--suave); }
+.retorno .ret-hora { position: absolute; top: 8px; right: 10px; font-size: 12px; font-weight: 800; color: var(--suave); font-variant-numeric: tabular-nums; }
+.retorno .ret-atual { font-size: clamp(15px, 1.5vw, 22px); font-weight: 800; white-space: pre-line; line-height: 1.25; text-transform: uppercase; }
+.retorno .ret-prox { margin-top: auto; padding-top: 8px; border-top: 1px solid #2a2f3a; color: #9aa3b5; white-space: pre-line; font-size: 14px; line-height: 1.3; }
+.retorno .ret-prox b { display: block; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--azul); }
+.retorno .ret-instr { color: var(--ambar); font-style: italic; font-size: 14px; }
+.retorno .ret-recado { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 8px; background: var(--ambar); color: #241800; font-weight: 800; }
+.retorno .ret-recado span { flex: 1; white-space: pre-line; }
+.retorno .ret-vazio, .retorno .ret-nota { color: var(--fraco); }
+html[data-tema="claro"] .retorno { background: #000; }
+body.foco .telao.com-letra .col-esq { min-height: 0; }
+body.foco .telao:not(.com-letra) .retorno { grid-column: 1 / -1; }
+body.foco .telao.com-letra { align-items: stretch; }
+body.foco .telao.com-letra .col-esq { height: calc(100vh - 315px); }
+body.foco .telao.com-letra .tela-atual { max-height: 30vh; flex: none; }
+body.foco .retorno { flex: 1 1 0; min-height: 120px; }
+.retorno .ret-recado .bt { background: #241800; border-color: #241800; color: #FFD27A; }
+body.foco .retorno .ret-atual { font-size: clamp(14px, 1.2vw, 19px); }
+body.foco .retorno { padding-top: 26px; gap: 6px; }
