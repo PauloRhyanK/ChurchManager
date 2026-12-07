@@ -337,6 +337,27 @@ ponte.mod_mesa.salvar_look("teste_excluir", {1: 255})
 codigo, corpo = agir({"tipo": "luz_cena_excluir", "id": "teste_excluir"})
 conferir("cena salva na mesa se exclui", codigo == 200 and "teste_excluir" not in ponte.mod_mesa.carregar_looks(), corpo)
 
+print("\nVersao da Biblia, cronometro ate o culto e receita da abertura (06/12/2026)")
+versoes = ponte._ler_versoes_biblia()
+conferir("lista as Biblias do Holyrics, portugues primeiro", [v["id"] for v in versoes][:2] == ["pt_acf", "pt_nvi"], versoes)
+codigo, corpo = agir({"tipo": "biblia_versao", "versao": "pt_nvi"})
+conferir("escolhe a versao", codigo == 200 and (ponte._conf_operador().get("versiculo") or {}).get("versao") == "pt_nvi", corpo)
+codigo, corpo = agir({"tipo": "biblia_versao", "versao": "xx_naoexiste"})
+conferir("recusa versao que nao esta no Holyrics", codigo == 400, corpo)
+agir({"tipo": "biblia_versao", "versao": ""})
+conferir("vazio volta a padrao do Holyrics", not (ponte._conf_operador().get("versiculo") or {}).get("versao"))
+limpo = ponte.mod_ajustes._acoes_dos_momentos({"abertura": [{"tipo": "cronometro", "ate": "culto"}]})
+conferir("cronometro aceita 'culto'", limpo["abertura"][0]["ate"] == "culto", limpo)
+cue = {"passos": ponte.mod_ajustes.passos_da_cue(limpo["abertura"])}
+ponte._guardar_hora_do_culto("19:30")
+pronta = ponte._com_hora_do_culto(cue)
+conferir("'culto' vira a hora do culto na hora de rodar", pronta["passos"][0]["holyrics"]["payload"]["time"] == "19:30", pronta)
+ida = [{"tipo": "camera", "cena": "1. Abertura", "destino": "previa"}, {"tipo": "luz", "cena": "abertura"},
+       {"tipo": "telao", "estado": "visivel"}, {"tipo": "agenda", "estado": "abrir"}, {"tipo": "cronometro", "ate": "culto"},
+       {"tipo": "abrir", "endereco": "spotify:playlist:5QCrPwy3yw4zbJk5fOUeKq", "tocar": True}, {"tipo": "pix", "ligar": True}]
+volta, perdidos = ponte.mod_ajustes.tela_da_cue(ponte.mod_ajustes.passos_da_cue(ida))
+conferir("config.yaml volta ao formato da tela (para a receita somar)", volta == ida and perdidos == 0, volta)
+
 print("\n" + "-" * 58)
 print("FALHAS: {}".format(len(FALHAS)))
 for f in FALHAS:
