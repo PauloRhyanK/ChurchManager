@@ -48,8 +48,13 @@ import { WorshipYoutubeService } from './worship-youtube.service';
     {
       provide: TranscriberClient,
       inject: [WORSHIP_SYNC_CONFIG],
-      useFactory: (config: WorshipSyncConfig) =>
-        new TranscriberClient(config.transcriberUrl ?? '', process.env.TRANSCRIBER_TOKEN?.trim() ?? ''),
+      useFactory: (config: WorshipSyncConfig) => {
+        const token = process.env.TRANSCRIBER_TOKEN?.trim() ?? '';
+        if (config.transcriberUrl && !token) {
+          new Logger('WorshipModule').warn('TRANSCRIBER_URL definido sem TRANSCRIBER_TOKEN: o transcritor vai recusar os pedidos.');
+        }
+        return new TranscriberClient(config.transcriberUrl ?? '', token);
+      },
     },
     // Sincronização automática pelo áudio-guia: só com o transcritor configurado (TRANSCRIBER_URL).
     {
