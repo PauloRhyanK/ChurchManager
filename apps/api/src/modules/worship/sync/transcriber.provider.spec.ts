@@ -38,6 +38,8 @@ test('a linha de boot diz o provedor e nunca a chave', () => {
   assert.match(openai, /OpenAI/);
   assert.match(openai, /whisper-1/);
   assert.ok(!openai.includes(KEY) && !openai.includes('SEGREDO'));
-  assert.match(describeTranscriber(readWorshipSyncConfig({ TRANSCRIBER_URL: 'http://transcriber:8000' })), /transcritor próprio/);
+  const own = describeTranscriber(readWorshipSyncConfig({ TRANSCRIBER_URL: 'http://usuario:senha@transcriber:8000/caminho?x=1' }));
+  assert.match(own, /transcritor próprio em transcriber:8000\)/);
+  assert.ok(!own.includes('senha') && !own.includes('caminho'));
   assert.match(describeTranscriber(readWorshipSyncConfig({})), /desligada/);
 });

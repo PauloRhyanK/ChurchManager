@@ -50,6 +50,8 @@ export interface Transcription {
 
 /** Quem transcreve o áudio-guia (OpenAI ou o transcritor próprio). Também é o token de injeção. */
 export abstract class Transcriber {
+  /** Maior áudio que o provedor aceita; o worker não baixa nada acima disso. */
+  readonly maxAudioBytes?: number;
   abstract transcribe(audio: Buffer, prompt: string): Promise<Transcription>;
 }
 

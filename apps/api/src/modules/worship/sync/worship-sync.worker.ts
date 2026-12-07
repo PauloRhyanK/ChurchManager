@@ -174,10 +174,15 @@ export class WorshipSyncWorker implements OnModuleInit, OnModuleDestroy {
     }
     const res = await this.fetchFn(url, { redirect: 'error', signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
     if (!res.ok) throw new Error(`Download do áudio respondeu HTTP ${res.status}`);
-    const declared = Number(res.headers.get('content-length') ?? 0);
-    if (declared > MAX_AUDIO_BYTES) throw new Error(`Áudio com ${declared} bytes`);
+    // O provedor pode aceitar menos que o download (a OpenAI só 25 MB): nem baixa o que ele recusaria.
+    const providerMax = this.transcriber.maxAudioBytes;
+    const tooLarge = (bytes: number) => {
+      if (providerMax !== undefined && bytes > providerMax) throw new AudioTooLargeForTranscription(bytes);
+      if (bytes > MAX_AUDIO_BYTES) throw new Error(`Áudio com ${bytes} bytes`);
+    };
+    tooLarge(Number(res.headers.get('content-length') ?? 0));
     const buffer = Buffer.from(await res.arrayBuffer());
-    if (buffer.length > MAX_AUDIO_BYTES) throw new Error(`Áudio com ${buffer.length} bytes`);
+    tooLarge(buffer.length);
     return buffer;
   };
 

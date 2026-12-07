@@ -90,6 +90,8 @@ function build(opts: {
   deleteManyFails?: boolean;
   /** Usa o download real com este fetch falso (em vez de trocar `downloadAudio`). */
   fetchFn?: (url: string, init?: RequestInit) => Promise<Response>;
+  /** Limite de tamanho do provedor (a OpenAI aceita só 25 MB). */
+  maxAudioBytes?: number;
 } = {}) {
   const song: Song = {
     id: SONG,
@@ -147,6 +149,7 @@ function build(opts: {
     },
   };
   const transcriber = {
+    maxAudioBytes: opts.maxAudioBytes,
     transcribe: async (audio: Buffer, prompt: string) => {
       transcriberCalls.push({ audio, prompt });
       return opts.transcribe ? opts.transcribe(audio, prompt) : { words: TRANSCRIPT, durationSeconds: 60 };
@@ -525,6 +528,32 @@ test('redirecionamento no download → FAILED com a mensagem genérica', async (
   assert.equal(t.transcriberCalls.length, 0);
   assert.equal(t.jobs[0].status, 'FAILED');
   assert.equal(t.jobs[0].error, 'Não foi possível sincronizar esta música.');
+});
+
+test('download acima do limite do provedor (content-length) → FAILED sem transcrever', async () => {
+  const t = build({
+    song: { audioUrl: R2_AUDIO },
+    jobs: [job({ audioUrl: R2_AUDIO })],
+    maxAudioBytes: 25 * 1024 * 1024,
+    fetchFn: async () =>
+      new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-length': String(30 * 1024 * 1024) } }),
+  });
+  await t.worker.process(t.jobs[0]);
+  assert.equal(t.transcriberCalls.length, 0);
+  assert.equal(t.jobs[0].status, 'FAILED');
+  assert.equal(t.jobs[0].error, 'Áudio-guia grande demais para a transcrição (máx. 25 MB).');
+});
+
+test('download acima do limite do provedor (corpo real) → FAILED sem transcrever', async () => {
+  const t = build({
+    song: { audioUrl: R2_AUDIO },
+    jobs: [job({ audioUrl: R2_AUDIO })],
+    maxAudioBytes: 2,
+    fetchFn: okAudio,
+  });
+  await t.worker.process(t.jobs[0]);
+  assert.equal(t.transcriberCalls.length, 0);
+  assert.equal(t.jobs[0].error, 'Áudio-guia grande demais para a transcrição (máx. 25 MB).');
 });
 
 test('readPublicBaseUrl normaliza a barra final e ignora vazio', () => {

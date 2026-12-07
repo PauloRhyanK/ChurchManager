@@ -27,6 +27,8 @@ services:
       NODE_ENV: production
       # Sincronização automática do louvor pela API da OpenAI (whisper-1).
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # Vazio de propósito: o .env (env_file) não liga o transcritor próprio aqui; só OpenAI ou desligado.
+      TRANSCRIBER_URL: ""
     restart: unless-stopped
     depends_on:
       - db

@@ -18,9 +18,18 @@ export function createTranscriber(config: WorshipSyncConfig, fetchFn: typeof fet
   return new DisabledTranscriber();
 }
 
+/** Só o host (e a porta) da URL: sem usuário, senha, caminho ou query no log. */
+function hostOf(url: string | null): string {
+  try {
+    return new URL(url ?? '').host || 'URL inválida';
+  } catch {
+    return 'URL inválida';
+  }
+}
+
 /** Linha de log do boot: diz o provedor, nunca a chave. */
 export function describeTranscriber(config: WorshipSyncConfig): string {
   if (config.provider === 'openai') return `Sincronização automática: ligada (OpenAI ${OPENAI_TRANSCRIBE_MODEL}).`;
-  if (config.provider === 'self-hosted') return `Sincronização automática: ligada (transcritor próprio em ${config.transcriberUrl}).`;
+  if (config.provider === 'self-hosted') return `Sincronização automática: ligada (transcritor próprio em ${hostOf(config.transcriberUrl)}).`;
   return 'Sincronização automática: desligada.';
 }
