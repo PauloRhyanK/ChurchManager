@@ -48,5 +48,30 @@ r = cli.post("/api/configuracoes", json={"mudancas": {"som.ativo": False}}, head
 conferir("estúdio parou", r.status_code == 200 and ponte._som["estudio"] is None)
 conferir("/som volta a dizer desligado", cli.get("/api/som/estado").status_code == 503)
 
+print("\n4. IPs preenchidos sozinhos")
+from ponte.som.x32 import descoberta, simulador   # noqa: E402
+sim = simulador.SimuladorX32(porta=0)
+sim.comecar()
+mesas = descoberta.descobrir(destinos=("127.0.0.1",), porta=sim.porta, espera_s=1.0)
+sim.parar()
+conferir("descoberta acha a X32 pelo /xinfo (só leitura)", len(mesas) == 1 and mesas[0]["modelo"] == "X32", mesas)
+conferir("sem mesa na rede: lista vazia, sem erro", descoberta.descobrir(destinos=("127.0.0.1",), porta=9, espera_s=0.3) == [])
+ponte.SIMULAR = False
+ponte._config = dict(ponte._config, obs={"ativo": True, "host": "10.0.0.50"}, som={"ativo": False})
+original = descoberta.descobrir
+descoberta.descobrir = lambda **k: [{"ip": "10.0.0.20", "nome": "X32-TESTE", "modelo": "X32", "firmware": "4.13"}]
+ponte._som_preencher()
+som = ponte._config.get("som") or {}
+conferir("notebook do OBS vem do OBS da Ponte", (som.get("srt") or {}).get("destino") == "10.0.0.50", som)
+conferir("X32 achada na rede", (som.get("x32") or {}).get("host") == "10.0.0.20", som)
+conferir("fica gravado como ajuste (aparece em Configurações)", ponte._ajustes.atuais().get("som.x32.host") == "10.0.0.20")
+ponte._ajustes.salvar({"som.x32.host": "10.0.0.99"})
+ponte._config = ponte.mod_ajustes.aplicar(ponte._config_base["valor"], ponte._ajustes.atuais())
+ponte._config = dict(ponte._config, obs={"ativo": True, "host": "10.0.0.50"})
+ponte._som_preencher()
+conferir("nunca troca o que alguém escreveu", (ponte._config.get("som") or {}).get("x32", {}).get("host") == "10.0.0.99")
+descoberta.descobrir = original
+ponte.SIMULAR = True
+
 print("\nFALHAS: {}".format(len(FALHAS)))
 os._exit(1 if FALHAS else 0)
