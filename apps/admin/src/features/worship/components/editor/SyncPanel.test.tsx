@@ -99,12 +99,13 @@ describe("SyncPanel", () => {
       const { onDone } = setup();
       await screen.findByText(/Alinhando…/);
       expect(onDone).not.toHaveBeenCalled();
-      fetchSongSync.mockResolvedValue({ enabled: true, job: job({ status: "DONE", matchedSlides: 3, totalSlides: 3 }) });
+      fetchSongSync.mockResolvedValue({ enabled: true, job: job({ status: "DONE", matchedSlides: 3, totalSlides: 3, finishedAt: "2026-12-06T10:00:00Z" }) });
       await act(async () => {
         await vi.advanceTimersByTimeAsync(5100);
       });
       expect(await screen.findByText(/Tempos sugeridos: 3 de 3 slides/)).toBeInTheDocument();
       expect(onDone).toHaveBeenCalledTimes(1);
+      expect(onDone).toHaveBeenCalledWith("2026-12-06T10:00:00Z");
       const calls = fetchSongSync.mock.calls.length;
       await act(async () => {
         await vi.advanceTimersByTimeAsync(11000);
@@ -116,11 +117,15 @@ describe("SyncPanel", () => {
     }
   });
 
-  it("não chama onDone para um job que já abriu concluído", async () => {
-    fetchSongSync.mockResolvedValue({ enabled: true, job: job({ status: "DONE", matchedSlides: 1, totalSlides: 2 }) });
+  it("job que já abriu concluído avisa uma vez com o finishedAt (o editor decide se junta)", async () => {
+    fetchSongSync.mockResolvedValue({
+      enabled: true,
+      job: job({ status: "DONE", matchedSlides: 1, totalSlides: 2, finishedAt: "2026-12-06T11:00:00Z" }),
+    });
     const { onDone } = setup();
     await screen.findByText(/Tempos sugeridos: 1 de 2 slides/);
-    expect(onDone).not.toHaveBeenCalled();
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(onDone).toHaveBeenCalledWith("2026-12-06T11:00:00Z");
   });
 
   it("mostra a mensagem do erro em FAILED e oferece tentar de novo", async () => {
