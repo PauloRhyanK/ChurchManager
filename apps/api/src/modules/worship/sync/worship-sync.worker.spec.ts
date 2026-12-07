@@ -4,7 +4,7 @@ import type { WorshipSyncJob } from '@prisma/client';
 import type { WorshipRow } from '../worship-document';
 import type { TranscriptWord } from './lyrics-aligner';
 import { TranscriberTimeout, TranscriberUnavailable } from './transcriber.client';
-import { WorshipSyncWorker } from './worship-sync.worker';
+import { WorshipSyncWorker, isStoragePublicUrl, readPublicBaseUrl } from './worship-sync.worker';
 
 const TENANT = '22222222-2222-4222-8222-222222222222';
 const OTHER_TENANT = '11111111-1111-4111-8111-111111111111';
@@ -81,6 +81,9 @@ function build(opts: {
   transcribe?: (audio: Buffer, prompt: string) => Promise<{ words: TranscriptWord[]; durationSeconds: number }>;
   /** Roda antes de cada gravação da música (simula alguém editando ao mesmo tempo). */
   beforeSongWrite?: (song: Song, attempt: number) => void;
+  deleteManyFails?: boolean;
+  /** Usa o download real com este fetch falso (em vez de trocar `downloadAudio`). */
+  fetchFn?: (url: string, init?: RequestInit) => Promise<Response>;
 } = {}) {
   const song: Song = {
     id: SONG,
@@ -128,6 +131,7 @@ function build(opts: {
         return { count: hit.length };
       },
       deleteMany: async ({ where }: { where: Where }) => {
+        if (opts.deleteManyFails) throw new Error('P2028 transação expirou');
         const before = jobs.length;
         for (let i = jobs.length - 1; i >= 0; i--) {
           if (matches(jobs[i] as unknown as Record<string, unknown>, where)) jobs.splice(i, 1);
@@ -145,15 +149,25 @@ function build(opts: {
   const sync = { enabled: () => true };
   const worker = new WorshipSyncWorker(prisma as never, sync as never, transcriber as never);
   const downloads: string[] = [];
-  worker.downloadAudio = async (url: string) => {
-    downloads.push(url);
-    return Buffer.from('mp3');
-  };
+  const fetches: Array<{ url: string; init?: RequestInit }> = [];
+  worker.publicBaseUrl = 'https://cdn.example.com/midia';
+  if (opts.fetchFn) {
+    const fetchFn = opts.fetchFn;
+    worker.fetchFn = (async (url: string, init?: RequestInit) => {
+      fetches.push({ url, init });
+      return fetchFn(url, init);
+    }) as typeof fetch;
+  } else {
+    worker.downloadAudio = async (url: string) => {
+      downloads.push(url);
+      return Buffer.from('mp3');
+    };
+  }
   const timeOf = (id: string) => {
     const r = song.rows.find((x) => x.id === id)!;
     return r.time === undefined ? null : [r.time, r.timeSource];
   };
-  return { worker, song, jobs, transcriberCalls, songWrites, downloads, timeOf, attempts: () => writeAttempts };
+  return { worker, song, jobs, transcriberCalls, songWrites, downloads, fetches, timeOf, attempts: () => writeAttempts };
 }
 
 test('processa job: grava tempos SYNC e DONE com contagens', async () => {
@@ -387,4 +401,90 @@ test('tick sem job na fila não faz nada', async () => {
   const t = build({ jobs: [job({ status: 'DONE' })] });
   await t.worker.tick();
   assert.equal(t.transcriberCalls.length, 0);
+});
+
+test('falha ao apagar duplicados não deixa o job preso em TRANSCRIBING', async () => {
+  const t = build({
+    deleteManyFails: true,
+    jobs: [job({ id: 'j1', status: 'QUEUED', startedAt: null })],
+  });
+  await t.worker.tick();
+  assert.equal(t.jobs[0].status, 'DONE');
+  assert.equal(t.transcriberCalls.length, 1);
+});
+
+const R2_AUDIO = 'https://cdn.example.com/midia/tenants/t/worship/audio/a.mp3';
+const okAudio = async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+
+test('baixa o áudio do armazenamento público (R2) sem seguir redirecionamento', async () => {
+  const t = build({
+    song: { audioUrl: R2_AUDIO },
+    jobs: [job({ audioUrl: R2_AUDIO })],
+    fetchFn: okAudio,
+  });
+  await t.worker.process(t.jobs[0]);
+  assert.equal(t.jobs[0].status, 'DONE');
+  assert.deepEqual(t.fetches.map((f) => f.url), [R2_AUDIO]);
+  assert.equal(t.fetches[0].init?.redirect, 'error');
+  assert.deepEqual([...t.transcriberCalls[0].audio], [1, 2, 3]);
+});
+
+for (const [nome, url] of [
+  ['host interno', 'http://transcriber:8000/health'],
+  ['localhost', 'http://localhost:3000/api/health'],
+  ['host parecido', 'https://cdn.example.com.evil.com/midia/a.mp3'],
+  ['usuário na URL', 'https://cdn.example.com@evil.com/midia/a.mp3'],
+  ['credencial com o host certo', 'https://x@cdn.example.com/midia/a.mp3'],
+  ['fora do prefixo', 'https://cdn.example.com/outra/a.mp3'],
+  ['prefixo sem barra', 'https://cdn.example.com/midiax/a.mp3'],
+  ['subida de pasta', 'https://cdn.example.com/midia/../segredo'],
+  ['http em vez de https', 'http://cdn.example.com/midia/a.mp3'],
+  ['porta diferente', 'https://cdn.example.com:8443/midia/a.mp3'],
+] as const) {
+  test(`recusa áudio fora do armazenamento (${nome}) sem baixar`, async () => {
+    const t = build({ song: { audioUrl: url }, jobs: [job({ audioUrl: url })], fetchFn: okAudio });
+    await t.worker.process(t.jobs[0]);
+    assert.equal(t.fetches.length, 0);
+    assert.equal(t.transcriberCalls.length, 0);
+    assert.equal(t.jobs[0].status, 'FAILED');
+    assert.equal(t.jobs[0].error, 'Não foi possível sincronizar esta música.');
+  });
+}
+
+test('recusa tudo quando R2_PUBLIC_URL não está configurado', async () => {
+  const t = build({ song: { audioUrl: R2_AUDIO }, jobs: [job({ audioUrl: R2_AUDIO })], fetchFn: okAudio });
+  t.worker.publicBaseUrl = null;
+  await t.worker.process(t.jobs[0]);
+  assert.equal(t.fetches.length, 0);
+  assert.equal(t.jobs[0].status, 'FAILED');
+});
+
+test('redirecionamento no download → FAILED com a mensagem genérica', async () => {
+  const t = build({
+    song: { audioUrl: R2_AUDIO },
+    jobs: [job({ audioUrl: R2_AUDIO })],
+    fetchFn: async (_url, init) => {
+      // O fetch real com redirect: 'error' rejeita ao receber um 3xx.
+      if (init?.redirect === 'error') throw new TypeError('fetch failed: unexpected redirect');
+      return okAudio();
+    },
+  });
+  await t.worker.process(t.jobs[0]);
+  assert.equal(t.fetches.length, 1);
+  assert.equal(t.transcriberCalls.length, 0);
+  assert.equal(t.jobs[0].status, 'FAILED');
+  assert.equal(t.jobs[0].error, 'Não foi possível sincronizar esta música.');
+});
+
+test('readPublicBaseUrl normaliza a barra final e ignora vazio', () => {
+  assert.equal(readPublicBaseUrl({ R2_PUBLIC_URL: ' https://cdn.example.com/midia// ' }), 'https://cdn.example.com/midia');
+  assert.equal(readPublicBaseUrl({ R2_PUBLIC_URL: '  ' }), null);
+  assert.equal(readPublicBaseUrl({}), null);
+});
+
+test('isStoragePublicUrl compara origem e prefixo do caminho', () => {
+  assert.equal(isStoragePublicUrl('https://cdn.example.com/a.mp3', 'https://cdn.example.com'), true);
+  assert.equal(isStoragePublicUrl('https://cdn.example.com.evil.com/a.mp3', 'https://cdn.example.com'), false);
+  assert.equal(isStoragePublicUrl('nao é url', 'https://cdn.example.com'), false);
+  assert.equal(isStoragePublicUrl('https://cdn.example.com/a.mp3', null), false);
 });

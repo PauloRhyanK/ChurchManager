@@ -24,6 +24,34 @@ const MSG_TIMEOUT = 'A transcrição passou de 10 minutos.';
 const MSG_GENERIC = 'Não foi possível sincronizar esta música.';
 const MSG_SONG_GONE = 'A música não foi encontrada.';
 
+/** Base pública do armazenamento (R2_PUBLIC_URL), sem barra final; `null` se ausente. */
+export function readPublicBaseUrl(env: Record<string, string | undefined>): string | null {
+  const base = env.R2_PUBLIC_URL?.trim().replace(/\/+$/, '');
+  return base ? base : null;
+}
+
+/**
+ * O áudio só é baixado do armazenamento público da igreja: mesma origem (protocolo,
+ * host e porta) da base, sem usuário/senha na URL e com o caminho dentro do prefixo.
+ * Compara a URL já interpretada, não o texto (barra `cdn.x.com.evil.com` e `cdn.x.com@evil`).
+ */
+export function isStoragePublicUrl(url: string, base: string | null): boolean {
+  if (!base) return false;
+  let target: URL;
+  let root: URL;
+  try {
+    target = new URL(url);
+    root = new URL(base);
+  } catch {
+    return false;
+  }
+  if (target.protocol !== 'https:' && target.protocol !== 'http:') return false;
+  if (target.username || target.password) return false;
+  if (target.origin !== root.origin) return false;
+  const prefix = root.pathname.replace(/\/+$/, '');
+  return target.pathname.startsWith(`${prefix}/`);
+}
+
 /** Falha com mensagem própria para o painel. */
 class SyncFailure extends Error {}
 
@@ -95,10 +123,16 @@ export class WorshipSyncWorker implements OnModuleInit, OnModuleDestroy {
         data: { status: 'TRANSCRIBING', startedAt },
       });
       if (claim.count !== 1) return;
-      // Dois pedidos simultâneos podem ter criado dois jobs para a mesma música.
-      await this.prisma.worshipSyncJob.deleteMany({
-        where: { tenantId: next.tenantId, songId: next.songId, status: 'QUEUED', id: { not: next.id } },
-      });
+      // Dois pedidos simultâneos podem ter criado dois jobs para a mesma música. Limpeza
+      // opcional: se falhar, o job reivindicado segue mesmo assim (nunca fica em TRANSCRIBING).
+      try {
+        await this.prisma.worshipSyncJob.deleteMany({
+          where: { tenantId: next.tenantId, songId: next.songId, status: 'QUEUED', id: { not: next.id } },
+        });
+      } catch (err) {
+        this.logger.warn(`Não foi possível apagar jobs duplicados da música ${next.songId}: ${(err as Error).message}`);
+      }
+      // `process` não lança: termina sempre em DONE ou FAILED.
       await this.process({ ...next, status: 'TRANSCRIBING', startedAt });
     } catch (err) {
       this.logger.error(`Falha no ciclo da sincronização: ${(err as Error).message}`, (err as Error).stack);
@@ -107,9 +141,20 @@ export class WorshipSyncWorker implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** Baixa o áudio-guia (público, no armazenamento da igreja). */
+  /** Base pública do armazenamento; trocável nos testes. */
+  publicBaseUrl: string | null = readPublicBaseUrl(process.env);
+  /** `fetch` do download; trocável nos testes. */
+  fetchFn: typeof fetch = fetch;
+
+  /**
+   * Baixa o áudio-guia. A URL vem do cadastro da música (pode ter sido enviada pelo
+   * painel), então só sai do armazenamento público e sem seguir redirecionamento.
+   */
   downloadAudio = async (url: string): Promise<Buffer> => {
-    const res = await fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+    if (!isStoragePublicUrl(url, this.publicBaseUrl)) {
+      throw new Error(`Áudio fora do armazenamento público recusado: ${url.slice(0, 200)}`);
+    }
+    const res = await this.fetchFn(url, { redirect: 'error', signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
     if (!res.ok) throw new Error(`Download do áudio respondeu HTTP ${res.status}`);
     const declared = Number(res.headers.get('content-length') ?? 0);
     if (declared > MAX_AUDIO_BYTES) throw new Error(`Áudio com ${declared} bytes`);
