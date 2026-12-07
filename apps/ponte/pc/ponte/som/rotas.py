@@ -1,0 +1,250 @@
+"""Rotas do estudio: /som, /luzes/musical e /api/som/* (contrato som/1).
+
+Fino de proposito: autentica, chama o Estudio (servico.py) e devolve JSON com
+o envelope do contrato. Autenticacao e a da Ponte (ganchos do app.py):
+  * leitura: o proprio PC ou aparelho pareado (qualquer perfil);
+  * comando: o proprio PC ou aparelho pareado que pode comandar, sempre com
+    X-Ponte-Operador: 1 (barra CSRF);
+  * governanca (modo, flags, gates, exclusao): SO no proprio PC.
+Num PC que nao e o dono do estudio (config som.dono), as rotas repassam ao
+dono; o dono decide e registra.
+"""
+
+import json
+import re
+import threading
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+from flask import Blueprint, Response, jsonify, request, send_from_directory, stream_with_context
+
+from ponte.som import CONTRATO_API
+from ponte.som.tempo import iso_utc
+
+SO_LOCAL = ("modo", "config/flag", "homologacao", "gravacoes/apagar", "historico/apagar", "historico/retencao",
+            "historico/preservar", "x32/allowlist", "automacoes/homologar")
+MAX_SSE = 6
+
+
+def criar(estudio_fn, raiz, autorizar, so_local, autor, dono=None):
+    """estudio_fn() -> Estudio ou None (com motivo em estudio_fn.motivo).
+    autorizar(escrita) / so_local() -> None ou resposta de recusa (do app.py).
+    autor() -> quem pediu (para o RT01)."""
+    bp = Blueprint("som", __name__)
+    sse = {"n": 0}
+    sse_trava = threading.Lock()
+
+    def envelope(corpo, codigo=200, est=None):
+        est = est if est is not None else estudio_fn()
+        base = {"contrato": CONTRATO_API, "namespace": corpo.pop("_namespace", "som"),
+                "modo": getattr(est, "modo", None), "revisao": getattr(est, "revisao", lambda: None)() if est else None,
+                "em": iso_utc(time.time()), "stale": corpo.pop("_stale", False),
+                "request_id": request.headers.get("X-Request-Id") or uuid.uuid4().hex[:12]}
+        base.update(corpo)
+        return jsonify(base), codigo
+
+    def repassar():
+        """Este PC nao e o dono: leva o pedido ao PC do som."""
+        url = dono.rstrip("/") + request.full_path.rstrip("?")
+        dados = request.get_data() if request.method == "POST" else None
+        cab = {"Content-Type": "application/json", "X-Ponte-Operador": "1"}
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, data=dados, method=request.method, headers=cab),
+                                        timeout=4) as r:
+                return Response(r.read(), status=r.status, content_type=r.headers.get("Content-Type", "application/json"))
+        except urllib.error.HTTPError as erro:
+            return Response(erro.read(), status=erro.code, content_type="application/json")
+        except Exception as erro:
+            return jsonify({"ok": False, "erro": "O PC do som não respondeu ({}).".format(str(erro)[:80]),
+                            "_stale": True}), 502
+
+    def indisponivel():
+        motivo = getattr(estudio_fn, "motivo", None) or "Estúdio de som desligado neste PC (config som.ativo)."
+        return envelope({"ok": False, "indisponivel": motivo, "_stale": True}, 503, est=False)
+
+    # -- paginas -----------------------------------------------------------------------
+    def _sem_cache(resposta):
+        # depois de uma atualizacao da Ponte a tela nao pode ficar com JS velho
+        resposta.headers["Cache-Control"] = "no-cache"
+        return resposta
+
+    @bp.get("/som")
+    def pagina():
+        return _sem_cache(send_from_directory(raiz, "som.html"))
+
+    @bp.get("/luzes/musical")
+    def pagina_luz():
+        return _sem_cache(send_from_directory(raiz, "luz-musical.html"))
+
+    for nome in ("som.css", "som.js", "som-prototipo.js"):
+        def _arquivo(nome=nome):
+            return _sem_cache(send_from_directory(raiz, nome))
+        bp.add_url_rule("/" + nome, "arquivo_" + nome.replace(".", "_").replace("-", "_"), _arquivo)
+
+    # -- leitura -------------------------------------------------------------------------
+    @bp.get("/api/som/estado")
+    def estado():
+        recusa = autorizar(False)
+        if recusa is not None:
+            return recusa
+        if dono:
+            return repassar()
+        est = estudio_fn()
+        if est is None:
+            return indisponivel()
+        corpo = est.estado()
+        corpo["_stale"] = corpo.get("stale", False)
+        return envelope(corpo, est=est)
+
+    @bp.get("/api/som/historico")
+    def historico():
+        recusa = autorizar(False)
+        if recusa is not None:
+            return recusa
+        if dono:
+            return repassar()
+        est = estudio_fn()
+        if est is None:
+            return indisponivel()
+        filtros = {k: request.args.get(k) for k in ("sessao", "desde", "ate", "familia", "recurso", "origem", "texto",
+                                                    "correlacao", "limite")}
+        return envelope(est.historico(filtros), est=est)
+
+    @bp.get("/api/som/historico/exportar")
+    def exportar():
+        recusa = autorizar(False)
+        if recusa is not None:
+            return recusa
+        if dono:
+            return repassar()
+        est = estudio_fn()
+        if est is None:
+            return indisponivel()
+        recusa = autorizar("sensivel")
+        if recusa is not None:
+            return recusa
+        formato = "csv" if request.args.get("formato") == "csv" else "ndjson"
+        filtros = {k: request.args.get(k) for k in ("sessao", "desde", "ate", "familia", "recurso", "origem")}
+        texto, n = est.exportar(formato, filtros, autor())
+        nome = "som-eventos-{}.{}".format(time.strftime("%Y%m%d-%H%M%S"), "csv" if formato == "csv" else "ndjson")
+        return Response(texto, mimetype="text/csv" if formato == "csv" else "application/x-ndjson",
+                        headers={"Content-Disposition": "attachment; filename=" + nome, "X-Som-Eventos": str(n)})
+
+    @bp.get("/api/som/x32/estado")
+    def x32_estado():
+        recusa = autorizar(False)
+        if recusa is not None:
+            return recusa
+        if dono:
+            return repassar()
+        est = estudio_fn()
+        if est is None:
+            return indisponivel()
+        return envelope(dict(est.x32_estado(request.args.get("prefixo")), _namespace="x32"), est=est)
+
+    @bp.get("/api/som/x32/diff")
+    def x32_diff():
+        recusa = autorizar(False)
+        if recusa is not None:
+            return recusa
+        if dono:
+            return repassar()
+        est = estudio_fn()
+        if est is None:
+            return indisponivel()
+        try:
+            return envelope(dict(est.x32_diff(request.args.get("a"), request.args.get("b")), _namespace="x32"), est=est)
+        except ValueError as erro:
+            return envelope({"ok": False, "erro": str(erro)}, 400, est=est)
+
+    @bp.get("/api/som/fluxo")
+    def fluxo():
+        """SSE: medidores a ~12 Hz e o resumo do estado a 1 Hz. Nunca PCM."""
+        recusa = autorizar(False)
+        if recusa is not None:
+            return recusa
+        est = estudio_fn()
+        if est is None or dono:
+            return indisponivel()
+        with sse_trava:
+            if sse["n"] >= MAX_SSE:
+                return envelope({"ok": False, "erro": "Muitas telas abertas no estúdio. Feche alguma."}, 429, est=est)
+            sse["n"] += 1
+
+        def gerar():
+            try:
+                ultimo = None
+                fim = time.monotonic() + 3600
+                while time.monotonic() < fim:
+                    m = est.medidores()
+                    if m is not None and m.get("t") != ultimo:
+                        ultimo = m.get("t")
+                        yield "event: medidores\ndata: {}\n\n".format(json.dumps(m, separators=(",", ":")))
+                    time.sleep(0.08)
+            finally:
+                with sse_trava:
+                    sse["n"] -= 1
+        return Response(stream_with_context(gerar()), mimetype="text/event-stream",
+                        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+    @bp.get("/api/som/monitor.wav")
+    def monitor():
+        recusa = autorizar("sensivel")
+        if recusa is not None:
+            return recusa
+        est = estudio_fn()
+        if est is None or dono:
+            return indisponivel()
+        try:
+            gerador = est.monitor_cliente(request.args.get("fonte") or "master", autor())
+        except Exception as erro:
+            return envelope({"ok": False, "erro": str(erro)}, 409, est=est)
+        return Response(gerador, mimetype="audio/wav", headers={"Cache-Control": "no-store"})
+
+    @bp.get("/api/som/hora")
+    def hora():
+        """Hora deste PC, para o PC do som medir a diferenca de relogio (como
+        /api/estado, sem senha: so leitura e dentro da rede da igreja)."""
+        return jsonify({"agora": time.time()})
+
+    @bp.get("/api/som/midia-holyrics")
+    def midia_holyrics():
+        """Repasse SO LEITURA do player do Holyrics, para o PC do som (que nao
+        fala com o Holyrics) saber se um video tocou de verdade. Sem senha,
+        como /api/estado: os PCs secundarios leem a principal assim."""
+        fonte = getattr(estudio_fn, "player_holyrics", None)
+        if fonte is None:
+            return jsonify({"ok": False, "erro": "sem Holyrics neste PC"}), 404
+        try:
+            return jsonify({"ok": True, "data": fonte()})
+        except Exception as erro:
+            return jsonify({"ok": False, "erro": str(erro)[:120]}), 502
+
+    # -- comandos ---------------------------------------------------------------------------
+    @bp.post("/api/som/<path:rota>")
+    def acao(rota):
+        recusa = autorizar(True)
+        if recusa is not None:
+            return recusa
+        corpo = request.get_json(silent=True) or {}
+        if not isinstance(corpo, dict):
+            return envelope({"ok": False, "erro": "corpo inválido"}, 400)
+        # nome de rota so com minusculas e barra: nenhum apelido escapa da trava abaixo
+        if not re.fullmatch(r"[a-z0-9]+(/[a-z0-9]+)*", rota):
+            return envelope({"ok": False, "erro": "ação desconhecida"}, 404)
+        if any(rota == r or rota.startswith(r + "/") for r in SO_LOCAL):
+            recusa = so_local()
+            if recusa is not None:
+                return recusa
+        if dono:
+            return repassar()
+        est = estudio_fn()
+        if est is None:
+            return indisponivel()
+        # autor sempre o que a Ponte autenticou; cabecalho de autor nunca e aceito
+        resultado, codigo = est.acao(rota, corpo, autor())
+        return envelope(resultado, codigo, est=est)
+
+    return bp

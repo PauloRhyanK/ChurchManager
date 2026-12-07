@@ -21,6 +21,7 @@ NEUTRALIZADO = (
     ("vs", "nenhum pedido ao Reaper"),
     ("telas", "as telas do PC não são mexidas"),
     ("spotify", "nenhuma música toca"),
+    ("som", "o estúdio de som roda só em simulação: captura sintética, X32 simulada, nada sai para a rede"),
 )
 
 
@@ -45,6 +46,13 @@ def isolar(config):
     vigia = dict(novo.get("vigia_tv") or {})
     vigia["abrir_sozinho"] = False
     novo["vigia_tv"] = vigia
+    if isinstance(novo.get("som"), dict):
+        som = dict(novo["som"])
+        som["modo"] = "simulacao"
+        som["forcar_simulacao"] = True
+        som.pop("dono", None)
+        som["srt"] = dict(som.get("srt") or {}, destino=None)
+        novo["som"] = som
     novo["_isolado"] = True
     return novo
 

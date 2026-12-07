@@ -23,8 +23,10 @@ PASTAS_FORA = ("__pycache__", ".venv", "venv", "obs", "_versao_anterior", "_do_i
                # dados que a Ponte cria (redesenho, etapa 2): historico por dia,
                # modelo do templo, versoes dos ajustes e o estado do treino.
                # Uma atualizacao nunca pode apagar nem contar estes.
-               "historico", "templo", "ajustes_versoes", "_treino")
-FINAIS_FORA = (".log", ".wav", ".mp3", ".m4a", ".pyc", ".pem", ".key")
+               "historico", "templo", "ajustes_versoes", "_treino",
+               # estudio de som: linha do tempo, gravacoes, calibracao, presets
+               "_som")
+FINAIS_FORA = (".log", ".wav", ".mp3", ".m4a", ".pyc", ".pem", ".key", ".flac", ".db", ".db-wal", ".db-shm")
 
 
 def e_do_projeto(relativo):
