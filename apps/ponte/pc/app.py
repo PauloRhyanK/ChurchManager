@@ -7765,6 +7765,124 @@ def conteudo_midia():
 
 
 
+# -- estudio de som (/som, Church Audio Studio) ----------------------------------
+# Tudo em ponte/som/. Aqui so os ganchos: contexto do culto, Holyrics, motor de
+# luz e a autenticacao da Ponte. Sem `som.ativo` (ou sem numpy) o estudio nao
+# sobe e o /som explica o motivo; o resto da Ponte nao muda em nada.
+_som = {"estudio": None, "motivo": None}
+
+
+def _som_estudio():
+    return _som["estudio"]
+
+
+def _som_leitor_contexto():
+    """O retrato do culto para a linha do tempo do som. Na principal, o que ela
+    ja sabe; num secundario (o PC do som), perguntando a principal."""
+    if _maquina["principal"] is None:
+        with _tranca_estado:
+            est = dict(_estado)
+        with _tranca_ordem:
+            ordem = _retrato_da_ordem()
+    else:
+        est, codigo = _pedir_ao_principal("GET", "/api/estado", timeout=1.5)
+        if codigo != 200:
+            raise RuntimeError("a principal respondeu {}".format(codigo))
+        ordem = est.get("ordem") or {}
+    momento = None
+    atual = ordem.get("atual")
+    if atual is not None and atual < len(ordem.get("momentos") or []):
+        momento = ordem["momentos"][atual].get("nome")
+    hol = est.get("holyrics") or {}
+    try:
+        estado_culto = _estado_do_culto.retrato()["estado"] if _maquina["principal"] is None else None
+    except Exception:
+        estado_culto = None
+    musica = hol.get("nome") if str(hol.get("tipo") or "").lower() in ("song", "music", "musica", "música") else None
+    return {"momento": momento, "estado_culto": estado_culto, "holyrics": hol, "obs": est.get("obs") or {},
+            "musica": musica, "parte": None}
+
+
+class _HolyricsPelaPrincipal:
+    """O PC do som nao fala com o Holyrics: pede a principal (so leitura)."""
+
+    def pedir(self, acao, dados=None):
+        if acao != "GetMediaPlayerInfo":
+            raise RuntimeError("só leitura do player")
+        corpo, codigo = _pedir_ao_principal("GET", "/api/som/midia-holyrics", timeout=1.5)
+        if codigo != 200 or not corpo.get("ok"):
+            raise RuntimeError(corpo.get("erro") or "principal sem Holyrics")
+        return {"data": corpo.get("data")}
+
+
+def _som_so_local():
+    if not _e_local():
+        return jsonify({"erro": "Isso só pode ser feito no próprio PC do estúdio (técnico presente)."}), 403
+    if request.method == "POST" and request.headers.get("X-Ponte-Operador") != "1":
+        return jsonify({"erro": "pedido sem a marca do painel do operador"}), 403
+    return None
+
+
+def _som_autorizar(nivel):
+    """False = leitura; True = comando (com a marca do painel); "sensivel" =
+    audio ao vivo e exportacao: so quem pode comandar, sem exigir a marca
+    (o navegador nao manda cabecalho num <audio> nem num download)."""
+    if nivel != "sensivel":
+        return _barrar_operador(bool(nivel))
+    if _e_local():
+        g.autor = "PC local"
+        return None
+    aparelho = _acesso.quem(request.cookies.get(mod_acesso.COOKIE))
+    if aparelho is None or not _acesso.pode_comandar(aparelho):
+        return jsonify({"erro": "Este aparelho não pode ouvir o áudio nem exportar a linha do tempo."}), 403
+    g.autor = "{} ({})".format(aparelho["nome"], aparelho["perfil"])
+    return None
+
+
+def _som_player_holyrics():
+    cliente = _contexto.get("holyrics_saude")
+    if cliente is None:
+        raise RuntimeError("Holyrics desligado neste PC")
+    return (cliente.pedir("GetMediaPlayerInfo") or {}).get("data")
+
+
+def _som_registrar_rotas():
+    from ponte.som import rotas as som_rotas
+    _som_estudio.motivo = None
+    _som_estudio.player_holyrics = _som_player_holyrics
+    dono = str(((_config.get("som") or {}).get("dono")) or "").strip() or None
+    app.register_blueprint(som_rotas.criar(_som_estudio, RAIZ, _som_autorizar, _som_so_local, _autor, dono=dono))
+
+
+def _som_ligar():
+    """Sobe o estudio se o config pedir. Qualquer falha so desliga o estudio."""
+    conf = _config.get("som") or {}
+    if not conf.get("ativo"):
+        _som_estudio.motivo = "Estúdio de som desligado neste PC (som.ativo no config.yaml). Ver docs/som/INSTALAR.md."
+        return
+    try:
+        from ponte.som import servico as som_servico
+    except ImportError as erro:
+        _som_estudio.motivo = "Faltam dependências do estúdio ({}). Instale requirements-som.txt.".format(erro)
+        print("  [som] " + _som_estudio.motivo)
+        return
+    try:
+        principal = _maquina["principal"] is None
+        ganchos = {"leitor_contexto": _som_leitor_contexto, "movimento": _contexto.get("movimento"),
+                   "hora_da_referencia": None if principal else
+                   (lambda: _pedir_ao_principal("GET", "/api/som/hora", timeout=1.5)[0]["agora"]),
+                   "anotar": _anotar, "fatos": _fatos_locais,
+                   "cliente_holyrics": _contexto.get("holyrics_saude") if principal else _HolyricsPelaPrincipal()}
+        _som["estudio"] = som_servico.Estudio(conf, os.path.join(DADOS, "_som"), maquina=_maquina,
+                                              ganchos=ganchos).comecar()
+        print("  [som] estúdio no ar em /som ({})".format(_som["estudio"].modo))
+    except Exception as erro:
+        _som["estudio"] = None
+        _som_estudio.motivo = "O estúdio de som não subiu: {}".format(str(erro)[:160])
+        print("  [som] " + _som_estudio.motivo)
+
+
+
 def main():
     global _config, _contexto, _cues_por_id, _ordens_por_id, _chegada
 
@@ -7815,6 +7933,9 @@ def main():
     # O leitor de PDF das letras (pypdf), em segundo plano e so no principal.
     if _maquina["principal"] is None and not SIMULAR:
         threading.Thread(target=_instalar_leitor_pdf, daemon=True).start()
+    # Estudio de som (/som): as rotas sempre; o estudio so com som.ativo.
+    _som_registrar_rotas()
+    _som_ligar()
 
     servidor = _config.get("servidor") or {}
     host = servidor.get("host", "127.0.0.1")

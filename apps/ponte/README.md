@@ -21,6 +21,13 @@ Etapa 2 (em teste): `/conteudo` (acervo, mapa musical, lista do culto, mídia),
 [docs/HOLYRICS-INTEGRACAO.md](docs/HOLYRICS-INTEGRACAO.md). Testes sem
 equipamento: `python rodar_testes_offline.py`.
 
+## Estúdio de som (`/som`)
+
+Mix digital da transmissão a partir da X32 (USB), envio ao OBS por SRT,
+observação da mesa física, automações, luz musical, assistente e linha do
+tempo do culto. Desligado de fábrica; só no PC do som e só depois dos gates
+presenciais. Ver [docs/som/README.md](docs/som/README.md).
+
 ## Como a pasta está dividida
 
 | Pasta | O que é | Onde roda |
