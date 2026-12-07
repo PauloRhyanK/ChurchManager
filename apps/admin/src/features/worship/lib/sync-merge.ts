@@ -21,9 +21,35 @@ export function mergeSyncedTimes(local: WorshipRow[], server: WorshipRow[]): Wor
   return changed ? next : local;
 }
 
-/** A sincronização terminou depois de o editor carregar/adotar a música do servidor. */
-export function syncMergeDue(finishedAt: string | null, loadedAt: number): boolean {
-  if (!finishedAt) return false;
-  const t = Date.parse(finishedAt);
-  return Number.isFinite(t) && t > loadedAt;
+interface SyncMergeDeps {
+  /** Ids de job já juntados neste editor (um por montagem da página). */
+  done: Set<string>;
+  /** Espera um salvamento em voo terminar. */
+  settled: () => Promise<void>;
+  fetchSaved: () => Promise<WorshipRow[]>;
+  getRows: () => WorshipRow[];
+  /** Aplica pelo caminho normal de mudança (salva sozinho, dá para desfazer). */
+  apply: (rows: WorshipRow[]) => void;
+}
+
+/**
+ * Junta os tempos de um job concluído, uma vez por id de job. A junção é idempotente
+ * contra o servidor, então repetir não machuca; sem comparar relógios.
+ * Devolve true se mudou algo. Em erro libera o id (para tentar de novo) e relança.
+ */
+export async function mergeSyncedJob(jobId: string, deps: SyncMergeDeps): Promise<boolean> {
+  if (deps.done.has(jobId)) return false;
+  deps.done.add(jobId);
+  try {
+    await deps.settled();
+    const server = await deps.fetchSaved();
+    const current = deps.getRows();
+    const merged = mergeSyncedTimes(current, server);
+    if (merged === current) return false;
+    deps.apply(merged);
+    return true;
+  } catch (err) {
+    deps.done.delete(jobId);
+    throw err;
+  }
 }

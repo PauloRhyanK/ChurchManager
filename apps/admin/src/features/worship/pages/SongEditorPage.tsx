@@ -21,7 +21,7 @@ import { MoodsStep } from "../components/editor/MoodsStep";
 import { PreviewStep } from "../components/editor/PreviewStep";
 import { SongInfoDialog } from "../components/editor/SongInfoDialog";
 import { StepTrail } from "../components/editor/StepTrail";
-import { mergeSyncedTimes, syncMergeDue } from "../lib/sync-merge";
+import { mergeSyncedJob } from "../lib/sync-merge";
 import { TimingStep } from "../components/editor/TimingStep";
 import { SituationBadge } from "../components/SituationBadge";
 import { songStatus, type WorshipRow } from "../lib/document";
@@ -60,8 +60,8 @@ export default function SongEditorPage() {
 
   const rowsRef = useRef<WorshipRow[]>([]);
   const dirty = useRef(false);
-  // Quando o editor carregou/adotou a música do servidor pela última vez (ms).
-  const loadedAt = useRef(Date.now());
+  // Jobs de sincronização cujos tempos já foram juntados nesta montagem.
+  const syncedJobs = useRef(new Set<string>());
   const saving = useRef<Promise<void> | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const undoStack = useRef<WorshipRow[][]>([]);
@@ -69,7 +69,6 @@ export default function SongEditorPage() {
 
   useEffect(() => {
     if (!songQuery.data || song) return;
-    loadedAt.current = Date.now();
     setSong(songQuery.data);
     setRows(songQuery.data.rows);
     setDraft(songQuery.data.rows.length === 0);
@@ -180,8 +179,7 @@ export default function SongEditorPage() {
     (saved: Song, replaceRows: boolean) => {
       setSong(saved);
       if (replaceRows) {
-        loadedAt.current = Date.now();
-        undoStack.current = [];
+            undoStack.current = [];
         redoStack.current = [];
         rowsRef.current = saved.rows;
         setRows(saved.rows);
@@ -196,25 +194,27 @@ export default function SongEditorPage() {
   );
 
   /**
-   * A sincronização grava tempos no servidor. Se terminou depois de o editor carregar a música,
-   * junta esses tempos ao documento local (sem perder edições) pelo caminho normal de mudança,
-   * que salva sozinho e dá para desfazer.
+   * A sincronização grava tempos no servidor. Para cada job concluído, junta esses tempos ao
+   * documento local (sem perder edições) pelo caminho normal de mudança, que salva sozinho e
+   * dá para desfazer.
    */
   const mergeSynced = useCallback(
-    async (finishedAt: string | null) => {
-      if (!syncMergeDue(finishedAt, loadedAt.current)) return;
-      const previous = loadedAt.current;
-      // Marca já, para o mesmo job não juntar duas vezes.
-      loadedAt.current = Math.max(Date.now(), Date.parse(finishedAt as string));
+    async (jobId: string) => {
       try {
-        while (saving.current) await saving.current;
-        const saved = await fetchSong(id);
-        const merged = mergeSyncedTimes(rowsRef.current, saved.rows);
-        if (merged !== rowsRef.current) change(merged, true);
-        toast.success("Tempos sincronizados aplicados.");
+        const changed = await mergeSyncedJob(jobId, {
+          done: syncedJobs.current,
+          settled: async () => {
+            while (saving.current) await saving.current;
+          },
+          fetchSaved: async () => (await fetchSong(id)).rows,
+          getRows: () => rowsRef.current,
+          apply: (next) => change(next, true),
+        });
+        if (changed) toast.success("Tempos sincronizados aplicados.");
       } catch (err) {
-        loadedAt.current = previous;
-        toast.error(`Não foi possível aplicar os tempos sincronizados. ${getApiErrorMessage(err)}`);
+        toast.error(`Não foi possível aplicar os tempos sincronizados. ${getApiErrorMessage(err)}`, {
+          action: { label: "Tentar de novo", onClick: () => void mergeSynced(jobId) },
+        });
       }
     },
     [id, change],
@@ -414,7 +414,7 @@ export default function SongEditorPage() {
             onChange={(next) => change(next)}
             onAudioUploaded={(saved) => adopt(saved, false)}
             saveNow={flush}
-            onSynced={(finishedAt) => void mergeSynced(finishedAt)}
+            onSynced={(jobId) => void mergeSynced(jobId)}
           />
         )}
         {step === 3 && (
