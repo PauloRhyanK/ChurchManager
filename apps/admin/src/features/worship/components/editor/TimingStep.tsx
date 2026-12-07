@@ -42,6 +42,7 @@ import {
 } from "../../lib/timing";
 import { AudioCard } from "./AudioCard";
 import { SlidesTimeline } from "./SlidesTimeline";
+import { SyncPanel } from "./SyncPanel";
 import { TimingAiPanel } from "./TimingAiPanel";
 import { TimingBulkPanel } from "./TimingBulkPanel";
 import { usePlayer } from "./usePlayer";
@@ -55,6 +56,8 @@ interface TimingStepProps {
   onAudioUploaded: (song: Song) => void;
   /** Salva agora o que estiver pendente (antes de pedir à IA). */
   saveNow: () => Promise<boolean>;
+  /** A sincronização terminou: o servidor gravou os tempos, recarregue a música. */
+  onSynced: () => void;
 }
 
 const STATE_META: Record<SlideState, { label: string; className: string }> = {
@@ -82,7 +85,7 @@ const isTyping = (target: EventTarget | null) => {
   );
 };
 
-export function TimingStep({ song, rows, canEdit, onChange, onAudioUploaded, saveNow }: TimingStepProps) {
+export function TimingStep({ song, rows, canEdit, onChange, onAudioUploaded, saveNow, onSynced }: TimingStepProps) {
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<"presenter" | "advanced">("presenter");
   const { parts, slides } = useMemo(() => deriveSong(rows), [rows]);
@@ -644,6 +647,8 @@ export function TimingStep({ song, rows, canEdit, onChange, onAudioUploaded, sav
                 })
               }
             />
+
+            {canEdit && <SyncPanel songId={song.id} hasAudio={!!song.audio} saveNow={saveNow} onDone={onSynced} />}
 
             {canEdit && (
               <TimingAiPanel
