@@ -47,7 +47,7 @@ services:
       NODE_ENV: production
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@churchmanager-postgres:5432/${POSTGRES_DB}
       PORT: "3000"
-      TRANSCRIBER_URL: http://transcriber:8000
+      TRANSCRIBER_URL: ${TRANSCRIBER_URL:-}
     ports:
       - "127.0.0.1:4060:3000"
     depends_on:
