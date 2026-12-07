@@ -39,7 +39,7 @@ Deu certo quando:
   (`apps/ponte/web/app.py:458` `/api/painel/acao` → `_fila`); a principal busca
   (`apps/ponte/pc/app.py:2125` `_pedido_da_web`) e repassa ao PC do som, que
   decide e executa. Nenhum OSC na internet.
-- Controle de longe e escuta de longe vêm desligados e se ligam só no PC do som
+- O controle de longe vem desligado e se liga só no PC do som
   (Segurança e flags). Cada pedido leva o autor para a linha do tempo (RT01) e
   vale por pouco tempo.
 - Telas enxutas: ícone com dica, pouco texto.
@@ -67,14 +67,11 @@ Deu certo quando:
   primeiro. Isso pede `modelos.<papel>.executores` com `claude-reserva` antes
   de `claude-principal` no `.fabrica/config.json`, que é arquivo protegido e
   fica para o Paulo aprovar no PR do pacote.
-- **Pendência (dono, antes da fase 2):** a versão web só tem a senha única da
-  equipe (`web/app.py`, `_porteiro`); perfis existem só nos aparelhos pareados
-  na rede (`ponte/acesso.py`). Falta decidir o que é "perfil de comando" e
-  "autor" pela URL oficial, e se a escuta de longe entra (o PC do som não tem
-  a chave da web; só o principal fala com a VPS).
+- **Decidido (07/12):** pela URL oficial, controle só com aparelho pareado
+  (código gerado no PC, como o link do pregador; hoje a web só tem a senha
+  única da equipe, `web/app.py` `_porteiro`). Escuta de longe fica para depois.
 - **Pendências do D0 (dono e técnico, não bloqueiam o código):** lista de
-  canais e limites da allowlist; quem controla de longe; escuta de longe sim
-  ou não; Main L/R. São configuração, não código.
+  canais e limites da allowlist; Main L/R. São configuração, não código.
 
 ## Solução
 
@@ -95,10 +92,8 @@ Deu certo quando:
   (ícones) e passo `som` nas ações dos momentos (`ponte/cues.py`,
   `ponte/ajustes.py`); a principal repassa ao PC do som.
 - **De longe (backend, fase 2):** versão web do som na VPS (estado resumido e
-  ações), levada pelo espelho que já existe, com liga/desliga no PC do som. Na
-  mesma raia, em seguida, a escuta de longe: o PC do som envia à VPS só o
-  estéreo comprimido, e a VPS repassa a quem tem permissão, com limite de
-  ouvintes.
+  ações), levada pelo espelho que já existe, com liga/desliga no PC do som e
+  pareamento de aparelho na web. Sem escuta de longe nesta entrega.
 - **Segurança (fase 2):** testes de abuso dos caminhos remotos e revisão.
 
 Por que não um app novo: tudo reutiliza o estúdio, a guarda e o espelho que já
@@ -118,8 +113,8 @@ existem; a ação de mesa é só uma lista de comandos que a guarda já sabe val
 ## Execução
 
 Fase 1 (ações de mesa): contrato → execução e tela em paralelo → operador e
-momentos. Gate humano: ensaio com o técnico (G3). Fase 2 (de longe): controle e
-escuta numa raia, depois segurança.
+momentos. Gate humano: ensaio com o técnico (G3). Fase 2 (de longe): controle
+com aparelho pareado, depois segurança.
 
 ## Decisões do dono (07/12/2026, com a aprovação)
 
