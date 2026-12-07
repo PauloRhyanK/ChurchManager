@@ -1,12 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import test from 'node:test';
-import { CifraParseError, parseCifraHtml, parseCifraText } from './cifra-parser';
-
-// As fixtures preservam a marcação real do Cifra Club (h1/h2, <pre>, <b> nos
-// acordes, tablatura, rótulos de seção), com letra sintética e reduzida.
-const fixture = (nome: string) => readFileSync(join(__dirname, 'fixtures', nome), 'utf8');
+import { CifraParseError, parseCifraText } from './cifra-parser';
 
 test('cifra-parser: remove linhas de acordes e tablatura', () => {
   const out = parseCifraText(
@@ -44,34 +38,36 @@ test('cifra-parser: cabeçalho sem letra não sobra no resultado', () => {
   assert.equal(parseCifraText('[Intro]\nG D\n\n[Refrão]\nLetra'), '[Refrão]\nLetra');
 });
 
-test('cifra-parser: parseCifraHtml lê título, artista e letra da fixture', () => {
-  const r = parseCifraHtml(fixture('cifra-refrao-ponte.html'));
-  assert.equal(r.title, 'Luz no Caminho');
-  assert.equal(r.artist, 'Artista Exemplo');
-  assert.deepEqual(r.rawLyrics.split('\n').slice(0, 3), [
+test('cifra-parser: bloco colado do navegador, com lixo no topo e no fim', () => {
+  const colado = [
+    'Cifra Club',
+    'Tom: G',
+    'Capotraste na 2ª casa',
+    'Afinação: E A D G B E',
+    'Compartilhar   Imprimir   Exibir',
+    'Versão simplificada',
+    '',
     '[Primeira Parte]',
+    '      G             D',
     'Eu caminho na manhã clara',
-    'E a tua luz me encontra',
-  ]);
-  assert.ok(r.rawLyrics.includes('[Pré-Refrão]\nSegura a minha mão'));
-  assert.ok(r.rawLyrics.includes('Tu és a luz no caminho (2x)'));
-  assert.ok(r.rawLyrics.includes('[Ponte]\nNada me faltará'));
-  assert.ok(!/Intro|D\/F#/.test(r.rawLyrics));
-});
-
-test('cifra-parser: fixture com tablatura e Refrão 2x', () => {
-  const r = parseCifraHtml(fixture('cifra-tablatura-refrao2x.html'));
-  assert.equal(r.title, 'Terra & Céu');
-  assert.equal(r.artist, 'Banda Teste');
+    '[Refrão] (2x)',
+    '  C          G',
+    'Tu és a luz no caminho (2x)',
+    '',
+    '1234',
+    '---',
+    'Composição: Fulano de Tal',
+    'Colaboração e revisão: Beltrano',
+    'afinacao: meio tom abaixo',
+  ].join('\n');
   assert.equal(
-    r.rawLyrics,
-    'O céu declara a tua glória\nA terra canta o teu nome\n\n' +
-      '[Refrão]\nAleluia, aleluia\nPara sempre reinarás\n\n[Refrão]\nAleluia, aleluia\nPara sempre reinarás\n\n' +
-      'Sobre nós tua paz',
+    parseCifraText(colado),
+    '[Primeira Parte]\nEu caminho na manhã clara\n\n[Refrão]\nTu és a luz no caminho (2x)\n\n[Refrão]\nTu és a luz no caminho (2x)',
   );
 });
 
-test('cifra-parser: parseCifraHtml sem <pre> lança CifraParseError', () => {
-  assert.throws(() => parseCifraHtml('<html><h1>X</h1></html>'), CifraParseError);
-  assert.throws(() => parseCifraHtml('<pre>G  D\ne|--0--|</pre>'), CifraParseError);
+test('cifra-parser: só lixo ou só acordes lança CifraParseError', () => {
+  assert.throws(() => parseCifraText('Tom: G\nCifra Club\n123\n---'), CifraParseError);
+  assert.throws(() => parseCifraText('G  D  Em\ne|--0--|\n[Refrão]\nC  G'), CifraParseError);
+  assert.throws(() => parseCifraText('   \n'), CifraParseError);
 });
