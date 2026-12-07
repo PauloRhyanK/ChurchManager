@@ -511,9 +511,30 @@ function htmlVersiculoNoAr(nome) {
   if (v.carregando) return '<p class="nota">Lendo o versículo…</p>';
   if (v.erro) return '<p class="nota">' + esc(v.erro) + '</p>';
   const linha = (x, classe, rotulo) => x ? '<div class="vv ' + classe + '"><div class="vr">' + esc(rotulo) + ' · ' + esc(x.referencia) + '</div><div class="vt">' + esc(x.texto) + '</div></div>' : '';
-  return '<div class="versos">' + linha(v.anterior, 'ant', 'Anterior') + linha(v.atual, 'atual', 'No ar') + linha(v.proximo, 'prox', 'Próximo') + '</div>' +
+  return htmlVersoesDoVerso(nome) + '<div class="versos">' + linha(v.anterior, 'ant', 'Anterior') + linha(v.atual, 'atual', 'No ar') + linha(v.proximo, 'prox', 'Próximo') + '</div>' +
     '<p class="credito-biblia">Texto da ' + esc(v.credito || 'Bíblia Livre') + '. Pode não ser a mesma versão do telão.</p>';
 }
+
+// O versiculo no ar em outra versao (06/12/2026): um botao por Biblia instalada
+// no Holyrics; tocar reprojeta o mesmo versiculo nela, sem mudar a padrao (a
+// caixinha da busca). O Holyrics nao entrega o texto das versoes: comparar e
+// olhando o telao.
+let versaoDoVerso = {nome: null, versao: null};
+function htmlVersoesDoVerso(nome) {
+  const lista = (bibliaVersoes && bibliaVersoes.versoes) || [];
+  if (lista.length < 2) return '';
+  const base = n => String(n || '').replace(/^(.*\d)\D*$/, '$1');     // "João 3:16 (NVI)" -> "João 3:16"
+  const ativa = base(versaoDoVerso.nome) === base(nome) ? versaoDoVerso.versao : (bibliaVersoes.atual || null);
+  const sigla = v => (v.id.split('_')[1] || v.id).toUpperCase();
+  return '<div class="versoes-verso" role="group" aria-label="Ver este versículo em outra versão"><span class="nota">Ver em:</span>' +
+    lista.map(v => '<button type="button" class="chip-versao' + (v.id === ativa ? ' ativa' : '') + '" data-versao-chip="' + esc(v.id) + '" data-nome="' + esc(nome) +
+      '" data-a="' + acao({tipo: 'versiculo', referencia: nome, versao: v.id}) + '" title="' + esc(v.titulo) + ' (só este versículo; a padrão fica na busca)"' +
+      (v.id === ativa ? ' aria-pressed="true"' : ' aria-pressed="false"') + '>' + esc(sigla(v)) + '</button>').join('') + '</div>';
+}
+document.addEventListener('click', ev => {
+  const c = ev.target.closest('[data-versao-chip]');
+  if (c) versaoDoVerso = {nome: c.dataset.nome, versao: c.dataset.versaoChip};
+}, true);
 
 // A parte de cada slide: o Holyrics so marca o primeiro slide de cada parte
 // (slide_description); os seguintes herdam.
