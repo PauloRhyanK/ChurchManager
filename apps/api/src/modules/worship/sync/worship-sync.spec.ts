@@ -39,10 +39,11 @@ function build(
         where.id === SONG && where.tenantId === TENANT_B ? { id: SONG, tenantId: TENANT_B, ...song } : null,
     },
     worshipSyncJob: {
-      findFirst: async ({ where }: { where: { tenantId: string; songId: string; status?: { in: string[] } } }) => {
+      findFirst: async ({ where }: { where: { tenantId: string; songId: string; audioUrl?: string; status?: { in: string[] } } }) => {
         jobQueries.push(where);
         const found = jobs
           .filter((j) => j.tenantId === where.tenantId && j.songId === where.songId)
+          .filter((j) => !where.audioUrl || j.audioUrl === where.audioUrl)
           .filter((j) => !where.status || where.status.in.includes(j.status))
           .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
         return found[0] ? { ...found[0] } : null;
@@ -73,6 +74,15 @@ test('request devolve job ativo existente', async () => {
   assert.equal(created.length, 0);
   assert.equal(view.id, active.id);
   assert.equal(view.status, 'TRANSCRIBING');
+});
+
+test('request com job ativo de outro áudio (o áudio foi trocado) cria um novo para o áudio atual', async () => {
+  const { service, created } = build({ audioUrl: 'https://cdn/novo.mp3', audioDurationSeconds: 200 }, [
+    job({ status: 'TRANSCRIBING', audioUrl: 'https://cdn/a.mp3' }),
+  ]);
+  const view = await service.request(TENANT_B, SONG);
+  assert.deepEqual(created, [{ tenantId: TENANT_B, songId: SONG, audioUrl: 'https://cdn/novo.mp3', status: 'QUEUED' }]);
+  assert.equal(view.status, 'QUEUED');
 });
 
 test('request com só jobs encerrados cria um novo', async () => {

@@ -40,6 +40,15 @@ function keepSyncedTimes(incoming: WorshipRow[], stored: WorshipRow[]): WorshipR
   });
 }
 
+/** O áudio mudou: os tempos `SYNC` eram do arquivo anterior. `MANUAL` e `AI` ficam. */
+function dropSyncedTimes(rows: WorshipRow[]): WorshipRow[] {
+  return rows.map((row) => {
+    if (row.timeSource !== 'SYNC') return row;
+    const { time: _time, timeSource: _source, ...rest } = row;
+    return rest;
+  });
+}
+
 const asJson = (rows: WorshipRow[]) => rows as unknown as Prisma.InputJsonValue;
 
 type SongSummarySource = Omit<WorshipSong, 'rawLyrics'>;
@@ -206,13 +215,7 @@ export class WorshipSongsService {
       audioDurationSeconds: dto.durationSeconds ?? null,
       audioSizeBytes: uploaded.sizeBytes,
     };
-    const updated = await this.prisma.worshipSong.update({
-      where: { id: song.id },
-      // Os tempos foram marcados contra o arquivo anterior: a música volta a "Falta conferir".
-      data: { ...audio, ...this.computed({ ...song, ...audio, readyAt: null }, rowsOf(song)) },
-    });
-    await this.storage.deleteFileByPublicUrl(song.audioUrl);
-    return toSongResponse(updated);
+    return this.replaceAudio(tenantId, song, audio);
   }
 
   async setYoutubeAudio(tenantId: string, id: string, urlOrId: string) {
@@ -224,11 +227,38 @@ export class WorshipSongsService {
       audioDurationSeconds: imported.audio.durationSeconds,
       audioSizeBytes: imported.audio.sizeBytes,
     };
+    return this.replaceAudio(tenantId, song, audio);
+  }
+
+  /**
+   * Troca o áudio-guia. Os tempos foram marcados contra o arquivo anterior: a música volta a
+   * "Falta conferir", e os tempos `SYNC` (do áudio anterior) saem; `MANUAL` e `AI` ficam.
+   * Com a sincronização ligada, já pede uma nova (melhor esforço, como em `create`).
+   */
+  private async replaceAudio(
+    tenantId: string,
+    song: WorshipSong,
+    audio: Pick<WorshipSong, 'audioUrl' | 'audioFileName' | 'audioDurationSeconds' | 'audioSizeBytes'>,
+  ) {
+    const current = rowsOf(song);
+    const rows = dropSyncedTimes(current);
+    const changed = rows.some((row, i) => row !== current[i]);
     const updated = await this.prisma.worshipSong.update({
       where: { id: song.id },
-      data: { ...audio, ...this.computed({ ...song, ...audio, readyAt: null }, rowsOf(song)) },
+      data: {
+        ...audio,
+        ...this.computed({ ...song, ...audio, readyAt: null }, rows),
+        ...(changed ? { rows: asJson(rows) } : {}),
+      },
     });
     await this.storage.deleteFileByPublicUrl(song.audioUrl);
+    if (this.sync.enabled()) {
+      try {
+        await this.sync.request(tenantId, song.id);
+      } catch (err) {
+        this.logger.warn(`Sincronização automática não enfileirada para ${song.id}: ${(err as Error).message}`);
+      }
+    }
     return toSongResponse(updated);
   }
 

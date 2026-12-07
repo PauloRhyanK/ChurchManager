@@ -23,7 +23,7 @@ import { SongInfoDialog } from "../components/editor/SongInfoDialog";
 import { StepTrail } from "../components/editor/StepTrail";
 import { TimingStep } from "../components/editor/TimingStep";
 import { useSongSync } from "../hooks/use-song-sync";
-import { mergeSyncedJob } from "../lib/sync-merge";
+import { mergeSyncedJob, mergeSyncedTimes } from "../lib/sync-merge";
 import { SituationBadge } from "../components/SituationBadge";
 import { songStatus, type WorshipRow } from "../lib/document";
 import { PENDING_LABEL } from "../lib/labels";
@@ -225,6 +225,22 @@ export default function SongEditorPage() {
   // termina, mesmo com o editor fora do passo de tempos (o painel lá só mostra este estado).
   const onSyncDone = useCallback((jobId: string) => void mergeSynced(jobId), [mergeSynced]);
   const sync = useSongSync(id, { active: canEdit && !!song, saveNow: flush, onDone: onSyncDone });
+  const refreshSync = sync.refresh;
+
+  /**
+   * Áudio trocado: o servidor limpou os tempos SYNC (eram do arquivo anterior) e já pediu
+   * uma nova sincronização. Tira esses tempos daqui também (senão o próximo salvamento os
+   * devolveria) e relê o job.
+   */
+  const audioUploaded = useCallback(
+    (saved: Song) => {
+      adopt(saved, false);
+      const next = mergeSyncedTimes(rowsRef.current, saved.rows);
+      if (next !== rowsRef.current) change(next, true);
+      refreshSync();
+    },
+    [adopt, change, refreshSync],
+  );
 
   const organize = useMutation({
     mutationFn: async (rawLyrics?: string) => {
@@ -409,7 +425,7 @@ export default function SongEditorPage() {
             onChange={change}
             onOrganize={(rawLyrics) => organize.mutate(rawLyrics)}
             organizing={organize.isPending}
-            onAudioUploaded={(saved) => adopt(saved, false)}
+            onAudioUploaded={audioUploaded}
           />
         )}
         {step === 2 && (
@@ -418,7 +434,7 @@ export default function SongEditorPage() {
             rows={rows}
             canEdit={canEdit}
             onChange={(next) => change(next)}
-            onAudioUploaded={(saved) => adopt(saved, false)}
+            onAudioUploaded={audioUploaded}
             saveNow={flush}
             sync={sync}
           />
