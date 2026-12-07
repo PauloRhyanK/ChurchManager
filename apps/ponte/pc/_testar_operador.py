@@ -297,6 +297,21 @@ agir({"tipo": "aviso", "texto": "Culto de jovens sábado", "destino": "telao"})
 agir({"tipo": "aviso_tirar_telao"})
 conferir("sem Pix antes: a tarja some", holy.alerta.get("show") is False, holy.alerta)
 
+print("\nRecado do palco no retorno e luz fixa (06/12/2026)")
+agir({"tipo": "aviso", "texto": "FALTAM 5 MINUTOS", "destino": "palco"})
+conferir("o recado do palco fica guardado para o retorno", ponte._recado_no_palco["texto"] == "FALTAM 5 MINUTOS")
+agir({"tipo": "aviso_limpar_palco"})
+conferir("limpar o palco apaga o recado guardado", ponte._recado_no_palco["texto"] is None)
+cue = {"id": "x", "passos": [{"luzes": "pregacao"}, {"holyrics": {"x": 1}}]}
+so_luz = {"id": "y", "passos": [{"luzes": "abertura"}]}
+codigo, corpo = agir({"tipo": "luz_fixa", "ligar": True})
+conferir("liga a luz fixa", codigo == 200 and ponte._luz_fixa() is True, corpo)
+conferir("momento perde o passo de luz", ponte._sem_luz(cue)["passos"] == [{"holyrics": {"x": 1}}])
+conferir("cue so de luz continua rodando", ponte._sem_luz(so_luz) is so_luz)
+agir({"tipo": "luz_fixa", "ligar": False})
+conferir("desligada: o momento troca a luz de novo", ponte._sem_luz(cue) is cue)
+agir({"tipo": "luz_fixa", "ligar": True})
+
 print("\n" + "-" * 58)
 print("FALHAS: {}".format(len(FALHAS)))
 for f in FALHAS:

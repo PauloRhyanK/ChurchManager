@@ -117,6 +117,12 @@ document.addEventListener('click', ev => {
   const alvo = ev.target.closest('[data-a]');
   if (!alvo || alvo.disabled) return;
   ev.preventDefault();
+  // Tocar de novo no momento que ja esta marcado abre as acoes em lote (06/12/2026).
+  if (alvo.classList.contains('etapa') && alvo.getAttribute('aria-current') === 'step') {
+    if (!$('bt-acoes').disabled) $('bt-acoes').click();
+    else mostrarUltima('Este momento não tem ações configuradas', false);
+    return;
+  }
   agir(JSON.parse(alvo.dataset.a), alvo);
 });
 const acao = obj => esc(JSON.stringify(obj));
@@ -252,7 +258,7 @@ function desenharFoco(p, o) {
   const resumo = (id, rot, linha1, linha2, prob) => '<button type="button" class="resumo' + (prob ? ' ' + prob[0] : '') + (gaveta === id ? ' aberto' : '') +
     '" data-gaveta="' + id + '" aria-expanded="' + (gaveta === id) + '"><span class="rot-res">' + rot + '</span><span class="l1">' + linha1 + '</span>' +
     (linha2 ? '<span class="l2">' + linha2 + '</span>' : '') + '<span class="abrir-res" aria-hidden="true">›</span></button>';
-  const h = resumo('tx', 'Transmissão', tx, txSub, ptx) + resumo('luz', 'Luz', esc(nomeCena), pl ? esc(pl[1]) : esc(mov), pl);
+  const h = resumo('tx', 'Transmissão', tx, txSub, ptx) + resumo('luz', 'Luz' + (o.luz_fixa ? ' · fixa' : ''), esc(nomeCena), pl ? esc(pl[1]) : esc(mov), pl);
   if (h !== resumosAntes) { resumosAntes = h; $('resumos').innerHTML = h; }
 }
 $('bt-foco').addEventListener('click', () => {
@@ -431,6 +437,8 @@ function desenharTelao(p) {
   const comLetra = !vazio && slides.length > 1 && slides.some(s => s.linhas && s.linhas.length);
   // Versiculo no telao: o Holyrics nao conta o texto; vem da Biblia da Ponte.
   const ehVerso = !vazio && !comLetra && (tv.tipo === 'verse' || /^\S+\s+\d+[.:]\d+/.test(tv.nome || ''));
+  // No foco sobra espaco embaixo do telao: entra o retorno do palco (06/12/2026).
+  if (D && emFoco(p, D.operador)) h += htmlRetorno(p, slides, i, vazio);
   if (ehVerso) {
     h = '<div class="col-esq">' + h + '</div><div class="col-letra">' + htmlVersiculoNoAr(tv.nome) + '</div>';
   } else if (comLetra) {
@@ -449,6 +457,28 @@ function desenharTelao(p) {
     const lista = $('telao').querySelector('.letra-lista'), linha = lista && lista.querySelector('.ll.atual');
     if (linha) lista.scrollTop = Math.max(0, linha.offsetTop - lista.clientHeight / 3);
   }
+}
+
+// -- retorno do palco (06/12/2026) -------------------------------------------------
+// O que a TV do altar mostra, montado com o que a Ponte sabe: o slide no ar, o
+// proximo, os recados "//" do slide e o recado que a Ponte pos no palco. O
+// Holyrics nao manda a imagem do retorno; aqui e uma reconstrucao.
+function htmlRetorno(p, slides, i, vazio) {
+  const recado = D.operador.recado_palco;
+  const atual = vazio ? null : slides[i], prox = vazio ? null : slides[i + 1];
+  const instr = s => ((s && s.instrucoes) || []).map(x => (x.para && x.para !== 'Banda' ? x.para + ': ' : '') + x.texto).join(' · ');
+  const preta = p.telao && p.telao.preta;
+  let corpo;
+  if (vazio) corpo = '<span class="ret-vazio">Nada no telão</span>';
+  else if (atual && atual.imagem && !textoDe(atual)) corpo = '<span class="ret-vazio">Imagem no telão</span>';
+  else corpo = '<div class="ret-atual">' + esc(textoDe(atual) || (p.telao_ao_vivo.nome || '')) + '</div>';
+  const rec = instr(atual);
+  return '<div class="retorno" title="Reconstrução do retorno do palco pela Ponte: o Holyrics não manda a imagem da TV.">' +
+    '<span class="tela-rotulo ret-rot">RETORNO DO PALCO</span><span class="ret-hora">' + esc(p.hora || '') + '</span>' +
+    (recado ? '<div class="ret-recado"><span>' + esc(recado) + '</span>' + botao('Limpar', {tipo: 'aviso_limpar_palco'}, 'peq') + '</div>' : '') +
+    (preta ? '<div class="ret-nota">Telão em tela preta</div>' : '') + corpo +
+    (rec ? '<div class="ret-instr">// ' + esc(rec) + '</div>' : '') +
+    (prox && textoDe(prox) ? '<div class="ret-prox"><b>Próximo</b> ' + esc(textoDe(prox)) + '</div>' : '') + '</div>';
 }
 
 // -- versiculo no ar: anterior, atual e proximo (Biblia da Ponte) ------------------
@@ -1142,6 +1172,10 @@ function desenharLuz(p, o) {
   if (l && l.cena !== luzNoPalco) { luzNoPalco = l.cena; desenharDetalhesDaLuz(); }
   const aj = o.luz_ajustes || {};
   const cenaId = aj.ajustado ? aj.cena : l && l.cena;
+  const bfx = '<button type="button" class="bt peq bt-chave" id="bt-luz-fixa" aria-pressed="' + !!o.luz_fixa + '" data-a="' + acao({tipo: 'luz_fixa', ligar: !o.luz_fixa}) +
+    '" title="' + (o.luz_fixa ? 'Ligada: os momentos não trocam a luz. Troque na mão aqui.' : 'Desligada: cada momento troca a luz como configurado.') + '">Luz fixa</button>';
+  if (!$('bt-luz-fixa')) $('bt-luz-detalhes').insertAdjacentHTML('beforebegin', bfx);
+  else if ($('bt-luz-fixa').outerHTML !== bfx) $('bt-luz-fixa').outerHTML = bfx;
   $('luz-nota').textContent = l ? (cenaId ? 'cena: ' + ((l.cenas || []).find(c => c.id === cenaId) || {nome: cenaId}).nome + (aj.ajustado ? ' (ajustada)' : '') : 'cena desconhecida') +
     ' · enviado, sem confirmação física' : '';
 }
@@ -1261,8 +1295,10 @@ $('bt-acoes').addEventListener('click', async () => {
   }
   if (!m) return;
   $('acoes-titulo').textContent = 'Ações de ' + m.nome;
+  const fixa = D.operador.luz_fixa;
   $('lista-acoes').innerHTML = m.acoes.length ? m.acoes.map(a => '<li><label><input type="checkbox" value="' + a.indice + '"' +
-    (a.critico ? '' : ' checked') + '> ' + esc(a.texto) + (a.critico ? '<span class="crit">TIRA DO AR / APAGA</span>' : '') + '</label></li>').join('')
+    (a.critico || (fixa && a.luz) ? '' : ' checked') + '> ' + esc(a.texto) + (a.critico ? '<span class="crit">TIRA DO AR / APAGA</span>' : '') +
+    (fixa && a.luz && !a.critico ? '<span class="nota"> · luz fixa: desmarcada</span>' : '') + '</label></li>').join('')
     : '<li class="nota">Este momento não tem ações configuradas.</li>';
   $('acoes-sim').disabled = !m.acoes.length;
   const dlg = $('dlg-acoes');
