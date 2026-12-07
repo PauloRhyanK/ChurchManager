@@ -25,7 +25,7 @@ services:
       - .env
     environment:
       NODE_ENV: production
-      TRANSCRIBER_URL: http://transcriber:8000
+      TRANSCRIBER_URL: ${TRANSCRIBER_URL:-}
     restart: unless-stopped
     depends_on:
       - db

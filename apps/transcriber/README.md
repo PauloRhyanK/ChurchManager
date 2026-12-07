@@ -17,7 +17,8 @@ prod/qa.
 ## Variáveis
 
 - `TRANSCRIBER_TOKEN`: segredo compartilhado (no `.env`, igual para API e transcritor).
-- `TRANSCRIBER_URL` (lado da API): `http://transcriber:8000`.
+- `TRANSCRIBER_URL` (lado da API): vazia por padrão nos composes, o que deixa a
+  sincronização desligada. Para ligar, defina `http://transcriber:8000` no `.env`.
 - `TRANSCRIBER_FAKE=1`: usa um modelo falso (só para testes).
 
 ## Testes
@@ -32,14 +33,34 @@ docker run --rm -v "$PWD/apps/transcriber":/app -w /app python:3.11-slim \
 ## Construir e subir na VPS
 
 A imagem (com o modelo baixado no build, ~770 MB) é construída na própria VPS,
-fora do CI, porque muda raramente:
+fora do CI, porque muda raramente. O deploy do CI só faz `up -d api`, e os
+composes trazem `TRANSCRIBER_URL: ${TRANSCRIBER_URL:-}`: enquanto o `.env` não
+definir a URL, a sincronização fica desligada. Limites do contêiner: 1,5 CPU e
+2 GB.
 
-```bash
-sudo docker compose -f docker-compose.prod.yml up -d --build transcriber
-```
+Checklist (na pasta do projeto, na VPS):
 
-No `.env` da VPS defina `TRANSCRIBER_TOKEN` (`openssl rand -hex 32`) e
-`TRANSCRIBER_URL=http://transcriber:8000`. Limites do contêiner: 1,5 CPU e 2 GB.
+1. Construir e subir o transcritor:
+
+   ```bash
+   sudo docker compose -f docker-compose.prod.yml up -d --build transcriber
+   ```
+
+2. No `.env`, definir `TRANSCRIBER_TOKEN` (`openssl rand -hex 32`) e
+   `TRANSCRIBER_URL=http://transcriber:8000`.
+3. Recriar a API para ler o `.env`:
+
+   ```bash
+   sudo docker compose -f docker-compose.prod.yml up -d api
+   ```
+
+4. Conferir o `/health` de dentro do contêiner da API (deve responder
+   `{"ok": true, "model": "small"}`):
+
+   ```bash
+   sudo docker compose -f docker-compose.prod.yml exec api \
+     node -e "fetch(process.env.TRANSCRIBER_URL + '/health').then(r => r.text()).then(console.log)"
+   ```
 
 ## Teste manual (fumaça)
 
