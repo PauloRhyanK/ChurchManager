@@ -322,6 +322,50 @@ test('update: tempo MANUAL enviado pelo cliente substitui o SYNC', async () => {
   assert.deepEqual(saved.map((r) => [r.id, r.time, r.timeSource]), [['a', 1, 'SYNC'], ['b', 12, 'MANUAL']]);
 });
 
+test('update: tempo SYNC velho do cliente é trocado pelo SYNC guardado (o tempo SYNC é do servidor)', async () => {
+  // Uma nova sincronização gravou b = 9; o editor ainda tinha o b = 5 da sincronização anterior.
+  const { svc, writes } = build({ rows: SYNCED as never });
+  const rows = SYNCED.map((r) => ({ ...r }));
+  rows[1] = { ...rows[1], time: 5, timeSource: 'SYNC' };
+  await svc.update(TENANT_B, SONG, { rows });
+  const saved = writes[0].data?.rows as WorshipRow[];
+  assert.deepEqual(saved.map((r) => [r.id, r.time, r.timeSource]), [['a', 1, 'SYNC'], ['b', 9, 'SYNC']]);
+});
+
+test('update: tempo SYNC do cliente em linha cujo tempo a sincronização limpou fica sem tempo', async () => {
+  const cleared = [SYNCED[0], untimed(SYNCED)[1]];
+  const { svc, writes } = build({ rows: cleared as never });
+  await svc.update(TENANT_B, SONG, { rows: SYNCED.map((r) => ({ ...r })) });
+  const saved = writes[0].data?.rows as WorshipRow[];
+  assert.deepEqual(saved.map((r) => [r.id, r.time, r.timeSource]), [['a', 1, 'SYNC'], ['b', undefined, undefined]]);
+});
+
+test('update: tempo SYNC do cliente sobre tempo MANUAL guardado ou em linha nova fica sem tempo', async () => {
+  const stored = [{ ...SYNCED[0], time: 1, timeSource: 'MANUAL' as const }, SYNCED[1]];
+  const { svc, writes } = build({ rows: stored as never });
+  const rows: WorshipRow[] = [
+    { ...SYNCED[0], time: 3, timeSource: 'SYNC' },
+    SYNCED[1],
+    { id: 'nova', type: 'lyric', text: 'Linha nova', part: { kind: 'BRIDGE', mood: 'WORSHIP' }, time: 20, timeSource: 'SYNC' },
+  ];
+  await svc.update(TENANT_B, SONG, { rows });
+  const saved = writes[0].data?.rows as WorshipRow[];
+  assert.deepEqual(saved.map((r) => [r.id, r.time, r.timeSource]), [
+    ['a', undefined, undefined],
+    ['b', 9, 'SYNC'],
+    ['nova', undefined, undefined],
+  ]);
+});
+
+test('update: tempo AI enviado pelo cliente também vence o SYNC guardado', async () => {
+  const { svc, writes } = build({ rows: SYNCED as never });
+  const rows = SYNCED.map((r) => ({ ...r }));
+  rows[0] = { ...rows[0], time: 2, timeSource: 'AI' };
+  await svc.update(TENANT_B, SONG, { rows });
+  const saved = writes[0].data?.rows as WorshipRow[];
+  assert.deepEqual(saved.map((r) => [r.id, r.time, r.timeSource]), [['a', 2, 'AI'], ['b', 9, 'SYNC']]);
+});
+
 test('update: tempo MANUAL guardado não é protegido; o cliente pode limpá-lo', async () => {
   const manual = SYNCED.map((r) => ({ ...r, timeSource: 'MANUAL' as const }));
   const { svc, writes } = build({ rows: manual as never });

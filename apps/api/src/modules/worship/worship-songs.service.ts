@@ -25,18 +25,21 @@ const rowsOf = (song: Pick<WorshipSong, 'rows'>): WorshipRow[] =>
 const hasTime = (row: WorshipRow) => typeof row.time === 'number' && Number.isFinite(row.time);
 
 /**
- * A sincronização grava tempos no servidor enquanto o editor pode continuar salvando
- * linhas sem tempo (passos 1 e 2). Uma linha que chega sem tempo não apaga o tempo
- * `SYNC` guardado na linha de mesmo id. Tempo enviado pelo cliente vence sempre, e
- * tempo `MANUAL` guardado não é protegido.
+ * O tempo `SYNC` é do servidor: só a sincronização o grava. O editor pode salvar uma
+ * cópia velha (de antes de uma nova sincronização) ou linhas sem tempo (passos 1 e 2).
+ * Linha que chega com tempo `SYNC`, ou sem tempo onde o guardado é `SYNC`, fica com o
+ * estado `SYNC` guardado na linha de mesmo id: o tempo `SYNC` dela, ou nenhum. Só tempo
+ * `MANUAL` ou `AI` enviado pelo cliente vence, e tempo `MANUAL` guardado não é protegido.
  */
 function keepSyncedTimes(incoming: WorshipRow[], stored: WorshipRow[]): WorshipRow[] {
   const synced = new Map(stored.filter((r) => hasTime(r) && r.timeSource === 'SYNC').map((r) => [r.id, r]));
-  if (synced.size === 0) return incoming;
   return incoming.map((row) => {
     const kept = synced.get(row.id);
-    if (!kept || hasTime(row)) return row;
-    return { ...row, time: kept.time, timeSource: 'SYNC' };
+    const sentSync = hasTime(row) && row.timeSource === 'SYNC';
+    if (!sentSync && (hasTime(row) || !kept)) return row;
+    if (kept) return { ...row, time: kept.time, timeSource: 'SYNC' };
+    const { time: _time, timeSource: _source, ...rest } = row;
+    return rest;
   });
 }
 
