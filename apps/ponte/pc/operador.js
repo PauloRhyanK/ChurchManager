@@ -173,6 +173,7 @@ consultar();
 
 function desenhar() {
   const p = D.painel, o = D.operador;
+  modoFoco = emFoco(p, o);
   $('faixa-sim').hidden = !p.simulacao;
   $('bt-celular').hidden = o.autor !== 'PC da projeção';     // so o PC da projecao gera o QR
   desenharAutomatico(o);
@@ -203,15 +204,22 @@ function desenhar() {
 let focoMao = null;          // {valor, auto}: escolha manual e o automatico daquela hora
 let gaveta = null;           // 'tx' | 'luz' | null: o que esta aberto por cima no foco
 let resumosAntes = '';
+// O foco tem dois jeitos (06/12/2026): 'projecao' (Louvor, Pregacao, culto,
+// live) e 'preparacao' (pre-culto: o checklist em evidencia, a transmissao
+// aberta para conferir as cameras e a luz numa linha).
+let modoFoco = null;         // 'projecao' | 'preparacao' | null, calculado no comeco de desenhar()
 function focoAutomatico(p, o) {
-  if (emEncerramento(o)) return false;
+  if (emEncerramento(o)) return null;
   const t = p.transmissao;
-  return o.culto.estado === 'culto' || !!(t && t.no_ar) || ['louvor', 'palavra', 'lista'].includes(o.contexto);
+  if (o.culto.estado === 'culto' || !!(t && t.no_ar) || ['louvor', 'palavra', 'lista'].includes(o.contexto)) return 'projecao';
+  if (o.culto.estado === 'preparacao') return 'preparacao';
+  return null;
 }
 function emFoco(p, o) {
   const auto = focoAutomatico(p, o);
   if (focoMao && focoMao.auto !== auto) focoMao = null;
-  return focoMao ? focoMao.valor : auto;
+  if (!focoMao) return auto;
+  return focoMao.valor ? (auto || 'projecao') : null;
 }
 function problemasTx(p, o) {
   const t = p.transmissao;
@@ -230,18 +238,21 @@ function problemasLuz(p) {
   return null;
 }
 function desenharFoco(p, o) {
-  const foco = emFoco(p, o);
+  const foco = !!modoFoco, prep = modoFoco === 'preparacao';
   document.body.classList.toggle('foco', foco);
+  document.body.classList.toggle('foco-prep', prep);
   const bf = $('bt-foco');
   bf.setAttribute('aria-pressed', String(foco));
-  bf.title = foco ? 'Ver tudo: volta o painel completo' : 'Foco: projeção grande e o resto resumido. Liga sozinho no Louvor, na Pregação e com a live no ar.';
+  bf.title = foco ? 'Ver tudo: volta o painel completo' : 'Foco: o que importa agora em evidência e o resto resumido. Liga sozinho no pré-culto (checklist), no Louvor, na Pregação e com a live no ar.';
   $('rot-foco').textContent = foco ? 'Ver tudo' : 'Foco';
   // O contexto (abas + Hoje) muda de lugar: embaixo do telao, ou na coluna.
-  const ctx = document.querySelector('.contexto'), alvo = foco ? $('area-ctx') : $('area-proj');
+  // (no foco da preparacao o checklist fica embaixo do telao, em evidencia)
+  const ctx = document.querySelector('.contexto'), alvo = foco && !prep ? $('area-ctx') : $('area-proj');
   if (ctx.parentNode !== alvo) alvo.appendChild(ctx);
-  $('area-ctx').hidden = !foco;
+  $('area-ctx').hidden = !foco || prep;
   $('resumos').hidden = !foco;
   if (!foco) gaveta = null;
+  if (prep && gaveta === 'tx') gaveta = null;      // na preparacao a transmissao ja fica aberta
   document.querySelector('.area-tx').classList.toggle('gaveta', foco && gaveta === 'tx');
   document.querySelector('.area-luz').classList.toggle('gaveta', foco && gaveta === 'luz');
   document.body.classList.toggle('com-gaveta', foco && !!gaveta);
@@ -263,7 +274,7 @@ function desenharFoco(p, o) {
 }
 $('bt-foco').addEventListener('click', () => {
   if (!D) return;
-  const atual = emFoco(D.painel, D.operador);
+  const atual = !!emFoco(D.painel, D.operador);
   focoMao = {valor: !atual, auto: focoAutomatico(D.painel, D.operador)};
   desenhar();
 });
@@ -438,7 +449,7 @@ function desenharTelao(p) {
   // Versiculo no telao: o Holyrics nao conta o texto; vem da Biblia da Ponte.
   const ehVerso = !vazio && !comLetra && (tv.tipo === 'verse' || /^\S+\s+\d+[.:]\d+/.test(tv.nome || ''));
   // No foco sobra espaco embaixo do telao: entra o retorno do palco (06/12/2026).
-  if (D && emFoco(p, D.operador)) h += htmlRetorno(p, slides, i, vazio);
+  if (modoFoco === 'projecao') h += htmlRetorno(p, slides, i, vazio);
   if (ehVerso) {
     h = '<div class="col-esq">' + h + '</div><div class="col-letra">' + htmlVersiculoNoAr(tv.nome) + '</div>';
   } else if (comLetra) {
@@ -573,6 +584,8 @@ function htmlProximoDaLista() {
 function abaAtual(o) {
   const doMomento = ABA_DO_TIPO[o.contexto] || o.contexto;
   if (contextoAntes !== o.contexto) { contextoAntes = o.contexto; abaFixada = null; }
+  // Foco da preparacao: o checklist (aba Preparacao) na frente.
+  if (!abaFixada && modoFoco === 'preparacao') return 'preparacao';
   return abaFixada || doMomento;
 }
 
@@ -1653,12 +1666,18 @@ window.addEventListener('resize', () => { if ($('dlg-luz').open) desenharDetalhe
 // novo (so na preparacao, nunca no meio de um culto), mostra em 30 segundos
 // onde fica cada coisa e termina na aba Preparacao, com o resto escurecido.
 // O link "Tour rápido" do rodape repete o tour sem mexer no culto.
+// Tour (atualizado em 06/12/2026 com o que entrou no dia). `alvo` pode ser uma
+// lista: vale o primeiro que estiver na tela (no foco, a luz e a transmissao
+// viram uma linha de resumo).
 const TOUR = [
-  {alvo: '.area-tx', titulo: 'Transmissão', texto: 'A câmera e a live. À esquerda a prévia, à direita o que está NO AR. Embaixo: as cenas do OBS, Gravar e Transmitir. Nada liga sozinho: só quando você toca.'},
-  {alvo: '.area-proj .busca', alvo2: '#telao', titulo: 'Projeção', texto: 'O telão. Busque uma música ou um versículo aqui (ex.: Jo 3:16), veja o que está no telão e use Avançar, Voltar, Tirar ou Tela preta.'},
-  {alvo: '.area-luz', titulo: 'Luz', texto: 'As cenas de luz prontas (Louvor, Pregação, Oração…) e o movimento. Toque numa cena e confira no palco: a luz não avisa se acendeu.'},
-  {alvo: '#linha', titulo: 'Momentos do culto', texto: 'Marque aqui em que parte do culto estamos. Trocar de momento só muda o painel; as ações de cada momento ficam em "Ações do momento".'},
-  {alvo: '.area-proj .contexto', titulo: 'Comece pela preparação', texto: 'Siga os itens desta lista antes do culto: OBS, Holyrics, luz, canal da transmissão, gravação e a rotina de cada lugar. Quando estiver tudo verde, toque em "Iniciar culto".', fim: true},
+  {alvo: '.area-proj .contexto', titulo: 'Comece pela preparação', texto: 'No pré-culto o painel abre no foco da preparação: este checklist fica em evidência. Verde está certo, amarelo pede atenção, vermelho precisa de você. Quando estiver tudo verde, toque em “Iniciar culto”.'},
+  {alvo: ['.area-tx', '#resumos [data-gaveta="tx"]'], titulo: 'Transmissão', texto: 'À esquerda a prévia, à direita o que está NO AR; embaixo as cenas do OBS, Gravar e Transmitir. Nada vai ao ar sozinho: só quando você toca. A chave do YouTube errada é corrigida sozinha, mas só fora do ar.'},
+  {alvo: ['#resumos [data-gaveta="luz"]', '.area-luz'], titulo: 'Luz', texto: 'Toque para abrir a luz. “Fixa” ligada: os momentos não trocam a luz, você escolhe a cena aqui. A engrenagem esconde ou exclui cenas e movimentos que vocês não usam. Confira no palco: a luz não avisa se acendeu.'},
+  {alvo: '#linha', titulo: 'Momentos do culto', texto: 'Toque para marcar em que parte do culto estamos (só muda o painel). Tocar de novo no momento atual abre as ações dele em lote (câmera, telão…), para você escolher o que aplicar.'},
+  {alvo: '#bt-foco', titulo: 'Modo foco', texto: 'No Louvor, na Pregação ou com a live no ar, o foco põe a projeção grande, a letra em lista e o retorno do palco embaixo. Transmissão e luz viram uma linha que fica amarela ou vermelha se algo der errado; toque para abrir por cima, Esc fecha. Este botão alterna com “Ver tudo”.'},
+  {alvo: '.area-proj .busca', alvo2: '#telao', titulo: 'Projeção', texto: 'Busque uma música ou um versículo (ex.: Jo 3:16; “1 tes” completa o livro). Setas ou espaço passam o slide, Esc tira do telão. Na aba Hoje ficam as músicas do dia, a lista do Holyrics e as pastas da Palavra com o play.'},
+  {alvo: '#bt-atalho-aviso', titulo: 'Avisos', texto: 'Aviso no telão aparece na tarja, por cima da projeção; ao tirar, o Pix volta se estava lá. O recado para o palco só o retorno vê. Pré-sets com {campo} pedem o texto na hora.'},
+  {alvo: '#status', titulo: 'Os sinais do topo', texto: 'OBS, gravação, telão, TV, luz e internet. Se a luz disser “ATUALIZE O PC DO SOM”, atualize a Ponte lá. Câmera ou som travados: a chave de fenda no topo conserta.', fim: true},
 ];
 let tourPasso = -1;
 
@@ -1688,7 +1707,9 @@ function tourCaixa() {
 
 function tourRet() {
   const ps = TOUR[tourPasso];
-  const els = [ps.alvo, ps.alvo2].filter(Boolean).map(s => document.querySelector(s)).filter(Boolean);
+  const visivel = e => { if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const achar = a => [].concat(a || []).map(sel => document.querySelector(sel)).find(visivel);
+  const els = [ps.alvo, ps.alvo2].map(achar).filter(Boolean);
   if (!els.length) return null;
   const rs = els.map(e => e.getBoundingClientRect());
   return {left: Math.min(...rs.map(r => r.left)), top: Math.min(...rs.map(r => r.top)),
@@ -1726,7 +1747,7 @@ function tourIr(n) {
   $('tour-texto').textContent = ps.texto;
   $('tour-voltar').hidden = n === 0;
   $('tour-prox').textContent = ps.fim ? 'Começar a preparação' : 'Próximo →';
-  const alvo = document.querySelector(ps.alvo);
+  const alvo = [].concat(ps.alvo).map(x => document.querySelector(x)).find(e => e && e.getBoundingClientRect().width > 0);
   if (alvo) alvo.scrollIntoView({block: 'nearest', inline: 'nearest'});
   requestAnimationFrame(tourPosicionar);
   setTimeout(tourPosicionar, 300);

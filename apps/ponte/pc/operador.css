@@ -706,3 +706,17 @@ body.foco .telao.com-letra .retorno { flex: 1 1 0; min-height: 150px; }
 .luz-mov .seg { flex: 1 0 auto; min-width: 64px; overflow: visible; text-overflow: clip; border-bottom: 1px solid var(--borda); margin-bottom: -1px; }
 .area:not(.gaveta) .fechar-gaveta, body:not(.foco) .fechar-gaveta { display: none !important; }
 .luz-mov .seg.seg-mais { flex: 0 0 42px; min-width: 42px; }
+
+/* -- foco da preparacao: pre-culto com o checklist em evidencia (06/12/2026) -- */
+body.foco-prep .grade { grid-template-columns: minmax(0, 1.55fr) minmax(360px, 1fr); }
+body.foco-prep .area-tx:not(.gaveta) { display: flex; order: 1; }
+body.foco-prep .resumos { order: 2; }
+body.foco-prep .resumo[data-gaveta="tx"] { display: none; }
+body.foco-prep .area-proj .telao { flex: none; }
+body.foco-prep .tela-atual, body.foco-prep .telao.com-letra .tela-atual { aspect-ratio: 16 / 9; flex: none; max-height: 18vh; min-height: 0; }
+body.foco-prep .letra-lista { flex: none; max-height: 18vh; }
+body.foco-prep .telao.com-letra .col-esq { overflow: visible; }
+body.foco-prep .contexto { flex: 1 1 auto; min-height: 0; }
+body.foco-prep .checa { padding: 12px 14px; }
+body.foco-prep .checa .t { font-size: 15px; }
+body.foco-prep .checa .ic { width: 22px; height: 22px; font-size: 13px; }
