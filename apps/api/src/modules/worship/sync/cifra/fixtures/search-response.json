@@ -1,0 +1,76 @@
+{
+  "response": {
+    "numFound": 771,
+    "start": 0,
+    "docs": [
+      {
+        "txt": "Ressuscita-me",
+        "art": "Aline Barros",
+        "dns": "aline-barros",
+        "tipo": "6",
+        "id_artist": 6816
+      },
+      {
+        "txt": "Ressuscita-me",
+        "art": "Aline Barros",
+        "dns": "aline-barros",
+        "url": "ressuscita-me",
+        "tipo": "2",
+        "id_song": 249133,
+        "id_artist": 6816
+      },
+      {
+        "txt": "Ressuscita-me (part. Bruna Karla)",
+        "art": "Aline Barros",
+        "dns": "aline-barros",
+        "tipo": "6",
+        "id_artist": 6816
+      },
+      {
+        "txt": "Ressuscita Me",
+        "art": "Adoração & Adoradores",
+        "dns": "adoracao-e-adoradores",
+        "url": "ressuscita-me",
+        "tipo": "2",
+        "id_song": 3121431,
+        "id_artist": 20989
+      },
+      {
+        "txt": "Ressuscita-me",
+        "art": "Ministério Novo Felipão",
+        "dns": "ministerio-novo-felipao",
+        "url": "ressuscita-me",
+        "tipo": "2",
+        "id_song": 271380,
+        "id_artist": 123242
+      },
+      {
+        "txt": "Ressuscita-me Agora",
+        "art": "Comunidade Católica Shalom",
+        "dns": "comunidade-catolica-shalom",
+        "url": "ressuscita-me-agora",
+        "tipo": "2",
+        "id_song": 409511,
+        "id_artist": 34474
+      },
+      {
+        "txt": "Ressuscita - Me",
+        "art": "Rodrigues Santos",
+        "dns": "rodrigues-santos",
+        "url": "ressuscita-me",
+        "tipo": "2",
+        "id_song": 423179,
+        "id_artist": 214022
+      },
+      {
+        "txt": "Ressuscita-me",
+        "art": "Dago Soares",
+        "dns": "dago-soares",
+        "url": "ressuscita-me",
+        "tipo": "2",
+        "id_song": 340845,
+        "id_artist": 174611
+      }
+    ]
+  }
+}

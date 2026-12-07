@@ -22,7 +22,9 @@ import type { AuthUser } from '../auth/auth-user';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AudioUploadInterceptor } from '../storage/audio-upload.interceptor';
 import { CreateSongDto, ListSongsQueryDto, OrganizeSongDto, UpdateSongDto, UploadAudioDto } from './dto/song.dto';
+import { CifraParseDto, CifraSearchQueryDto } from './dto/cifra.dto';
 import { ImportYoutubeDto, SearchYoutubeQueryDto } from './dto/youtube.dto';
+import { CifraSearchService } from './sync/cifra/cifra-search.service';
 import { WorshipSongsService } from './worship-songs.service';
 import { WorshipYoutubeService } from './worship-youtube.service';
 
@@ -35,6 +37,7 @@ export class WorshipSongsController {
   constructor(
     private readonly songs: WorshipSongsService,
     private readonly youtube: WorshipYoutubeService,
+    private readonly cifra: CifraSearchService,
   ) {}
 
   @Get()
@@ -52,6 +55,18 @@ export class WorshipSongsController {
   @RequirePermission(PermissionModule.WORSHIP, PermissionLevel.EDIT)
   importYoutube(@CurrentUser() user: AuthUser, @Body() dto: ImportYoutubeDto) {
     return this.youtube.import(user.tenantId, dto.urlOrId);
+  }
+
+  @Get('cifra/search')
+  searchCifra(@Query() query: CifraSearchQueryDto) {
+    return this.cifra.search(query.q);
+  }
+
+  @Post('cifra/parse')
+  @HttpCode(200)
+  @RequirePermission(PermissionModule.WORSHIP, PermissionLevel.EDIT)
+  parseCifra(@Body() dto: CifraParseDto) {
+    return this.cifra.parseText(dto.text);
   }
 
   @Get(':id')
