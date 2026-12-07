@@ -151,6 +151,11 @@ class Movimento:
         # O modo SEGUIR (ver ponte/rastreio.py e o fim deste arquivo): para
         # onde cada cabeca deve apontar, vindo da camera. None = nao ha.
         self._seguir = None
+        # LUZ MUSICAL (estudio de som, ponte/som/luz_musical.py): uma funcao
+        # que devolve {"bases": {base: fator 0..1}, "ate": monotonic} ou None.
+        # So ATENUA o brilho que a cena e o modo ja puseram; vence sozinha em
+        # 0,5 s. None (padrao) = o motor se comporta exatamente como antes.
+        self._musical = None
         self.configurar_seguir()
         self._lock = threading.Lock()
         # TRANSICAO SUAVE (a caixinha do painel). Desligada, trocar de
@@ -405,8 +410,52 @@ class Movimento:
             # "ativo" para sempre.
             transitando = (self._transicao is not None and
                            time.monotonic() - self._transicao["criada"] < self.DURACAO_SUAVE + 1.0)
-            return (self._atual is not None or self._estudio is not None
-                    or self._seguir is not None or transitando)
+            ligado = (self._atual is not None or self._estudio is not None
+                      or self._seguir is not None or transitando)
+            musical = self._musical is not None
+        return ligado or (musical and self._overlay_musical() is not None)
+
+    # -- luz musical (estudio de som) --------------------------------------------
+    def definir_musical(self, fonte):
+        """fonte: funcao sem argumentos (ou None para desligar). Este motor
+        continua sendo o unico escritor: a fonte so sugere fatores."""
+        with self._lock:
+            self._musical = fonte
+
+    def _overlay_musical(self):
+        fonte = self._musical
+        if fonte is None:
+            return None
+        try:
+            ov = fonte()
+        except Exception:
+            return None
+        if not ov or time.monotonic() > float(ov.get("ate") or 0):
+            return None
+        return ov
+
+    def _aplicar_musical(self, quadro):
+        ov = self._overlay_musical()
+        if ov is None:
+            return quadro
+        fatores = ov.get("bases") or {}
+        for grupo in self._grupos.values():
+            if grupo.get("brilho") is not None:
+                desl = [int(grupo["brilho"])]
+            elif grupo.get("cores"):
+                desl = list(grupo["cores"])
+            else:
+                desl = list(grupo.get("paleta") or [])
+            for base in grupo["bases"]:
+                if base not in fatores:
+                    continue
+                fator = max(0.0, min(1.0, float(fatores[base])))
+                for d in desl:
+                    c = base + int(d)
+                    if 1 <= c <= 512:
+                        # so atenua: nunca acende nem passa da cena
+                        quadro[c - 1] = max(0, min(quadro[c - 1], int(round(quadro[c - 1] * fator))))
+        return quadro
 
     def e_perigoso(self, nome):
         """Se ESTE lado considera o modo perigoso.
@@ -426,7 +475,7 @@ class Movimento:
         no original: e isso que faz "parado" voltar exatamente para a cena.
         """
         base = bytes(quadro)
-        quadro = self._misturar(self._modular(quadro, t), base, t)
+        quadro = self._misturar(self._aplicar_musical(self._modular(quadro, t)), base, t)
         self._ultima_saida = bytes(quadro)
         return quadro
 
