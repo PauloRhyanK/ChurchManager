@@ -76,3 +76,31 @@ test('cifra-parser: acordes 7M, sus4, add e baixo são descartados; letra comum 
   const out = parseCifraText('C7M  Am7\nF#m7M  A7sus4  G7+  E7-\nC9add11  C/E\nMeu Deus');
   assert.equal(out, 'Meu Deus');
 });
+
+test('cifra-parser: marcadores de seção desconhecidos não viram letra', () => {
+  for (const marker of ['[Solo]', '[Tab - Intro]', '[Tab - Solo]', '[Interlúdio]']) {
+    const out = parseCifraText(`[Primeira Parte]\nA luz\n${marker}\nE|---0---|\nG D\n\nDepois`);
+    assert.equal(out, '[Primeira Parte]\nA luz\n\nDepois', marker);
+  }
+});
+
+test('cifra-parser: seção desconhecida fecha o bloco mesmo sem linha em branco', () => {
+  assert.equal(parseCifraText('A luz\n[Solo]\nDepois'), 'A luz\n\nDepois');
+});
+
+test('cifra-parser: [Intro] com acordes na mesma linha some', () => {
+  assert.equal(parseCifraText('[Intro] G D Em\n\n[Refrão]\nGlória'), '[Refrão]\nGlória');
+  assert.equal(parseCifraText('[Intro] G  D/F#  Em7\n\nEu caminho'), 'Eu caminho');
+});
+
+test('cifra-parser: cabeçalho pendente não passa por uma seção instrumental descartada', () => {
+  assert.equal(parseCifraText('[Refrão]\n[Solo]\nG D\n\nDepois'), 'Depois');
+  assert.equal(parseCifraText('[Intro]\nG D Em\n\nEu caminho'), 'Eu caminho');
+  assert.equal(parseCifraText('[Intro]\nE|---0---|\n\nEu caminho'), 'Eu caminho');
+  // Cabeçalho, linha em branco e então a letra (com acordes por cima) continua valendo.
+  assert.equal(parseCifraText('[Refrão]\n\nG   D\nGlória'), '[Refrão]\nGlória');
+});
+
+test('cifra-parser: [Quarta Parte] é cabeçalho como as outras partes', () => {
+  assert.equal(parseCifraText('[Quarta Parte] 2x\nOutra vez'), '[Quarta Parte]\nOutra vez\n\n[Quarta Parte]\nOutra vez');
+});

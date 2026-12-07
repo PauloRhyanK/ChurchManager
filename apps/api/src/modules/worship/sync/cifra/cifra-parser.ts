@@ -20,8 +20,10 @@ const SKIP_RE = /^(?:Intro:|Solo:|Riff:|Tab\s*-)/i;
 const JUNK_RE =
   /^(?:tom\s*:|capotraste|afina[cç][aã]o|composi[cç][aã]o|colabora[cç][aã]o|cifra\s*club|compartilhar|imprimir|exibir|vers[aã]o)/i;
 const NO_LETTERS_RE = /^[^\p{L}]+$/u;
+// Linha que é só um marcador `[...]` (com acordes depois, no máximo): `[Solo]`, `[Tab - Intro]`, `[Intro] G D Em`.
+const SECTION_RE = /^\[([^\]]+)\]\s*(.*)$/;
 const HEADER_RE =
-  /^\[?\s*(refr[aã]o|coro|ponte|pr[eé][- ]?refr[aã]o|(?:primeira|segunda|terceira)\s+parte|parte\s*\d+|verso\s*\d*|estrofe\s*\d*|intro(?:du[cç][aã]o)?|instrumental|final)\s*\]?\s*(?:\(?\s*(\d+)\s*x\s*\)?)?\s*:?$/i;
+  /^\[?\s*(refr[aã]o|coro|ponte|pr[eé][- ]?refr[aã]o|(?:primeira|segunda|terceira|quarta|quinta)\s+parte|parte\s*\d+|verso\s*\d*|estrofe\s*\d*|intro(?:du[cç][aã]o)?|instrumental|final)\s*\]?\s*(?:\(?\s*(\d+)\s*x\s*\)?)?\s*:?$/i;
 
 /** `pré-refrão` → `Pré-Refrão`; `parte 2` → `Parte 2`. */
 function titleCase(name: string): string {
@@ -52,26 +54,50 @@ export function parseCifraText(text: string): string {
     current = null;
   };
 
+  // Depois de um cabeçalho, só acordes ou tablatura até a linha em branco: a seção era
+  // instrumental e o cabeçalho não passa para a estrofe seguinte.
+  let droppedUnderPending = false;
+
   for (const raw of text.replace(/\r\n?/g, '\n').split('\n')) {
-    const line = raw.replace(/ /g, ' ').replace(/\t/g, ' ').trim();
+    const line = raw.replace(/\u00a0/g, ' ').replace(/\t/g, ' ').trim();
     if (!line) {
       close();
+      if (pending && droppedUnderPending) pending = null;
+      droppedUnderPending = false;
       continue;
     }
-    if (TAB_RE.test(line) || SKIP_RE.test(line) || JUNK_RE.test(line) || NO_LETTERS_RE.test(line)) continue;
+    if (TAB_RE.test(line) || SKIP_RE.test(line) || NO_LETTERS_RE.test(line)) {
+      droppedUnderPending = true;
+      continue;
+    }
+    if (JUNK_RE.test(line)) continue;
     const h = HEADER_RE.exec(line);
     if (h) {
       close();
       pending = { header: `[${titleCase(h[1].trim())}]`, repeat: h[2] ? Math.min(parseInt(h[2], 10), 8) || 1 : 1 };
+      droppedUnderPending = false;
       continue;
     }
-    if (isChordLine(line)) continue;
+    const section = SECTION_RE.exec(line);
+    if (section && !CHORD_RE.test(section[1].trim()) && (!section[2] || isChordLine(section[2]))) {
+      // Seção desconhecida (`[Solo]`, `[Interlúdio]`) ou cabeçalho com acordes na mesma linha
+      // (`[Intro] G D Em`): é instrumental. Fecha o bloco e não carrega cabeçalho adiante.
+      close();
+      pending = null;
+      droppedUnderPending = false;
+      continue;
+    }
+    if (isChordLine(line)) {
+      droppedUnderPending = true;
+      continue;
+    }
     const lyric = line.replace(INLINE_CHORD_RE, '').replace(/\s{2,}/g, ' ').trim();
     if (!lyric) continue;
     if (!current) {
       current = { header: pending?.header ?? null, repeat: pending?.repeat ?? 1, lines: [] };
       pending = null;
     }
+    droppedUnderPending = false;
     current.lines.push(lyric);
   }
   close();
