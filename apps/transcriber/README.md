@@ -31,7 +31,7 @@ docker run --rm -v "$PWD/apps/transcriber":/app -w /app python:3.11-slim \
 
 ## Construir e subir na VPS
 
-A imagem (com o modelo baixado no build, ~500 MB) é construída na própria VPS,
+A imagem (com o modelo baixado no build, ~770 MB) é construída na própria VPS,
 fora do CI, porque muda raramente:
 
 ```bash

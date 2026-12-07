@@ -50,8 +50,9 @@ services:
   # A imagem é construída na própria VPS: docker compose build transcriber
   transcriber:
     build: ./apps/transcriber
-    env_file:
-      - .env
+    # Só o token: o transcritor não recebe os demais segredos do .env.
+    environment:
+      TRANSCRIBER_TOKEN: ${TRANSCRIBER_TOKEN:-}
     networks:
       - default
     healthcheck:
