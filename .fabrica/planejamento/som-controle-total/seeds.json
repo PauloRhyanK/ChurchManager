@@ -1,0 +1,50 @@
+{
+  "feature": "som-controle-total",
+  "revisao": 3,
+  "base": "393f135ffc6a69840d4c5ef83600df1a5b352db7",
+  "hash": "62499857f48fdfe99ca2fefafb999e84b17df0bc110f810279d4c57af9915b1c",
+  "raias": {
+    "contrato-acoes": {
+      "epico": "CHURCH-eec2",
+      "plano": "pl-74a8",
+      "seeds": [
+        "CHURCH-9ea4"
+      ]
+    },
+    "execucao-acoes": {
+      "epico": "CHURCH-2184",
+      "plano": "pl-09f8",
+      "seeds": [
+        "CHURCH-9b9b"
+      ]
+    },
+    "tela-acoes": {
+      "epico": "CHURCH-187a",
+      "plano": "pl-5873",
+      "seeds": [
+        "CHURCH-1fda"
+      ]
+    },
+    "operador-acoes": {
+      "epico": "CHURCH-2a01",
+      "plano": "pl-e7f1",
+      "seeds": [
+        "CHURCH-6775"
+      ]
+    },
+    "controle-de-longe": {
+      "epico": "CHURCH-b76b",
+      "plano": "pl-64cb",
+      "seeds": [
+        "CHURCH-bd00"
+      ]
+    },
+    "seguranca-de-longe": {
+      "epico": "CHURCH-2121",
+      "plano": "pl-a91e",
+      "seeds": [
+        "CHURCH-c03b"
+      ]
+    }
+  }
+}
