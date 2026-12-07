@@ -71,3 +71,8 @@ test('cifra-parser: só lixo ou só acordes lança CifraParseError', () => {
   assert.throws(() => parseCifraText('G  D  Em\ne|--0--|\n[Refrão]\nC  G'), CifraParseError);
   assert.throws(() => parseCifraText('   \n'), CifraParseError);
 });
+
+test('cifra-parser: acordes 7M, sus4, add e baixo são descartados; letra comum fica', () => {
+  const out = parseCifraText('C7M  Am7\nF#m7M  A7sus4  G7+  E7-\nC9add11  C/E\nMeu Deus');
+  assert.equal(out, 'Meu Deus');
+});
