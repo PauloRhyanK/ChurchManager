@@ -329,3 +329,42 @@ test('update: tempo MANUAL guardado não é protegido; o cliente pode limpá-lo'
   const saved = writes[0].data?.rows as WorshipRow[];
   assert.ok(saved.every((r) => r.time === undefined || r.time === null));
 });
+
+const MIXED: WorshipRow[] = [
+  { id: 'a', type: 'lyric', text: 'Antes do sol nascer', part: { kind: 'VERSE', mood: 'WORSHIP' }, time: 1, timeSource: 'SYNC' },
+  { id: 'b', type: 'lyric', text: 'És a luz da manhã', part: { kind: 'CHORUS', mood: 'CELEBRATION' }, time: 9, timeSource: 'MANUAL' },
+  { id: 'c', type: 'lyric', text: 'Glória', part: { kind: 'BRIDGE', mood: 'WORSHIP' }, time: 20, timeSource: 'AI' },
+];
+
+for (const [name, run] of [
+  ['setAudio', (svc: WorshipSongsService) => svc.setAudio(TENANT_B, SONG, { buffer: Buffer.from('x') }, { durationSeconds: 60 })],
+  ['setYoutubeAudio', (svc: WorshipSongsService) => svc.setYoutubeAudio(TENANT_B, SONG, 'abc123')],
+] as const) {
+  test(`${name}: limpa os tempos SYNC (eram do áudio anterior), mantém MANUAL e AI e enfileira a sincronização`, async () => {
+    const { svc, writes, syncRequests } = build({ rows: MIXED as never });
+    const out = await run(svc);
+    const saved = writes[0].data?.rows as WorshipRow[];
+    assert.deepEqual(saved.map((r) => [r.id, r.time ?? null, r.timeSource ?? null]), [
+      ['a', null, null],
+      ['b', 9, 'MANUAL'],
+      ['c', 20, 'AI'],
+    ]);
+    assert.deepEqual(out.pending, ['TIMES']);
+    assert.deepEqual(syncRequests, [[TENANT_B, SONG]]);
+  });
+
+  test(`${name}: sem tempo SYNC o documento não é regravado; sincronização desligada ou com falha não impede a troca`, async () => {
+    const plain = build();
+    await run(plain.svc);
+    assert.equal(plain.writes[0].data?.rows, undefined);
+
+    const off = build({}, 0, null, { enabled: false });
+    await run(off.svc);
+    assert.deepEqual(off.syncRequests, []);
+
+    const failing = build({}, 0, null, { fail: true });
+    const out = await run(failing.svc);
+    assert.ok(out.audio?.url);
+    assert.equal(failing.syncRequests.length, 1);
+  });
+}

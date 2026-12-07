@@ -85,7 +85,8 @@ export class WorshipSyncService {
     if (!this.enabled()) throw new BadRequestException('A sincronização não está configurada neste ambiente.');
 
     const active = await this.prisma.worshipSyncJob.findFirst({
-      where: { tenantId, songId, status: { in: ACTIVE_SYNC_STATUSES } },
+      // Job ativo de um áudio anterior não serve: o worker o encerra ao ver o áudio trocado.
+      where: { tenantId, songId, audioUrl: song.audioUrl, status: { in: ACTIVE_SYNC_STATUSES } },
       orderBy: { createdAt: 'desc' },
       select: VIEW_SELECT,
     });
