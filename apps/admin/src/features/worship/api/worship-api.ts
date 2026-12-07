@@ -94,6 +94,20 @@ export async function searchYoutube(q: string): Promise<YoutubeSearchResult[]> {
   return (await api.get<YoutubeSearchResult[]>(`${SONGS}/youtube/search`, { params: { q } })).data;
 }
 
+export interface CifraSearchResult {
+  title: string;
+  artist: string;
+  url: string;
+}
+
+export async function searchCifras(q: string): Promise<CifraSearchResult[]> {
+  return (await api.get<CifraSearchResult[]>(`${SONGS}/cifra/search`, { params: { q } })).data;
+}
+
+export async function parseCifraText(text: string): Promise<{ rawLyrics: string }> {
+  return (await api.post<{ rawLyrics: string }>(`${SONGS}/cifra/parse`, { text })).data;
+}
+
 export async function importYoutube(urlOrId: string): Promise<YoutubeImportResponse> {
   return (await api.post<YoutubeImportResponse>(`${SONGS}/youtube/import`, { urlOrId })).data;
 }
