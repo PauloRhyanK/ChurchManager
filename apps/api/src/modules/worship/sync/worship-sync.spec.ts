@@ -54,7 +54,10 @@ function build(
       },
     },
   };
-  const service = new WorshipSyncService(prisma as never, { transcriberUrl });
+  const service = new WorshipSyncService(
+    prisma as never,
+    readWorshipSyncConfig(transcriberUrl ? { TRANSCRIBER_URL: transcriberUrl } : {}),
+  );
   return { service, created, jobQueries };
 }
 
@@ -122,7 +125,7 @@ test('request com exatamente 15 min é aceito', async () => {
   assert.equal(created.length, 1);
 });
 
-test('request sem TRANSCRIBER_URL → BadRequest com a mensagem', async () => {
+test('request sem transcritor configurado → BadRequest com a mensagem', async () => {
   const { service, created } = build(undefined, [], null);
   assert.equal(service.enabled(), false);
   await assert.rejects(service.request(TENANT_B, SONG), (e: unknown) => {
@@ -155,8 +158,13 @@ test('latest de outro tenant → NotFound; sem job → null', async () => {
   assert.equal(await service.latest(TENANT_B, SONG), null);
 });
 
-test('readWorshipSyncConfig: TRANSCRIBER_URL vazio desliga', () => {
-  assert.deepEqual(readWorshipSyncConfig({}), { transcriberUrl: null });
-  assert.deepEqual(readWorshipSyncConfig({ TRANSCRIBER_URL: '  ' }), { transcriberUrl: null });
-  assert.deepEqual(readWorshipSyncConfig({ TRANSCRIBER_URL: ' http://transcriber:8000 ' }), { transcriberUrl: 'http://transcriber:8000' });
+test('readWorshipSyncConfig: TRANSCRIBER_URL e OPENAI_API_KEY vazios desligam', () => {
+  const off = { provider: null, openAiApiKey: null, transcriberUrl: null, transcriberToken: '' };
+  assert.deepEqual(readWorshipSyncConfig({}), off);
+  assert.deepEqual(readWorshipSyncConfig({ TRANSCRIBER_URL: '  ', OPENAI_API_KEY: ' ' }), off);
+  assert.deepEqual(readWorshipSyncConfig({ TRANSCRIBER_URL: ' http://transcriber:8000 ' }), {
+    ...off,
+    provider: 'self-hosted',
+    transcriberUrl: 'http://transcriber:8000',
+  });
 });

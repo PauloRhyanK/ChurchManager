@@ -1,9 +1,14 @@
 # worship-transcriber
 
+> **Só alternativa para dev local.** Desde 06/12/2026, prod e qa transcrevem pela
+> API da OpenAI (`whisper-1`, variável `OPENAI_API_KEY`): a VPS tem só 957 MB de
+> RAM e não roda o Whisper. Este serviço saiu de `docker-compose.prod.yml` e
+> `docker-compose.qa.yml`; segue em `docker-compose.dev.yml`. A API só o usa se
+> `OPENAI_API_KEY` estiver vazia e `TRANSCRIBER_URL` definida.
+
 Serviço interno que transcreve o áudio de um louvor com tempo por palavra
 (faster-whisper, modelo `small`, `int8`, CPU, idioma `pt`). A API do
-ChurchManager chama este serviço pela rede interna; ele não publica porta em
-prod/qa.
+ChurchManager chama este serviço pela rede interna do Docker.
 
 ## Contrato HTTP
 
@@ -17,8 +22,8 @@ prod/qa.
 ## Variáveis
 
 - `TRANSCRIBER_TOKEN`: segredo compartilhado (no `.env`, igual para API e transcritor).
-- `TRANSCRIBER_URL` (lado da API): vazia por padrão nos composes, o que deixa a
-  sincronização desligada. Para ligar, defina `http://transcriber:8000` no `.env`.
+- `TRANSCRIBER_URL` (lado da API): vazia por padrão. Para usar este serviço no dev,
+  defina `http://transcriber:8000` no `.env` e deixe `OPENAI_API_KEY` vazia.
 - `TRANSCRIBER_FAKE=1`: usa um modelo falso (só para testes).
 
 ## Testes

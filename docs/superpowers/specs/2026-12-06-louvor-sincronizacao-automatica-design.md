@@ -152,3 +152,17 @@ Observações para a próxima rodada:
 - Com a letra como `initial_prompt`, o Whisper pode "escrever" letra sobre a introdução instrumental (num caso, o 1º slide saiu 7,2 s atrasado).
 - Slides sem tempo são ad-libs ou trechos que o Whisper não ouviu; ficam para marcar à mão, como previsto.
 - Falta medir o tempo de transcrição na VPS antes de ligar a sincronização em produção.
+
+## Mudança: transcrição pela API da OpenAI (06/12/2026)
+
+**Por quê:** a VPS de produção tem só 957 MB de RAM; o contêiner `worship-transcriber` (faster-whisper `small`, limite de 2 GB) não cabe nela.
+
+**O que mudou:**
+
+- A API transcreve pela OpenAI: `POST https://api.openai.com/v1/audio/transcriptions`, modelo `whisper-1`, `language=pt`, `response_format=verbose_json`, `timestamp_granularities[]=word` (`OpenAiTranscriberClient`). Custo aproximado: US$ 0,006 por minuto de áudio.
+- O prompt é o começo da letra, cortado em 800 caracteres (o Whisper só usa ~224 tokens dele).
+- Áudio acima de 25 MB (limite da OpenAI) é recusado antes de enviar.
+- Provedor: com `OPENAI_API_KEY`, OpenAI; senão, com `TRANSCRIBER_URL`, o transcritor próprio (só dev local); sem nenhum, a sincronização fica desligada. O boot registra o provedor ativo, sem a chave.
+- Novas mensagens de `FAILED`: chave da OpenAI inválida ou sem permissão (401/403); limite ou crédito esgotado (429); áudio-guia acima de 25 MB. Rede e 5xx usam a mensagem de "fora do ar"; o tempo máximo continua 10 min.
+- O serviço `transcriber` saiu de `docker-compose.prod.yml` e `docker-compose.qa.yml`; continua em `docker-compose.dev.yml`. A chave nunca entra em logs nem em mensagens de erro.
+- Implicação: o áudio-guia passa a sair da VPS para a OpenAI (antes ficava na rede interna).

@@ -60,7 +60,8 @@ services:
       NODE_ENV: production
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@qa-db:5432/${POSTGRES_DB}
       PORT: "3000"
-      TRANSCRIBER_URL: ${TRANSCRIBER_URL:-}
+      # Sincronização automática do louvor pela API da OpenAI (whisper-1).
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     ports:
       - "127.0.0.1:4070:3000"
     depends_on:
@@ -89,25 +90,6 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-
-  # Transcrição de louvores (faster-whisper). Sem porta publicada: só a API acessa.
-  # A imagem é construída na própria VPS: docker compose build transcriber
-  transcriber:
-    build: ./apps/transcriber
-    # Só o token: o transcritor não recebe os demais segredos do .env.
-    environment:
-      TRANSCRIBER_TOKEN: ${TRANSCRIBER_TOKEN:-}
-    networks:
-      - qa_internal
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).status == 200 else 1)"]
-      interval: 30s
-      timeout: 5s
-      retries: 5
-      start_period: 60s
-    restart: unless-stopped
-    cpus: 1.5
-    mem_limit: 2g
 
   qa-ngrok:
     image: ngrok/ngrok:latest

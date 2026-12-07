@@ -2,16 +2,27 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from '@nes
 import type { WorshipSyncJob, WorshipSyncStatus } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 
-/** Configuração da sincronização automática; sem `TRANSCRIBER_URL` ela fica desligada. */
+/**
+ * Configuração da sincronização automática. Com `OPENAI_API_KEY` usa a API da OpenAI;
+ * senão, com `TRANSCRIBER_URL`, o transcritor próprio (dev local); sem nenhum, fica desligada.
+ */
 export const WORSHIP_SYNC_CONFIG = Symbol('WORSHIP_SYNC_CONFIG');
 
+export type TranscriberProvider = 'openai' | 'self-hosted';
+
 export interface WorshipSyncConfig {
+  provider: TranscriberProvider | null;
+  openAiApiKey: string | null;
   transcriberUrl: string | null;
+  transcriberToken: string;
 }
 
 export function readWorshipSyncConfig(env: Record<string, string | undefined>): WorshipSyncConfig {
-  const url = env.TRANSCRIBER_URL?.trim();
-  return { transcriberUrl: url ? url : null };
+  const key = env.OPENAI_API_KEY?.trim() || null;
+  const url = env.TRANSCRIBER_URL?.trim() || null;
+  const transcriberToken = env.TRANSCRIBER_TOKEN?.trim() ?? '';
+  if (key) return { provider: 'openai', openAiApiKey: key, transcriberUrl: null, transcriberToken: '' };
+  return { provider: url ? 'self-hosted' : null, openAiApiKey: null, transcriberUrl: url, transcriberToken };
 }
 
 /** Áudio-guia mais longo que isso não vai ao transcritor (15 minutos). */
@@ -63,7 +74,7 @@ export class WorshipSyncService {
   ) {}
 
   enabled(): boolean {
-    return !!this.config.transcriberUrl;
+    return this.config.provider !== null;
   }
 
   private async findSong(tenantId: string, songId: string) {

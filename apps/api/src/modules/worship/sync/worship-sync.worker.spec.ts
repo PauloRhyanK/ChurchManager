@@ -3,7 +3,13 @@ import test from 'node:test';
 import type { WorshipSyncJob } from '@prisma/client';
 import type { WorshipRow } from '../worship-document';
 import type { TranscriptWord } from './lyrics-aligner';
-import { TranscriberTimeout, TranscriberUnavailable } from './transcriber.client';
+import {
+  AudioTooLargeForTranscription,
+  TranscriberAuthError,
+  TranscriberQuotaExceeded,
+  TranscriberTimeout,
+  TranscriberUnavailable,
+} from './transcriber.client';
 import { WorshipSyncWorker, isStoragePublicUrl, readPublicBaseUrl } from './worship-sync.worker';
 
 const TENANT = '22222222-2222-4222-8222-222222222222';
@@ -313,6 +319,24 @@ test('transcrição que passa do tempo → FAILED com a mensagem', async () => {
   await t.worker.process(t.jobs[0]);
   assert.equal(t.jobs[0].error, 'A transcrição passou de 10 minutos.');
 });
+
+for (const [nome, erro, mensagem] of [
+  ['chave da OpenAI inválida', () => new TranscriberAuthError(401), 'A chave da OpenAI é inválida ou está sem permissão.'],
+  ['limite ou crédito da OpenAI', () => new TranscriberQuotaExceeded(), 'Limite ou crédito da OpenAI esgotado. Tente de novo mais tarde.'],
+  ['áudio acima de 25 MB', () => new AudioTooLargeForTranscription(30 * 1024 * 1024), 'Áudio-guia grande demais para a transcrição (máx. 25 MB).'],
+] as const) {
+  test(`${nome} → FAILED com a mensagem`, async () => {
+    const t = build({
+      transcribe: async () => {
+        throw erro();
+      },
+    });
+    await t.worker.process(t.jobs[0]);
+    assert.equal(t.jobs[0].status, 'FAILED');
+    assert.equal(t.jobs[0].error, mensagem);
+    assert.equal(t.songWrites.length, 0);
+  });
+}
 
 test('erro inesperado → FAILED com mensagem genérica (detalhe só no log)', async () => {
   const t = build({

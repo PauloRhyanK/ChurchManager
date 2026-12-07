@@ -48,6 +48,8 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@churchmanager-postgres:5432/${POSTGRES_DB}
       PORT: "3000"
       TRANSCRIBER_URL: ${TRANSCRIBER_URL:-}
+      # Com chave, a OpenAI tem prioridade sobre o transcritor local.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     ports:
       - "127.0.0.1:4060:3000"
     depends_on:
