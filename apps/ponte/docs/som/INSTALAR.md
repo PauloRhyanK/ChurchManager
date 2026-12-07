@@ -3,21 +3,23 @@
 Só o PC com a X-USB (papel `som` no `maquina.yaml`) roda o estúdio. Os outros
 PCs podem abrir `/som` repassando ao PC do som (config `som.dono`).
 
-## 1. Dependências Python (à mão, uma vez)
+## 1. Dependências Python (sozinhas)
 
-```
-python -m pip install -r requirements-som.txt
-```
+O PC do som instala sozinho, em segundo plano, depois que a Ponte sobe
+(`ponte/dependencias.py`): o estúdio (`requirements-som.txt`) e o pyserial da
+SL3000 (`requirements-usb-dmx.txt`). O PC principal instala o leitor e o
+conversor de PDF (`requirements-letras.txt`). Se o estúdio estiver ligado, ele
+sobe assim que o numpy chega, sem reiniciar. Sem internet ou com erro, nada
+cai: o motivo aparece em `/api/dependencias` e a próxima partida tenta de novo.
 
 | Pacote | Versão | Licença | Para quê |
 |---|---|---|---|
 | numpy | ≥ 1.26, < 3 | BSD-3-Clause | processamento de áudio |
-| scipy | ≥ 1.11, < 2 | BSD-3-Clause | filtros mais rápidos (opcional) |
+| scipy | ≥ 1.11, < 2 | BSD-3-Clause | filtros mais rápidos |
 | sounddevice | 0.5.1 | MIT (usa PortAudio, MIT) | captura WDM-KS/ASIO/WASAPI |
+| pyserial | 3.5 | BSD | SL3000 (USB-DMX) |
 
-Ficam fora do `requirements.txt` de propósito: o atualizador desfaz tudo se o
-pip falhar, e isso travaria todos os PCs. Sem estes pacotes a Ponte sobe
-igual; o `/som` mostra o motivo.
+À mão, se precisar: `python -m pip install -r requirements-som.txt`.
 
 ## 2. FFmpeg (envio SRT ao OBS)
 

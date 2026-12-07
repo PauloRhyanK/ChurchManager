@@ -2,6 +2,6 @@
 # usb_dmx, protocolo open_dmx). Fica fora do requirements.txt porque o
 # atualizador desfaz tudo se o pip falhar, e isso travaria todos os PCs
 # (o mesmo motivo do requirements-seguir.txt; ver app.py, _instalar_opencv).
-# Instalar a mao, so no PC que tem a interface:
-#   python -m pip install -r requirements-usb-dmx.txt
+# A ponte instala sozinha no PC com luzes.driver usb_dmx (ponte/dependencias.py).
+# A mao, se precisar: python -m pip install -r requirements-usb-dmx.txt
 pyserial==3.5
