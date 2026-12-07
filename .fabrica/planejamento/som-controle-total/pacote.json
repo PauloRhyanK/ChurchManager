@@ -1,0 +1,279 @@
+{
+  "versao": 1,
+  "feature": "som-controle-total",
+  "titulo": "Estúdio de som controlando a mesa",
+  "objetivo": "A equipe liga e desliga microfones, abre o som do PC e muda volumes por botões (ações de mesa) no /som, no /operador, nos momentos do culto e de longe pela URL oficial por aparelho pareado, sempre pela guarda de escrita e com prioridade humana.",
+  "planejamento": {
+    "revisao": 3,
+    "base": "393f135ffc6a69840d4c5ef83600df1a5b352db7",
+    "aprovacao": {
+      "por": "Paulo Rhyan Kuster",
+      "em": "2026-12-07",
+      "hash": "62499857f48fdfe99ca2fefafb999e84b17df0bc110f810279d4c57af9915b1c"
+    }
+  },
+  "fases": [
+    {
+      "id": "acoes-de-mesa",
+      "raias": [
+        "contrato-acoes",
+        "execucao-acoes",
+        "tela-acoes",
+        "operador-acoes"
+      ]
+    },
+    {
+      "id": "de-longe",
+      "raias": [
+        "controle-de-longe",
+        "seguranca-de-longe"
+      ]
+    }
+  ],
+  "contratos": [
+    {
+      "id": "acao-de-mesa",
+      "caminho": "apps/ponte/pc/ponte/som/acoes.py",
+      "descricao": "Modelo, validação e persistência versionada da ação de mesa, o contrato HTTP /api/som/acoes* e o repasse autenticado entre PCs (cabeçalho, chave no config e autor de origem), em CONTRATOS.md.",
+      "dono": "contrato-acoes"
+    }
+  ],
+  "raias": [
+    {
+      "id": "contrato-acoes",
+      "papel": "arquiteto",
+      "dependeDe": [],
+      "consome": [],
+      "arquivos": [
+        "apps/ponte/pc/ponte/som/acoes.py",
+        "apps/ponte/pc/_testar_som_contrato_acoes.py",
+        "apps/ponte/docs/som/CONTRATOS.md",
+        "apps/ponte/pc/_testar_som_dsp.py"
+      ],
+      "verificacao": "curl -sS https://bootstrap.pypa.io/get-pip.py -o /tmp/get-pip.py && python3 /tmp/get-pip.py -q --user --break-system-packages && python3 -m pip install -q --user --break-system-packages -r apps/ponte/pc/requirements.txt -r apps/ponte/pc/requirements-som.txt && cd apps/ponte/pc && python3 rodar_testes_offline.py",
+      "criteriosAceite": [
+        "ponte/som/acoes.py define a ação de mesa (id, nome, ícone, passos, confirmar, desfazer) com validação em pt-BR e persistência versionada em _som/acoes.json",
+        "Passos aceitos: ligar, desligar, fader até dB com fade (dB ≤ 0) e preset digital; qualquer passo em cena, roteamento, ganho, nomes ou links é recusado na validação",
+        "CONTRATOS.md documenta as rotas GET/POST /api/som/acoes, /api/som/acoes/<id>/executar, /desfazer e /simular com corpo e respostas (incluindo o estado pedido, enviado e confirmado por leitura de cada passo)",
+        "CONTRATOS.md fixa o repasse autenticado entre PCs da igreja: nome do cabeçalho da chave, a chave de config.yaml de onde ela vem nos dois PCs, como o autor original segue para o RT01 do PC do som e a resposta de recusa sem chave ou com chave errada",
+        "_testar_som_contrato_acoes.py prova validação, recusas e versões; _testar_som_dsp.py não reprova por tempo em máquina lenta (benchmark só reprova com PONTE_BENCHMARK_ESTRITO=1)",
+        "rodar_testes_offline.py inteiro passa no contêiner da verificação"
+      ],
+      "seeds": [
+        {
+          "titulo": "Contrato da ação de mesa",
+          "objetivo": "Fixar o formato e as regras da ação de mesa para a execução e a tela trabalharem em paralelo, e tornar a verificação da Fábrica confiável para os testes da Ponte.",
+          "referencias": [
+            "apps/ponte/docs/som/PLANO-CONTROLE-TOTAL.md",
+            "apps/ponte/pc/ponte/som/x32/escrita.py",
+            "apps/ponte/docs/som/CONTRATOS.md"
+          ],
+          "foraDeEscopo": [
+            "implementar a execução, as rotas ou o repasse (só o contrato e o teste do modelo)"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "execucao-acoes",
+      "papel": "backend",
+      "dependeDe": [
+        "contrato-acoes"
+      ],
+      "consome": [
+        "acao-de-mesa"
+      ],
+      "arquivos": [
+        "apps/ponte/pc/ponte/som/acoes_execucao.py",
+        "apps/ponte/pc/ponte/som/servico.py",
+        "apps/ponte/pc/ponte/som/rotas.py",
+        "apps/ponte/pc/_testar_som_acoes.py"
+      ],
+      "verificacao": "curl -sS https://bootstrap.pypa.io/get-pip.py -o /tmp/get-pip.py && python3 /tmp/get-pip.py -q --user --break-system-packages && python3 -m pip install -q --user --break-system-packages -r apps/ponte/pc/requirements.txt -r apps/ponte/pc/requirements-som.txt && cd apps/ponte/pc && python3 rodar_testes_offline.py",
+      "criteriosAceite": [
+        "Executar uma ação liga o canal e leva o fader ao nível pela GuardaDeEscrita, com leitura de volta, na X32 simulada dos testes",
+        "Desfazer volta só os parâmetros que a Ponte mudou e ninguém tocou depois; mexida humana durante a ação revoga o controle e a restauração pula aquele parâmetro",
+        "Simular executa numa mesa de areia e não envia nada à mesa do estúdio",
+        "Cada execução, simulação e desfazer gera eventos RT01 com autor e correlation_id",
+        "rotas.criar recebe a chave do repasse: o PC que repassa envia o cabeçalho fixado em CONTRATOS.md e o dono aceita o pedido com a chave certa sem depender de operador.permitir; sem a chave ou com chave errada é recusado (provado em _testar_som_acoes.py com um app Flask de teste, sem mexer no app.py)",
+        "Ação física negada fora do modo/flag permitido, com motivo legível"
+      ],
+      "seeds": [
+        {
+          "titulo": "Executar, simular e desfazer ações de mesa",
+          "objetivo": "Fazer a ação de mesa agir na mesa pela guarda, com desfazer seguro, e permitir que outro PC da igreja peça a ação ao PC do som de forma autenticada.",
+          "referencias": [
+            "apps/ponte/pc/ponte/som/servico.py (ExecutorAuxX32, AreiaX32)",
+            "apps/ponte/docs/som/STATUS-EXECUCAO.md (Revisão: repasse som.dono)",
+            "apps/ponte/pc/ponte/som/automacao.py (Motor e executores: reaproveitar o padrão de snapshot, lease e restauração)"
+          ],
+          "foraDeEscopo": [
+            "ligar a chave do repasse no app.py e no config.yaml (é da raia operador-acoes)"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tela-acoes",
+      "papel": "frontend",
+      "dependeDe": [
+        "contrato-acoes"
+      ],
+      "consome": [
+        "acao-de-mesa"
+      ],
+      "arquivos": [
+        "apps/ponte/pc/som.js",
+        "apps/ponte/pc/som.css",
+        "apps/ponte/pc/som-prototipo.js"
+      ],
+      "verificacao": "curl -sS https://bootstrap.pypa.io/get-pip.py -o /tmp/get-pip.py && python3 /tmp/get-pip.py -q --user --break-system-packages && python3 -m pip install -q --user --break-system-packages -r apps/ponte/pc/requirements.txt -r apps/ponte/pc/requirements-som.txt && cd apps/ponte/pc && python3 rodar_testes_offline.py && node --check som.js && node --check som-prototipo.js",
+      "criteriosAceite": [
+        "/som ganha a tela Ações: lista, criar, editar, duplicar e apagar ações, com prévia do que vai mudar antes de salvar",
+        "Botões grandes das ações no Operacional (ícone + nome curto, detalhe na dica); ação física pede confirmação e mostra pedido, enviado e confirmado por leitura",
+        "Botão Desfazer depois de executar e botão Simular no editor",
+        "Funciona no protótipo (/som?prototipo=1) com dados sintéticos e chama as rotas e corpos exatamente como em CONTRATOS.md; sem texto longo na tela (padrão ícone + dica)",
+        "node --check som.js e som-prototipo.js sem erro e a suíte offline passa"
+      ],
+      "seeds": [
+        {
+          "titulo": "Tela Ações no estúdio",
+          "objetivo": "Dar à equipe um jeito simples de criar e disparar ações de mesa no /som, no padrão enxuto de ícones com dica.",
+          "referencias": [
+            "apps/ponte/pc/som.js",
+            "memória: telas enxutas com ícones"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "operador-acoes",
+      "papel": "backend",
+      "dependeDe": [
+        "execucao-acoes"
+      ],
+      "consome": [
+        "acao-de-mesa"
+      ],
+      "arquivos": [
+        "apps/ponte/pc/app.py",
+        "apps/ponte/pc/ponte/cues.py",
+        "apps/ponte/pc/ponte/ajustes.py",
+        "apps/ponte/pc/operador.js",
+        "apps/ponte/pc/operador.html",
+        "apps/ponte/pc/operador.css",
+        "apps/ponte/pc/_testar_som_operador.py",
+        "apps/ponte/pc/configuracoes.html",
+        "apps/ponte/pc/config.exemplo.yaml"
+      ],
+      "verificacao": "curl -sS https://bootstrap.pypa.io/get-pip.py -o /tmp/get-pip.py && python3 /tmp/get-pip.py -q --user --break-system-packages && python3 -m pip install -q --user --break-system-packages -r apps/ponte/pc/requirements.txt -r apps/ponte/pc/requirements-som.txt && cd apps/ponte/pc && python3 rodar_testes_offline.py && node --check operador.js",
+      "criteriosAceite": [
+        "/operador mostra as ações de mesa favoritas como ícones e dispara pelo PC do som (repasse autenticado da execução)",
+        "Ações dos momentos aceitam o passo som (executar uma ação de mesa) e Configurações › Ações dos momentos permite escolher a ação",
+        "app.py passa a chave do repasse (config.yaml, documentada em config.exemplo.yaml) para rotas.criar nos dois PCs; o repasse ao PC do som não exige mais operador.permitir",
+        "Sem estúdio ligado ou sem PC do som, o botão aparece desabilitado com o motivo na dica, e o resto do painel não muda",
+        "_testar_som_operador.py prova o passo som numa cue e o repasse; a suíte offline inteira passa"
+      ],
+      "seeds": [
+        {
+          "titulo": "Ações de mesa no operador e nos momentos",
+          "objetivo": "Levar as ações de mesa para onde o operador trabalha no culto e permitir que um momento acione uma ação sozinho.",
+          "referencias": [
+            "apps/ponte/pc/ponte/cues.py",
+            "apps/ponte/pc/ponte/ajustes.py (acoes_dos_momentos)",
+            "apps/ponte/pc/configuracoes.html (editor de Ações dos momentos)"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "controle-de-longe",
+      "papel": "backend",
+      "dependeDe": [],
+      "consome": [
+        "acao-de-mesa"
+      ],
+      "arquivos": [
+        "apps/ponte/web/",
+        "apps/ponte/pc/app.py",
+        "apps/ponte/pc/ponte/espelho.py",
+        "apps/ponte/pc/ponte/som/remoto.py",
+        "apps/ponte/pc/_testar_som_remoto.py",
+        "apps/ponte/pc/ponte/som/servico.py",
+        "apps/ponte/pc/ponte/som/rotas.py",
+        "apps/ponte/pc/som.js",
+        "apps/ponte/pc/som-prototipo.js"
+      ],
+      "verificacao": "curl -sS https://bootstrap.pypa.io/get-pip.py -o /tmp/get-pip.py && python3 /tmp/get-pip.py -q --user --break-system-packages && python3 -m pip install -q --user --break-system-packages -r apps/ponte/pc/requirements.txt -r apps/ponte/pc/requirements-som.txt && cd apps/ponte/pc && python3 rodar_testes_offline.py && node --check som.js && node --check som-prototipo.js",
+      "criteriosAceite": [
+        "A versão web mostra o estado resumido do som e as ações de mesa e envia o pedido pela fila que a igreja busca; nenhuma porta aberta na igreja e nenhum OSC fora da LAN",
+        "Na versão web, controlar o som exige aparelho pareado: o PC gera um código de uso único com perfil (como o link do pregador); o aparelho pareado leva perfil e nome; só o perfil operador (ou supervisor com intervenção liberada) dispara ações",
+        "O controle de longe vem desligado e só liga no PC do som; pedido de aparelho não pareado, sem perfil de comando, vencido ou com o controle desligado é recusado e registrado",
+        "Cada ação feita de longe aparece no RT01 do PC do som com o nome e o perfil do aparelho pareado",
+        "_testar_som_remoto.py prova pareamento, pedido feito, recusas, validade curta e autor no RT01; a suíte offline passa"
+      ],
+      "seeds": [
+        {
+          "titulo": "Controle do som pela URL oficial com aparelho pareado",
+          "objetivo": "Permitir disparar ações de mesa de longe pelo caminho seguro que a Ponte já usa (a igreja busca os pedidos na VPS), só para aparelhos pareados com perfil de comando.",
+          "entregas": [
+            "Pareamento de aparelho na versão web com código gerado no PC, perfil e nome (reaproveitando o modelo de ponte/acesso.py)",
+            "Interruptor 'controle de longe' no PC do som, desligado de fábrica"
+          ],
+          "foraDeEscopo": [
+            "escuta de longe (fica para depois; de longe ouve-se pela transmissão do YouTube)",
+            "enviar áudio para a VPS",
+            "abrir porta no roteador da igreja"
+          ],
+          "referencias": [
+            "apps/ponte/web/app.py (/api/painel/acao, _porteiro)",
+            "apps/ponte/pc/ponte/acesso.py",
+            "apps/ponte/pc/app.py (_pedido_da_web)",
+            "apps/ponte/docs/som/PLANO-CONTROLE-TOTAL.md (etapa 3)"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "seguranca-de-longe",
+      "papel": "seguranca",
+      "dependeDe": [
+        "controle-de-longe"
+      ],
+      "consome": [],
+      "arquivos": [
+        "apps/ponte/pc/_testar_som_seguranca_remota.py",
+        "apps/ponte/docs/som/SEGURANCA-DE-LONGE.md"
+      ],
+      "verificacao": "curl -sS https://bootstrap.pypa.io/get-pip.py -o /tmp/get-pip.py && python3 /tmp/get-pip.py -q --user --break-system-packages && python3 -m pip install -q --user --break-system-packages -r apps/ponte/pc/requirements.txt -r apps/ponte/pc/requirements-som.txt && cd apps/ponte/pc && python3 rodar_testes_offline.py",
+      "criteriosAceite": [
+        "_testar_som_seguranca_remota.py cobre: CSRF, repetição de pedido, pedido vencido, perfil acompanhar, controle desligado, aparelho não pareado na web, tentativa de caminho proibido (cena/roteamento); todos recusados",
+        "SEGURANCA-DE-LONGE.md lista ameaças, proteções e o que resta, em pt-BR curto",
+        "A suíte offline passa"
+      ],
+      "seeds": [
+        {
+          "titulo": "Revisão de segurança do controle de longe",
+          "objetivo": "Provar com testes que o caminho remoto não abre a mesa nem o áudio para quem não pode."
+        }
+      ]
+    }
+  ],
+  "riscos": [
+    "app.py é monolítico: só a raia operador-acoes mexe nele na fase 1, e a suíte inteira é a verificação",
+    "Controle de longe é a maior superfície: desligado de fábrica, perfil de comando, validade curta e raia de segurança",
+    "Verificação em contêiner instala pip pelo get-pip.py (testado em 07/12); se a rede cair, a Fábrica pausa em vez de aprovar",
+    "Nada é homologado em hardware pela Fábrica: G3 (mesa) e G7 seguem presenciais com o técnico"
+  ],
+  "pendencias": [
+    {
+      "pergunta": "Allowlist real (canais e limites) e Main L/R: decididos no D0 com o técnico, como configuração",
+      "bloqueia": false
+    }
+  ],
+  "criteriosConclusao": [
+    "Ações de mesa criadas no /som executam, simulam e desfazem pela guarda, e aparecem no /operador e nos momentos",
+    "Controle de longe funciona pela URL oficial só para aparelho pareado com perfil de comando, desligado de fábrica e com segurança testada",
+    "Suíte offline inteira verde no contêiner da Fábrica"
+  ]
+}
