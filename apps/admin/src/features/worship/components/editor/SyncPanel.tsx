@@ -1,21 +1,14 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AudioLines, Loader2 } from "lucide-react";
-import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { getApiErrorMessage } from "@/lib/api";
-import { fetchSongSync, requestSongSync, type SyncJob, type SyncStatus } from "../../api/worship-api";
+import type { SyncJob } from "../../api/worship-api";
+import type { SongSync } from "../../hooks/use-song-sync";
 
 interface SyncPanelProps {
-  songId: string;
+  /** Estado da sincronização, que o editor acompanha em qualquer passo (`useSongSync`). */
+  sync: SongSync;
   hasAudio: boolean;
-  /** Salva o que estiver pendente antes de pedir (o servidor lê a música salva). */
-  saveNow: () => Promise<boolean>;
-  /** Chamado uma vez por job concluído que o painel vê (ao terminar ou ao abrir já concluído); quem recebe junta os tempos. */
-  onDone: (jobId: string) => void;
 }
-
-const POLL_MS = 5000;
-const RUNNING: SyncStatus[] = ["QUEUED", "TRANSCRIBING", "ALIGNING"];
 
 const statusText = (job: SyncJob): string => {
   switch (job.status) {
@@ -32,44 +25,11 @@ const statusText = (job: SyncJob): string => {
   }
 };
 
-/** Pede ao servidor para sincronizar a letra com o áudio-guia e acompanha o andamento. */
-export function SyncPanel({ songId, hasAudio, saveNow, onDone }: SyncPanelProps) {
-  const queryClient = useQueryClient();
-  const queryKey = ["worship", "song-sync", songId];
-  const query = useQuery({
-    queryKey,
-    queryFn: () => fetchSongSync(songId),
-    refetchInterval: (q) => {
-      const status = q.state.data?.job?.status;
-      return status && RUNNING.includes(status) ? POLL_MS : false;
-    },
-  });
-
-  const job = query.data?.job ?? null;
-  const enabled = query.data?.enabled ?? false;
-  const running = !!job && RUNNING.includes(job.status);
-
-  // Uma vez por job concluído, inclusive o que já estava pronto ao abrir: o editor compara com o que carregou.
-  const notified = useRef<string | null>(null);
-  const onDoneRef = useRef(onDone);
-  onDoneRef.current = onDone;
-  useEffect(() => {
-    if (job?.status === "DONE" && notified.current !== job.id) {
-      notified.current = job.id;
-      onDoneRef.current(job.id);
-    }
-  }, [job]);
-
-  const request = useMutation({
-    mutationFn: async () => {
-      if (!(await saveNow())) throw new Error("Não foi possível salvar a música antes de sincronizar.");
-      return requestSongSync(songId);
-    },
-    onSuccess: (created) => queryClient.setQueryData(queryKey, { enabled: true, job: created }),
-  });
-
-  const reason = !hasAudio ? "Envie o áudio-guia primeiro" : !enabled && query.data ? "Sincronização indisponível neste ambiente" : null;
-  const busy = running || request.isPending;
+/** Mostra a sincronização da letra com o áudio-guia e deixa pedir uma nova. */
+export function SyncPanel({ sync, hasAudio }: SyncPanelProps) {
+  const { job, enabled, running } = sync;
+  const reason = !hasAudio ? "Envie o áudio-guia primeiro" : !enabled && !sync.loading ? "Sincronização indisponível neste ambiente" : null;
+  const busy = running || sync.requesting;
 
   return (
     <section aria-label="Sincronizar com o áudio" className="flex flex-col gap-3 rounded-xl border bg-card p-5">
@@ -89,9 +49,9 @@ export function SyncPanel({ songId, hasAudio, saveNow, onDone }: SyncPanelProps)
           {statusText(job)}
         </p>
       )}
-      {request.error && <p className="text-sm text-destructive">{getApiErrorMessage(request.error)}</p>}
+      {!!sync.requestError && <p className="text-sm text-destructive">{getApiErrorMessage(sync.requestError)}</p>}
       <div className="flex flex-wrap items-center gap-3">
-        <Button size="sm" className="gap-2" disabled={!!reason || busy || query.isPending} onClick={() => request.mutate()}>
+        <Button size="sm" className="gap-2" disabled={!!reason || busy || sync.loading} onClick={sync.request}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <AudioLines className="h-4 w-4" />}
           {job?.status === "FAILED" ? "Tentar de novo" : "Sincronizar com o áudio"}
         </Button>

@@ -22,6 +22,24 @@ const plain = (text: string) =>
 const rowsOf = (song: Pick<WorshipSong, 'rows'>): WorshipRow[] =>
   Array.isArray(song.rows) ? (song.rows as unknown as WorshipRow[]) : [];
 
+const hasTime = (row: WorshipRow) => typeof row.time === 'number' && Number.isFinite(row.time);
+
+/**
+ * A sincronização grava tempos no servidor enquanto o editor pode continuar salvando
+ * linhas sem tempo (passos 1 e 2). Uma linha que chega sem tempo não apaga o tempo
+ * `SYNC` guardado na linha de mesmo id. Tempo enviado pelo cliente vence sempre, e
+ * tempo `MANUAL` guardado não é protegido.
+ */
+function keepSyncedTimes(incoming: WorshipRow[], stored: WorshipRow[]): WorshipRow[] {
+  const synced = new Map(stored.filter((r) => hasTime(r) && r.timeSource === 'SYNC').map((r) => [r.id, r]));
+  if (synced.size === 0) return incoming;
+  return incoming.map((row) => {
+    const kept = synced.get(row.id);
+    if (!kept || hasTime(row)) return row;
+    return { ...row, time: kept.time, timeSource: 'SYNC' };
+  });
+}
+
 const asJson = (rows: WorshipRow[]) => rows as unknown as Prisma.InputJsonValue;
 
 type SongSummarySource = Omit<WorshipSong, 'rawLyrics'>;
@@ -155,7 +173,7 @@ export class WorshipSongsService {
 
   async update(tenantId: string, id: string, dto: UpdateSongDto) {
     const song = await this.find(tenantId, id);
-    const rows = dto.rows ? normalizeRows(dto.rows as WorshipRow[]) : rowsOf(song);
+    const rows = dto.rows ? normalizeRows(keepSyncedTimes(dto.rows as WorshipRow[], rowsOf(song))) : rowsOf(song);
     const data: Prisma.WorshipSongUpdateInput = { ...this.computed(song, rows) };
     if (dto.title !== undefined) data.title = dto.title;
     if (dto.artist !== undefined) data.artist = dto.artist;

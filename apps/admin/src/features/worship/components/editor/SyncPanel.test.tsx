@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SyncJob } from "../../api/worship-api";
+import { useSongSync } from "../../hooks/use-song-sync";
 import { SyncPanel } from "./SyncPanel";
 
 const fetchSongSync = vi.fn();
@@ -21,13 +22,19 @@ const job = (over: Partial<SyncJob> = {}): SyncJob => ({
   ...over,
 });
 
+/** O painel com o hook que o editor usa (no editor, o hook vive na página). */
+function Harness({ hasAudio, saveNow, onDone }: { hasAudio: boolean; saveNow: () => Promise<boolean>; onDone: (id: string) => void }) {
+  const sync = useSongSync("s1", { active: true, saveNow, onDone });
+  return <SyncPanel sync={sync} hasAudio={hasAudio} />;
+}
+
 function setup(props: { hasAudio?: boolean } = {}) {
   const onDone = vi.fn();
   const saveNow = vi.fn().mockResolvedValue(true);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <SyncPanel songId="s1" hasAudio={props.hasAudio ?? true} saveNow={saveNow} onDone={onDone} />
+      <Harness hasAudio={props.hasAudio ?? true} saveNow={saveNow} onDone={onDone} />
     </QueryClientProvider>,
   );
   return { onDone, saveNow, client };
@@ -140,7 +147,7 @@ function renderAndUnmount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <SyncPanel songId="s1" hasAudio saveNow={vi.fn().mockResolvedValue(true)} onDone={vi.fn()} />
+      <Harness hasAudio saveNow={vi.fn().mockResolvedValue(true)} onDone={vi.fn()} />
     </QueryClientProvider>,
   );
 }
