@@ -2636,8 +2636,12 @@ _ACENTOS = {"pregacao": "Pregação", "celebracao": "Celebração", "oracao": "O
 
 
 def _nome_de_luz(nome):
-    nomes = (_config.get("luzes") or {}).get("nomes") or {}
     chave = str(nome)
+    # O nome que o operador deu pela Ponte (Organizar luz) vale mais (06/12/2026).
+    proprio = _luz_nomes_proprios()["cenas"].get(chave)
+    if proprio:
+        return proprio
+    nomes = (_config.get("luzes") or {}).get("nomes") or {}
     if chave in nomes:
         return str(nomes[chave])
     return _ACENTOS.get(chave) or chave.replace("_", " ").strip().capitalize()
@@ -2827,7 +2831,7 @@ def _retrato_do_painel():
             "modo": (motor.atual() if motor else None) or "parado",
             "suave": bool(motor.suave()) if motor else False,
             # Os perigosos (estrobo) nao entram no painel do culto.
-            "modos": [{"id": m["id"], "nome": m["nome"], "descricao": m["descricao"],
+            "modos": [{"id": m["id"], "nome": _luz_nomes_proprios()["modos"].get(m["id"]) or m["nome"], "descricao": m["descricao"],
                        "criado": m.get("criado", False), "pecas": m.get("pecas", []),
                        "oculto": m["id"] in ocultas["modos"]}
                       for m in (motor.catalogo() if motor else []) if not m["perigoso"]],
@@ -2971,6 +2975,31 @@ def _definir_luz_oculta(qual, ident, esconder):
         json.dump(dados, arq)
 
 
+# Nomes proprios de cena e de movimento (so o rotulo; o id continua o mesmo, entao
+# momento e config.yaml seguem funcionando).
+CAMINHO_LUZ_NOMES = os.path.join(DADOS, "_luz_nomes.json")
+
+
+def _luz_nomes_proprios():
+    try:
+        with open(CAMINHO_LUZ_NOMES, "r", encoding="utf-8") as arq:
+            dados = json.load(arq) or {}
+        return {"cenas": {str(k): str(v) for k, v in (dados.get("cenas") or {}).items()},
+                "modos": {str(k): str(v) for k, v in (dados.get("modos") or {}).items()}}
+    except (OSError, ValueError, AttributeError):
+        return {"cenas": {}, "modos": {}}
+
+
+def _renomear_luz(qual, ident, nome):
+    dados = _luz_nomes_proprios()
+    if nome:
+        dados[qual][ident] = nome
+    else:
+        dados[qual].pop(ident, None)       # nome vazio volta ao nome de fabrica
+    with open(CAMINHO_LUZ_NOMES, "w", encoding="utf-8") as arq:
+        json.dump(dados, arq, ensure_ascii=False)
+
+
 def _cenas_salvas_na_mesa():
     try:
         return set(str(n) for n in mod_mesa.carregar_looks())
@@ -3109,6 +3138,15 @@ def _acao_do_painel(dados, origem):
             esconder = bool(dados.get("esconder"))
             _definir_luz_oculta(qual, ident, esconder)
             titulo = ("Escondido do painel: " if esconder else "De volta ao painel: ") + ident
+            resultado = {"ok": True, "titulo": titulo, "detalhe": "tudo certo"}
+        elif tipo == "luz_renomear":
+            qual = {"cena": "cenas", "modo": "modos"}.get(str(dados.get("qual") or ""))
+            ident = str(dados.get("id") or "").strip()
+            nome = " ".join(str(dados.get("nome") or "").split())[:30]
+            if qual is None or not ident or ident == "parado":
+                return {"erro": "escolha uma cena ou um movimento"}, 400
+            _renomear_luz(qual, ident, nome)
+            titulo = ("Renomeado: " + nome) if nome else "Nome de fábrica de volta"
             resultado = {"ok": True, "titulo": titulo, "detalhe": "tudo certo"}
         elif tipo == "luz_cena_excluir":
             ident = str(dados.get("id") or "").strip()
