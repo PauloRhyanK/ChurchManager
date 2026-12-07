@@ -123,11 +123,19 @@ export class WorshipSyncWorker implements OnModuleInit, OnModuleDestroy {
         data: { status: 'TRANSCRIBING', startedAt },
       });
       if (claim.count !== 1) return;
-      // Dois pedidos simultâneos podem ter criado dois jobs para a mesma música. Limpeza
-      // opcional: se falhar, o job reivindicado segue mesmo assim (nunca fica em TRANSCRIBING).
+      // Dois pedidos simultâneos podem ter criado dois jobs para a mesma música e o mesmo
+      // áudio. Só esses são duplicados: o job de um áudio novo fica na fila (este falha em
+      // `process` ao ver o áudio trocado, antes de baixar e transcrever, e o novo vem no
+      // próximo tick). Limpeza opcional: se falhar, o job reivindicado segue mesmo assim.
       try {
         await this.prisma.worshipSyncJob.deleteMany({
-          where: { tenantId: next.tenantId, songId: next.songId, status: 'QUEUED', id: { not: next.id } },
+          where: {
+            tenantId: next.tenantId,
+            songId: next.songId,
+            audioUrl: next.audioUrl,
+            status: 'QUEUED',
+            id: { not: next.id },
+          },
         });
       } catch (err) {
         this.logger.warn(`Não foi possível apagar jobs duplicados da música ${next.songId}: ${(err as Error).message}`);

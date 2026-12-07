@@ -374,6 +374,33 @@ test('tick reivindica o QUEUED mais antigo e apaga os duplicados da mesma músic
   assert.equal(t.transcriberCalls.length, 1);
 });
 
+test('job do áudio antigo não apaga o do áudio novo: o antigo falha e o novo é processado no tick seguinte', async () => {
+  const NEW_AUDIO = 'https://cdn/b.mp3';
+  const t = build({
+    song: { audioUrl: NEW_AUDIO },
+    jobs: [
+      job({ id: 'a', audioUrl: AUDIO, status: 'QUEUED', startedAt: null, createdAt: new Date('2026-12-06T10:00:01Z') }),
+      job({ id: 'b', audioUrl: NEW_AUDIO, status: 'QUEUED', startedAt: null, createdAt: new Date('2026-12-06T10:00:02Z') }),
+    ],
+  });
+  await t.worker.tick();
+  const afterFirst = Object.fromEntries(t.jobs.map((j) => [j.id, j]));
+  assert.equal(afterFirst.a.status, 'FAILED');
+  assert.equal(afterFirst.a.error, 'O áudio da música mudou durante a sincronização.');
+  assert.ok(afterFirst.b, 'o job do áudio novo não pode ser apagado');
+  assert.equal(afterFirst.b.status, 'QUEUED');
+  assert.equal(t.transcriberCalls.length, 0);
+  assert.deepEqual(t.downloads, []);
+
+  await t.worker.tick();
+  const byId = Object.fromEntries(t.jobs.map((j) => [j.id, j]));
+  assert.equal(byId.a.status, 'FAILED');
+  assert.equal(byId.b.status, 'DONE');
+  assert.deepEqual(t.downloads, [NEW_AUDIO]);
+  assert.equal(t.transcriberCalls.length, 1);
+  assert.deepEqual(['a', 'b', 'c'].map(t.timeOf), [[10, 'SYNC'], [20, 'SYNC'], [30, 'SYNC']]);
+});
+
 test('tick não processa dois jobs ao mesmo tempo', async () => {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));
