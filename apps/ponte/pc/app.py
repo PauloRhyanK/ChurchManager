@@ -7,6 +7,7 @@ Rode pelo INICIAR.bat. Para parar, feche a janela.
 """
 
 import collections
+import copy
 import hashlib
 import json
 import os
@@ -4858,9 +4859,11 @@ def api_configuracoes_salvar():
     if sensiveis and not dados.get("confirmado"):
         return jsonify({"erro": "estas mudanças mexem em acesso ou no acervo: confirme",
                         "confirmar": True, "sensiveis": sensiveis}), 409
+    som_antes = copy.deepcopy(_config.get("som") or {})
     novos = _ajustes.salvar(limpos)
     _config = mod_ajustes.aplicar(_config_base["valor"], novos)
     _reindexar_cues()
+    _som_reaplicar(som_antes)
     _anotar("Configurações salvas", True, ", ".join(sorted(limpos)) or "nada mudou", _autor() if hasattr(g, "autor") else "PC da projeção")
     return jsonify({"ok": True, "campos": mod_ajustes.descrever(_config_base["valor"], novos)})
 
@@ -4875,8 +4878,10 @@ def api_configuracoes_restaurar():
         novos = _ajustes.restaurar(str((request.get_json(silent=True) or {}).get("versao") or ""))
     except (ValueError, OSError) as erro:
         return jsonify({"erro": "não consegui voltar a essa versão: " + str(erro)[:80]}), 400
+    som_antes = copy.deepcopy(_config.get("som") or {})
     _config = mod_ajustes.aplicar(_config_base["valor"], novos)
     _reindexar_cues()
+    _som_reaplicar(som_antes)
     _anotar("Configurações restauradas", True, "", "PC da projeção")
     return jsonify({"ok": True})
 
@@ -7949,6 +7954,29 @@ def _som_registrar_rotas():
     app.register_blueprint(som_rotas.criar(_som_estudio, RAIZ, _som_autorizar, _som_so_local, _autor, dono=dono))
 
 
+def _som_reaplicar(antes):
+    """Configurações salvas: liga, desliga ou reinicia o estúdio na hora."""
+    conf = _config.get("som") or {}
+    if conf == antes:
+        return
+    if _som["estudio"] is not None:
+        try:
+            _som["estudio"].parar()
+        except Exception as erro:
+            print("[som] ao parar: {}".format(erro))
+        _som["estudio"] = None
+    if not conf.get("ativo"):
+        _som_estudio.motivo = "Estúdio de som desligado neste PC (Configurações › Estúdio de som)."
+        _anotar("Estúdio de som desligado", True, "", "som")
+        return
+    if "som" not in _deps["grupos"] and not SIMULAR:
+        # ligado agora pela tela: instala o que faltar e sobe quando chegar
+        _deps["grupos"].append("som")
+        _deps["instalador"].em_segundo_plano(["som"], depois=_depois_de_instalar)
+    _som_ligar()
+    _anotar("Estúdio de som ligado", _som["estudio"] is not None, _som_estudio.motivo or "", "som")
+
+
 def _som_ligar():
     """Sobe o estudio se o config pedir. Qualquer falha so desliga o estudio."""
     conf = _config.get("som") or {}
@@ -7971,6 +7999,8 @@ def _som_ligar():
                    (lambda: _pedir_ao_principal("GET", "/api/som/hora", timeout=1.5)[0]["agora"]),
                    "anotar": _anotar, "fatos": _fatos_locais,
                    "cliente_holyrics": _contexto.get("holyrics_saude") if principal else _HolyricsPelaPrincipal()}
+        if SIMULAR:
+            conf = dict(conf, modo="simulacao", forcar_simulacao=True)   # treino nunca sai da simulacao
         _som["estudio"] = som_servico.Estudio(conf, os.path.join(DADOS, "_som"), maquina=_maquina,
                                               ganchos=ganchos).comecar()
         print("  [som] estúdio no ar em /som ({})".format(_som["estudio"].modo))
