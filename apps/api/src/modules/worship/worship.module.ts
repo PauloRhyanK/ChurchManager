@@ -17,6 +17,7 @@ import { TIMING_ALIGNER, TimingAligner, WORSHIP_AI_CONFIG } from './ai/timing-al
 import { WorshipTimingController } from './worship-timing.controller';
 import { WorshipTimingService } from './worship-timing.service';
 import { CifraSearchService } from './sync/cifra/cifra-search.service';
+import { WORSHIP_SYNC_CONFIG, WorshipSyncService, readWorshipSyncConfig } from './sync/worship-sync.service';
 import { WorshipYoutubeService } from './worship-youtube.service';
 
 /** Cultos: músicas (letra, tempo, clima, áudio-guia) e roteiro. */
@@ -39,6 +40,16 @@ import { WorshipYoutubeService } from './worship-youtube.service';
     WorshipTimingService,
     WorshipYoutubeService,
     CifraSearchService,
+    WorshipSyncService,
+    // Sincronização automática pelo áudio-guia: só com o transcritor configurado (TRANSCRIBER_URL).
+    {
+      provide: WORSHIP_SYNC_CONFIG,
+      useFactory: () => {
+        const config = readWorshipSyncConfig(process.env);
+        new Logger('WorshipModule').log(`Sincronização automática: ${config.transcriberUrl ? 'ligada' : 'desligada'}.`);
+        return config;
+      },
+    },
     // A mesma chave e os mesmos modelos da IA das Palavras (SERMON_AI_MODELS; vale o primeiro).
     {
       provide: WORSHIP_AI_CONFIG,

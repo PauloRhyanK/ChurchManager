@@ -115,6 +115,7 @@ model Tenant {
   worshipPonteKey          WorshipPonteKey?
   worshipSettings          WorshipSettings?
   worshipTimingCorrections WorshipTimingCorrection[]
+  worshipSyncJobs          WorshipSyncJob[]
   sermons                  Sermon[]
   sermonDeliveries         SermonDelivery[]
 
@@ -981,6 +982,7 @@ model WorshipSong {
   serviceSongs      WorshipServiceSong[]
   serviceMoments    WorshipServiceMoment[]
   timingCorrections WorshipTimingCorrection[]
+  syncJobs          WorshipSyncJob[]
 
   @@index([tenantId, status])
   @@index([tenantId, title])
@@ -1030,6 +1032,40 @@ model WorshipTimingCorrection {
   @@index([tenantId, createdAt])
   @@index([songId])
   @@map("worship_timing_corrections")
+}
+
+enum WorshipSyncStatus {
+  QUEUED
+  TRANSCRIBING
+  ALIGNING
+  DONE
+  FAILED
+}
+
+/// Pedido de sincronização automática: o áudio-guia vai ao transcritor e os tempos
+/// dos slides saem do alinhamento da letra com a transcrição.
+model WorshipSyncJob {
+  id            String            @id @default(uuid()) @db.Uuid
+  tenantId      String            @map("tenant_id") @db.Uuid
+  songId        String            @map("song_id") @db.Uuid
+  /// O áudio-guia da música no momento do pedido.
+  audioUrl      String            @map("audio_url") @db.VarChar(512)
+  status        WorshipSyncStatus @default(QUEUED)
+  error         String?           @db.VarChar(300)
+  /// Palavras transcritas com início e fim, em segundos.
+  transcript    Json?
+  matchedSlides Int?              @map("matched_slides")
+  totalSlides   Int?              @map("total_slides")
+  createdAt     DateTime          @default(now()) @map("created_at")
+  startedAt     DateTime?         @map("started_at")
+  finishedAt    DateTime?         @map("finished_at")
+
+  tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  song   WorshipSong @relation(fields: [songId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([tenantId, songId])
+  @@map("worship_sync_jobs")
 }
 
 /// Chave com que a Ponte do Culto lê o roteiro e as músicas. Só o hash é guardado.
