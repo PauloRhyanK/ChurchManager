@@ -38,6 +38,7 @@ function ticketRow(over: Record<string, unknown> = {}) {
     salesClosesAt: null,
     active: true,
     allowGuestRegistration: true,
+    maxPerOrder: 10,
     communityLink: 'https://chat.whatsapp.com/abc',
     fieldConfigs: [],
     ...over,
@@ -373,6 +374,90 @@ test('createForEvent: o mesmo e-mail pode inscrever várias pessoas', async () =
   );
   // Cada inscrição consome a sua própria vaga.
   assert.equal(stockUpdates.length, 2);
+});
+
+const FIELD = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+const ticketWithQuestion = ticketRow({
+  fieldConfigs: [
+    {
+      fieldId: FIELD,
+      enabled: true,
+      required: true,
+      field: { key: 'idade', label: 'Idade', type: 'TEXT' },
+    },
+  ],
+});
+
+test('createForEvent: grupo vira uma inscrição por pessoa, cada uma com as próprias respostas', async () => {
+  const { service, created, stockUpdates } = build({ ticket: ticketWithQuestion });
+  const result = await service.createForEvent(TENANT, EVENT, {
+    ...bodyWithTicket,
+    phone: '27999990000',
+    participants: [
+      { name: 'Maria', fieldValues: [{ fieldId: FIELD, value: '40' }] },
+      { name: 'Pedro', fieldValues: [{ fieldId: FIELD, value: '9' }] },
+      { name: '', fieldValues: [{ fieldId: FIELD, value: '7' }] },
+    ],
+  });
+
+  assert.deepEqual(
+    created.map((c) => [c.name, c.email, c.phone, c.fieldValues]),
+    [
+      ['Maria', 'maria@exemplo.com', '27999990000', { create: [{ fieldId: FIELD, value: '40' }] }],
+      ['Pedro', 'maria@exemplo.com', '27999990000', { create: [{ fieldId: FIELD, value: '9' }] }],
+      // Nome em branco herda o de quem preencheu.
+      ['Maria', 'maria@exemplo.com', '27999990000', { create: [{ fieldId: FIELD, value: '7' }] }],
+    ],
+  );
+  // Uma reserva só, das três vagas, na mesma transação.
+  assert.equal(stockUpdates.length, 1);
+  assert.deepEqual(stockUpdates[0].values, [3, TICKET, TENANT, 3]);
+  assert.equal(result.registrationCount, 3);
+});
+
+test('createForEvent: pergunta obrigatória vale para cada pessoa do grupo', async () => {
+  const { service, created } = build({ ticket: ticketWithQuestion });
+  await assert.rejects(
+    () =>
+      service.createForEvent(TENANT, EVENT, {
+        ...bodyWithTicket,
+        participants: [
+          { name: 'Maria', fieldValues: [{ fieldId: FIELD, value: '40' }] },
+          { name: 'Pedro' },
+        ],
+      }),
+    rejectsWith(BadRequestException, 'Campo obrigatório: Idade'),
+  );
+  assert.equal(created.length, 0);
+});
+
+test('createForEvent: sem vagas para o grupo inteiro não inscreve ninguém', async () => {
+  const { service, created } = build({ reserveAffected: 0 });
+  await assert.rejects(
+    () =>
+      service.createForEvent(TENANT, EVENT, {
+        ...bodyWithTicket,
+        participants: [{ name: 'Maria' }, { name: 'Pedro' }],
+      }),
+    rejectsWith(ConflictException, 'Não há vagas para todas as pessoas desta inscrição'),
+  );
+  assert.equal(created.length, 0);
+});
+
+test('createForEvent: grupo acima do máximo por inscrição responde 400 no site', async () => {
+  const { service, created } = build({ ticket: ticketRow({ maxPerOrder: 2 }) });
+  await assert.rejects(
+    () =>
+      service.createForEvent(TENANT, EVENT, {
+        ...bodyWithTicket,
+        participants: [{ name: 'A' }, { name: 'B' }, { name: 'C' }],
+      }),
+    rejectsWith(
+      BadRequestException,
+      'Este ingresso permite no máximo 2 pessoa(s) por inscrição',
+    ),
+  );
+  assert.equal(created.length, 0);
 });
 
 /** Rascunho e com data passada: o site recusaria, o painel aceita. */
