@@ -27,17 +27,28 @@ const hasTime = (row: WorshipRow) => typeof row.time === 'number' && Number.isFi
 /**
  * O tempo `SYNC` é do servidor: só a sincronização o grava. O editor pode salvar uma
  * cópia velha (de antes de uma nova sincronização) ou linhas sem tempo (passos 1 e 2).
- * Linha que chega com tempo `SYNC`, ou sem tempo onde o guardado é `SYNC`, fica com o
- * estado `SYNC` guardado na linha de mesmo id: o tempo `SYNC` dela, ou nenhum. Só tempo
- * `MANUAL` ou `AI` enviado pelo cliente vence, e tempo `MANUAL` guardado não é protegido.
+ * - Tempo `SYNC` enviado só vale se o mesmo valor (±0,005 s) está guardado como `SYNC`
+ *   em alguma linha: o editor move tempos entre linhas (instrução no começo do slide,
+ *   linha removida ou juntada, colagem). Valor velho, de antes de uma nova
+ *   sincronização, não está mais guardado e é descartado.
+ * - Linha sem tempo (ou com `SYNC` descartado) fica com o tempo `SYNC` guardado na
+ *   linha de mesmo id, se houver; senão, sem tempo.
+ * Tempo `MANUAL` ou `AI` enviado pelo cliente vence, e tempo `MANUAL` guardado não é protegido.
  */
+const SYNC_TIME_TOLERANCE = 0.005;
+
 function keepSyncedTimes(incoming: WorshipRow[], stored: WorshipRow[]): WorshipRow[] {
-  const synced = new Map(stored.filter((r) => hasTime(r) && r.timeSource === 'SYNC').map((r) => [r.id, r]));
+  const syncedRows = stored.filter((r) => hasTime(r) && r.timeSource === 'SYNC');
+  const synced = new Map(syncedRows.map((r) => [r.id, r]));
+  const storedSyncTimes = syncedRows.map((r) => r.time as number);
+  const isStoredSyncTime = (t: number) => storedSyncTimes.some((s) => Math.abs(s - t) <= SYNC_TIME_TOLERANCE);
   return incoming.map((row) => {
-    const kept = synced.get(row.id);
     const sentSync = hasTime(row) && row.timeSource === 'SYNC';
-    if (!sentSync && (hasTime(row) || !kept)) return row;
+    if (sentSync && isStoredSyncTime(row.time as number)) return row;
+    if (hasTime(row) && !sentSync) return row;
+    const kept = synced.get(row.id);
     if (kept) return { ...row, time: kept.time, timeSource: 'SYNC' };
+    if (!sentSync) return row;
     const { time: _time, timeSource: _source, ...rest } = row;
     return rest;
   });

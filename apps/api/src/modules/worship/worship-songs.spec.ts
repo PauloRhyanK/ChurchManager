@@ -357,6 +357,52 @@ test('update: tempo SYNC do cliente sobre tempo MANUAL guardado ou em linha nova
   ]);
 });
 
+test('update: tempo SYNC movido para uma instrução nova no começo do slide é mantido', async () => {
+  // insertCue: a instrução nova abre o slide e leva a parte e o tempo SYNC da linha "a".
+  const { svc, writes } = build({ rows: SYNCED as never });
+  const rows: WorshipRow[] = [
+    { id: 'cue', type: 'cue', target: 'ALL', text: 'Só voz', part: SYNCED[0].part, time: 1, timeSource: 'SYNC' },
+    { id: 'a', type: 'lyric', text: 'Antes do sol nascer' },
+    SYNCED[1],
+  ];
+  await svc.update(TENANT_B, SONG, { rows });
+  const saved = writes[0].data?.rows as WorshipRow[];
+  assert.deepEqual(saved.map((r) => [r.id, r.time, r.timeSource]), [
+    ['cue', 1, 'SYNC'],
+    ['a', undefined, undefined],
+    ['b', 9, 'SYNC'],
+  ]);
+});
+
+test('update: tempo SYNC movido vale com diferença de até 0,005 s', async () => {
+  const { svc, writes } = build({ rows: SYNCED as never });
+  const rows: WorshipRow[] = [
+    { id: 'cue', type: 'cue', target: 'ALL', text: 'Só voz', part: SYNCED[0].part, time: 1.004, timeSource: 'SYNC' },
+    { id: 'a', type: 'lyric', text: 'Antes do sol nascer' },
+    SYNCED[1],
+  ];
+  await svc.update(TENANT_B, SONG, { rows });
+  const saved = writes[0].data?.rows as WorshipRow[];
+  assert.deepEqual(saved[0].timeSource, 'SYNC');
+  assert.ok(Math.abs((saved[0].time ?? 0) - 1) <= 0.005);
+});
+
+test('update: valor SYNC velho que não está mais guardado em nenhuma linha é descartado', async () => {
+  const { svc, writes } = build({ rows: SYNCED as never });
+  const rows: WorshipRow[] = [
+    { id: 'cue', type: 'cue', target: 'ALL', text: 'Só voz', part: SYNCED[0].part, time: 4, timeSource: 'SYNC' },
+    { id: 'a', type: 'lyric', text: 'Antes do sol nascer' },
+    SYNCED[1],
+  ];
+  await svc.update(TENANT_B, SONG, { rows });
+  const saved = writes[0].data?.rows as WorshipRow[];
+  assert.deepEqual(saved.map((r) => [r.id, r.time, r.timeSource]), [
+    ['cue', undefined, undefined],
+    ['a', undefined, undefined],
+    ['b', 9, 'SYNC'],
+  ]);
+});
+
 test('update: tempo AI enviado pelo cliente também vence o SYNC guardado', async () => {
   const { svc, writes } = build({ rows: SYNCED as never });
   const rows = SYNCED.map((r) => ({ ...r }));
