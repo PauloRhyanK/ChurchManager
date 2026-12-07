@@ -34,6 +34,10 @@ const hasTime = (row: WorshipRow) => typeof row.time === 'number' && Number.isFi
  * - Linha sem tempo (ou com `SYNC` descartado) fica com o tempo `SYNC` guardado na
  *   linha de mesmo id, se houver; senão, sem tempo.
  * Tempo `MANUAL` ou `AI` enviado pelo cliente vence, e tempo `MANUAL` guardado não é protegido.
+ *
+ * Consequência deliberada: os tempos `SYNC` são do servidor. Desfazer no editor a
+ * junção dos tempos sincronizados não os apaga ao salvar; para tirar um tempo
+ * sincronizado, marque outro à mão (vira `MANUAL`) ou troque o áudio.
  */
 const SYNC_TIME_TOLERANCE = 0.005;
 
@@ -279,9 +283,11 @@ export class WorshipSongsService {
   async removeAudio(tenantId: string, id: string) {
     const song = await this.find(tenantId, id);
     const audio = { audioUrl: null, audioFileName: null, audioDurationSeconds: null, audioSizeBytes: null };
+    // Os tempos SYNC eram do áudio apagado; MANUAL e AI ficam.
+    const rows = normalizeRows(dropSyncedTimes(rowsOf(song)));
     const updated = await this.prisma.worshipSong.update({
       where: { id: song.id },
-      data: { ...audio, ...this.computed({ ...song, ...audio }, rowsOf(song)) },
+      data: { ...audio, rows: asJson(rows), ...this.computed({ ...song, ...audio }, rows) },
     });
     await this.storage.deleteFileByPublicUrl(song.audioUrl);
     return toSongResponse(updated);
