@@ -105,6 +105,10 @@ test('cabeçalho "Primeira/Segunda Parte" e "Parte N" viram Verso; Pré-Refrão 
   assert.deepEqual(kinds('[Primeira Parte]\nA\n\n[Segunda Parte]\nB'), ['VERSE', 'VERSE']);
   assert.deepEqual(kinds('[Parte 2]\nA'), ['VERSE']);
   assert.deepEqual(kinds('[Terceira Parte]\nA'), ['VERSE']);
+  assert.deepEqual(kinds('[Quarta Parte]\nA'), ['VERSE']);
+  assert.deepEqual(kinds('[Quinta Parte]\nA'), ['VERSE']);
+  const quarta = deriveSong(organizeLyrics('[Quarta Parte]\nA luz'));
+  assert.deepEqual(quarta.slides.map((s) => s.lines), [['A LUZ']], 'o cabeçalho não vira letra');
   assert.deepEqual(kinds('[Pré-Refrão]\nA'), ['PRE_CHORUS']);
   const { slides } = deriveSong(organizeLyrics('[Primeira Parte]\nA luz'));
   assert.deepEqual(slides.map((s) => s.lines), [['A LUZ']]);

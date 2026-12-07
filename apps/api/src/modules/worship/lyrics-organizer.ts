@@ -22,7 +22,7 @@ import {
  */
 
 const HEADER_RE =
-  /^\[?\s*(refr[aã]o|coro|verso|estrofe|(?:primeira|segunda|terceira)\s+parte|parte|ponte|intro(?:du[cç][aã]o)?|pr[eé][- ]?refr[aã]o|instrumental|final)\s*\d*\s*\]?\s*:?$/i;
+  /^\[?\s*(refr[aã]o|coro|verso|estrofe|(?:primeira|segunda|terceira|quarta|quinta)\s+parte|parte|ponte|intro(?:du[cç][aã]o)?|pr[eé][- ]?refr[aã]o|instrumental|final)\s*\d*\s*\]?\s*:?$/i;
 
 function headerKind(line: string): PartKind | null {
   const m = HEADER_RE.exec(line.trim());
