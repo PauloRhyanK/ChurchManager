@@ -62,4 +62,21 @@ describe("CifraSearchDialog", () => {
     expect(screen.getByRole("alert").textContent).toContain("Não encontrei letra nesse texto");
     expect(onPick).not.toHaveBeenCalled();
   });
+
+  it("preenche a busca com o nome digitado depois que o componente foi montado fechado", () => {
+    const { rerender } = render(<CifraSearchDialog open={false} onOpenChange={vi.fn()} initialQuery="" onPick={vi.fn()} />);
+    rerender(<CifraSearchDialog open onOpenChange={vi.fn()} initialQuery="Ressuscita-me" onPick={vi.fn()} />);
+    expect(screen.getByDisplayValue("Ressuscita-me")).toBeTruthy();
+  });
+
+  it("não mostra link de resultado fora do Cifra Club", async () => {
+    api.searchCifras.mockResolvedValue([
+      { title: "Ruim", artist: "X", url: "https://evil.example/x" },
+      { title: "Boa", artist: "Y", url: "https://cifraclub.com.br/y/boa/" },
+    ]);
+    renderDialog();
+    fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
+    await screen.findByText("Boa");
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+  });
 });

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ExternalLink, FileMusic, Loader2, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,8 @@ interface CifraSearchDialogProps {
   onPick: (rawLyrics: string) => void;
 }
 
+const CIFRA_URL = /^https:\/\/(www\.)?cifraclub\.com\.br\//;
+
 /**
  * O Cifra Club bloqueia leitura pelo servidor (403): a pessoa abre a cifra numa aba,
  * copia e cola aqui, e a API transforma o texto em letra com partes.
@@ -35,6 +37,11 @@ export function CifraSearchDialog({ open, onOpenChange, initialQuery = "", onPic
   const [parsing, setParsing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // O diálogo fica montado no formulário: a cada abertura, volta a sugerir o nome atual da música.
+  useEffect(() => {
+    if (open) setQuery(initialQuery);
+  }, [open, initialQuery]);
+
   async function handleSearch(e?: React.FormEvent) {
     if (e) e.preventDefault();
     const q = query.trim();
@@ -43,7 +50,7 @@ export function CifraSearchDialog({ open, onOpenChange, initialQuery = "", onPic
     setError(null);
     try {
       const items = await searchCifras(q);
-      setResults(items);
+      setResults(items.filter((item) => CIFRA_URL.test(item.url)));
       if (items.length === 0) toast.info("Nenhuma cifra encontrada para esta busca.");
     } catch (err) {
       setError(getApiErrorMessage(err));
