@@ -70,6 +70,8 @@ async function post(url, corpo) { const r = await fetch(url, {method: 'POST', he
 // Acoes de cada momento: lista fechada (camera, luz, telao, letras). Editar
 // aqui troca os passos do config.yaml daquele momento, sem reescrever o arquivo.
 let acoesEdit = null;      // copia em edicao de operador.acoes_dos_momentos
+// A playlist que a igreja toca na abertura (passada pelo usuario em 06/12/2026).
+const SPOTIFY_DA_IGREJA = 'https://open.spotify.com/playlist/5QCrPwy3yw4zbJk5fOUeKq';
 function editorDeAcoes(c) {
   const v = acoesEdit || c.valor || {};
   return C.momentos.map(m => {
@@ -79,6 +81,7 @@ function editorDeAcoes(c) {
     const antes = bruto && !Array.isArray(bruto) ? bruto.antes_min : null;
     const atual = (C.acoes_atuais || {})[m.id] || {};
     let h = '<div style="border-bottom:1px solid var(--borda);padding:6px 0"><div class="linha-botoes"><b style="flex:1">' + esc(m.nome) + '</b>' +
+      (/abertura/i.test(m.id + ' ' + m.nome) ? '<button class="bt peq" data-acao-receita="' + esc(m.id) + '" title="Junta agenda no projetor, cronômetro até a hora do culto e a playlist da igreja no Spotify ao que o momento já faz">+ Receita da abertura</button>' : '') +
       (lista ? '<button class="bt peq" data-acao-volta="' + esc(m.id) + '">Usar o config.yaml</button>' : '<button class="bt peq" data-acao-edita="' + esc(m.id) + '">Editar</button>') + '</div>';
     if (!lista) return h + '<div class="nota">' + esc(atual.resumo || 'sem ações') + (atual.da_tela ? ' (pela tela)' : '') + '</div></div>';
     h += '<div class="linha-botoes" style="margin-top:4px"><span class="nota">Quando:</span><select data-ap-quando="' + m.id + '" style="width:auto">' +
@@ -110,7 +113,7 @@ function camposDoPasso(mid, n, p) {
   if (p.tipo === 'agenda') return '<select ' + a + ' data-k="estado" style="width:auto"><option value="abrir"' + (p.estado !== 'fechar' ? ' selected' : '') + '>abrir</option><option value="fechar"' + (p.estado === 'fechar' ? ' selected' : '') + '>fechar</option></select>';
   if (p.tipo === 'abrir') return '<input type="text" ' + a + ' data-k="endereco" value="' + esc(p.endereco || '') + '" placeholder="link do Spotify ou https://…" style="width:260px">' +
     '<select ' + a + ' data-k="tocar" style="width:auto"><option value="0"' + (!p.tocar ? ' selected' : '') + '>só abrir</option><option value="1"' + (p.tocar ? ' selected' : '') + '>abrir e tocar</option></select>';
-  if (p.tipo === 'cronometro') return '<input type="text" ' + a + ' data-k="ate" value="' + esc(p.ate || '') + '" placeholder="18:00" style="width:80px"> <span class="nota">até esta hora</span>';
+  if (p.tipo === 'cronometro') return '<input type="text" ' + a + ' data-k="ate" value="' + esc(p.ate || '') + '" placeholder="18:00 ou culto" style="width:110px"> <span class="nota">até esta hora (“culto” = a hora do culto de hoje)</span>';
   return '<select ' + a + ' data-k="cena" style="width:auto">' + opcoes(C.cenas_obs.length ? C.cenas_obs : [p.cena || ''], p.cena) + '</select>' +
     '<input type="text" ' + a + ' data-k="fonte" value="' + esc(p.fonte || '') + '" placeholder="fonte do OBS" style="width:150px">' +
     '<select ' + a + ' data-k="visivel" style="width:auto"><option value="1"' + (p.visivel !== false ? ' selected' : '') + '>mostrar</option><option value="0"' + (p.visivel === false ? ' selected' : '') + '>esconder</option></select>';
@@ -122,7 +125,7 @@ function passoPadrao(tipo) {
   if (tipo === 'pix') return {tipo, ligar: true};
   if (tipo === 'agenda') return {tipo, estado: 'abrir'};
   if (tipo === 'abrir') return {tipo, endereco: '', tocar: false};
-  if (tipo === 'cronometro') return {tipo, ate: '18:00'};
+  if (tipo === 'cronometro') return {tipo, ate: 'culto'};
   return {tipo: 'letras', cena: C.cenas_obs[0] || '', fonte: 'Letras - Holyrics', visivel: true};
 }
 function mudouAcoes() { mudancas['operador.acoes_dos_momentos'] = acoesEdit; desenharCampos(); $('msg').textContent = 'Ações mudadas: salve para valer'; }
@@ -130,10 +133,20 @@ document.addEventListener('click', ev => {
   const c = C && C.campos.find(x => x.caminho === 'operador.acoes_dos_momentos');
   if (!c) return;
   const ed = ev.target.closest('[data-acao-edita]'), volta = ev.target.closest('[data-acao-volta]'),
-    mais = ev.target.closest('[data-ap-mais]'), tira = ev.target.closest('[data-ap-tira]');
-  if (!(ed || volta || mais || tira)) return;
+    mais = ev.target.closest('[data-ap-mais]'), tira = ev.target.closest('[data-ap-tira]'), receita = ev.target.closest('[data-acao-receita]');
+  if (!(ed || volta || mais || tira || receita)) return;
   acoesEdit = JSON.parse(JSON.stringify(acoesEdit || c.valor || {}));
-  if (ed) acoesEdit[ed.dataset.acaoEdita] = [passoPadrao('camera')];
+  // Editar comeca do que o momento ja faz no config.yaml (06/12/2026), nao do zero.
+  const doYaml = id => JSON.parse(JSON.stringify(((C.acoes_atuais || {})[id] || {}).passos_tela || []));
+  if (ed) { const base = doYaml(ed.dataset.acaoEdita); acoesEdit[ed.dataset.acaoEdita] = base.length ? base : [passoPadrao('camera')]; }
+  if (receita) {
+    const id = receita.dataset.acaoReceita;
+    if (!acoesEdit[id]) acoesEdit[id] = doYaml(id);
+    const lista = passosEdit(id);
+    if (!lista.some(p => p.tipo === 'agenda' && p.estado !== 'fechar')) lista.push({tipo: 'agenda', estado: 'abrir'});
+    if (!lista.some(p => p.tipo === 'cronometro')) lista.push({tipo: 'cronometro', ate: 'culto'});
+    if (!lista.some(p => p.tipo === 'abrir')) lista.push({tipo: 'abrir', endereco: SPOTIFY_DA_IGREJA, tocar: true});
+  }
   if (volta) delete acoesEdit[volta.dataset.acaoVolta];
   if (mais) passosEdit(mais.dataset.apMais).push(passoPadrao('luz'));
   if (tira) passosEdit(tira.dataset.apTira).splice(Number(tira.dataset.n), 1);

@@ -727,3 +727,9 @@ body.foco-prep .checa .ic { width: 22px; height: 22px; font-size: 13px; }
 .saidas .bt-transicao.pronta { border: 1px solid var(--vermelho); background: var(--vermelho); color: #fff; }
 .saidas .bt-transicao.pronta:hover { filter: brightness(1.08); }
 .saidas .bt-transicao b { font-weight: 800; }
+/* versao da Biblia na busca (06/12/2026) */
+.busca input { padding-right: 178px; }
+.busca .sel-biblia { position: absolute; right: 92px; height: 26px; max-width: 80px; padding: 0 6px; border-radius: 6px; font-size: 12px; font-weight: 700;
+  border: 1px solid var(--borda-forte); background: var(--area-2); color: var(--suave); }
+.busca .sel-biblia:hover, .busca .sel-biblia:focus { color: var(--texto); border-color: var(--azul); outline: none; }
+.busca .completar { right: 40px; }
