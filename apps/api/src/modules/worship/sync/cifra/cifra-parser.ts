@@ -11,7 +11,7 @@ export class CifraParseError extends Error {
   }
 }
 
-const CHORD_SRC = '[A-G][#b]?(?:m|maj|min|dim|aug|sus|add|º|°)?\\d*(?:\\([^)]*\\))?(?:\\/[A-G][#b]?)?';
+const CHORD_SRC = '[A-G][#b]?(?:m|maj|min|dim|aug|sus|add|º|°)?\\d*(?:M|sus\\d*|add\\d+|\\+|-)?(?:\\([^)]*\\))?(?:\\/[A-G][#b]?)?';
 const CHORD_RE = new RegExp(`^${CHORD_SRC}$`);
 const INLINE_CHORD_RE = new RegExp(`\\[${CHORD_SRC}\\]`, 'g');
 const TAB_RE = /^[EADGBe]\|/;
