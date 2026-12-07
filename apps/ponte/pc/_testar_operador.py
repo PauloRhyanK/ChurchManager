@@ -312,6 +312,25 @@ agir({"tipo": "luz_fixa", "ligar": False})
 conferir("desligada: o momento troca a luz de novo", ponte._sem_luz(cue) is cue)
 agir({"tipo": "luz_fixa", "ligar": True})
 
+print("\nOrganizar a luz: esconder e excluir (06/12/2026)")
+codigo, corpo = agir({"tipo": "luz_esconder", "qual": "cena", "id": "louvor", "esconder": True})
+conferir("esconde uma cena", codigo == 200 and "louvor" in ponte._luz_ocultas()["cenas"], corpo)
+agir({"tipo": "luz_esconder", "qual": "modo", "id": "respiro", "esconder": True})
+conferir("esconde um movimento", "respiro" in ponte._luz_ocultas()["modos"])
+agir({"tipo": "luz_esconder", "qual": "cena", "id": "louvor", "esconder": False})
+conferir("mostra de novo", "louvor" not in ponte._luz_ocultas()["cenas"])
+codigo, corpo = agir({"tipo": "luz_esconder", "qual": "modo", "id": "parado", "esconder": True})
+conferir("Parado nao se esconde", codigo == 400, corpo)
+so_config = [n for n in (ponte._config.get("looks") or {}) if str(n) not in ponte._cenas_salvas_na_mesa()]
+if so_config:
+    codigo, corpo = agir({"tipo": "luz_cena_excluir", "id": str(so_config[0])})
+    conferir("cena so do config.yaml nao se exclui (so esconde)", codigo == 400 and "esconder" in corpo.get("erro", ""), corpo)
+codigo, corpo = agir({"tipo": "luz_cena_excluir", "id": "nao-existe"})
+conferir("cena que nao existe: recusa", codigo == 400, corpo)
+ponte.mod_mesa.salvar_look("teste_excluir", {1: 255})
+codigo, corpo = agir({"tipo": "luz_cena_excluir", "id": "teste_excluir"})
+conferir("cena salva na mesa se exclui", codigo == 200 and "teste_excluir" not in ponte.mod_mesa.carregar_looks(), corpo)
+
 print("\n" + "-" * 58)
 print("FALHAS: {}".format(len(FALHAS)))
 for f in FALHAS:

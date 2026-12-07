@@ -2819,14 +2819,17 @@ def _retrato_do_painel():
     if _contexto.get("luzes") is not None:
         motor = _contexto.get("movimento")
         nomes = [str(n) for n in (_contexto.get("looks") or {}) if str(n) != "apagar"]
+        ocultas, salvas = _luz_ocultas(), _cenas_salvas_na_mesa()
         luz = {
             "cena": _cena_de_luz_atual(),
-            "cenas": [{"id": n, "nome": _nome_de_luz(n)} for n in sorted(nomes)],
+            "cenas": [{"id": n, "nome": _nome_de_luz(n), "oculta": n in ocultas["cenas"], "salva": n in salvas}
+                      for n in sorted(nomes)],
             "modo": (motor.atual() if motor else None) or "parado",
             "suave": bool(motor.suave()) if motor else False,
             # Os perigosos (estrobo) nao entram no painel do culto.
             "modos": [{"id": m["id"], "nome": m["nome"], "descricao": m["descricao"],
-                       "criado": m.get("criado", False), "pecas": m.get("pecas", [])}
+                       "criado": m.get("criado", False), "pecas": m.get("pecas", []),
+                       "oculto": m["id"] in ocultas["modos"]}
                       for m in (motor.catalogo() if motor else []) if not m["perigoso"]],
             "pecas": {"grupos": motor.grupos_para_pecas() if motor else [],
                       "tipos": [{"id": k, "nome": v["nome"], "mexe": v["mexe"]} for k, v in mod_movimento.PECAS.items()]},
@@ -2940,6 +2943,39 @@ def _luz_fixa():
 def _definir_luz_fixa(ligar):
     with open(CAMINHO_LUZ_FIXA, "w", encoding="utf-8") as arq:
         json.dump({"ligada": bool(ligar)}, arq)
+
+
+# -- organizar a luz (06/12/2026) ----------------------------------------------------
+# O que o operador escondeu do painel. Esconder nao apaga: momento que usa uma
+# cena escondida continua funcionando. Excluir de verdade so vale para cena salva
+# na mesa (looks_salvas.yaml) e movimento criado; as do config.yaml so escondem.
+CAMINHO_LUZ_OCULTAS = os.path.join(DADOS, "_luz_ocultas.json")
+
+
+def _luz_ocultas():
+    try:
+        with open(CAMINHO_LUZ_OCULTAS, "r", encoding="utf-8") as arq:
+            dados = json.load(arq) or {}
+        return {"cenas": [str(x) for x in dados.get("cenas") or []], "modos": [str(x) for x in dados.get("modos") or []]}
+    except (OSError, ValueError, AttributeError):
+        return {"cenas": [], "modos": []}
+
+
+def _definir_luz_oculta(qual, ident, esconder):
+    dados = _luz_ocultas()
+    lista = [x for x in dados[qual] if x != ident]
+    if esconder:
+        lista.append(ident)
+    dados[qual] = lista
+    with open(CAMINHO_LUZ_OCULTAS, "w", encoding="utf-8") as arq:
+        json.dump(dados, arq)
+
+
+def _cenas_salvas_na_mesa():
+    try:
+        return set(str(n) for n in mod_mesa.carregar_looks())
+    except mod_mesa.ErroMesa:
+        return set()
 
 
 def _sem_luz(cue):
@@ -3064,6 +3100,31 @@ def _acao_do_painel(dados, origem):
             if _ao_vivo["valor"] is not None:
                 _ao_vivo["valor"].luz_mexida()
             titulo = "Movimento da luz: " + (escolhido or "parado")
+            resultado = {"ok": True, "titulo": titulo, "detalhe": "tudo certo"}
+        elif tipo == "luz_esconder":
+            qual = {"cena": "cenas", "modo": "modos"}.get(str(dados.get("qual") or ""))
+            ident = str(dados.get("id") or "").strip()
+            if qual is None or not ident or ident == "parado":
+                return {"erro": "escolha uma cena ou um movimento"}, 400
+            esconder = bool(dados.get("esconder"))
+            _definir_luz_oculta(qual, ident, esconder)
+            titulo = ("Escondido do painel: " if esconder else "De volta ao painel: ") + ident
+            resultado = {"ok": True, "titulo": titulo, "detalhe": "tudo certo"}
+        elif tipo == "luz_cena_excluir":
+            ident = str(dados.get("id") or "").strip()
+            if ident not in _cenas_salvas_na_mesa():
+                return {"erro": "essa cena vem do config.yaml: dá só para esconder do painel"}, 400
+            try:
+                mod_mesa.remover_look(ident)
+            except mod_mesa.ErroMesa as erro:
+                return {"erro": str(erro)}, 400
+            _contexto["looks"] = dict(_config.get("looks") or {})
+            try:
+                _contexto["looks"].update(mod_mesa.carregar_looks())
+            except mod_mesa.ErroMesa:
+                pass
+            _definir_luz_oculta("cenas", ident, False)
+            titulo = "Cena excluída: " + ident
             resultado = {"ok": True, "titulo": titulo, "detalhe": "tudo certo"}
         elif tipo in ("movimento_salvar", "movimento_apagar", "movimento_previa"):
             # Criar movimento (06/12/2026): pecas prontas, prévia ao vivo, salvar.
