@@ -22,6 +22,8 @@ import { PreviewStep } from "../components/editor/PreviewStep";
 import { SongInfoDialog } from "../components/editor/SongInfoDialog";
 import { StepTrail } from "../components/editor/StepTrail";
 import { TimingStep } from "../components/editor/TimingStep";
+import { useSongSync } from "../hooks/use-song-sync";
+import { mergeSyncedJob, mergeSyncedTimes } from "../lib/sync-merge";
 import { SituationBadge } from "../components/SituationBadge";
 import { songStatus, type WorshipRow } from "../lib/document";
 import { PENDING_LABEL } from "../lib/labels";
@@ -59,6 +61,8 @@ export default function SongEditorPage() {
 
   const rowsRef = useRef<WorshipRow[]>([]);
   const dirty = useRef(false);
+  // Jobs de sincronização cujos tempos já foram juntados nesta montagem.
+  const syncedJobs = useRef(new Set<string>());
   const saving = useRef<Promise<void> | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const undoStack = useRef<WorshipRow[][]>([]);
@@ -176,7 +180,7 @@ export default function SongEditorPage() {
     (saved: Song, replaceRows: boolean) => {
       setSong(saved);
       if (replaceRows) {
-        undoStack.current = [];
+            undoStack.current = [];
         redoStack.current = [];
         rowsRef.current = saved.rows;
         setRows(saved.rows);
@@ -188,6 +192,54 @@ export default function SongEditorPage() {
       refreshList();
     },
     [refreshList],
+  );
+
+  /**
+   * A sincronização grava tempos no servidor. Para cada job concluído, junta esses tempos ao
+   * documento local (sem perder edições) pelo caminho normal de mudança, que salva sozinho e
+   * dá para desfazer.
+   */
+  const mergeSynced = useCallback(
+    async (jobId: string) => {
+      try {
+        const changed = await mergeSyncedJob(jobId, {
+          done: syncedJobs.current,
+          settled: async () => {
+            while (saving.current) await saving.current;
+          },
+          fetchSaved: async () => (await fetchSong(id)).rows,
+          getRows: () => rowsRef.current,
+          apply: (next) => change(next, true),
+        });
+        if (changed) toast.success("Tempos sincronizados aplicados.");
+      } catch (err) {
+        toast.error(`Não foi possível aplicar os tempos sincronizados. ${getApiErrorMessage(err)}`, {
+          action: { label: "Tentar de novo", onClick: () => void mergeSynced(jobId) },
+        });
+      }
+    },
+    [id, change],
+  );
+
+  // A sincronização é acompanhada em qualquer passo: os tempos são juntados assim que o job
+  // termina, mesmo com o editor fora do passo de tempos (o painel lá só mostra este estado).
+  const onSyncDone = useCallback((jobId: string) => void mergeSynced(jobId), [mergeSynced]);
+  const sync = useSongSync(id, { active: canEdit && !!song, saveNow: flush, onDone: onSyncDone });
+  const refreshSync = sync.refresh;
+
+  /**
+   * Áudio trocado: o servidor limpou os tempos SYNC (eram do arquivo anterior) e já pediu
+   * uma nova sincronização. Tira esses tempos daqui também (senão o próximo salvamento os
+   * devolveria) e relê o job.
+   */
+  const audioUploaded = useCallback(
+    (saved: Song) => {
+      adopt(saved, false);
+      const next = mergeSyncedTimes(rowsRef.current, saved.rows);
+      if (next !== rowsRef.current) change(next, true);
+      refreshSync();
+    },
+    [adopt, change, refreshSync],
   );
 
   const organize = useMutation({
@@ -373,7 +425,7 @@ export default function SongEditorPage() {
             onChange={change}
             onOrganize={(rawLyrics) => organize.mutate(rawLyrics)}
             organizing={organize.isPending}
-            onAudioUploaded={(saved) => adopt(saved, false)}
+            onAudioUploaded={audioUploaded}
           />
         )}
         {step === 2 && (
@@ -382,8 +434,9 @@ export default function SongEditorPage() {
             rows={rows}
             canEdit={canEdit}
             onChange={(next) => change(next)}
-            onAudioUploaded={(saved) => adopt(saved, false)}
+            onAudioUploaded={audioUploaded}
             saveNow={flush}
+            sync={sync}
           />
         )}
         {step === 3 && (

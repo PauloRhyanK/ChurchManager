@@ -14,7 +14,12 @@ const COMPLETE: WorshipRow[] = [
   { id: 'b', type: 'lyric', text: 'És a luz da manhã', part: { kind: 'CHORUS', mood: 'CELEBRATION' }, time: 9 },
 ];
 
-function build(overrides: Partial<WorshipSong> = {}, inServices = 0, lyricSettings: { lyricMaxChars: number; lyricMaxLines: number } | null = null) {
+function build(
+  overrides: Partial<WorshipSong> = {},
+  inServices = 0,
+  lyricSettings: { lyricMaxChars: number; lyricMaxLines: number } | null = null,
+  syncOpts: { enabled?: boolean; fail?: boolean } = {},
+) {
   const row: WorshipSong = {
     id: SONG,
     tenantId: TENANT_B,
@@ -79,7 +84,22 @@ function build(overrides: Partial<WorshipSong> = {}, inServices = 0, lyricSettin
       audio: { url: 'https://cdn/yt.mp3', fileName: 'musica-yt.mp3', durationSeconds: 180, sizeBytes: 500 },
     }),
   };
-  return { svc: new WorshipSongsService(prisma as never, storage as never, youtube as never), writes, deleted, settingsReads };
+  const syncRequests: Array<[string, string]> = [];
+  const sync = {
+    enabled: () => syncOpts.enabled ?? true,
+    request: async (tenantId: string, songId: string) => {
+      syncRequests.push([tenantId, songId]);
+      if (syncOpts.fail) throw new Error('fila indisponível');
+      return { id: 'job', status: 'QUEUED' };
+    },
+  };
+  return {
+    svc: new WorshipSongsService(prisma as never, storage as never, youtube as never, sync as never),
+    writes,
+    deleted,
+    settingsReads,
+    syncRequests,
+  };
 }
 
 test('id de outro tenant → 404 e nada é escrito, em toda rota de escrita', async () => {
@@ -135,6 +155,32 @@ test('criar com audio recebido já vincula o arquivo', async () => {
   });
   assert.equal(created.audio?.url, 'https://cdn/link.mp3');
   assert.equal(created.audio?.durationSeconds, 120);
+});
+
+test('create com áudio enfileira; sem áudio não', async () => {
+  const withAudio = build();
+  await withAudio.svc.create(TENANT_B, {
+    title: 'Com áudio',
+    rawLyrics: 'Linha um',
+    organize: true,
+    audio: { url: 'https://cdn/link.mp3', durationSeconds: 120 },
+  });
+  assert.deepEqual(withAudio.syncRequests, [[TENANT_B, SONG]]);
+
+  const withoutAudio = build();
+  await withoutAudio.svc.create(TENANT_B, { title: 'Sem áudio', rawLyrics: 'Linha um', organize: true });
+  assert.deepEqual(withoutAudio.syncRequests, []);
+});
+
+test('create não enfileira com a sincronização desligada, e falha na fila não impede a criação', async () => {
+  const off = build({}, 0, null, { enabled: false });
+  await off.svc.create(TENANT_B, { title: 'X', audio: { url: 'https://cdn/link.mp3' } });
+  assert.deepEqual(off.syncRequests, []);
+
+  const failing = build({}, 0, null, { fail: true });
+  const created = await failing.svc.create(TENANT_B, { title: 'X', audio: { url: 'https://cdn/link.mp3' } });
+  assert.equal(created.audio?.url, 'https://cdn/link.mp3');
+  assert.equal(failing.syncRequests.length, 1);
 });
 
 test('setYoutubeAudio baixa o áudio do YouTube e atualiza a música', async () => {
@@ -252,3 +298,163 @@ test('música em roteiro não pode ser apagada (409)', async () => {
   assert.deepEqual(livre.writes.map((w) => w.op), ['delete']);
   assert.deepEqual(livre.deleted, ['https://cdn/a.mp3']);
 });
+
+const SYNCED: WorshipRow[] = [
+  { id: 'a', type: 'lyric', text: 'Antes do sol nascer', part: { kind: 'VERSE', mood: 'WORSHIP' }, time: 1, timeSource: 'SYNC' },
+  { id: 'b', type: 'lyric', text: 'És a luz da manhã', part: { kind: 'CHORUS', mood: 'CELEBRATION' }, time: 9, timeSource: 'SYNC' },
+];
+const untimed = (rows: WorshipRow[]): WorshipRow[] => rows.map(({ time: _t, timeSource: _s, ...rest }) => rest);
+
+test('update: linha sem tempo não apaga o tempo SYNC guardado na mesma linha', async () => {
+  const { svc, writes } = build({ rows: SYNCED as never });
+  const out = await svc.update(TENANT_B, SONG, { rows: untimed(SYNCED) });
+  const saved = writes[0].data?.rows as WorshipRow[];
+  assert.deepEqual(saved.map((r) => [r.id, r.time, r.timeSource]), [['a', 1, 'SYNC'], ['b', 9, 'SYNC']]);
+  assert.deepEqual(out.pending, ['CONFIRM'], 'a situação é calculada com os tempos preservados');
+});
+
+test('update: tempo MANUAL enviado pelo cliente substitui o SYNC', async () => {
+  const { svc, writes } = build({ rows: SYNCED as never });
+  const rows = untimed(SYNCED);
+  rows[1] = { ...rows[1], time: 12, timeSource: 'MANUAL' };
+  await svc.update(TENANT_B, SONG, { rows });
+  const saved = writes[0].data?.rows as WorshipRow[];
+  assert.deepEqual(saved.map((r) => [r.id, r.time, r.timeSource]), [['a', 1, 'SYNC'], ['b', 12, 'MANUAL']]);
+});
+
+test('update: tempo SYNC velho do cliente é trocado pelo SYNC guardado (o tempo SYNC é do servidor)', async () => {
+  // Uma nova sincronização gravou b = 9; o editor ainda tinha o b = 5 da sincronização anterior.
+  const { svc, writes } = build({ rows: SYNCED as never });
+  const rows = SYNCED.map((r) => ({ ...r }));
+  rows[1] = { ...rows[1], time: 5, timeSource: 'SYNC' };
+  await svc.update(TENANT_B, SONG, { rows });
+  const saved = writes[0].data?.rows as WorshipRow[];
+  assert.deepEqual(saved.map((r) => [r.id, r.time, r.timeSource]), [['a', 1, 'SYNC'], ['b', 9, 'SYNC']]);
+});
+
+test('update: tempo SYNC do cliente em linha cujo tempo a sincronização limpou fica sem tempo', async () => {
+  const cleared = [SYNCED[0], untimed(SYNCED)[1]];
+  const { svc, writes } = build({ rows: cleared as never });
+  await svc.update(TENANT_B, SONG, { rows: SYNCED.map((r) => ({ ...r })) });
+  const saved = writes[0].data?.rows as WorshipRow[];
+  assert.deepEqual(saved.map((r) => [r.id, r.time, r.timeSource]), [['a', 1, 'SYNC'], ['b', undefined, undefined]]);
+});
+
+test('update: tempo SYNC do cliente sobre tempo MANUAL guardado ou em linha nova fica sem tempo', async () => {
+  const stored = [{ ...SYNCED[0], time: 1, timeSource: 'MANUAL' as const }, SYNCED[1]];
+  const { svc, writes } = build({ rows: stored as never });
+  const rows: WorshipRow[] = [
+    { ...SYNCED[0], time: 3, timeSource: 'SYNC' },
+    SYNCED[1],
+    { id: 'nova', type: 'lyric', text: 'Linha nova', part: { kind: 'BRIDGE', mood: 'WORSHIP' }, time: 20, timeSource: 'SYNC' },
+  ];
+  await svc.update(TENANT_B, SONG, { rows });
+  const saved = writes[0].data?.rows as WorshipRow[];
+  assert.deepEqual(saved.map((r) => [r.id, r.time, r.timeSource]), [
+    ['a', undefined, undefined],
+    ['b', 9, 'SYNC'],
+    ['nova', undefined, undefined],
+  ]);
+});
+
+test('update: tempo SYNC movido para uma instrução nova no começo do slide é mantido', async () => {
+  // insertCue: a instrução nova abre o slide e leva a parte e o tempo SYNC da linha "a".
+  const { svc, writes } = build({ rows: SYNCED as never });
+  const rows: WorshipRow[] = [
+    { id: 'cue', type: 'cue', target: 'ALL', text: 'Só voz', part: SYNCED[0].part, time: 1, timeSource: 'SYNC' },
+    { id: 'a', type: 'lyric', text: 'Antes do sol nascer' },
+    SYNCED[1],
+  ];
+  await svc.update(TENANT_B, SONG, { rows });
+  const saved = writes[0].data?.rows as WorshipRow[];
+  assert.deepEqual(saved.map((r) => [r.id, r.time, r.timeSource]), [
+    ['cue', 1, 'SYNC'],
+    ['a', undefined, undefined],
+    ['b', 9, 'SYNC'],
+  ]);
+});
+
+test('update: tempo SYNC movido vale com diferença de até 0,005 s', async () => {
+  const { svc, writes } = build({ rows: SYNCED as never });
+  const rows: WorshipRow[] = [
+    { id: 'cue', type: 'cue', target: 'ALL', text: 'Só voz', part: SYNCED[0].part, time: 1.004, timeSource: 'SYNC' },
+    { id: 'a', type: 'lyric', text: 'Antes do sol nascer' },
+    SYNCED[1],
+  ];
+  await svc.update(TENANT_B, SONG, { rows });
+  const saved = writes[0].data?.rows as WorshipRow[];
+  assert.deepEqual(saved[0].timeSource, 'SYNC');
+  assert.ok(Math.abs((saved[0].time ?? 0) - 1) <= 0.005);
+});
+
+test('update: valor SYNC velho que não está mais guardado em nenhuma linha é descartado', async () => {
+  const { svc, writes } = build({ rows: SYNCED as never });
+  const rows: WorshipRow[] = [
+    { id: 'cue', type: 'cue', target: 'ALL', text: 'Só voz', part: SYNCED[0].part, time: 4, timeSource: 'SYNC' },
+    { id: 'a', type: 'lyric', text: 'Antes do sol nascer' },
+    SYNCED[1],
+  ];
+  await svc.update(TENANT_B, SONG, { rows });
+  const saved = writes[0].data?.rows as WorshipRow[];
+  assert.deepEqual(saved.map((r) => [r.id, r.time, r.timeSource]), [
+    ['cue', undefined, undefined],
+    ['a', undefined, undefined],
+    ['b', 9, 'SYNC'],
+  ]);
+});
+
+test('update: tempo AI enviado pelo cliente também vence o SYNC guardado', async () => {
+  const { svc, writes } = build({ rows: SYNCED as never });
+  const rows = SYNCED.map((r) => ({ ...r }));
+  rows[0] = { ...rows[0], time: 2, timeSource: 'AI' };
+  await svc.update(TENANT_B, SONG, { rows });
+  const saved = writes[0].data?.rows as WorshipRow[];
+  assert.deepEqual(saved.map((r) => [r.id, r.time, r.timeSource]), [['a', 2, 'AI'], ['b', 9, 'SYNC']]);
+});
+
+test('update: tempo MANUAL guardado não é protegido; o cliente pode limpá-lo', async () => {
+  const manual = SYNCED.map((r) => ({ ...r, timeSource: 'MANUAL' as const }));
+  const { svc, writes } = build({ rows: manual as never });
+  await svc.update(TENANT_B, SONG, { rows: untimed(manual) });
+  const saved = writes[0].data?.rows as WorshipRow[];
+  assert.ok(saved.every((r) => r.time === undefined || r.time === null));
+});
+
+const MIXED: WorshipRow[] = [
+  { id: 'a', type: 'lyric', text: 'Antes do sol nascer', part: { kind: 'VERSE', mood: 'WORSHIP' }, time: 1, timeSource: 'SYNC' },
+  { id: 'b', type: 'lyric', text: 'És a luz da manhã', part: { kind: 'CHORUS', mood: 'CELEBRATION' }, time: 9, timeSource: 'MANUAL' },
+  { id: 'c', type: 'lyric', text: 'Glória', part: { kind: 'BRIDGE', mood: 'WORSHIP' }, time: 20, timeSource: 'AI' },
+];
+
+for (const [name, run] of [
+  ['setAudio', (svc: WorshipSongsService) => svc.setAudio(TENANT_B, SONG, { buffer: Buffer.from('x') }, { durationSeconds: 60 })],
+  ['setYoutubeAudio', (svc: WorshipSongsService) => svc.setYoutubeAudio(TENANT_B, SONG, 'abc123')],
+] as const) {
+  test(`${name}: limpa os tempos SYNC (eram do áudio anterior), mantém MANUAL e AI e enfileira a sincronização`, async () => {
+    const { svc, writes, syncRequests } = build({ rows: MIXED as never });
+    const out = await run(svc);
+    const saved = writes[0].data?.rows as WorshipRow[];
+    assert.deepEqual(saved.map((r) => [r.id, r.time ?? null, r.timeSource ?? null]), [
+      ['a', null, null],
+      ['b', 9, 'MANUAL'],
+      ['c', 20, 'AI'],
+    ]);
+    assert.deepEqual(out.pending, ['TIMES']);
+    assert.deepEqual(syncRequests, [[TENANT_B, SONG]]);
+  });
+
+  test(`${name}: sem tempo SYNC o documento não é regravado; sincronização desligada ou com falha não impede a troca`, async () => {
+    const plain = build();
+    await run(plain.svc);
+    assert.equal(plain.writes[0].data?.rows, undefined);
+
+    const off = build({}, 0, null, { enabled: false });
+    await run(off.svc);
+    assert.deepEqual(off.syncRequests, []);
+
+    const failing = build({}, 0, null, { fail: true });
+    const out = await run(failing.svc);
+    assert.ok(out.audio?.url);
+    assert.equal(failing.syncRequests.length, 1);
+  });
+}

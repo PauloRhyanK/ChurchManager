@@ -19,7 +19,7 @@ export type Mood = (typeof MOODS)[number];
 export const CUE_TARGETS = ['ALL', 'VOCAL', 'KEYS', 'ACOUSTIC_GUITAR', 'ELECTRIC_GUITAR', 'BASS', 'DRUMS'] as const;
 export type CueTarget = (typeof CUE_TARGETS)[number];
 
-export const TIME_SOURCES = ['MANUAL', 'AI'] as const;
+export const TIME_SOURCES = ['MANUAL', 'AI', 'SYNC'] as const;
 export type TimeSource = (typeof TIME_SOURCES)[number];
 
 export const MAX_ROWS = 600;

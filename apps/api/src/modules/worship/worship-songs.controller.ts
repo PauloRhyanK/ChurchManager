@@ -22,7 +22,10 @@ import type { AuthUser } from '../auth/auth-user';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AudioUploadInterceptor } from '../storage/audio-upload.interceptor';
 import { CreateSongDto, ListSongsQueryDto, OrganizeSongDto, UpdateSongDto, UploadAudioDto } from './dto/song.dto';
+import { CifraParseDto, CifraSearchQueryDto } from './dto/cifra.dto';
 import { ImportYoutubeDto, SearchYoutubeQueryDto } from './dto/youtube.dto';
+import { CifraSearchService } from './sync/cifra/cifra-search.service';
+import { WorshipSyncService } from './sync/worship-sync.service';
 import { WorshipSongsService } from './worship-songs.service';
 import { WorshipYoutubeService } from './worship-youtube.service';
 
@@ -35,6 +38,8 @@ export class WorshipSongsController {
   constructor(
     private readonly songs: WorshipSongsService,
     private readonly youtube: WorshipYoutubeService,
+    private readonly cifra: CifraSearchService,
+    private readonly sync: WorshipSyncService,
   ) {}
 
   @Get()
@@ -52,6 +57,18 @@ export class WorshipSongsController {
   @RequirePermission(PermissionModule.WORSHIP, PermissionLevel.EDIT)
   importYoutube(@CurrentUser() user: AuthUser, @Body() dto: ImportYoutubeDto) {
     return this.youtube.import(user.tenantId, dto.urlOrId);
+  }
+
+  @Get('cifra/search')
+  searchCifra(@Query() query: CifraSearchQueryDto) {
+    return this.cifra.search(query.q);
+  }
+
+  @Post('cifra/parse')
+  @HttpCode(200)
+  @RequirePermission(PermissionModule.WORSHIP, PermissionLevel.EDIT)
+  parseCifra(@Body() dto: CifraParseDto) {
+    return this.cifra.parseText(dto.text);
   }
 
   @Get(':id')
@@ -76,6 +93,19 @@ export class WorshipSongsController {
   @RequirePermission(PermissionModule.WORSHIP, PermissionLevel.EDIT)
   organize(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: OrganizeSongDto) {
     return this.songs.organize(user.tenantId, id, dto);
+  }
+
+  /** Situação da sincronização automática: se está ligada neste ambiente e o último pedido. */
+  @Get(':id/sync')
+  async getSync(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return { enabled: this.sync.enabled(), job: await this.sync.latest(user.tenantId, id) };
+  }
+
+  @Post(':id/sync')
+  @HttpCode(200)
+  @RequirePermission(PermissionModule.WORSHIP, PermissionLevel.EDIT)
+  requestSync(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.sync.request(user.tenantId, id);
   }
 
   @Post(':id/audio')
