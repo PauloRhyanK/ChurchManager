@@ -34,3 +34,12 @@ venv/
 acervo/
 # estado da simulacao / modo treinamento
 _treino/
+
+# estudio de som (/som): linha do tempo, gravacoes, calibracao e presets reais.
+# Audio de pessoas e logs do culto NUNCA vao para o repositorio publico.
+pc/_som/
+*.flac
+*.db
+*.db-wal
+*.db-shm
+*.ndjson

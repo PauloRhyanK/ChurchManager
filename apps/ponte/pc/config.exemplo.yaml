@@ -1306,3 +1306,51 @@ erros:
 #   playlist: https://open.spotify.com/playlist/...   # abre no navegador ao encerrar
 # encerramento: os passos padrão estão em ponte/encerramento.py
 # luzes (SL3000, SÓ EM TESTE ISOLADO): driver: usb_dmx + teste_usb_dmx: true — ver docs/LUZ-USB-DMX.md
+
+# ===========================================================================
+#  ESTÚDIO DE SOM (/som) — Church Audio Studio. Ver docs/som/README.md.
+#
+#  Tudo DESLIGADO de fábrica. Liga só no PC do som (papel: som) e cada
+#  função só depois do gate presencial dela (docs/som/HOMOLOGACAO.md).
+#  Sem esta seção a Ponte funciona exatamente como antes. Precisa do
+#  requirements-som.txt (numpy, scipy, sounddevice) instalado à mão.
+#  Os endereços abaixo são exemplos: use os da sua rede.
+# ===========================================================================
+# som:
+#   ativo: false                 # liga o estúdio neste PC (só o papel som captura)
+#   modo: simulacao              # simulacao | ensaio | ao_vivo (ao vivo só homologado)
+#   captura:
+#     dispositivo: "X-USB"       # parte do nome do dispositivo de 32 canais
+#     canais: 32
+#     taxa: 48000
+#     bloco: 480                 # 10 ms
+#   x32:
+#     host: "192.168.0.50"       # IP da mesa NA REDE DA IGREJA (exemplo)
+#     porta: 10023
+#     escrita: []                # allowlist; vazia = nada é escrito. Exemplo (só ensaio):
+#     # - { caminho: "auxin/01/mix/on", modos: [ensaio] }
+#     # - { caminho: "auxin/0[12]/mix/fader", min: 0.0, max: 0.75, passo_max: 0.1, modos: [ensaio] }
+#   srt:
+#     destino: "192.168.0.60"    # notebook da transmissão (LAN). O OBS escuta srt://0.0.0.0:9000?mode=listener
+#     porta: 9000
+#     kbps: 256
+#     fonte: mix_digital         # mix_digital | par_31_32 (só depois de confirmar a rota)
+#     ffmpeg: ""                 # vazio = procura no PATH e em C:\ferramentas\ffmpeg\ffmpeg.exe
+#   gravacao:
+#     reserva_disco_mb: 2048
+#     retencao_dias: 14
+#   retencao: { eventos_dias: 90, medicoes_dias: 30 }
+#   guardar_texto_letra: false   # false = só o hash do slide na linha do tempo
+#   luz:
+#     pares: { "1+6": 129, "2+3": 113, "4+5": 145 }   # bases do teto (ver grupos_de_luz)
+#   flags:                       # cada uma só depois do gate indicado
+#     captura: false             # G1
+#     x32_leitura: false         # G1
+#     x32_escrita: false         # G3
+#     srt: false                 # G2
+#     monitor: false             # G2
+#     gravacao: false            # G5
+#     automacoes: false          # G3
+#     luz_musical: false         # G4
+#     ia: false                  # G6 (sugestões)
+#     ia_autonomo: false         # G6, autorização separada

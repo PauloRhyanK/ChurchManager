@@ -1,0 +1,9 @@
+# Só para o ESTÚDIO DE SOM (/som), no PC do som. NINGUÉM mais precisa disto.
+# Fica fora do requirements.txt porque o atualizador desfaz tudo se o pip
+# falhar, e isso travaria todos os PCs (mesmo motivo do requirements-seguir.txt).
+# Instalar à mão, só no PC que tem a X-USB:
+#   python -m pip install -r requirements-som.txt
+# FFmpeg (envio SRT ao OBS) NÃO vem por aqui: ver docs/som/INSTALAR.md.
+numpy>=1.26,<3            # BSD-3-Clause
+scipy>=1.11,<2            # BSD-3-Clause (opcional: acelera os filtros)
+sounddevice==0.5.1        # MIT (PortAudio, MIT): captura WDM-KS/ASIO/WASAPI
