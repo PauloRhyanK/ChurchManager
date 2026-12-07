@@ -325,6 +325,12 @@ so_config = [n for n in (ponte._config.get("looks") or {}) if str(n) not in pont
 if so_config:
     codigo, corpo = agir({"tipo": "luz_cena_excluir", "id": str(so_config[0])})
     conferir("cena so do config.yaml nao se exclui (so esconde)", codigo == 400 and "esconder" in corpo.get("erro", ""), corpo)
+codigo, corpo = agir({"tipo": "luz_renomear", "qual": "cena", "id": "pregacao", "nome": "  Palavra   da noite "})
+conferir("renomeia uma cena (so o rotulo)", codigo == 200 and ponte._nome_de_luz("pregacao") == "Palavra da noite", corpo)
+agir({"tipo": "luz_renomear", "qual": "cena", "id": "pregacao", "nome": ""})
+conferir("nome vazio volta ao de fabrica", ponte._nome_de_luz("pregacao") != "Palavra da noite")
+agir({"tipo": "luz_renomear", "qual": "modo", "id": "lento", "nome": "Devagar"})
+conferir("renomeia um movimento", ponte._luz_nomes_proprios()["modos"].get("lento") == "Devagar")
 codigo, corpo = agir({"tipo": "luz_cena_excluir", "id": "nao-existe"})
 conferir("cena que nao existe: recusa", codigo == 400, corpo)
 ponte.mod_mesa.salvar_look("teste_excluir", {1: 255})

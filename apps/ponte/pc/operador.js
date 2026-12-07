@@ -208,12 +208,14 @@ let resumosAntes = '';
 // live) e 'preparacao' (pre-culto: o checklist em evidencia, a transmissao
 // aberta para conferir as cameras e a luz numa linha).
 let modoFoco = null;         // 'projecao' | 'preparacao' | null, calculado no comeco de desenhar()
+// Ligado por padrao (06/12/2026, pedido do usuario): so sai com "Ver tudo".
+// Encerramento e pos-culto usam o foco da preparacao (o checklist de encerrar).
 function focoAutomatico(p, o) {
-  if (emEncerramento(o)) return null;
+  if (emEncerramento(o)) return 'preparacao';
   const t = p.transmissao;
   if (o.culto.estado === 'culto' || !!(t && t.no_ar) || ['louvor', 'palavra', 'lista'].includes(o.contexto)) return 'projecao';
   if (o.culto.estado === 'preparacao') return 'preparacao';
-  return null;
+  return 'projecao';
 }
 function emFoco(p, o) {
   const auto = focoAutomatico(p, o);
@@ -2086,6 +2088,8 @@ const OLHO_FECHADO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l
 const LIXEIRA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
 function linhaOrganizar(qual, item, escondido, podeExcluir, porQue) {
   return '<li class="org-item' + (escondido ? ' escondido' : '') + '"><span class="nome">' + esc(item.nome) + (escondido ? ' <small>escondido</small>' : '') + '</span>' +
+    '<button type="button" class="bt peq bt-ic" data-org-renomear="' + esc(item.id) + '" data-qual="' + qual + '" data-nome="' + esc(item.nome) +
+      '" title="Renomear" aria-label="Renomear ' + esc(item.nome) + '">' + IC.lapis + '</button>' +
     botao(escondido ? OLHO_FECHADO : OLHO, {tipo: 'luz_esconder', qual, id: item.id, esconder: !escondido}, 'peq bt-ic',
       ' title="' + (escondido ? 'Mostrar no painel' : 'Esconder do painel') + '" aria-label="' + (escondido ? 'Mostrar ' : 'Esconder ') + esc(item.nome) + '"') +
     (podeExcluir ? '<button type="button" class="bt peq bt-ic perigo" data-org-excluir="' + esc(item.id) + '" data-qual="' + qual + '" data-nome="' + esc(item.nome) +
@@ -2096,7 +2100,7 @@ function desenharOrganizarLuz() {
   const l = D && D.painel.luz;
   if (!l) return;
   const html = '<form method="dialog"><h3>Organizar luz</h3>' +
-    '<p class="nota">O olho mostra ou esconde no painel; escondido continua funcionando nos momentos. A lixeira exclui de vez (só cena salva na mesa e movimento criado aqui).</p>' +
+    '<p class="nota">O lápis renomeia (os momentos continuam funcionando). O olho mostra ou esconde no painel. A lixeira exclui de vez (só cena salva na mesa e movimento criado aqui).</p>' +
     '<div class="org-colunas"><div><div class="luz-rot">Cenas</div><ul class="org-lista">' +
     (l.cenas || []).map(c => linhaOrganizar('cena', c, c.oculta, c.salva, 'Vem do config.yaml: só dá para esconder')).join('') + '</ul></div>' +
     '<div><div class="luz-rot">Movimentos</div><ul class="org-lista">' +
@@ -2107,6 +2111,16 @@ function desenharOrganizarLuz() {
   janela('dlg-luz-org', html).classList.add('janela-larga');
 }
 $('bt-luz-organizar').addEventListener('click', desenharOrganizarLuz);
+document.addEventListener('click', async ev => {
+  const r = ev.target.closest('[data-org-renomear]');
+  if (!r) return;
+  ev.preventDefault();
+  const novo = prompt('Novo nome para “' + r.dataset.nome + '” (vazio volta ao nome de fábrica):', r.dataset.nome);
+  if (novo === null) return;
+  await agir({tipo: 'luz_renomear', qual: r.dataset.qual, id: r.dataset.orgRenomear, nome: novo.trim()});
+  await consultar();
+  desenharOrganizarLuz();
+});
 document.addEventListener('click', async ev => {
   const b = ev.target.closest('[data-org-excluir]');
   if (!b) return;
