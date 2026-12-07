@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { WorshipRow } from "./document";
-import { mergeSyncedTimes, syncMergeDue } from "./sync-merge";
+import { mergeSyncedJob, mergeSyncedTimes } from "./sync-merge";
 
 const row = (id: string, over: Partial<WorshipRow> = {}): WorshipRow => ({ id, type: "lyric", text: id, ...over });
 
@@ -31,11 +31,44 @@ describe("mergeSyncedTimes", () => {
   });
 });
 
-describe("syncMergeDue", () => {
-  const loaded = Date.parse("2026-12-06T10:00:00Z");
-  it("só quando terminou depois do carregamento", () => {
-    expect(syncMergeDue("2026-12-06T10:00:05Z", loaded)).toBe(true);
-    expect(syncMergeDue("2026-12-06T09:59:00Z", loaded)).toBe(false);
-    expect(syncMergeDue(null, loaded)).toBe(false);
+describe("mergeSyncedJob", () => {
+  const setup = (server: WorshipRow[], rows: WorshipRow[] = [row("a")]) => {
+    const deps = {
+      done: new Set<string>(),
+      settled: vi.fn().mockResolvedValue(undefined),
+      fetchSaved: vi.fn().mockResolvedValue(server),
+      getRows: () => rows,
+      apply: vi.fn(),
+    };
+    return deps;
+  };
+  const synced = [row("a", { time: 10, timeSource: "SYNC" })];
+
+  it("job já concluído ao abrir junta uma vez; repetir o mesmo id não faz nada", async () => {
+    const deps = setup(synced);
+    expect(await mergeSyncedJob("j1", deps)).toBe(true);
+    expect(await mergeSyncedJob("j1", deps)).toBe(false);
+    expect(deps.apply).toHaveBeenCalledTimes(1);
+    expect(deps.fetchSaved).toHaveBeenCalledTimes(1);
+  });
+
+  it("um segundo job (id novo) junta de novo", async () => {
+    const deps = setup(synced);
+    await mergeSyncedJob("j1", deps);
+    await mergeSyncedJob("j2", deps);
+    expect(deps.apply).toHaveBeenCalledTimes(2);
+  });
+
+  it("sem mudança, não aplica (e quem chama não mostra aviso)", async () => {
+    const deps = setup([row("a")]);
+    expect(await mergeSyncedJob("j1", deps)).toBe(false);
+    expect(deps.apply).not.toHaveBeenCalled();
+  });
+
+  it("em erro libera o id para tentar de novo", async () => {
+    const deps = setup(synced);
+    deps.fetchSaved.mockRejectedValueOnce(new Error("rede"));
+    await expect(mergeSyncedJob("j1", deps)).rejects.toThrow("rede");
+    expect(await mergeSyncedJob("j1", deps)).toBe(true);
   });
 });

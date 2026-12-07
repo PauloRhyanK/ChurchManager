@@ -56,8 +56,8 @@ interface TimingStepProps {
   onAudioUploaded: (song: Song) => void;
   /** Salva agora o que estiver pendente (antes de pedir à IA). */
   saveNow: () => Promise<boolean>;
-  /** Um job de sincronização concluído foi visto: o editor junta os tempos do servidor se for mais novo que o que carregou. */
-  onSynced: (finishedAt: string | null) => void;
+  /** Um job de sincronização concluído foi visto: o editor junta os tempos gravados no servidor. */
+  onSynced: (jobId: string) => void;
 }
 
 const STATE_META: Record<SlideState, { label: string; className: string }> = {

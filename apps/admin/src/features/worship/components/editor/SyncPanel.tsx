@@ -10,8 +10,8 @@ interface SyncPanelProps {
   hasAudio: boolean;
   /** Salva o que estiver pendente antes de pedir (o servidor lê a música salva). */
   saveNow: () => Promise<boolean>;
-  /** Chamado uma vez por job concluído que o painel vê (ao terminar ou ao abrir já concluído); quem recebe decide se há o que juntar. */
-  onDone: (finishedAt: string | null) => void;
+  /** Chamado uma vez por job concluído que o painel vê (ao terminar ou ao abrir já concluído); quem recebe junta os tempos. */
+  onDone: (jobId: string) => void;
 }
 
 const POLL_MS = 5000;
@@ -56,7 +56,7 @@ export function SyncPanel({ songId, hasAudio, saveNow, onDone }: SyncPanelProps)
   useEffect(() => {
     if (job?.status === "DONE" && notified.current !== job.id) {
       notified.current = job.id;
-      onDoneRef.current(job.finishedAt);
+      onDoneRef.current(job.id);
     }
   }, [job]);
 
