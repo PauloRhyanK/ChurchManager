@@ -19,7 +19,7 @@ export type Mood = (typeof MOODS)[number];
 export const CUE_TARGETS = ['ALL', 'VOCAL', 'KEYS', 'ACOUSTIC_GUITAR', 'ELECTRIC_GUITAR', 'BASS', 'DRUMS'] as const;
 export type CueTarget = (typeof CUE_TARGETS)[number];
 
-export const TIME_SOURCES = ['MANUAL', 'AI'] as const;
+export const TIME_SOURCES = ['MANUAL', 'AI', 'SYNC'] as const;
 export type TimeSource = (typeof TIME_SOURCES)[number];
 
 export const MAX_ROWS = 600;
@@ -273,6 +273,18 @@ export function songStatus(
   if (pending.length) return { status: 'NEEDS_TIMING', pending, slideCount };
   if (readyAt) return { status: 'READY', pending: [], slideCount };
   return { status: 'NEEDS_TIMING', pending: ['CONFIRM'], slideCount };
+}
+
+/**
+ * Situação gravada depois de uma escrita nas linhas ou no áudio. Uma música pronta
+ * que deixa de estar completa perde o "pronta": só Pronta passa sozinha no culto.
+ */
+export function statusAfterWrite(
+  song: { audioUrl: string | null; audioDurationSeconds: number | null; readyAt: Date | null },
+  rows: WorshipRow[],
+): { status: SongStatus; readyAt: Date | null } {
+  const { status } = songStatus(rows, { url: song.audioUrl, durationSeconds: song.audioDurationSeconds }, song.readyAt);
+  return { status, readyAt: status === 'READY' ? song.readyAt : null };
 }
 
 /** Texto pronto para colar no Holyrics: um bloco por slide, recados com `//`. */

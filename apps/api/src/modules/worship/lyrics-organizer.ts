@@ -22,14 +22,14 @@ import {
  */
 
 const HEADER_RE =
-  /^\[?\s*(refr[aã]o|coro|verso|estrofe|ponte|intro(?:du[cç][aã]o)?|pr[eé][- ]?refr[aã]o|instrumental|final)\s*\d*\s*\]?\s*:?$/i;
+  /^\[?\s*(refr[aã]o|coro|verso|estrofe|(?:primeira|segunda|terceira|quarta|quinta)\s+parte|parte|ponte|intro(?:du[cç][aã]o)?|pr[eé][- ]?refr[aã]o|instrumental|final)\s*\d*\s*\]?\s*:?$/i;
 
 function headerKind(line: string): PartKind | null {
   const m = HEADER_RE.exec(line.trim());
   if (!m) return null;
   const word = plain(m[1]);
   if (word === 'refrao' || word === 'coro') return 'CHORUS';
-  if (word === 'verso' || word === 'estrofe') return 'VERSE';
+  if (word === 'verso' || word === 'estrofe' || word.endsWith('parte')) return 'VERSE';
   if (word === 'ponte') return 'BRIDGE';
   if (word.startsWith('intro')) return 'INTRO';
   if (word.startsWith('pre')) return 'PRE_CHORUS';
@@ -38,7 +38,7 @@ function headerKind(line: string): PartKind | null {
 }
 
 /** Minúsculas, sem acento nem pontuação: para comparar estrofes e nomes. */
-function plain(text: string): string {
+export function plain(text: string): string {
   return text
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
