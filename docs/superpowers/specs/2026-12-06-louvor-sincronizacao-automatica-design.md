@@ -160,9 +160,10 @@ Observações para a próxima rodada:
 **O que mudou:**
 
 - A API transcreve pela OpenAI: `POST https://api.openai.com/v1/audio/transcriptions`, modelo `whisper-1`, `language=pt`, `response_format=verbose_json`, `timestamp_granularities[]=word` (`OpenAiTranscriberClient`). Custo aproximado: US$ 0,006 por minuto de áudio.
-- O prompt é o começo da letra, cortado em 800 caracteres (o Whisper só usa ~224 tokens dele).
-- Áudio acima de 25 MB (limite da OpenAI) é recusado antes de enviar.
+- O prompt é o começo da letra, cortado em 600 caracteres (o Whisper guarda só os últimos ~224 tokens; cortar curto mantém o começo inteiro).
+- Áudio acima de 25 MB (limite da OpenAI) é recusado antes de enviar; com a OpenAI, o worker nem baixa áudio acima disso.
+- O arquivo vai com a extensão e o tipo do formato detectado pelo conteúdo (MP3, WAV, M4A, OGG, FLAC; sem formato reconhecido, MP3).
 - Provedor: com `OPENAI_API_KEY`, OpenAI; senão, com `TRANSCRIBER_URL`, o transcritor próprio (só dev local); sem nenhum, a sincronização fica desligada. O boot registra o provedor ativo, sem a chave.
 - Novas mensagens de `FAILED`: chave da OpenAI inválida ou sem permissão (401/403); limite ou crédito esgotado (429); áudio-guia acima de 25 MB. Rede e 5xx usam a mensagem de "fora do ar"; o tempo máximo continua 10 min.
-- O serviço `transcriber` saiu de `docker-compose.prod.yml` e `docker-compose.qa.yml`; continua em `docker-compose.dev.yml`. A chave nunca entra em logs nem em mensagens de erro.
+- O serviço `transcriber` saiu de `docker-compose.prod.yml` e `docker-compose.qa.yml`; continua em `docker-compose.dev.yml`. Nesses dois, `TRANSCRIBER_URL` é forçada a vazio, para o `.env` não ligar o transcritor próprio. A chave nunca entra em logs nem em mensagens de erro.
 - Implicação: o áudio-guia passa a sair da VPS para a OpenAI (antes ficava na rede interna).

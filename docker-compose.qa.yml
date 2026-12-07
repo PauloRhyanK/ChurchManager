@@ -62,6 +62,8 @@ services:
       PORT: "3000"
       # Sincronização automática do louvor pela API da OpenAI (whisper-1).
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # Vazio de propósito: o .env (env_file) não liga o transcritor próprio aqui; só OpenAI ou desligado.
+      TRANSCRIBER_URL: ""
     ports:
       - "127.0.0.1:4070:3000"
     depends_on:

@@ -1,3 +1,4 @@
+import { detectAudioType } from '../../storage/storage.service';
 import {
   AudioTooLargeForTranscription,
   TRANSCRIBE_TIMEOUT_MS,
@@ -15,14 +16,16 @@ export const OPENAI_TRANSCRIPTIONS_URL = 'https://api.openai.com/v1/audio/transc
 export const OPENAI_TRANSCRIBE_MODEL = 'whisper-1';
 /** A API da OpenAI recusa arquivos maiores que isso (25 MB). */
 export const OPENAI_MAX_AUDIO_BYTES = 25 * 1024 * 1024;
-/** O Whisper só usa ~224 tokens do prompt: basta o começo da letra. */
-export const OPENAI_MAX_PROMPT = 800;
+/** O Whisper guarda só os últimos ~224 tokens do prompt: cortar curto mantém o começo da letra inteiro. */
+export const OPENAI_MAX_PROMPT = 600;
 
 /**
  * Cliente da transcrição da OpenAI (`whisper-1`, palavras com tempo).
  * A chave nunca entra em mensagens de erro nem em logs.
  */
 export class OpenAiTranscriberClient extends Transcriber {
+  override readonly maxAudioBytes = OPENAI_MAX_AUDIO_BYTES;
+
   constructor(
     private readonly apiKey: string,
     private readonly fetchFn: typeof fetch = fetch,
@@ -41,7 +44,9 @@ export class OpenAiTranscriberClient extends Transcriber {
     if (audio.length > OPENAI_MAX_AUDIO_BYTES) throw new AudioTooLargeForTranscription(audio.length);
 
     const form = new FormData();
-    form.append('file', new Blob([new Uint8Array(audio)], { type: 'audio/mpeg' }), 'audio.mp3');
+    // A OpenAI decide o formato pela extensão e pelo tipo; sem formato reconhecido, vai como MP3.
+    const type = detectAudioType(audio) ?? { mime: 'audio/mpeg', extension: '.mp3' };
+    form.append('file', new Blob([new Uint8Array(audio)], { type: type.mime }), `audio${type.extension}`);
     form.append('model', OPENAI_TRANSCRIBE_MODEL);
     form.append('language', 'pt');
     form.append('response_format', 'verbose_json');

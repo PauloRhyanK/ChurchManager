@@ -66,6 +66,29 @@ test('envia os campos do multipart e a chave no Authorization', async () => {
   assert.equal(form.get('prompt'), 'Luz da manhã');
 });
 
+test('WAV vai como audio.wav com audio/wav', async () => {
+  const wav = Buffer.concat([Buffer.from('RIFF'), Buffer.from([0x24, 0, 0, 0]), Buffer.from('WAVEfmt '), Buffer.alloc(32)]);
+  const { c, calls } = client(async () => ok());
+  await c.transcribe(wav, '');
+  const file = (calls[0].init.body as FormData).get('file') as File;
+  assert.equal(file.name, 'audio.wav');
+  assert.equal(file.type, 'audio/wav');
+});
+
+test('M4A vai como audio.m4a; formato desconhecido cai em audio.mp3', async () => {
+  const m4a = Buffer.concat([Buffer.from([0, 0, 0, 0x20]), Buffer.from('ftypM4A '), Buffer.alloc(32)]);
+  const { c, calls } = client(async () => ok());
+  await c.transcribe(m4a, '');
+  await c.transcribe(Buffer.from('mp3'), '');
+  const [a, b] = calls.map((x) => (x.init.body as FormData).get('file') as File);
+  assert.deepEqual([a.name, a.type], ['audio.m4a', 'audio/mp4']);
+  assert.deepEqual([b.name, b.type], ['audio.mp3', 'audio/mpeg']);
+});
+
+test('expõe o limite de 25 MB para o download do worker', () => {
+  assert.equal(new OpenAiTranscriberClient(KEY).maxAudioBytes, OPENAI_MAX_AUDIO_BYTES);
+});
+
 test('mapeia duration e words da resposta', async () => {
   const { c } = client(async () => ok());
   const out = await c.transcribe(Buffer.from('mp3'), '');
@@ -84,13 +107,14 @@ test('descarta palavras malformadas e duration ausente vira 0', async () => {
   assert.deepEqual(await c.transcribe(Buffer.from('mp3'), ''), { words: [{ word: 'ok', start: 1, end: 2 }], durationSeconds: 0 });
 });
 
-test('o prompt é cortado em 800 caracteres (o começo da letra)', async () => {
-  assert.equal(OPENAI_MAX_PROMPT, 800);
+test('o prompt é cortado em 600 caracteres (o começo da letra)', async () => {
+  assert.equal(OPENAI_MAX_PROMPT, 600);
   const letra = Array.from({ length: 100 }, (_, i) => `linha ${i} da letra do louvor`).join('\n');
   const { c, calls } = client(async () => ok());
   await c.transcribe(Buffer.from('mp3'), letra);
   const prompt = (calls[0].init.body as FormData).get('prompt') as string;
-  assert.ok(prompt.length <= 800, `prompt com ${prompt.length} caracteres`);
+  assert.ok(prompt.length <= 600, `prompt com ${prompt.length} caracteres`);
+  assert.ok(prompt.length > 500);
   assert.ok(prompt.startsWith('linha 0 da letra do louvor\nlinha 1'));
   assert.ok(letra.startsWith(prompt));
 });
