@@ -4,7 +4,7 @@
 - `apps/api` — NestJS + Prisma (PostgreSQL).
 - `apps/admin` — painel React + Vite + shadcn/ui.
 - `apps/ponte` — Ponte do Culto (equipe de multimídia): Python/Flask, sem banco, independente da API e do painel. `web/` roda na VPS em `ponte.igrejaparaiso.com.br`; `pc/` roda nos PCs da igreja. Ver `apps/ponte/README.md`. Os gates abaixo não se aplicam a ela.
-- `apps/transcriber` — transcritor de louvores (Python/FastAPI + faster-whisper), serviço interno que a API chama para sincronizar a letra com o áudio. Imagem construída na VPS. Ver `apps/transcriber/README.md`. Os gates abaixo não se aplicam a ele; testes: `TRANSCRIBER_FAKE=1 pytest -q` em `apps/transcriber`.
+- `apps/transcriber` — transcritor de louvores (Python/FastAPI + faster-whisper), só alternativa para dev local (`docker-compose.dev.yml`). Prod e qa transcrevem pela API da OpenAI (`whisper-1`, `OPENAI_API_KEY`). Ver `apps/transcriber/README.md`. Os gates abaixo não se aplicam a ele; testes: `TRANSCRIBER_FAKE=1 pytest -q` em `apps/transcriber`.
 - O site público fica em **outro repositório** e consome a API via HTTP (ADR 0002). O painel é fornecedor de dados e não conhece o site.
 - Como subir localmente: ver `README.md`.
 

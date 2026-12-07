@@ -17,7 +17,8 @@ import { TIMING_ALIGNER, TimingAligner, WORSHIP_AI_CONFIG } from './ai/timing-al
 import { WorshipTimingController } from './worship-timing.controller';
 import { WorshipTimingService } from './worship-timing.service';
 import { CifraSearchService } from './sync/cifra/cifra-search.service';
-import { TranscriberClient } from './sync/transcriber.client';
+import { Transcriber } from './sync/transcriber.client';
+import { createTranscriber, describeTranscriber } from './sync/transcriber.provider';
 import { WORSHIP_SYNC_CONFIG, WorshipSyncService, readWorshipSyncConfig, type WorshipSyncConfig } from './sync/worship-sync.service';
 import { WorshipSyncWorker } from './sync/worship-sync.worker';
 import { WorshipYoutubeService } from './worship-youtube.service';
@@ -44,24 +45,23 @@ import { WorshipYoutubeService } from './worship-youtube.service';
     CifraSearchService,
     WorshipSyncService,
     WorshipSyncWorker,
-    // O token é o mesmo segredo do transcritor (TRANSCRIBER_TOKEN).
+    // OpenAI (OPENAI_API_KEY) em produção; o transcritor próprio (TRANSCRIBER_URL) só no dev local.
     {
-      provide: TranscriberClient,
+      provide: Transcriber,
       inject: [WORSHIP_SYNC_CONFIG],
       useFactory: (config: WorshipSyncConfig) => {
-        const token = process.env.TRANSCRIBER_TOKEN?.trim() ?? '';
-        if (config.transcriberUrl && !token) {
+        if (config.provider === 'self-hosted' && !config.transcriberToken) {
           new Logger('WorshipModule').warn('TRANSCRIBER_URL definido sem TRANSCRIBER_TOKEN: o transcritor vai recusar os pedidos.');
         }
-        return new TranscriberClient(config.transcriberUrl ?? '', token);
+        return createTranscriber(config);
       },
     },
-    // Sincronização automática pelo áudio-guia: só com o transcritor configurado (TRANSCRIBER_URL).
+    // Sincronização automática pelo áudio-guia: só com um provedor de transcrição configurado.
     {
       provide: WORSHIP_SYNC_CONFIG,
       useFactory: () => {
         const config = readWorshipSyncConfig(process.env);
-        new Logger('WorshipModule').log(`Sincronização automática: ${config.transcriberUrl ? 'ligada' : 'desligada'}.`);
+        new Logger('WorshipModule').log(describeTranscriber(config));
         return config;
       },
     },

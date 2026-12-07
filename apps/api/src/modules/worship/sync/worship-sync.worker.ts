@@ -5,11 +5,18 @@ import { deriveSong, normalizeRows, statusAfterWrite, type WorshipRow } from '..
 import { applySyncTimes } from './apply-sync';
 import { alignLyrics, type TranscriptWord } from './lyrics-aligner';
 import { dropUnorderedSyncTimes } from './sync-order';
-import { TranscriberClient, TranscriberTimeout, TranscriberUnavailable } from './transcriber.client';
+import {
+  AudioTooLargeForTranscription,
+  Transcriber,
+  TranscriberAuthError,
+  TranscriberQuotaExceeded,
+  TranscriberTimeout,
+  TranscriberUnavailable,
+} from './transcriber.client';
 import { WorshipSyncService } from './worship-sync.service';
 
 const TICK_MS = 5000;
-/** O transcritor recusa arquivos maiores que isso (60 MB). */
+/** Download do áudio-guia recusado acima disso (60 MB); a OpenAI aceita só até 25 MB. */
 const MAX_AUDIO_BYTES = 60 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 120_000;
 const MAX_PROMPT = 4000;
@@ -21,6 +28,9 @@ const MSG_AUDIO_CHANGED = 'O áudio da música mudou durante a sincronização.'
 const MSG_NO_VOICE = 'O áudio-guia não tem voz suficiente para sincronizar.';
 const MSG_UNAVAILABLE = 'O serviço de transcrição está fora do ar. Tente de novo em alguns minutos.';
 const MSG_TIMEOUT = 'A transcrição passou de 10 minutos.';
+const MSG_AUTH = 'A chave da OpenAI é inválida ou está sem permissão.';
+const MSG_QUOTA = 'Limite ou crédito da OpenAI esgotado. Tente de novo mais tarde.';
+const MSG_TOO_LARGE = 'Áudio-guia grande demais para a transcrição (máx. 25 MB).';
 const MSG_GENERIC = 'Não foi possível sincronizar esta música.';
 const MSG_SONG_GONE = 'A música não foi encontrada.';
 
@@ -79,7 +89,7 @@ export class WorshipSyncWorker implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     private readonly sync: WorshipSyncService,
-    private readonly transcriber: TranscriberClient,
+    private readonly transcriber: Transcriber,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -274,6 +284,9 @@ export class WorshipSyncWorker implements OnModuleInit, OnModuleDestroy {
     if (err instanceof SyncFailure) message = err.message;
     else if (err instanceof TranscriberUnavailable) message = MSG_UNAVAILABLE;
     else if (err instanceof TranscriberTimeout) message = MSG_TIMEOUT;
+    else if (err instanceof TranscriberAuthError) message = MSG_AUTH;
+    else if (err instanceof TranscriberQuotaExceeded) message = MSG_QUOTA;
+    else if (err instanceof AudioTooLargeForTranscription) message = MSG_TOO_LARGE;
     const detail = err instanceof Error ? err.message : String(err);
     this.logger.warn(`Sincronização ${job.id} (música ${job.songId}) falhou: ${detail}`);
     try {

@@ -19,15 +19,44 @@ export class TranscriberTimeout extends Error {
   }
 }
 
+/** A chave da OpenAI foi recusada (HTTP 401/403). */
+export class TranscriberAuthError extends Error {
+  constructor(status: number) {
+    super(`OpenAI recusou a chave: HTTP ${status}`);
+    this.name = 'TranscriberAuthError';
+  }
+}
+
+/** Limite de pedidos ou crédito da OpenAI esgotado (HTTP 429). */
+export class TranscriberQuotaExceeded extends Error {
+  constructor() {
+    super('OpenAI respondeu HTTP 429 (limite ou crédito esgotado)');
+    this.name = 'TranscriberQuotaExceeded';
+  }
+}
+
+/** O áudio passa do tamanho que o serviço de transcrição aceita. */
+export class AudioTooLargeForTranscription extends Error {
+  constructor(bytes: number | null) {
+    super(bytes === null ? 'Áudio grande demais para a transcrição' : `Áudio com ${bytes} bytes, acima do limite da transcrição`);
+    this.name = 'AudioTooLargeForTranscription';
+  }
+}
+
 export interface Transcription {
   words: TranscriptWord[];
   durationSeconds: number;
 }
 
-const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+/** Quem transcreve o áudio-guia (OpenAI ou o transcritor próprio). Também é o token de injeção. */
+export abstract class Transcriber {
+  abstract transcribe(audio: Buffer, prompt: string): Promise<Transcription>;
+}
+
+export const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 /** Palavras bem formadas da resposta; o resto é descartado. */
-function parseWords(input: unknown): TranscriptWord[] {
+export function parseWords(input: unknown): TranscriptWord[] {
   if (!Array.isArray(input)) return [];
   const out: TranscriptWord[] = [];
   for (const w of input) {
@@ -39,7 +68,7 @@ function parseWords(input: unknown): TranscriptWord[] {
 }
 
 /** Cliente HTTP do serviço interno de transcrição (apps/transcriber). */
-export class TranscriberClient {
+export class TranscriberClient extends Transcriber {
   private readonly baseUrl: string;
 
   constructor(
@@ -47,6 +76,7 @@ export class TranscriberClient {
     private readonly token: string,
     private readonly fetchFn: typeof fetch = fetch,
   ) {
+    super();
     this.baseUrl = baseUrl.replace(/\/+$/, '');
   }
 
