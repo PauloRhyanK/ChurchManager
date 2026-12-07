@@ -12,5 +12,372 @@
     "preparo": "npm --prefix apps/api ci && (cd apps/api && npx prisma generate)"
   },
   "verificacaoDaSessao": "cd apps/api && npm run build && npm test",
-  "protegidos": [".env*", ".github/workflows/**"]
+  "protegidos": [
+    ".env*",
+    ".github/workflows/**"
+  ],
+  "modelos": {
+    "orquestrador": {
+      "agente": "claude-code",
+      "modelo": "claude-opus-5-5",
+      "esforco": "medium",
+      "maxCustoUsd": 20,
+      "executores": [
+        {
+          "agente": "claude-code",
+          "modelo": "claude-opus-5-5",
+          "conta": "claude-reserva"
+        },
+        {
+          "agente": "claude-code",
+          "modelo": "claude-opus-5-5",
+          "conta": "claude-principal"
+        }
+      ],
+      "ferramentas": [
+        "superpowers",
+        "rtk"
+      ]
+    },
+    "arbitro": {
+      "agente": "claude-code",
+      "modelo": "claude-opus-5-5",
+      "esforco": "medium",
+      "maxCustoUsd": 20,
+      "executores": [
+        {
+          "agente": "claude-code",
+          "modelo": "claude-opus-5-5",
+          "conta": "claude-reserva"
+        },
+        {
+          "agente": "claude-code",
+          "modelo": "claude-opus-5-5",
+          "conta": "claude-principal"
+        }
+      ],
+      "ferramentas": [
+        "superpowers",
+        "rtk"
+      ]
+    },
+    "planejador-pesado": {
+      "agente": "claude-code",
+      "modelo": "claude-fable-5-1",
+      "esforco": "high",
+      "maxCustoUsd": 20,
+      "executores": [
+        {
+          "agente": "claude-code",
+          "modelo": "claude-fable-5-1",
+          "conta": "claude-reserva"
+        },
+        {
+          "agente": "claude-code",
+          "modelo": "claude-fable-5-1",
+          "conta": "claude-principal"
+        }
+      ],
+      "ferramentas": [
+        "superpowers",
+        "rtk"
+      ]
+    },
+    "arquiteto": {
+      "agente": "claude-code",
+      "modelo": "claude-sonnet-5-5",
+      "esforco": "medium",
+      "maxCustoUsd": 15,
+      "executores": [
+        {
+          "agente": "claude-code",
+          "modelo": "claude-sonnet-5-5",
+          "conta": "claude-reserva"
+        },
+        {
+          "agente": "claude-code",
+          "modelo": "claude-sonnet-5-5",
+          "conta": "claude-principal"
+        }
+      ],
+      "ferramentas": [
+        "superpowers",
+        "rtk",
+        "archify",
+        "floorplan"
+      ]
+    },
+    "produto": {
+      "agente": "claude-code",
+      "modelo": "claude-haiku-5-5",
+      "esforco": "medium",
+      "maxCustoUsd": 5,
+      "executores": [
+        {
+          "agente": "claude-code",
+          "modelo": "claude-haiku-5-5",
+          "conta": "claude-reserva"
+        },
+        {
+          "agente": "claude-code",
+          "modelo": "claude-haiku-5-5",
+          "conta": "claude-principal"
+        }
+      ],
+      "ferramentas": [
+        "superpowers",
+        "rtk",
+        "archify"
+      ]
+    },
+    "ux-ui": {
+      "agente": "claude-code",
+      "modelo": "claude-sonnet-5-5",
+      "esforco": "medium",
+      "maxCustoUsd": 10,
+      "executores": [
+        {
+          "agente": "claude-code",
+          "modelo": "claude-sonnet-5-5",
+          "conta": "claude-reserva"
+        },
+        {
+          "agente": "claude-code",
+          "modelo": "claude-sonnet-5-5",
+          "conta": "claude-principal"
+        }
+      ],
+      "ferramentas": [
+        "superpowers",
+        "rtk",
+        "playwright"
+      ]
+    },
+    "frontend": {
+      "agente": "claude-code",
+      "modelo": "claude-sonnet-5-5",
+      "esforco": "medium",
+      "maxCustoUsd": 10,
+      "executores": [
+        {
+          "agente": "claude-code",
+          "modelo": "claude-sonnet-5-5",
+          "conta": "claude-reserva"
+        },
+        {
+          "agente": "claude-code",
+          "modelo": "claude-sonnet-5-5",
+          "conta": "claude-principal"
+        }
+      ],
+      "ferramentas": [
+        "superpowers",
+        "rtk",
+        "ponytail",
+        "playwright"
+      ]
+    },
+    "backend": {
+      "agente": "claude-code",
+      "modelo": "claude-sonnet-5-5",
+      "esforco": "medium",
+      "maxCustoUsd": 10,
+      "executores": [
+        {
+          "agente": "claude-code",
+          "modelo": "claude-sonnet-5-5",
+          "conta": "claude-reserva"
+        },
+        {
+          "agente": "claude-code",
+          "modelo": "claude-sonnet-5-5",
+          "conta": "claude-principal"
+        }
+      ],
+      "ferramentas": [
+        "superpowers",
+        "rtk",
+        "ponytail"
+      ]
+    },
+    "qa": {
+      "agente": "claude-code",
+      "modelo": "claude-sonnet-5-5",
+      "esforco": "medium",
+      "maxCustoUsd": 10,
+      "executores": [
+        {
+          "agente": "claude-code",
+          "modelo": "claude-sonnet-5-5",
+          "conta": "claude-reserva"
+        },
+        {
+          "agente": "claude-code",
+          "modelo": "claude-sonnet-5-5",
+          "conta": "claude-principal"
+        }
+      ],
+      "ferramentas": [
+        "superpowers",
+        "rtk",
+        "playwright"
+      ]
+    },
+    "revisor": {
+      "agente": "claude-code",
+      "modelo": "claude-opus-5-5",
+      "esforco": "medium",
+      "maxCustoUsd": 5,
+      "executores": [
+        {
+          "agente": "claude-code",
+          "modelo": "claude-opus-5-5",
+          "conta": "claude-reserva"
+        },
+        {
+          "agente": "claude-code",
+          "modelo": "claude-opus-5-5",
+          "conta": "claude-principal"
+        }
+      ],
+      "ferramentas": [
+        "superpowers",
+        "rtk"
+      ]
+    },
+    "critico": {
+      "agente": "claude-code",
+      "modelo": "claude-opus-5-5",
+      "esforco": "medium",
+      "maxCustoUsd": 5,
+      "executores": [
+        {
+          "agente": "claude-code",
+          "modelo": "claude-opus-5-5",
+          "conta": "claude-reserva"
+        },
+        {
+          "agente": "claude-code",
+          "modelo": "claude-opus-5-5",
+          "conta": "claude-principal"
+        }
+      ],
+      "ferramentas": [
+        "superpowers",
+        "rtk"
+      ]
+    },
+    "devops": {
+      "agente": "claude-code",
+      "modelo": "claude-sonnet-5-5",
+      "esforco": "medium",
+      "maxCustoUsd": 10,
+      "executores": [
+        {
+          "agente": "claude-code",
+          "modelo": "claude-sonnet-5-5",
+          "conta": "claude-reserva"
+        },
+        {
+          "agente": "claude-code",
+          "modelo": "claude-sonnet-5-5",
+          "conta": "claude-principal"
+        }
+      ],
+      "ferramentas": [
+        "superpowers",
+        "rtk"
+      ]
+    },
+    "seguranca": {
+      "agente": "claude-code",
+      "modelo": "claude-sonnet-5-5",
+      "esforco": "medium",
+      "maxCustoUsd": 10,
+      "executores": [
+        {
+          "agente": "claude-code",
+          "modelo": "claude-sonnet-5-5",
+          "conta": "claude-reserva"
+        },
+        {
+          "agente": "claude-code",
+          "modelo": "claude-sonnet-5-5",
+          "conta": "claude-principal"
+        }
+      ],
+      "ferramentas": [
+        "superpowers",
+        "rtk",
+        "security-audit"
+      ]
+    },
+    "fixer": {
+      "agente": "claude-code",
+      "modelo": "claude-haiku-5-5",
+      "esforco": "medium",
+      "maxCustoUsd": 5,
+      "executores": [
+        {
+          "agente": "claude-code",
+          "modelo": "claude-haiku-5-5",
+          "conta": "claude-reserva"
+        },
+        {
+          "agente": "claude-code",
+          "modelo": "claude-haiku-5-5",
+          "conta": "claude-principal"
+        }
+      ],
+      "ferramentas": [
+        "superpowers",
+        "rtk",
+        "ponytail"
+      ]
+    },
+    "atendente": {
+      "agente": "claude-code",
+      "modelo": "claude-sonnet-5-5",
+      "esforco": "medium",
+      "maxCustoUsd": 2,
+      "executores": [
+        {
+          "agente": "claude-code",
+          "modelo": "claude-sonnet-5-5",
+          "conta": "claude-reserva"
+        },
+        {
+          "agente": "claude-code",
+          "modelo": "claude-sonnet-5-5",
+          "conta": "claude-principal"
+        }
+      ],
+      "ferramentas": [
+        "superpowers",
+        "rtk"
+      ]
+    },
+    "buscador": {
+      "agente": "claude-code",
+      "modelo": "claude-haiku-5-5",
+      "esforco": "medium",
+      "maxCustoUsd": 0.5,
+      "executores": [
+        {
+          "agente": "claude-code",
+          "modelo": "claude-haiku-5-5",
+          "conta": "claude-reserva"
+        },
+        {
+          "agente": "claude-code",
+          "modelo": "claude-haiku-5-5",
+          "conta": "claude-principal"
+        }
+      ],
+      "ferramentas": [
+        "superpowers",
+        "rtk"
+      ]
+    }
+  }
 }
