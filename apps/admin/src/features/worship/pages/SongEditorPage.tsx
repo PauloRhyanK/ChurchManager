@@ -21,8 +21,9 @@ import { MoodsStep } from "../components/editor/MoodsStep";
 import { PreviewStep } from "../components/editor/PreviewStep";
 import { SongInfoDialog } from "../components/editor/SongInfoDialog";
 import { StepTrail } from "../components/editor/StepTrail";
-import { mergeSyncedJob } from "../lib/sync-merge";
 import { TimingStep } from "../components/editor/TimingStep";
+import { useSongSync } from "../hooks/use-song-sync";
+import { mergeSyncedJob } from "../lib/sync-merge";
 import { SituationBadge } from "../components/SituationBadge";
 import { songStatus, type WorshipRow } from "../lib/document";
 import { PENDING_LABEL } from "../lib/labels";
@@ -220,6 +221,11 @@ export default function SongEditorPage() {
     [id, change],
   );
 
+  // A sincronização é acompanhada em qualquer passo: os tempos são juntados assim que o job
+  // termina, mesmo com o editor fora do passo de tempos (o painel lá só mostra este estado).
+  const onSyncDone = useCallback((jobId: string) => void mergeSynced(jobId), [mergeSynced]);
+  const sync = useSongSync(id, { active: canEdit && !!song, saveNow: flush, onDone: onSyncDone });
+
   const organize = useMutation({
     mutationFn: async (rawLyrics?: string) => {
       // Um salvamento em voo não pode chegar depois e desfazer a organização.
@@ -414,7 +420,7 @@ export default function SongEditorPage() {
             onChange={(next) => change(next)}
             onAudioUploaded={(saved) => adopt(saved, false)}
             saveNow={flush}
-            onSynced={(jobId) => void mergeSynced(jobId)}
+            sync={sync}
           />
         )}
         {step === 3 && (

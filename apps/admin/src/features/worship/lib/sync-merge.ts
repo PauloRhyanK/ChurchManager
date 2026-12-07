@@ -3,7 +3,8 @@ import type { WorshipRow } from "./document";
 /**
  * Junta os tempos que a sincronização gravou no servidor com o documento local,
  * sem perder edições locais: só entram os tempos de slides (linhas) que aqui estão
- * sem tempo ou com tempo de origem SYNC. Marcação MANUAL ou da IA nunca é trocada.
+ * sem tempo ou com tempo de origem SYNC (inclusive ficar sem tempo, se a nova
+ * sincronização o limpou). Marcação MANUAL ou da IA nunca é trocada.
  * Devolve o mesmo array quando nada muda.
  */
 export function mergeSyncedTimes(local: WorshipRow[], server: WorshipRow[]): WorshipRow[] {
@@ -11,7 +12,14 @@ export function mergeSyncedTimes(local: WorshipRow[], server: WorshipRow[]): Wor
   let changed = false;
   const next = local.map((row) => {
     const remote = byId.get(row.id);
-    if (!remote || remote.time === null || remote.time === undefined) return row;
+    if (!remote) return row;
+    if (remote.time === null || remote.time === undefined) {
+      // Uma nova sincronização limpou o tempo deste slide: o tempo SYNC daqui ficou velho.
+      if (row.timeSource !== "SYNC") return row;
+      changed = true;
+      const { time: _time, timeSource: _source, ...rest } = row;
+      return rest;
+    }
     const open = row.time === null || row.time === undefined || row.timeSource === "SYNC";
     if (!open) return row;
     if (row.time === remote.time && row.timeSource === remote.timeSource) return row;

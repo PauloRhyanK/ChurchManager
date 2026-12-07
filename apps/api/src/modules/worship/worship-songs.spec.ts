@@ -298,3 +298,34 @@ test('música em roteiro não pode ser apagada (409)', async () => {
   assert.deepEqual(livre.writes.map((w) => w.op), ['delete']);
   assert.deepEqual(livre.deleted, ['https://cdn/a.mp3']);
 });
+
+const SYNCED: WorshipRow[] = [
+  { id: 'a', type: 'lyric', text: 'Antes do sol nascer', part: { kind: 'VERSE', mood: 'WORSHIP' }, time: 1, timeSource: 'SYNC' },
+  { id: 'b', type: 'lyric', text: 'És a luz da manhã', part: { kind: 'CHORUS', mood: 'CELEBRATION' }, time: 9, timeSource: 'SYNC' },
+];
+const untimed = (rows: WorshipRow[]): WorshipRow[] => rows.map(({ time: _t, timeSource: _s, ...rest }) => rest);
+
+test('update: linha sem tempo não apaga o tempo SYNC guardado na mesma linha', async () => {
+  const { svc, writes } = build({ rows: SYNCED as never });
+  const out = await svc.update(TENANT_B, SONG, { rows: untimed(SYNCED) });
+  const saved = writes[0].data?.rows as WorshipRow[];
+  assert.deepEqual(saved.map((r) => [r.id, r.time, r.timeSource]), [['a', 1, 'SYNC'], ['b', 9, 'SYNC']]);
+  assert.deepEqual(out.pending, ['CONFIRM'], 'a situação é calculada com os tempos preservados');
+});
+
+test('update: tempo MANUAL enviado pelo cliente substitui o SYNC', async () => {
+  const { svc, writes } = build({ rows: SYNCED as never });
+  const rows = untimed(SYNCED);
+  rows[1] = { ...rows[1], time: 12, timeSource: 'MANUAL' };
+  await svc.update(TENANT_B, SONG, { rows });
+  const saved = writes[0].data?.rows as WorshipRow[];
+  assert.deepEqual(saved.map((r) => [r.id, r.time, r.timeSource]), [['a', 1, 'SYNC'], ['b', 12, 'MANUAL']]);
+});
+
+test('update: tempo MANUAL guardado não é protegido; o cliente pode limpá-lo', async () => {
+  const manual = SYNCED.map((r) => ({ ...r, timeSource: 'MANUAL' as const }));
+  const { svc, writes } = build({ rows: manual as never });
+  await svc.update(TENANT_B, SONG, { rows: untimed(manual) });
+  const saved = writes[0].data?.rows as WorshipRow[];
+  assert.ok(saved.every((r) => r.time === undefined || r.time === null));
+});

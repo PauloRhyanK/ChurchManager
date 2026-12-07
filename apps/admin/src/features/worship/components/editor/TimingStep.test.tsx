@@ -78,7 +78,16 @@ function renderTimingStep(props?: {
         onChange={onChange}
         onAudioUploaded={onAudioUploaded}
         saveNow={saveNow}
-        onSynced={vi.fn()}
+        sync={{
+          job: null,
+          enabled: true,
+          running: false,
+          loading: false,
+          request: vi.fn(),
+          requesting: false,
+          requestError: null,
+          refresh: vi.fn(),
+        }}
       />
     </QueryClientProvider>,
   );

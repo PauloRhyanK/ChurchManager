@@ -25,6 +25,17 @@ describe("mergeSyncedTimes", () => {
     expect(merged[3]).toEqual(local[3]);
   });
 
+  it("slide local SYNC sem tempo no servidor (nova sincronização limpou) fica sem tempo; MANUAL sem tempo no servidor fica", () => {
+    const local = [row("a", { time: 12, timeSource: "SYNC" }), row("b", { time: 20, timeSource: "MANUAL" })];
+    const server = [row("a"), row("b")];
+    const merged = mergeSyncedTimes(local, server);
+    expect(merged).not.toBe(local);
+    expect(merged[0].time ?? null).toBeNull();
+    expect(merged[0].timeSource).toBeUndefined();
+    expect(merged[0]).toMatchObject({ id: "a", text: "a" });
+    expect(merged[1]).toBe(local[1]);
+  });
+
   it("ignora linhas que o servidor não tem ou sem tempo, e devolve o mesmo array sem mudança", () => {
     const local = [row("a"), row("x")];
     expect(mergeSyncedTimes(local, [row("a")])).toBe(local);
