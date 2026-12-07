@@ -1,5 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsEmail,
   IsOptional,
@@ -9,6 +11,21 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { EventFieldValueDto } from './create-event-checkout.dto';
+
+/** Uma pessoa inscrita no mesmo envio: nome e respostas próprios. */
+export class EventRegistrationParticipantDto {
+  /** Vazio => usa o nome de quem preencheu o formulário. */
+  @IsString()
+  @MaxLength(255)
+  @Transform(({ value }) => String(value ?? '').trim())
+  name!: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => EventFieldValueDto)
+  fieldValues?: EventFieldValueDto[];
+}
 
 export class CreateEventRegistrationDto {
   @IsString()
@@ -52,4 +69,17 @@ export class CreateEventRegistrationDto {
   @ValidateNested({ each: true })
   @Type(() => EventFieldValueDto)
   fieldValues?: EventFieldValueDto[];
+
+  /**
+   * Várias pessoas no mesmo envio (ex.: família). Cada uma vira uma inscrição
+   * com o e-mail e o telefone de contato e as próprias respostas; `name` e
+   * `fieldValues` do topo são ignorados. Ausente => uma inscrição só.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => EventRegistrationParticipantDto)
+  participants?: EventRegistrationParticipantDto[];
 }
