@@ -16,6 +16,7 @@ import { WorshipSongsService } from './worship-songs.service';
 import { TIMING_ALIGNER, TimingAligner, WORSHIP_AI_CONFIG } from './ai/timing-aligner';
 import { WorshipTimingController } from './worship-timing.controller';
 import { WorshipTimingService } from './worship-timing.service';
+import { CifraSearchService } from './sync/cifra/cifra-search.service';
 import { WorshipYoutubeService } from './worship-youtube.service';
 
 /** Cultos: músicas (letra, tempo, clima, áudio-guia) e roteiro. */
@@ -37,6 +38,7 @@ import { WorshipYoutubeService } from './worship-youtube.service';
     WorshipPonteSongsService,
     WorshipTimingService,
     WorshipYoutubeService,
+    CifraSearchService,
     // A mesma chave e os mesmos modelos da IA das Palavras (SERMON_AI_MODELS; vale o primeiro).
     {
       provide: WORSHIP_AI_CONFIG,
