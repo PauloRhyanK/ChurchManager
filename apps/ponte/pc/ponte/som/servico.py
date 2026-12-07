@@ -1388,13 +1388,13 @@ class AreiaX32:
         self.sim = mod_simulador.SimuladorX32(porta=0)
         self.sim.comecar()
         self.obs = mod_observador.ObservadorX32("127.0.0.1", self.sim.porta, self.registro, self.catalogo, self.relogio,
-                                                stale_s=3.0, taxa_polling=3000, device_id="x32-areia")
+                                                stale_s=10.0, taxa_polling=3000, device_id="x32-areia")
         self.obs.comecar()
         self.guarda = mod_escrita.GuardaDeEscrita(self.obs, self.catalogo, self.registro, allowlist=ALLOWLIST_SIMULACAO,
                                                   modo=lambda: "ensaio", relogio=self.relogio, device_id="x32-areia")
         self.x32 = self.obs
         try:
-            self.obs.aguardar_baseline(timeout=15.0, minimo=1)
+            self.obs.aguardar_baseline(timeout=30.0, minimo=1)
         except Exception:
             pass
 
@@ -1421,6 +1421,7 @@ class AreiaX32:
 
             def iniciar2(acao, ctx):
                 areia.sim.mudo = True
+                areia.obs.stale_s = 2.0          # perda de rede: leitura vence logo
                 time.sleep(3.5)
                 return original2(acao, ctx)
             exe.iniciar = iniciar2
