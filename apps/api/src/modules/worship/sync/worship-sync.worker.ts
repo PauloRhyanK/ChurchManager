@@ -1,0 +1,235 @@
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Prisma, type WorshipSyncJob } from '@prisma/client';
+import { PrismaService } from '../../../prisma/prisma.service';
+import { deriveSong, normalizeRows, statusAfterWrite, type WorshipRow } from '../worship-document';
+import { applySyncTimes } from './apply-sync';
+import { alignLyrics, type TranscriptWord } from './lyrics-aligner';
+import { dropUnorderedSyncTimes } from './sync-order';
+import { TranscriberClient, TranscriberTimeout, TranscriberUnavailable } from './transcriber.client';
+import { WorshipSyncService } from './worship-sync.service';
+
+const TICK_MS = 5000;
+/** O transcritor recusa arquivos maiores que isso (60 MB). */
+const MAX_AUDIO_BYTES = 60 * 1024 * 1024;
+const DOWNLOAD_TIMEOUT_MS = 120_000;
+const MAX_PROMPT = 4000;
+const MIN_WORDS = 5;
+/** Tentativas de gravar os tempos quando a música é editada ao mesmo tempo. */
+const WRITE_ATTEMPTS = 3;
+
+const MSG_AUDIO_CHANGED = 'O áudio da música mudou durante a sincronização.';
+const MSG_NO_VOICE = 'O áudio-guia não tem voz suficiente para sincronizar.';
+const MSG_UNAVAILABLE = 'O serviço de transcrição está fora do ar. Tente de novo em alguns minutos.';
+const MSG_TIMEOUT = 'A transcrição passou de 10 minutos.';
+const MSG_GENERIC = 'Não foi possível sincronizar esta música.';
+const MSG_SONG_GONE = 'A música não foi encontrada.';
+
+/** Falha com mensagem própria para o painel. */
+class SyncFailure extends Error {}
+
+const rowsOf = (rows: unknown): WorshipRow[] => (Array.isArray(rows) ? (rows as WorshipRow[]) : []);
+
+/** Transcrição guardada num job anterior: só as palavras bem formadas. */
+function storedWords(transcript: unknown): TranscriptWord[] | null {
+  if (!Array.isArray(transcript)) return null;
+  return transcript.filter(
+    (w): w is TranscriptWord =>
+      !!w && typeof w.word === 'string' && Number.isFinite(w.start) && Number.isFinite(w.end),
+  );
+}
+
+/**
+ * Cultos › Músicas: processa a fila da sincronização automática, um job por vez no
+ * sistema. Baixa o áudio-guia, transcreve, alinha a letra e grava os tempos `SYNC`.
+ */
+@Injectable()
+export class WorshipSyncWorker implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(WorshipSyncWorker.name);
+  private timer: NodeJS.Timeout | null = null;
+  private running = false;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly sync: WorshipSyncService,
+    private readonly transcriber: TranscriberClient,
+  ) {}
+
+  async onModuleInit(): Promise<void> {
+    if (!this.sync.enabled() || process.env.NODE_ENV === 'test') return;
+    try {
+      await this.resetStuck();
+    } catch (err) {
+      this.logger.error(`Não foi possível devolver jobs presos à fila: ${(err as Error).message}`);
+    }
+    this.timer = setInterval(() => void this.tick(), TICK_MS);
+    this.timer.unref?.();
+  }
+
+  onModuleDestroy(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  /** Jobs interrompidos (API reiniciada no meio) voltam para a fila. */
+  async resetStuck(): Promise<void> {
+    const { count } = await this.prisma.worshipSyncJob.updateMany({
+      where: { status: { in: ['TRANSCRIBING', 'ALIGNING'] } },
+      data: { status: 'QUEUED', startedAt: null },
+    });
+    if (count) this.logger.warn(`${count} job(s) de sincronização voltaram para a fila.`);
+  }
+
+  /** Reivindica o job mais antigo da fila e o processa. Não roda dois ao mesmo tempo. */
+  async tick(): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+    try {
+      const next = await this.prisma.worshipSyncJob.findFirst({
+        where: { status: 'QUEUED' },
+        orderBy: { createdAt: 'asc' },
+      });
+      if (!next) return;
+      const startedAt = new Date();
+      const claim = await this.prisma.worshipSyncJob.updateMany({
+        where: { id: next.id, status: 'QUEUED' },
+        data: { status: 'TRANSCRIBING', startedAt },
+      });
+      if (claim.count !== 1) return;
+      // Dois pedidos simultâneos podem ter criado dois jobs para a mesma música.
+      await this.prisma.worshipSyncJob.deleteMany({
+        where: { tenantId: next.tenantId, songId: next.songId, status: 'QUEUED', id: { not: next.id } },
+      });
+      await this.process({ ...next, status: 'TRANSCRIBING', startedAt });
+    } catch (err) {
+      this.logger.error(`Falha no ciclo da sincronização: ${(err as Error).message}`, (err as Error).stack);
+    } finally {
+      this.running = false;
+    }
+  }
+
+  /** Baixa o áudio-guia (público, no armazenamento da igreja). */
+  downloadAudio = async (url: string): Promise<Buffer> => {
+    const res = await fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+    if (!res.ok) throw new Error(`Download do áudio respondeu HTTP ${res.status}`);
+    const declared = Number(res.headers.get('content-length') ?? 0);
+    if (declared > MAX_AUDIO_BYTES) throw new Error(`Áudio com ${declared} bytes`);
+    const buffer = Buffer.from(await res.arrayBuffer());
+    if (buffer.length > MAX_AUDIO_BYTES) throw new Error(`Áudio com ${buffer.length} bytes`);
+    return buffer;
+  };
+
+  async process(job: WorshipSyncJob): Promise<void> {
+    try {
+      const song = await this.readSong(job);
+      const { words, durationSeconds } = await this.transcription(job, song);
+      if (words.length < MIN_WORDS) throw new SyncFailure(MSG_NO_VOICE);
+
+      await this.prisma.worshipSyncJob.updateMany({
+        where: { id: job.id, tenantId: job.tenantId },
+        data: { status: 'ALIGNING' },
+      });
+      const counts = await this.writeTimes(job, words, durationSeconds);
+
+      await this.prisma.worshipSyncJob.updateMany({
+        where: { id: job.id, tenantId: job.tenantId },
+        data: {
+          status: 'DONE',
+          error: null,
+          transcript: words as unknown as Prisma.InputJsonValue,
+          matchedSlides: counts.matched,
+          totalSlides: counts.total,
+          finishedAt: new Date(),
+        },
+      });
+    } catch (err) {
+      await this.fail(job, err);
+    }
+  }
+
+  /** A música do job; falha se o áudio-guia não é mais o do pedido. */
+  private async readSong(job: WorshipSyncJob) {
+    const song = await this.prisma.worshipSong.findFirst({
+      where: { id: job.songId, tenantId: job.tenantId },
+      select: { id: true, rows: true, audioUrl: true, audioDurationSeconds: true, readyAt: true, updatedAt: true },
+    });
+    if (!song) throw new SyncFailure(MSG_SONG_GONE);
+    if (song.audioUrl !== job.audioUrl) throw new SyncFailure(MSG_AUDIO_CHANGED);
+    return song;
+  }
+
+  /** Reusa a transcrição do último job concluído do mesmo áudio; senão, transcreve. */
+  private async transcription(
+    job: WorshipSyncJob,
+    song: { rows: unknown; audioDurationSeconds: number | null },
+  ): Promise<{ words: TranscriptWord[]; durationSeconds: number | null }> {
+    const previous = await this.prisma.worshipSyncJob.findFirst({
+      where: { tenantId: job.tenantId, songId: job.songId, audioUrl: job.audioUrl, status: 'DONE', id: { not: job.id } },
+      orderBy: { finishedAt: 'desc' },
+      select: { transcript: true },
+    });
+    const reused = storedWords(previous?.transcript);
+    if (reused?.length) return { words: reused, durationSeconds: song.audioDurationSeconds };
+
+    const audio = await this.downloadAudio(job.audioUrl);
+    // A letra vai como prompt: ajuda o Whisper com as palavras do louvor.
+    const prompt = rowsOf(song.rows)
+      .filter((r) => r.type === 'lyric' && (r.text ?? '').trim())
+      .map((r) => (r.text ?? '').trim())
+      .join('\n')
+      .slice(0, MAX_PROMPT);
+    const result = await this.transcriber.transcribe(audio, prompt);
+    return {
+      words: result.words,
+      durationSeconds: result.durationSeconds > 0 ? result.durationSeconds : song.audioDurationSeconds,
+    };
+  }
+
+  /**
+   * Relê a música logo antes de gravar e só grava se ela não mudou desde a leitura
+   * (`updatedAt`): um tempo MANUAL marcado durante o job nunca é sobrescrito.
+   */
+  private async writeTimes(
+    job: WorshipSyncJob,
+    words: TranscriptWord[],
+    durationSeconds: number | null,
+  ): Promise<{ matched: number; total: number }> {
+    for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
+      const song = await this.readSong(job);
+      // Um item por slide, na mesma ordem e quantidade de `deriveSong` (applySyncTimes depende disso).
+      const slides = deriveSong(rowsOf(song.rows)).slides;
+      const aligned = alignLyrics(
+        slides.map((s, index) => ({ index, text: s.lines.join(' ') })),
+        words,
+        durationSeconds,
+      );
+      const applied = applySyncTimes(rowsOf(song.rows), aligned.times);
+      const rows = normalizeRows(dropUnorderedSyncTimes(applied.rows).rows);
+      const { count } = await this.prisma.worshipSong.updateMany({
+        where: { id: song.id, tenantId: job.tenantId, updatedAt: song.updatedAt },
+        data: { rows: rows as unknown as Prisma.InputJsonValue, ...statusAfterWrite(song, rows) },
+      });
+      if (count === 1) {
+        const final = deriveSong(rows).slides;
+        return { matched: final.filter((s) => s.timeSource === 'SYNC').length, total: final.length };
+      }
+    }
+    throw new Error('A música mudou a cada tentativa de gravar os tempos.');
+  }
+
+  private async fail(job: WorshipSyncJob, err: unknown): Promise<void> {
+    let message = MSG_GENERIC;
+    if (err instanceof SyncFailure) message = err.message;
+    else if (err instanceof TranscriberUnavailable) message = MSG_UNAVAILABLE;
+    else if (err instanceof TranscriberTimeout) message = MSG_TIMEOUT;
+    const detail = err instanceof Error ? err.message : String(err);
+    this.logger.warn(`Sincronização ${job.id} (música ${job.songId}) falhou: ${detail}`);
+    try {
+      await this.prisma.worshipSyncJob.updateMany({
+        where: { id: job.id, tenantId: job.tenantId },
+        data: { status: 'FAILED', error: message, finishedAt: new Date() },
+      });
+    } catch (e) {
+      this.logger.error(`Não foi possível marcar a sincronização ${job.id} como falha: ${(e as Error).message}`);
+    }
+  }
+}

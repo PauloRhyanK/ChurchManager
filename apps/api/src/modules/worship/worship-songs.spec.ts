@@ -14,7 +14,12 @@ const COMPLETE: WorshipRow[] = [
   { id: 'b', type: 'lyric', text: 'És a luz da manhã', part: { kind: 'CHORUS', mood: 'CELEBRATION' }, time: 9 },
 ];
 
-function build(overrides: Partial<WorshipSong> = {}, inServices = 0, lyricSettings: { lyricMaxChars: number; lyricMaxLines: number } | null = null) {
+function build(
+  overrides: Partial<WorshipSong> = {},
+  inServices = 0,
+  lyricSettings: { lyricMaxChars: number; lyricMaxLines: number } | null = null,
+  syncOpts: { enabled?: boolean; fail?: boolean } = {},
+) {
   const row: WorshipSong = {
     id: SONG,
     tenantId: TENANT_B,
@@ -79,7 +84,22 @@ function build(overrides: Partial<WorshipSong> = {}, inServices = 0, lyricSettin
       audio: { url: 'https://cdn/yt.mp3', fileName: 'musica-yt.mp3', durationSeconds: 180, sizeBytes: 500 },
     }),
   };
-  return { svc: new WorshipSongsService(prisma as never, storage as never, youtube as never), writes, deleted, settingsReads };
+  const syncRequests: Array<[string, string]> = [];
+  const sync = {
+    enabled: () => syncOpts.enabled ?? true,
+    request: async (tenantId: string, songId: string) => {
+      syncRequests.push([tenantId, songId]);
+      if (syncOpts.fail) throw new Error('fila indisponível');
+      return { id: 'job', status: 'QUEUED' };
+    },
+  };
+  return {
+    svc: new WorshipSongsService(prisma as never, storage as never, youtube as never, sync as never),
+    writes,
+    deleted,
+    settingsReads,
+    syncRequests,
+  };
 }
 
 test('id de outro tenant → 404 e nada é escrito, em toda rota de escrita', async () => {
@@ -135,6 +155,32 @@ test('criar com audio recebido já vincula o arquivo', async () => {
   });
   assert.equal(created.audio?.url, 'https://cdn/link.mp3');
   assert.equal(created.audio?.durationSeconds, 120);
+});
+
+test('create com áudio enfileira; sem áudio não', async () => {
+  const withAudio = build();
+  await withAudio.svc.create(TENANT_B, {
+    title: 'Com áudio',
+    rawLyrics: 'Linha um',
+    organize: true,
+    audio: { url: 'https://cdn/link.mp3', durationSeconds: 120 },
+  });
+  assert.deepEqual(withAudio.syncRequests, [[TENANT_B, SONG]]);
+
+  const withoutAudio = build();
+  await withoutAudio.svc.create(TENANT_B, { title: 'Sem áudio', rawLyrics: 'Linha um', organize: true });
+  assert.deepEqual(withoutAudio.syncRequests, []);
+});
+
+test('create não enfileira com a sincronização desligada, e falha na fila não impede a criação', async () => {
+  const off = build({}, 0, null, { enabled: false });
+  await off.svc.create(TENANT_B, { title: 'X', audio: { url: 'https://cdn/link.mp3' } });
+  assert.deepEqual(off.syncRequests, []);
+
+  const failing = build({}, 0, null, { fail: true });
+  const created = await failing.svc.create(TENANT_B, { title: 'X', audio: { url: 'https://cdn/link.mp3' } });
+  assert.equal(created.audio?.url, 'https://cdn/link.mp3');
+  assert.equal(failing.syncRequests.length, 1);
 });
 
 test('setYoutubeAudio baixa o áudio do YouTube e atualiza a música', async () => {
