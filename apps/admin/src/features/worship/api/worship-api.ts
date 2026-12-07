@@ -102,6 +102,25 @@ export async function setSongYoutubeAudio(id: string, urlOrId: string): Promise<
   return (await api.post<Song>(`${SONGS}/${id}/youtube`, { urlOrId })).data;
 }
 
+export type SyncStatus = "QUEUED" | "TRANSCRIBING" | "ALIGNING" | "DONE" | "FAILED";
+
+export interface SyncJob {
+  id: string;
+  status: SyncStatus;
+  error: string | null;
+  matchedSlides: number | null;
+  totalSlides: number | null;
+  finishedAt: string | null;
+}
+
+export async function fetchSongSync(id: string): Promise<{ enabled: boolean; job: SyncJob | null }> {
+  return (await api.get<{ enabled: boolean; job: SyncJob | null }>(`${SONGS}/${id}/sync`)).data;
+}
+
+export async function requestSongSync(id: string): Promise<SyncJob> {
+  return (await api.post<SyncJob>(`${SONGS}/${id}/sync`)).data;
+}
+
 export interface SongInfoBody {
   title: string;
   artist: string | null;

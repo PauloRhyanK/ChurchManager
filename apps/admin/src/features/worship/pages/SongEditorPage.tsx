@@ -190,6 +190,26 @@ export default function SongEditorPage() {
     [refreshList],
   );
 
+  /** Depois da sincronização o servidor já gravou os tempos: troca o documento local pelo salvo. */
+  const reloadSynced = useCallback(async () => {
+    // Edição feita durante a sincronização não pode ser perdida (nem sobrescrever os tempos novos sem aviso).
+    if (dirty.current || saving.current) {
+      toast.warning("Tempos sincronizados. Há alterações não salvas: salve e recarregue a página para vê-los.");
+      return;
+    }
+    try {
+      const saved = await fetchSong(id);
+      if (dirty.current || saving.current) {
+        toast.warning("Tempos sincronizados. Há alterações não salvas: salve e recarregue a página para vê-los.");
+        return;
+      }
+      adopt(saved, true);
+      toast.success("Tempos sincronizados com o áudio.");
+    } catch (err) {
+      toast.error(`Não foi possível recarregar a música. ${getApiErrorMessage(err)}`);
+    }
+  }, [id, adopt]);
+
   const organize = useMutation({
     mutationFn: async (rawLyrics?: string) => {
       // Um salvamento em voo não pode chegar depois e desfazer a organização.
@@ -384,6 +404,7 @@ export default function SongEditorPage() {
             onChange={(next) => change(next)}
             onAudioUploaded={(saved) => adopt(saved, false)}
             saveNow={flush}
+            onSynced={() => void reloadSynced()}
           />
         )}
         {step === 3 && (

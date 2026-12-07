@@ -12,6 +12,7 @@ vi.mock("../../api/worship-api", async (orig) => {
     fetchTimingSettings: vi.fn().mockResolvedValue({ slideLeadSeconds: 0.3, aiEnabled: false }),
     fetchLearnedTiming: vi.fn().mockResolvedValue(null),
     recordTimingCorrection: vi.fn().mockResolvedValue(undefined),
+    fetchSongSync: vi.fn().mockResolvedValue({ enabled: true, job: null }),
   };
 });
 
@@ -77,6 +78,7 @@ function renderTimingStep(props?: {
         onChange={onChange}
         onAudioUploaded={onAudioUploaded}
         saveNow={saveNow}
+        onSynced={vi.fn()}
       />
     </QueryClientProvider>,
   );
