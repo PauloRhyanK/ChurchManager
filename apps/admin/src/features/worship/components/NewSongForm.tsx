@@ -1,12 +1,23 @@
-import { Sparkles } from "lucide-react";
+import { FileMusic, Sparkles } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { importYoutube, type SongAudio } from "../api/worship-api";
 import { AudioDropField } from "./AudioDropField";
+import { CifraSearchDialog } from "./CifraSearchDialog";
 import { YoutubeSearchDialog } from "./YoutubeSearchDialog";
 
 export interface NewSongDraft {
@@ -29,6 +40,8 @@ interface NewSongFormProps {
 /** Nome, letra e áudio opcional: o formulário de música nova, na página e no modal do roteiro. */
 export function NewSongForm({ draft, onChange, onOrganize, secondary, busy, idPrefix }: NewSongFormProps) {
   const [youtubeOpen, setYoutubeOpen] = useState(false);
+  const [cifraOpen, setCifraOpen] = useState(false);
+  const [pendingCifra, setPendingCifra] = useState<string | null>(null);
   const ready = draft.title.trim().length > 0 && draft.rawLyrics.trim().length > 0;
 
   async function handleImportYoutube(urlOrId: string) {
@@ -41,6 +54,16 @@ export function NewSongForm({ draft, onChange, onOrganize, secondary, busy, idPr
       file: null,
     });
     toast.success("Áudio e informações importados do YouTube!");
+  }
+
+  function applyCifra(rawLyrics: string) {
+    onChange({ ...draft, rawLyrics });
+    toast.success("Letra e partes importadas da cifra!");
+  }
+
+  function handlePickCifra(rawLyrics: string) {
+    if (draft.rawLyrics.trim()) setPendingCifra(rawLyrics);
+    else applyCifra(rawLyrics);
   }
 
   return (
@@ -76,6 +99,12 @@ export function NewSongForm({ draft, onChange, onOrganize, secondary, busy, idPr
             placeholder="Cole do jeito que veio, com os recados da banda."
             className="min-h-[220px] resize-y rounded-xl px-5 py-4 text-base leading-relaxed"
           />
+          <div>
+            <Button type="button" variant="outline" size="sm" className="gap-2" onClick={() => setCifraOpen(true)}>
+              <FileMusic className="h-4 w-4" />
+              Buscar cifra
+            </Button>
+          </div>
           <p className="text-[13px] text-muted-foreground">
             Linha em branco separa as partes. <code>//</code> é recado para a banda e <code>(2x)</code> repete a linha.
           </p>
@@ -104,6 +133,32 @@ export function NewSongForm({ draft, onChange, onOrganize, secondary, busy, idPr
         initialQuery={draft.title}
         onImport={handleImportYoutube}
       />
+      <CifraSearchDialog
+        open={cifraOpen}
+        onOpenChange={setCifraOpen}
+        initialQuery={draft.title}
+        onPick={handlePickCifra}
+      />
+
+      <AlertDialog open={pendingCifra !== null} onOpenChange={(open) => !open && setPendingCifra(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Substituir a letra atual pela da cifra?</AlertDialogTitle>
+            <AlertDialogDescription>O texto que já está no campo Letra será trocado.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (pendingCifra !== null) applyCifra(pendingCifra);
+                setPendingCifra(null);
+              }}
+            >
+              Substituir
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }
