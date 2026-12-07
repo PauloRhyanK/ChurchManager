@@ -282,6 +282,19 @@ test('trocar o áudio apaga o arquivo anterior; remover derruba para pendente', 
   assert.deepEqual(semAudio.pending, ['AUDIO']);
 });
 
+test('apagar o áudio tira os tempos SYNC e mantém MANUAL', async () => {
+  const rows: WorshipRow[] = [
+    { id: 'a', type: 'lyric', text: 'Antes do sol nascer', part: { kind: 'VERSE', mood: 'WORSHIP' }, time: 1, timeSource: 'SYNC' },
+    { id: 'b', type: 'lyric', text: 'És a luz da manhã', part: { kind: 'CHORUS', mood: 'CELEBRATION' }, time: 9, timeSource: 'MANUAL' },
+  ];
+  const { svc, writes } = build({ rows: rows as never });
+  await svc.removeAudio(TENANT_B, SONG);
+  const saved = writes[0].data?.rows as WorshipRow[];
+  assert.equal(saved.find((r) => r.id === 'a')?.time, undefined);
+  assert.equal(saved.find((r) => r.id === 'b')?.time, 9);
+  assert.equal(saved.find((r) => r.id === 'b')?.timeSource, 'MANUAL');
+});
+
 test('áudio novo mais curto que os tempos marcados deixa de estar pronta', async () => {
   const { svc } = build({ status: 'READY', readyAt: new Date() });
   const out = await svc.setAudio(TENANT_B, SONG, { buffer: Buffer.from('x') }, { durationSeconds: 5 });
