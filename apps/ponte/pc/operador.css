@@ -390,7 +390,7 @@ body.em-tour::after { content: ''; position: fixed; inset: 0; z-index: 899; }
 .bt-tema { padding: 0 9px; }
 .status { flex-wrap: nowrap; }
 .sinal { height: 26px; padding: 0 8px; font-size: 11px; }
-@media (max-width: 1800px) { #bt-celular .rot-bt { display: none; } #bt-celular { padding: 0 9px; } }
+@media (max-width: 1800px) { #bt-celular .rot-bt, #bt-foco .rot-bt { display: none; } #bt-celular, #bt-foco { padding: 0 9px; } }
 .grade { gap: 10px; padding: 8px 12px; }
 .area { padding: 10px; gap: 8px; }
 .busca input { height: 38px; }
@@ -571,3 +571,51 @@ dialog.janela-leve.janela-larga { width: min(640px, 94vw); }
 .etapa:first-child:hover:not(.atual) { padding-left: 8px; }
 #dica-etapa { position: fixed; z-index: 60; pointer-events: none; padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 700;
   background: var(--area-2); color: var(--texto); border: 1px solid var(--borda-forte); box-shadow: 0 6px 18px rgba(0,0,0,.35); white-space: nowrap; }
+
+/* -- modo foco (06/12/2026): projecao grande; transmissao e luz em uma linha -- */
+body.foco .grade { grid-template-columns: minmax(0, 2.2fr) minmax(300px, .85fr); }
+body.foco .coluna { position: relative; overflow: visible; }
+body.foco .area-tx:not(.gaveta), body.foco .area-luz:not(.gaveta) { display: none; }
+.fechar-gaveta { display: none; order: 9; }
+body.foco .gaveta .fechar-gaveta { display: inline-grid; }
+body.foco .gaveta { position: absolute; top: 0; right: 0; z-index: 30; width: min(660px, 52vw); max-height: 100%; overflow: auto;
+  box-shadow: 0 18px 50px rgba(0,0,0,.55); border-color: var(--azul); }
+body.foco .area-ctx { flex: 1 1 auto; min-height: 0; }
+body.foco .area-ctx .contexto { border-top: 0; padding-top: 0; }
+body.foco .area-proj { gap: 12px; }
+body.foco .tela-atual { max-height: 48vh; }
+body.foco .telao.com-letra .tela-atual { max-height: 40vh; }
+body.foco .area-proj .telao { flex: 1 1 auto; min-height: 0; }
+.resumos { display: flex; flex-direction: column; gap: 8px; flex: none; }
+.resumo { position: relative; display: grid; grid-template-columns: 1fr; gap: 1px; text-align: left; padding: 9px 30px 9px 12px; border-radius: 12px;
+  background: var(--area); border: 1px solid var(--borda); color: var(--texto); }
+.resumo:hover { border-color: var(--borda-forte); }
+.resumo.aberto { border-color: var(--azul); }
+.resumo .rot-res { font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--suave); }
+.resumo .l1 { font-weight: 700; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.resumo .l1 .ar { color: var(--vermelho); }
+.resumo .l2 { font-size: 12px; color: var(--suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.resumo .abrir-res { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--suave); font-size: 18px; }
+.resumo.atencao { border-color: var(--ambar); background: var(--ambar-fundo); }
+.resumo.atencao .l2 { color: var(--ambar); font-weight: 700; }
+.resumo.falha { border-color: var(--vermelho); background: var(--vermelho-fundo); animation: pulsa 1.6s ease-in-out infinite; }
+.resumo.falha .l2 { color: var(--vermelho); font-weight: 700; }
+.bt-foco[aria-pressed="true"] { border-color: var(--azul); color: var(--azul); }
+
+/* -- Hoje compacto (06/12/2026) -- */
+.hoje .aviso-ctx.curto { padding: 5px 10px; margin: 0 0 4px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hoje .secao-hoje { margin: 8px 0 4px; }
+.hoje > .secao-hoje:first-child, .hoje > .aviso-ctx + .secao-hoje { margin-top: 2px; border-top: 0; padding-top: 0; }
+.hoje .secao-hoje { padding-top: 6px; }
+.hoje .cab-secao { display: flex; align-items: center; justify-content: space-between; }
+.hoje .cab-bts { display: flex; gap: 4px; }
+.hoje .cab-bts .bt.bt-ic { width: 26px; height: 24px; }
+.hoje .sub-hoje { margin: 6px 0 3px; font-size: 10px; }
+.hoje .lista { gap: 3px; }
+.hoje .item { padding: 3px 6px 3px 8px; gap: 8px; min-height: 34px; }
+.hoje .item .bt.peq { height: 28px; }
+.hoje .item .bt.bt-ic { width: 30px; }
+.hoje .nota { margin: 2px 0; }
+/* no foco a letra em lista desce ate o fim da area */
+body.foco .letra-lista { max-height: calc(100vh - 320px); }
+body.foco .telao.com-letra { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
