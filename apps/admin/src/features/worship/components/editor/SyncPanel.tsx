@@ -10,8 +10,8 @@ interface SyncPanelProps {
   hasAudio: boolean;
   /** Salva o que estiver pendente antes de pedir (o servidor lê a música salva). */
   saveNow: () => Promise<boolean>;
-  /** Chamado uma vez quando o job termina; o servidor já gravou os tempos. */
-  onDone: () => void;
+  /** Chamado uma vez por job concluído que o painel vê (ao terminar ou ao abrir já concluído); quem recebe decide se há o que juntar. */
+  onDone: (finishedAt: string | null) => void;
 }
 
 const POLL_MS = 5000;
@@ -49,15 +49,16 @@ export function SyncPanel({ songId, hasAudio, saveNow, onDone }: SyncPanelProps)
   const enabled = query.data?.enabled ?? false;
   const running = !!job && RUNNING.includes(job.status);
 
-  // onDone só na passagem de "em andamento" para DONE: um job antigo já concluído não recarrega nada.
-  const previous = useRef<SyncStatus | null>(null);
+  // Uma vez por job concluído, inclusive o que já estava pronto ao abrir: o editor compara com o que carregou.
+  const notified = useRef<string | null>(null);
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
   useEffect(() => {
-    const status = job?.status ?? null;
-    if (status === "DONE" && previous.current && RUNNING.includes(previous.current)) onDoneRef.current();
-    previous.current = status;
-  }, [job?.status, job?.id]);
+    if (job?.status === "DONE" && notified.current !== job.id) {
+      notified.current = job.id;
+      onDoneRef.current(job.finishedAt);
+    }
+  }, [job]);
 
   const request = useMutation({
     mutationFn: async () => {

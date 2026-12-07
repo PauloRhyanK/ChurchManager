@@ -21,6 +21,7 @@ import { MoodsStep } from "../components/editor/MoodsStep";
 import { PreviewStep } from "../components/editor/PreviewStep";
 import { SongInfoDialog } from "../components/editor/SongInfoDialog";
 import { StepTrail } from "../components/editor/StepTrail";
+import { mergeSyncedTimes, syncMergeDue } from "../lib/sync-merge";
 import { TimingStep } from "../components/editor/TimingStep";
 import { SituationBadge } from "../components/SituationBadge";
 import { songStatus, type WorshipRow } from "../lib/document";
@@ -59,6 +60,8 @@ export default function SongEditorPage() {
 
   const rowsRef = useRef<WorshipRow[]>([]);
   const dirty = useRef(false);
+  // Quando o editor carregou/adotou a música do servidor pela última vez (ms).
+  const loadedAt = useRef(Date.now());
   const saving = useRef<Promise<void> | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const undoStack = useRef<WorshipRow[][]>([]);
@@ -66,6 +69,7 @@ export default function SongEditorPage() {
 
   useEffect(() => {
     if (!songQuery.data || song) return;
+    loadedAt.current = Date.now();
     setSong(songQuery.data);
     setRows(songQuery.data.rows);
     setDraft(songQuery.data.rows.length === 0);
@@ -176,6 +180,7 @@ export default function SongEditorPage() {
     (saved: Song, replaceRows: boolean) => {
       setSong(saved);
       if (replaceRows) {
+        loadedAt.current = Date.now();
         undoStack.current = [];
         redoStack.current = [];
         rowsRef.current = saved.rows;
@@ -190,25 +195,30 @@ export default function SongEditorPage() {
     [refreshList],
   );
 
-  /** Depois da sincronização o servidor já gravou os tempos: troca o documento local pelo salvo. */
-  const reloadSynced = useCallback(async () => {
-    // Edição feita durante a sincronização não pode ser perdida (nem sobrescrever os tempos novos sem aviso).
-    if (dirty.current || saving.current) {
-      toast.warning("Tempos sincronizados. Há alterações não salvas: salve e recarregue a página para vê-los.");
-      return;
-    }
-    try {
-      const saved = await fetchSong(id);
-      if (dirty.current || saving.current) {
-        toast.warning("Tempos sincronizados. Há alterações não salvas: salve e recarregue a página para vê-los.");
-        return;
+  /**
+   * A sincronização grava tempos no servidor. Se terminou depois de o editor carregar a música,
+   * junta esses tempos ao documento local (sem perder edições) pelo caminho normal de mudança,
+   * que salva sozinho e dá para desfazer.
+   */
+  const mergeSynced = useCallback(
+    async (finishedAt: string | null) => {
+      if (!syncMergeDue(finishedAt, loadedAt.current)) return;
+      const previous = loadedAt.current;
+      // Marca já, para o mesmo job não juntar duas vezes.
+      loadedAt.current = Math.max(Date.now(), Date.parse(finishedAt as string));
+      try {
+        while (saving.current) await saving.current;
+        const saved = await fetchSong(id);
+        const merged = mergeSyncedTimes(rowsRef.current, saved.rows);
+        if (merged !== rowsRef.current) change(merged, true);
+        toast.success("Tempos sincronizados aplicados.");
+      } catch (err) {
+        loadedAt.current = previous;
+        toast.error(`Não foi possível aplicar os tempos sincronizados. ${getApiErrorMessage(err)}`);
       }
-      adopt(saved, true);
-      toast.success("Tempos sincronizados com o áudio.");
-    } catch (err) {
-      toast.error(`Não foi possível recarregar a música. ${getApiErrorMessage(err)}`);
-    }
-  }, [id, adopt]);
+    },
+    [id, change],
+  );
 
   const organize = useMutation({
     mutationFn: async (rawLyrics?: string) => {
@@ -404,7 +414,7 @@ export default function SongEditorPage() {
             onChange={(next) => change(next)}
             onAudioUploaded={(saved) => adopt(saved, false)}
             saveNow={flush}
-            onSynced={() => void reloadSynced()}
+            onSynced={(finishedAt) => void mergeSynced(finishedAt)}
           />
         )}
         {step === 3 && (
