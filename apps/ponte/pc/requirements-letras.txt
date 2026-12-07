@@ -1,6 +1,10 @@
-# So para LER PDF de letra/mapa (editor de letras). NINGUEM precisa rodar isto:
-# a ponte do PC principal instala sozinha, em segundo plano (app.py,
-# _instalar_leitor_pdf). Fica fora do requirements.txt porque o atualizador
+# So para PDF: ler letra/mapa (editor de letras) e converter PDF de slides em
+# imagens. NINGUEM precisa rodar isto: a ponte do PC principal instala sozinha,
+# em segundo plano (ponte/dependencias.py). Fica fora do requirements.txt porque o atualizador
 # desfaz tudo se o pip falhar, e isso travaria todos os PCs.
 # pypdf e Python puro; o modo "layout" guarda a linha em branco entre estrofes.
 pypdf==5.1.0
+# PyMuPDF: PDF -> imagens dos slides (ponte/midia.py) e texto do PDF. Wheels
+# prontos para Windows/Python 3.12. Licenca AGPL-3.0: uso local na igreja, sem
+# redistribuir; o repositorio ja e publico.
+pymupdf==1.24.14

@@ -73,6 +73,7 @@ from ponte import luzes as mod_luzes
 from ponte import mesa as mod_mesa
 from ponte import movimento as mod_movimento
 from ponte import seguidor as mod_seguidor
+from ponte import dependencias as mod_dependencias
 from ponte import erros as mod_erros
 from ponte import versao as mod_versao
 from ponte import vigia_tv as mod_vigia_tv
@@ -4485,35 +4486,20 @@ def _montar_seguir(cliente=None):
     rastreador.ligar(True)
 
 
-def _instalar_leitor_pdf():
-    """pip install -r requirements-letras.txt (pypdf), em segundo plano e so
-    se faltar. Mesmo motivo do OpenCV para nao ir no requirements.txt: um pip
-    que falha desfaria a atualizacao de todos os PCs. Sem ele, o PDF e lido
-    pela leitura simples (sem as quebras entre estrofes)."""
-    try:
-        import pypdf  # noqa: F401
-        return
-    except ImportError:
-        pass
-    try:
-        import fitz  # noqa: F401
-        return
-    except ImportError:
-        pass
-    print("[letras] instalando o leitor de PDF (so na primeira vez)...")
-    try:
-        saida = subprocess.run(
-            [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "-q",
-             "-r", os.path.join(RAIZ, "requirements-letras.txt")],
-            capture_output=True, text=True, timeout=600)
-        if saida.returncode == 0:
-            import importlib
-            importlib.invalidate_caches()
-            print("[letras] leitor de PDF instalado")
-        else:
-            print("[letras] nao consegui instalar o leitor de PDF; tento de novo na proxima partida")
-    except Exception as erro:
-        print("[letras] nao consegui instalar o leitor de PDF: {}".format(str(erro)[:120]))
+_deps = {"instalador": mod_dependencias.Instalador(RAIZ), "grupos": []}
+
+
+def _depois_de_instalar(nome, ok):
+    """O estudio sobe sem reiniciar a Ponte assim que o numpy chegar. A
+    SL3000 pega o pyserial sozinha no proximo quadro (dmx_usb reabre a porta)."""
+    if nome == "som" and ok and _som["estudio"] is None and (_config.get("som") or {}).get("ativo"):
+        _som_ligar()
+
+
+@app.get("/api/dependencias")
+def dependencias():
+    """O que a Ponte instalou (ou tentou) sozinha neste PC."""
+    return jsonify({"grupos": _deps["grupos"], "estado": _deps["instalador"].retrato()})
 
 
 def _instalar_opencv(cliente=None):
@@ -7972,7 +7958,10 @@ def _som_ligar():
     try:
         from ponte.som import servico as som_servico
     except ImportError as erro:
-        _som_estudio.motivo = "Faltam dependências do estúdio ({}). Instale requirements-som.txt.".format(erro)
+        if "som" in _deps["grupos"]:
+            _som_estudio.motivo = "Preparando o estúdio: instalando numpy/scipy/sounddevice (só na primeira vez)…"
+        else:
+            _som_estudio.motivo = "Faltam dependências do estúdio ({}). Instale requirements-som.txt.".format(erro)
         print("  [som] " + _som_estudio.motivo)
         return
     try:
@@ -8039,12 +8028,14 @@ def main():
     # Horarios do culto: acoes X minutos antes (so no principal).
     if _maquina["principal"] is None:
         threading.Thread(target=_vigiar_horarios, daemon=True).start()
-    # O leitor de PDF das letras (pypdf), em segundo plano e so no principal.
-    if _maquina["principal"] is None and not SIMULAR:
-        threading.Thread(target=_instalar_leitor_pdf, daemon=True).start()
+    # Dependencias extras, sozinhas e em segundo plano (ponte/dependencias.py):
+    # PDF no principal, pyserial da SL3000 e o estudio de som no PC do som.
+    _deps["grupos"] = mod_dependencias.grupos_para(_maquina["papel"], _maquina["principal"] is None, _config, SIMULAR)
     # Estudio de som (/som): as rotas sempre; o estudio so com som.ativo.
     _som_registrar_rotas()
     _som_ligar()
+    if _deps["grupos"]:
+        _deps["instalador"].em_segundo_plano(_deps["grupos"], depois=_depois_de_instalar)
 
     servidor = _config.get("servidor") or {}
     host = servidor.get("host", "127.0.0.1")
