@@ -369,6 +369,16 @@ CAMPOS = {
                                        "A Ponte mostra um aviso grande \"Iniciar transmissão agora?\" esse tanto de minutos antes do culto. 0 desliga. Nunca inicia sozinha.", False),
     "painel.momento_do_louvor": ("Momentos de louvor (ids)", "Culto", _lista_de_ids, "Separados por espaço.", False),
     "painel.momento_da_palavra": ("Momentos da Palavra (ids)", "Culto", _lista_de_ids, "Separados por espaço.", False),
+    # Estudio de som (/som). Liga e desliga na hora, sem reabrir a Ponte.
+    # "ao_vivo" nao aparece aqui de proposito: so com o gate G7 (docs/som/HOMOLOGACAO.md).
+    "som.ativo": ("Ligar o estúdio de som neste PC", "Estúdio de som", _booleano,
+                  "Só no PC do som. Liga o /som; as dependências instalam sozinhas na primeira vez.", False),
+    "som.modo": ("Modo do estúdio", "Estúdio de som", _escolha("simulacao", "ensaio"),
+                 "simulacao = nada real (som sintético e mesa simulada); ensaio = equipamento escolhido em /som › Segurança.", False),
+    "som.x32.host": ("Endereço da mesa X32", "Estúdio de som", _host,
+                     "IP da X32 na rede da igreja. Só leitura até liberar a escrita com o técnico.", False),
+    "som.srt.destino": ("Notebook do OBS (áudio do estúdio)", "Estúdio de som", _host,
+                        "IP do notebook da transmissão; no OBS, fonte de mídia srt://0.0.0.0:9000?mode=listener.", False),
 }
 
 
