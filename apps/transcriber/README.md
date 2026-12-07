@@ -35,37 +35,16 @@ docker run --rm -v "$PWD/apps/transcriber":/app -w /app python:3.11-slim \
   sh -c "pip install -q -r requirements.txt pytest httpx && TRANSCRIBER_FAKE=1 pytest -q"
 ```
 
-## Construir e subir na VPS
+## Produção e qa
 
-A imagem (com o modelo baixado no build, ~770 MB) é construída na própria VPS,
-fora do CI, porque muda raramente. O deploy do CI só faz `up -d api`, e os
-composes trazem `TRANSCRIBER_URL: ${TRANSCRIBER_URL:-}`: enquanto o `.env` não
-definir a URL, a sincronização fica desligada. Limites do contêiner: 1,5 CPU e
-2 GB.
+Não usam este serviço. A sincronização liga com `OPENAI_API_KEY` no `.env` da VPS
+(o áudio-guia e o começo da letra vão para a API da OpenAI, modelo `whisper-1`);
+os composes de prod e qa forçam `TRANSCRIBER_URL` vazia. Para ligar ou trocar a
+chave, editar o `.env` e recriar a API:
 
-Checklist (na pasta do projeto, na VPS):
-
-1. Construir e subir o transcritor:
-
-   ```bash
-   sudo docker compose -f docker-compose.prod.yml up -d --build transcriber
-   ```
-
-2. No `.env`, definir `TRANSCRIBER_TOKEN` (`openssl rand -hex 32`) e
-   `TRANSCRIBER_URL=http://transcriber:8000`.
-3. Recriar a API para ler o `.env`:
-
-   ```bash
-   sudo docker compose -f docker-compose.prod.yml up -d api
-   ```
-
-4. Conferir o `/health` de dentro do contêiner da API (deve responder
-   `{"ok": true, "model": "small"}`):
-
-   ```bash
-   sudo docker compose -f docker-compose.prod.yml exec api \
-     node -e "fetch(process.env.TRANSCRIBER_URL + '/health').then(r => r.text()).then(console.log)"
-   ```
+```bash
+sudo docker compose -f docker-compose.prod.yml up -d api
+```
 
 ## Teste manual (fumaça)
 
