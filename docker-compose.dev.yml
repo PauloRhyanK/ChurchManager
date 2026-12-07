@@ -78,8 +78,9 @@ services:
   # Transcrição de louvores (faster-whisper). Porta 8000 só em 127.0.0.1, para teste local.
   transcriber:
     build: ./apps/transcriber
-    env_file:
-      - .env
+    # Só o token: o transcritor não recebe os demais segredos do .env.
+    environment:
+      TRANSCRIBER_TOKEN: ${TRANSCRIBER_TOKEN:-}
     ports:
       - "127.0.0.1:8000:8000"
     networks:

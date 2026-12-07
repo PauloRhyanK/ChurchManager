@@ -1,4 +1,6 @@
 import os
+import threading
+import time
 
 os.environ["TRANSCRIBER_FAKE"] = "1"
 os.environ["TRANSCRIBER_TOKEN"] = "segredo"
@@ -65,3 +67,36 @@ def test_prompt_acima_de_4000_caracteres_422():
         data={"prompt": "a" * 4001},
     )
     assert r.status_code == 422
+
+
+def test_health_responde_durante_transcricao_lenta(monkeypatch):
+    monkeypatch.setattr(app_module, "FAKE_DELAY", 1.5)
+    resultado = {}
+
+    def chamar():
+        resultado["r"] = client.post(
+            "/transcribe",
+            headers=AUTH,
+            files={"audio": ("a.mp3", b"x")},
+            data={"prompt": ""},
+        )
+
+    t = threading.Thread(target=chamar)
+    t.start()
+    time.sleep(0.3)
+    inicio = time.monotonic()
+    r = client.get("/health")
+    assert r.status_code == 200
+    assert time.monotonic() - inicio < 1.0
+    t.join()
+    assert resultado["r"].status_code == 200
+
+
+def test_token_nao_ascii_401():
+    r = client.post(
+        "/transcribe",
+        headers={"Authorization": "Bearer açaí".encode("utf-8")},
+        files={"audio": ("a.mp3", b"x")},
+        data={"prompt": ""},
+    )
+    assert r.status_code == 401
