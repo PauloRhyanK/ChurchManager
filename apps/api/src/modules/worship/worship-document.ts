@@ -275,6 +275,18 @@ export function songStatus(
   return { status: 'NEEDS_TIMING', pending: ['CONFIRM'], slideCount };
 }
 
+/**
+ * Situação gravada depois de uma escrita nas linhas ou no áudio. Uma música pronta
+ * que deixa de estar completa perde o "pronta": só Pronta passa sozinha no culto.
+ */
+export function statusAfterWrite(
+  song: { audioUrl: string | null; audioDurationSeconds: number | null; readyAt: Date | null },
+  rows: WorshipRow[],
+): { status: SongStatus; readyAt: Date | null } {
+  const { status } = songStatus(rows, { url: song.audioUrl, durationSeconds: song.audioDurationSeconds }, song.readyAt);
+  return { status, readyAt: status === 'READY' ? song.readyAt : null };
+}
+
 /** Texto pronto para colar no Holyrics: um bloco por slide, recados com `//`. */
 export function holyricsText(rows: WorshipRow[]): string {
   return deriveSong(rows)

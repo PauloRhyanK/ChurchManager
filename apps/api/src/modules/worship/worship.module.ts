@@ -17,7 +17,9 @@ import { TIMING_ALIGNER, TimingAligner, WORSHIP_AI_CONFIG } from './ai/timing-al
 import { WorshipTimingController } from './worship-timing.controller';
 import { WorshipTimingService } from './worship-timing.service';
 import { CifraSearchService } from './sync/cifra/cifra-search.service';
-import { WORSHIP_SYNC_CONFIG, WorshipSyncService, readWorshipSyncConfig } from './sync/worship-sync.service';
+import { TranscriberClient } from './sync/transcriber.client';
+import { WORSHIP_SYNC_CONFIG, WorshipSyncService, readWorshipSyncConfig, type WorshipSyncConfig } from './sync/worship-sync.service';
+import { WorshipSyncWorker } from './sync/worship-sync.worker';
 import { WorshipYoutubeService } from './worship-youtube.service';
 
 /** Cultos: músicas (letra, tempo, clima, áudio-guia) e roteiro. */
@@ -41,6 +43,14 @@ import { WorshipYoutubeService } from './worship-youtube.service';
     WorshipYoutubeService,
     CifraSearchService,
     WorshipSyncService,
+    WorshipSyncWorker,
+    // O token é o mesmo segredo do transcritor (TRANSCRIBER_TOKEN).
+    {
+      provide: TranscriberClient,
+      inject: [WORSHIP_SYNC_CONFIG],
+      useFactory: (config: WorshipSyncConfig) =>
+        new TranscriberClient(config.transcriberUrl ?? '', process.env.TRANSCRIBER_TOKEN?.trim() ?? ''),
+    },
     // Sincronização automática pelo áudio-guia: só com o transcritor configurado (TRANSCRIBER_URL).
     {
       provide: WORSHIP_SYNC_CONFIG,

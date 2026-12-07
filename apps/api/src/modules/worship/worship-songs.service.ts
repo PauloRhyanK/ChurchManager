@@ -1,10 +1,11 @@
-import { ConflictException, Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
 import { Prisma, type WorshipSong } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { CreateSongDto, ListSongsQueryDto, OrganizeSongDto, UpdateSongDto, UploadAudioDto } from './dto/song.dto';
 import { organizeLyrics } from './lyrics-organizer';
-import { Pending, WorshipRow, normalizeRows, songStatus } from './worship-document';
+import { Pending, WorshipRow, normalizeRows, songStatus, statusAfterWrite } from './worship-document';
+import { WorshipSyncService } from './sync/worship-sync.service';
 import { WorshipYoutubeService, parseYoutubeVideoId } from './worship-youtube.service';
 
 const PENDING_LABEL: Record<Pending, string> = {
@@ -68,10 +69,13 @@ export function toSongResponse(song: WorshipSong) {
 
 @Injectable()
 export class WorshipSongsService {
+  private readonly logger = new Logger(WorshipSongsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
     private readonly youtube: WorshipYoutubeService,
+    private readonly sync: WorshipSyncService,
   ) {}
 
   async list(tenantId: string, query: ListSongsQueryDto) {
@@ -133,16 +137,20 @@ export class WorshipSongsService {
         ...audio,
       },
     });
+    // Música nova com áudio-guia já entra na fila da sincronização automática.
+    if (song.audioUrl && this.sync.enabled()) {
+      try {
+        await this.sync.request(tenantId, song.id);
+      } catch (err) {
+        this.logger.warn(`Sincronização automática não enfileirada para ${song.id}: ${(err as Error).message}`);
+      }
+    }
     return toSongResponse(song);
   }
 
-  /**
-   * Toda escrita recalcula a situação. Uma música pronta que deixa de estar
-   * completa perde o "pronta": só Pronta passa sozinha no culto.
-   */
+  /** Toda escrita recalcula a situação (ver `statusAfterWrite`). */
   private computed(song: Pick<WorshipSong, 'audioUrl' | 'audioDurationSeconds' | 'readyAt'>, rows: WorshipRow[]) {
-    const { status } = songStatus(rows, { url: song.audioUrl, durationSeconds: song.audioDurationSeconds }, song.readyAt);
-    return { status, readyAt: status === 'READY' ? song.readyAt : null };
+    return statusAfterWrite(song, rows);
   }
 
   async update(tenantId: string, id: string, dto: UpdateSongDto) {
