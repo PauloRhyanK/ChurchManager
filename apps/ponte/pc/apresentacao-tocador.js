@@ -16,11 +16,11 @@
   const audios = {};            // id -> HTMLAudioElement
   const prontos = new Set();
   const erros = {};
-  let ultimoN = null, atual = null, estadoLocal = 'parado', ganhoBase = 0.5, trim = 0, fadeTimer = null, ativo = false, lista = [];
+  let ultimoN = null, atual = null, estadoLocal = 'parado', ganhoBase = 0.5, trim = 0, ganhoCena = 0, fadeTimer = null, ativo = false, lista = [];
   let pidAtual = pid;
 
   function tempo(s) { if (s == null || isNaN(s)) return '0:00'; s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
-  function ganho() { return Math.max(0, Math.min(1, Math.pow(10, (ganhoBase + trim) / 20))); }
+  function ganho() { return Math.max(0, Math.min(1, Math.pow(10, (ganhoBase + trim + ganhoCena) / 20))); }
 
   async function descobrirPid() {
     if (pidAtual) return pidAtual;
@@ -58,6 +58,7 @@
       case 'tocar':
         pararTudo();
         if (!el || !prontos.has(c.asset)) { erros[c.asset] = 'pedido para tocar, mas não está carregado'; estadoLocal = 'parado'; atual = null; break; }
+        ganhoCena = Number(c.ganho_db) || 0;
         atual = c.asset; el.currentTime = Number(c.pos) || 0; el.volume = ganho();
         el.play().then(() => { estadoLocal = 'tocando'; relatar(); }).catch((e) => { erros[c.asset] = 'o navegador bloqueou: toque em Ligar o tocador'; estadoLocal = 'parado'; relatar(); });
         break;

@@ -1023,7 +1023,7 @@ class Sessao:
             if self._tocando():
                 self._comandar("fade_parar", autor, fade_s=FADE_PARADA_S)
             return {"estado": "pulado", "detalhe": "sem áudio por decisão do operador: " + str(motivo)}
-        self._comandar("tocar", autor, asset=a["asset"], pos=0.0)
+        self._comandar("tocar", autor, asset=a["asset"], pos=0.0, ganho_db=float(a.get("ganho_db") or 0.0))
         return {"estado": "enviado", "detalhe": "tocar {} do início".format(a["asset"]),
                 "antes": pb["relato"].get("asset"), "depois": a["asset"]}
 
@@ -1220,6 +1220,62 @@ class Sessao:
             self.registrar("ensaio", "capturou_look", origem=autor, depois=cap)
             return self.retrato()
 
+    # -- modo Editar -------------------------------------------------------------------
+    def exigir_edicao(self, operador_id):
+        """Editar: sessao aberta, quem assumiu, e nunca ao vivo."""
+        self._exigir_aberta()
+        if self.estado["modo"] == "ao_vivo":
+            raise ErroApresentacao("ao vivo não se edita: só a versão aprovada roda", 423)
+        self._exigir_operador(operador_id)
+
+    def usar_projeto(self, projeto, operador_id, autor, detalhe=None):
+        """Simulacao e ensaio seguem o rascunho: a edicao vale do proximo GO.
+        Os indices sao refeitos pelos ids (a ordem pode ter mudado)."""
+        with self._tranca:
+            self.exigir_edicao(operador_id)
+            erros = validar(projeto)
+            if erros:
+                raise ErroApresentacao("; ".join(erros[:3]))
+            ids_novos = [c["id"] for c in projeto["cues"]]
+            atual_id = self._cue_id(self.estado.get("atual"))
+            sel_id = self._cue_id(self.estado.get("selecionada"))
+            prox_id = self._cue_id(self.estado.get("proxima"))
+            if atual_id and atual_id not in ids_novos:
+                raise ErroApresentacao("a cena {} está no ar: não pode sair do roteiro agora".format(atual_id), 409)
+            novo = copy.deepcopy(projeto)
+            novo["versao"] = self.projeto.get("versao")
+            novo["status"] = "rascunho"
+            self.projeto = novo
+            est = self.estado
+            est["atual"] = ids_novos.index(atual_id) if atual_id else None
+            est["selecionada"] = ids_novos.index(sel_id) if sel_id in ids_novos else None
+            if est["atual"] is not None:
+                est["proxima"] = est["atual"] + 1
+            else:
+                est["proxima"] = ids_novos.index(prox_id) if prox_id in ids_novos else 0
+            if est["selecionada"] == est["proxima"]:
+                est["selecionada"] = None
+            est["segue_rascunho"] = True
+            self._salvar()
+            self.registrar("edicao", (detalhe or {}).get("op", "editar"), origem=autor, detalhe=detalhe)
+            return self.retrato()
+
+    def previa_luz(self, cue_id, mudancas, operador_id, autor):
+        """Mostra no palco a luz que esta sendo montada, sem gravar. Passa pelo
+        mesmo plano de luz (sem canais proibidos) e nunca liga movimento."""
+        with self._tranca:
+            self.exigir_edicao(operador_id)
+            p = luz_da_cena(self.projeto, cue_id, mudancas)
+            look = copy.deepcopy(p["looks"][look_propria_id(cue_id)])
+            look["fade_s"] = 0.3
+            pl = luz.plano(look, self._grupos_fn(), self.projeto.get("mapeamento"), None, self.projeto.get("patch"))
+            r = self._adaptadores().luz(pl, {"cue": cue_id, "modo": self.estado["modo"], "autor": autor})
+            self.estado["luz_previa"] = {"cue": cue_id, "em": agora_iso()}
+            self.estado["recompor_luz"] = True
+            self._salvar()
+            self.registrar("luz", "previa", origem=autor, cue=cue_id, resultado=r.get("estado"), detalhe=r.get("detalhe"))
+            return {"resultado": r, "itens": pl["itens"]}
+
     # -- retrato --------------------------------------------------------------------
     def retrato(self):
         with self._tranca:
@@ -1368,3 +1424,181 @@ def duplicar_cue(projeto, cue_id):
     nova["nome"] = nova["nome"] + " (cópia)"
     p["cues"].insert(i + 1, nova)
     return p
+
+
+# -- modo Editar (tela do GO) ---------------------------------------------------
+# Cada funcao recebe o projeto e devolve uma copia editada; quem chama grava no
+# rascunho. Nada aqui fala com equipamento.
+
+ACOES_DO_PAINEL = ("manter", "start", "stop", "fade_stop")
+
+
+def _pct_limitado(v):
+    try:
+        return max(0, min(100, int(round(float(v)))))
+    except (TypeError, ValueError):
+        raise ErroApresentacao("força inválida")
+
+
+def _cue_de(p, cue_id):
+    for c in p["cues"]:
+        if c["id"] == str(cue_id):
+            return c
+    raise ErroApresentacao("cena {} não existe".format(cue_id), 404)
+
+
+def look_propria_id(cue_id):
+    return "{}-luz".format(cue_id)
+
+
+def luz_da_cena(projeto, cue_id, mudancas):
+    """Muda a luz de UMA cena. A look do pacote e compartilhada; na primeira
+    mudanca a cena ganha uma look propria ("<cue>-luz"), copiada da atual, e
+    as outras cenas ficam como estavam.
+
+    mudancas: {"partir_de": look_id} | {"barras": {"rgbw": [r,g,b,w], "cor", "forca_pct"}}
+              | {"cortina": pct} | {"zonas": {zona: pct}} | {"fade_s": s}
+    """
+    p = copy.deepcopy(projeto)
+    cue = _cue_de(p, cue_id)
+    mudancas = mudancas or {}
+    lid = look_propria_id(cue["id"])
+    base_id = str(mudancas.get("partir_de") or cue["look"])
+    if base_id not in p["looks"]:
+        raise ErroApresentacao("cena de luz {} não existe".format(base_id))
+    if mudancas.get("partir_de") or cue["look"] != lid:
+        look = copy.deepcopy(p["looks"][base_id])
+        look["id"] = lid
+        look["nome"] = "Cena {} · {}".format(cue["id"], cue["nome"])
+        look["origem"] = base_id
+    else:
+        look = p["looks"][lid]
+    b = mudancas.get("barras")
+    if isinstance(b, dict):
+        rgbw = [max(0, min(255, int(x))) for x in list(b.get("rgbw") or [0, 0, 0, 0])[:4]]
+        rgbw += [0] * (4 - len(rgbw))
+        barras = look.setdefault("barras", {})
+        barras["rgbw_0_255"] = rgbw
+        if b.get("cor"):
+            barras["cor"] = str(b["cor"])[:30]
+        if b.get("forca_pct") is not None:
+            barras["forca_pct"] = _pct_limitado(b["forca_pct"])
+    if mudancas.get("cortina") is not None:
+        look.setdefault("cortina", {})["intensidade_pct"] = _pct_limitado(mudancas["cortina"])
+    for zona, pct in (mudancas.get("zonas") or {}).items():
+        if zona not in luz.ZONAS:
+            raise ErroApresentacao("área {} não existe".format(zona))
+        look.setdefault("zonas", {})[zona] = _pct_limitado(pct)
+    if mudancas.get("fade_s") is not None:
+        look["fade_s"] = max(0.0, min(30.0, float(mudancas["fade_s"])))
+    p["looks"][lid] = look
+    cue["look"] = lid
+    cue["override_luz"] = None       # a look propria ja e o estado completo
+    return p
+
+
+def audio_da_cena(projeto, cue_id, acao, asset=None, ganho_db=None):
+    p = copy.deepcopy(projeto)
+    cue = _cue_de(p, cue_id)
+    if acao not in ACOES_DO_PAINEL:
+        raise ErroApresentacao("ação de áudio inválida")
+    anterior = cue.get("audio") or {}
+    if acao == "start":
+        a = (p.get("assets") or {}).get(str(asset or ""))
+        if a is None:
+            raise ErroApresentacao("áudio {} não existe".format(asset))
+        if a.get("estado") != "presente":
+            raise ErroApresentacao("o arquivo de {} ainda não chegou".format(a.get("rotulo") or asset))
+        novo = {"acao": "start", "asset": a["id"], "original": "start:" + a["id"]}
+    elif acao == "manter":
+        # "Continua o que esta tocando": uma subcue que deixava terminar continua assim
+        novo = dict(anterior) if anterior.get("acao") in ("manter", "hold_end") else \
+            {"acao": "manter", "asset": None, "original": "manter"}
+    else:
+        novo = {"acao": acao, "asset": None, "original": acao}
+    g = anterior.get("ganho_db") if ganho_db is None else ganho_db
+    if g not in (None, ""):
+        novo["ganho_db"] = max(-12.0, min(6.0, float(g)))
+    cue["audio"] = novo
+    return p
+
+
+def inserir_cue(projeto, depois_de):
+    """Nova cena logo depois de `depois_de`, copiando-a (o que muda e pouco).
+    O audio nao e copiado: copiar um "tocar" reiniciaria a musica."""
+    p = copy.deepcopy(projeto)
+    ids = [c["id"] for c in p["cues"]]
+    if str(depois_de) not in ids:
+        raise ErroApresentacao("cena {} não existe".format(depois_de), 404)
+    i = ids.index(str(depois_de))
+    base = p["cues"][i]
+    raiz = base["pai"] or base["id"]
+    n = 1
+    while "{}.{}".format(raiz, n) in ids:
+        n += 1
+    nova = copy.deepcopy(base)
+    nova.update({"id": "{}.{}".format(raiz, n), "nome": "Nova cena", "gatilho": "", "observacao": "",
+                 "audio": {"acao": "manter", "asset": None, "original": "manter"}, "confirmacoes": [],
+                 "subcue": base["subcue"], "timecode_s": None, "timecode_status": None})
+    if nova["look"] == look_propria_id(base["id"]):
+        lid = look_propria_id(nova["id"])
+        p["looks"][lid] = dict(copy.deepcopy(p["looks"][base["look"]]), id=lid)
+        nova["look"] = lid
+    p["cues"].insert(i + 1, nova)
+    return p, nova["id"]
+
+
+def excluir_cue(projeto, cue_id):
+    p = copy.deepcopy(projeto)
+    cue = _cue_de(p, cue_id)
+    if len(p["cues"]) <= 1:
+        raise ErroApresentacao("o roteiro precisa de pelo menos uma cena")
+    partes = [c["id"] for c in p["cues"] if c.get("pai") == cue["id"] and c["id"] != cue["id"]]
+    if partes:
+        raise ErroApresentacao("a cena {} tem partes ({}): apague as partes antes".format(cue["id"], ", ".join(partes[:4])))
+    p["cues"] = [c for c in p["cues"] if c["id"] != cue["id"]]
+    lid = look_propria_id(cue["id"])
+    if lid in p["looks"] and not any(c["look"] == lid for c in p["cues"]):
+        del p["looks"][lid]
+    return p
+
+
+def mover_cue_para(projeto, cue_id, posicao):
+    p = copy.deepcopy(projeto)
+    cue = _cue_de(p, cue_id)
+    p["cues"] = [c for c in p["cues"] if c["id"] != cue["id"]]
+    pos = max(0, min(len(p["cues"]), int(posicao)))
+    p["cues"].insert(pos, cue)
+    return p
+
+
+CAMPOS_DO_PAINEL = ("nome", "gatilho", "mics_abertos", "projecao", "confirmacoes")
+
+
+def aplicar_edicao(projeto, op, dados):
+    """Uma edicao do painel -> (projeto novo, cue em foco)."""
+    cue = str(dados.get("cue") or "")
+    if op == "campos":
+        campos = {k: v for k, v in (dados.get("campos") or {}).items() if k in CAMPOS_DO_PAINEL}
+        if "projecao" in campos:
+            permitidas = {"manter"} | set(((projeto.get("mapeamento") or {}).get("projecao") or {}).keys())
+            if str(campos["projecao"]) not in permitidas:
+                raise ErroApresentacao("opção de telão desconhecida")
+        if "nome" in campos and not str(campos["nome"]).strip():
+            raise ErroApresentacao("a cena precisa de um nome")
+        return editar_cue(projeto, cue, campos), cue
+    if op == "luz":
+        return luz_da_cena(projeto, cue, dados.get("luz") or {}), cue
+    if op == "audio":
+        return audio_da_cena(projeto, cue, str(dados.get("acao") or ""), dados.get("asset"), dados.get("ganho_db")), cue
+    if op == "inserir":
+        return inserir_cue(projeto, cue)
+    if op == "duplicar":
+        p = duplicar_cue(projeto, cue)
+        ids = [c["id"] for c in p["cues"]]
+        return p, ids[ids.index(cue) + 1]
+    if op == "excluir":
+        return excluir_cue(projeto, cue), None
+    if op == "mover":
+        return mover_cue_para(projeto, cue, dados.get("posicao")), cue
+    raise ErroApresentacao("edição desconhecida")

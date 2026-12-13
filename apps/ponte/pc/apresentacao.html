@@ -22,6 +22,12 @@
   <symbol id="i-mov" viewBox="0 0 24 24"><path d="M4 12c3-6 5-6 8 0s5 6 8 0"/></symbol>
   <symbol id="i-busca" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4-4"/></symbol>
   <symbol id="i-fechar" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-lapis" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/></symbol>
+  <symbol id="i-mais" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-copia" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="1"/><path d="M4 16V4h12"/></symbol>
+  <symbol id="i-lixo" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="i-cima" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-baixo" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
   <symbol id="i-alerta" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/></symbol>
   <symbol id="i-volta" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2"/><path d="M4 4v4h4"/></symbol>
   <symbol id="i-pdf" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></symbol>
@@ -34,10 +40,15 @@
     <span class="selo" id="selo-modo">—</span>
   </div>
   <span class="chip" id="chip-operador" hidden></span>
+  <button class="ico" id="btn-editar" data-dica="Editar cenas" aria-label="Editar cenas" hidden><svg><use href="#i-lapis"/></svg></button>
   <a class="ico" id="link-pdf" href="#" target="_blank" data-dica="Roteiro original (PDF)" aria-label="Roteiro original em PDF" hidden><svg><use href="#i-pdf"/></svg></a>
 </header>
 
 <div class="faixa" id="faixa" hidden></div>
+<div class="faixa-editar" id="faixa-editar" hidden>
+  <span><b>Editando</b> · o GO está desligado · vale do próximo GO</span>
+  <span class="faixa-botoes"><button class="btn" id="ed-salvar">Salvar versão</button><button class="btn primario" id="ed-sair">Voltar ao GO</button></span>
+</div>
 
 <!-- sem sessao aberta -->
 <section class="inicio" id="tela-inicio" hidden>
@@ -56,7 +67,11 @@
       <div class="previa" id="agora-previa"></div>
       <div class="subcues" id="agora-subcues"></div>
       <div class="resultados" id="agora-resultados"></div>
+      <button class="btn acertar" id="btn-acertar" hidden><svg><use href="#i-lapis"/></svg><span>Acertar esta cena</span></button>
     </section>
+
+    <!-- modo Editar: a cena em foco -->
+    <section class="cartao editor" id="editor" hidden></section>
 
     <!-- proxima -->
     <section class="cartao proxima" id="proxima">
@@ -161,7 +176,17 @@
   </div>
 </div>
 
+<!-- paineis do modo Editar -->
+<div class="fundo-modal" id="painel" hidden>
+  <div class="gaveta painel" role="dialog" aria-modal="true" aria-labelledby="painel-titulo">
+    <div class="gaveta-topo"><h3 id="painel-titulo"></h3><button class="ico" id="painel-fechar" aria-label="Fechar"><svg><use href="#i-fechar"/></svg></button></div>
+    <div id="painel-corpo"></div>
+  </div>
+</div>
+
 <div class="aviso-flutuante" id="toast" role="status" aria-live="polite" hidden></div>
+<script src="/luz-paleta.js"></script>
 <script src="/apresentacao.js"></script>
+<script src="/apresentacao-editar.js"></script>
 </body>
 </html>

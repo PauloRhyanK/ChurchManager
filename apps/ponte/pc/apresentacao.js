@@ -72,6 +72,7 @@
     $('link-pdf').hidden = false;
     desenharLista();
     desenharMics();
+    if (window.Editor && Editor.ativo()) Editor.desenhar();
   }
 
   function mostrarInicio(texto, itens) {
@@ -87,7 +88,16 @@
           await carregarProjeto(); agendar(0);
         } catch (e) { aviso(e.message, true); }
       });
-      caixa.append(el('div', {class: 'item'}, el('strong', {text: i.nome}), el('span', {class: 'suave pequeno', text: 'Versão ' + i.atual + (i.aprovada ? ' · aprovada v' + i.aprovada : ' · sem versão aprovada')}), b));
+      const planejar = el('button', {class: 'btn', text: 'Planejar (editar cenas)'});
+      planejar.addEventListener('click', async () => {
+        pid = i.id; localStorage.setItem('apresentacao.p', pid);
+        try {
+          if (!i.sessao_aberta) await api('/api/apresentacao/' + encodeURIComponent(pid) + '/abrir', {modo: 'simulacao'});
+          sessionStorage.setItem('apresentacao.editar', '1');
+          await carregarProjeto(); agendar(0);
+        } catch (e) { aviso(e.message, true); }
+      });
+      caixa.append(el('div', {class: 'item'}, el('strong', {text: i.nome}), el('span', {class: 'suave pequeno', text: 'Versão ' + i.atual + (i.aprovada ? ' · aprovada v' + i.aprovada : ' · sem versão aprovada')}), b, planejar));
     }
   }
 
@@ -146,6 +156,8 @@
     if (estado.playback.trim_db) ov.push('volume ' + (estado.playback.trim_db > 0 ? '+' : '') + estado.playback.trim_db + ' dB');
     $('overrides').textContent = ov.length ? 'Ajustes ativos' + (aj.escopo === 'global' ? ' (todas as cenas)' : ' (esta cena)') + ': ' + ov.join(' · ') : '';
     $('btn-recompor').hidden = !estado.recompor_luz;
+    $('btn-acertar').hidden = !(estado.sou_operador && estado.modo !== 'ao_vivo' && estado.atual_id);
+    if (window.Editor) Editor.desenhar();
     $('aj-marcar').hidden = !(estado.playback.estado === 'tocando');
   }
 
@@ -227,7 +239,7 @@
       else if (a.acao === 'fade_stop') et.append(el('span', {class: 'etiqueta'}, icone('parar'), 'Para o áudio com fade'));
       else if (a.acao === 'hold_end') et.append(el('span', {class: 'etiqueta'}, icone('som'), 'Deixa ' + a.asset + ' terminar'));
       et.append(el('span', {class: 'etiqueta'}, icone('mic'), cue.mics_abertos.length ? 'MIC ' + cue.mics_abertos.join(', ') : 'MICs do teatro fechados'));
-      et.append(el('span', {class: 'etiqueta'}, icone('luz'), 'Look ' + cue.look + ' · ' + (((projeto.looks[cue.look] || {}).nome) || '')));
+      et.append(el('span', {class: 'etiqueta'}, icone('luz'), 'Luz: ' + (((projeto.looks[cue.look] || {}).nome) || cue.look)));
       if (cue.movimento) et.append(el('span', {class: 'etiqueta alerta', title: (req.movimento && req.movimento.motivo) || ''}, icone('mov'), cue.movimento + (req.movimento && !req.movimento.liberado ? ' bloqueado' : '')));
       if (cue.projecao && cue.projecao !== 'manter') et.append(el('span', {class: 'etiqueta'}, icone('tela'), 'Telão: ' + cue.projecao));
       if (cue.observacao) et.append(el('span', {class: 'etiqueta', title: cue.observacao}, cue.observacao.length > 70 ? cue.observacao.slice(0, 68) + '…' : cue.observacao));
@@ -241,7 +253,7 @@
   function desenharGo() {
     const go = $('go');
     const req = estado.requisitos || {};
-    const pode = estado.sou_operador && !req.fim && !goPendente;
+    const pode = estado.sou_operador && !req.fim && !goPendente && !(window.Editor && Editor.ativo());
     go.disabled = !pode;
     go.setAttribute('aria-label', 'GO ' + (req.alvo || ''));
     go.classList.toggle('salto', !!estado.selecionada_id);
@@ -304,6 +316,7 @@
   }
 
   async function selecionar(id) {
+    if (window.Editor && Editor.ativo()) { Editor.focar(id); $('roteiro').classList.remove('aberto'); return; }
     if (!estado || !estado.sou_operador) { aviso('Assuma a operação para selecionar.', true); return; }
     try {
       estado = await api(base() + '/selecionar', {cue: id === estado.selecionada_id ? '' : id});
@@ -456,5 +469,11 @@
   $('busca').addEventListener('input', filtrar);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) agendar(0); });
 
+  // O modo Editar (apresentacao-editar.js) usa estas pecas.
+  window.Apres = {
+    get estado() { return estado; }, set estado(v) { estado = v; },
+    get projeto() { return projeto; }, get previas() { return previas; }, get pid() { return pid; },
+    api, el, icone, aviso, base, tempo, recarregar: carregarProjeto, desenhar: () => estado && desenhar(), agendar,
+  };
   iniciar();
 })();
