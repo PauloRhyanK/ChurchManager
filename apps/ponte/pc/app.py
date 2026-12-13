@@ -8122,13 +8122,165 @@ def _som_player_holyrics():
 
 
 def _som_dono():
-    """Endereco do PC do som quando ESTE PC repassa a ele (config som.dono)."""
-    return str(((_config.get("som") or {}).get("dono")) or "").strip() or None
+    """Endereco do PC do som quando ESTE PC repassa a ele: som.dono no config
+    (escrito a mao) ou, sem ele, o que o PC do som anunciou sozinho."""
+    conf = str(((_config.get("som") or {}).get("dono")) or "").strip()
+    if conf:
+        return conf
+    return _som_pareamento_ler().get("dono") or None
 
 
 def _som_chave():
-    """Chave do repasse entre os PCs da igreja (som.chave_repasse, a mesma nos dois)."""
-    return str(((_config.get("som") or {}).get("chave_repasse")) or "").strip() or None
+    """Chave do repasse entre os PCs da igreja. som.chave_repasse no config
+    vale primeiro; sem ela a chave e automatica: o PC do som sorteia a sua
+    e a anuncia a principal (ver _som_anunciar)."""
+    conf = str(((_config.get("som") or {}).get("chave_repasse")) or "").strip()
+    if conf:
+        return conf
+    dados = _som_pareamento_ler()
+    if _maquina["principal"] is None:
+        return dados.get("chave") or None
+    return dados.get("minha_chave") or None
+
+
+# -- pareamento automatico entre a principal e o PC do som --------------------
+#
+# Ninguem precisa copiar chave de um PC para o outro:
+# - o PC do som (estudio ligado e com principal no maquina.yaml) sorteia uma
+#   chave uma vez, guarda em DADOS/som_pareamento.json e se anuncia a
+#   principal a cada minuto (o IP dele pode mudar);
+# - a principal guarda a primeira chave que chegar e o endereco de quem
+#   anunciou (o IP vem da conexao, nunca do corpo). Depois so aceita a MESMA
+#   chave (so o endereco muda). Chave nova so do mesmo IP (o PC do som foi
+#   reinstalado) ou quando o PC do som antigo nao responde mais.
+# A chave nunca sai da principal: nenhuma rota a devolve.
+_SOM_PAREAMENTO = os.path.join(DADOS, "som_pareamento.json")
+_som_par_tranca = threading.Lock()
+_som_par_avisos = {"ultimo": ""}
+
+
+def _som_pareamento_ler():
+    try:
+        with open(_SOM_PAREAMENTO, encoding="utf-8") as arq:
+            dados = json.load(arq)
+        return dados if isinstance(dados, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _som_pareamento_gravar(dados):
+    os.makedirs(os.path.dirname(_SOM_PAREAMENTO), exist_ok=True)
+    temp = _SOM_PAREAMENTO + ".tmp"
+    with open(temp, "w", encoding="utf-8") as arq:
+        json.dump(dados, arq)
+    try:
+        os.chmod(temp, 0o600)
+    except OSError:
+        pass
+    os.replace(temp, _SOM_PAREAMENTO)
+
+
+def _som_minha_chave():
+    """PC do som: a chave dele, sorteada na primeira vez."""
+    import secrets
+    with _som_par_tranca:
+        dados = _som_pareamento_ler()
+        if not dados.get("minha_chave"):
+            dados["minha_chave"] = secrets.token_urlsafe(32)
+            _som_pareamento_gravar(dados)
+        return dados["minha_chave"]
+
+
+def _som_anunciar_uma_vez():
+    """PC do som -> principal. -> (ok, texto)."""
+    if _maquina["principal"] is None or not (_config.get("som") or {}).get("ativo"):
+        return False, "não é o PC do som"
+    if str(((_config.get("som") or {}).get("chave_repasse")) or "").strip():
+        return False, "chave escrita à mão no config"
+    try:
+        corpo, codigo = _pedir_ao_principal("POST", "/api/som/anunciar",
+                                            {"porta": _porta["valor"], "chave": _som_minha_chave()}, timeout=4.0)
+    except Exception as erro:
+        return False, "principal fora do ar ({})".format(str(erro)[:60])
+    return codigo == 200, corpo.get("nota") or corpo.get("erro") or "HTTP {}".format(codigo)
+
+
+def _som_anunciar():
+    ultimo = None
+    while True:
+        ok, texto = _som_anunciar_uma_vez()
+        if (ok, texto) != ultimo and texto != "não é o PC do som":
+            print("  [som] pareamento com a principal: " + texto)
+            if not ok and "principal fora do ar" not in texto:
+                _anotar("Pareamento do som com a principal", False, texto, "som")
+            ultimo = (ok, texto)
+        time.sleep(60)
+
+
+def _som_dono_responde(url):
+    import urllib.error
+    import urllib.request
+    if not url:
+        return False
+    try:
+        with urllib.request.urlopen(url.rstrip("/") + "/api/som/estado", timeout=3):
+            return True
+    except urllib.error.HTTPError:
+        return True   # respondeu, mesmo que com erro: o PC esta la
+    except Exception:
+        return False
+
+
+@app.post("/api/som/anunciar")
+def som_anunciar():
+    import hmac
+    import ipaddress
+    if _maquina["principal"] is not None:
+        return jsonify({"ok": False, "erro": "este PC não é a principal"}), 409
+    if str(((_config.get("som") or {}).get("dono")) or "").strip() or \
+            str(((_config.get("som") or {}).get("chave_repasse")) or "").strip():
+        return jsonify({"ok": False, "erro": "PC do som escrito à mão no config da principal"}), 409
+    if (_config.get("som") or {}).get("ativo"):
+        return jsonify({"ok": False, "erro": "o estúdio de som roda na própria principal"}), 409
+    ip = request.remote_addr or ""
+    try:
+        endereco = ipaddress.ip_address(ip)
+    except ValueError:
+        return jsonify({"ok": False, "erro": "endereço inválido"}), 400
+    if not (endereco.is_private or endereco.is_loopback) or request.headers.get("X-Forwarded-For"):
+        return jsonify({"ok": False, "erro": "só PCs da rede da igreja"}), 403
+    corpo = request.get_json(silent=True) or {}
+    chave = str(corpo.get("chave") or "")
+    try:
+        porta = int(corpo.get("porta") or 8700)
+    except (TypeError, ValueError):
+        porta = 0
+    if not (32 <= len(chave) <= 128) or not re.fullmatch(r"[A-Za-z0-9_-]+", chave) or not (1 <= porta <= 65535):
+        return jsonify({"ok": False, "erro": "anúncio inválido"}), 400
+    dono = "http://{}:{}".format("[{}]".format(ip) if endereco.version == 6 else ip, porta)
+    nome = re.sub(r"[\x00-\x1f]", "", __import__("urllib.parse").parse.unquote(request.headers.get("X-Ponte-Maquina") or ""))[:60] or "PC do som"
+    with _som_par_tranca:
+        dados = _som_pareamento_ler()
+        antiga = dados.get("chave") or ""
+        if antiga and not hmac.compare_digest(antiga.encode("utf-8"), chave.encode("utf-8")):
+            mesmo_ip = (dados.get("dono") or "").startswith("http://{}:".format(ip)) or \
+                (dados.get("dono") or "").startswith("http://[{}]:".format(ip))
+            if not mesmo_ip and _som_dono_responde(dados.get("dono") or ""):
+                texto = "{} ({}) se anunciou como PC do som, mas o PC do som pareado ({}) continua respondendo".format(
+                    nome, ip, dados.get("nome") or dados.get("dono"))
+                if _som_par_avisos["ultimo"] != texto:
+                    _som_par_avisos["ultimo"] = texto
+                    _anotar("Pareamento do som recusado", False, texto, "som")
+                return jsonify({"ok": False, "erro": "já existe outro PC do som pareado e ele está respondendo"}), 409
+        novo = not antiga or dados.get("chave") != chave
+        mudou = novo or dados.get("dono") != dono
+        if mudou:
+            dados.update({"chave": chave, "dono": dono, "nome": nome, "em": time.time()})
+            _som_pareamento_gravar(dados)
+    if mudou:
+        _anotar("PC do som pareado" if novo else "PC do som mudou de endereço", True, "{} em {}".format(nome, dono), "som")
+        print("  [som] {} em {}".format("PC do som pareado" if novo else "PC do som mudou de endereço", dono))
+    return jsonify({"ok": True, "nota": "pareado com a principal" if novo else "pareamento em dia"})
 
 
 def _som_registrar_rotas():
@@ -8136,7 +8288,7 @@ def _som_registrar_rotas():
     _som_estudio.motivo = None
     _som_estudio.player_holyrics = _som_player_holyrics
     app.register_blueprint(som_rotas.criar(_som_estudio, RAIZ, _som_autorizar, _som_so_local, _autor,
-                                           dono=_som_dono(), chave_repasse=_som_chave()))
+                                           dono=_som_dono, chave_repasse=_som_chave))
 
 
 def _som_pedir(metodo, caminho, corpo=None, autor="operador", timeout=4.0):
@@ -8409,6 +8561,9 @@ def main():
     # de verdade nao e reiniciada no meio da pregacao.
     porta = int(os.environ.get("PONTE_PORTA") or servidor.get("porta", 8700))
     _porta["valor"] = porta
+    if _maquina["principal"] is not None:
+        # depois de saber a porta: e ela que o PC do som anuncia a principal
+        threading.Thread(target=_som_anunciar, daemon=True).start()
 
     print("\n" + "=" * 70)
     print("  PONTE DO CULTO — no ar")

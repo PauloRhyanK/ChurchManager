@@ -50,7 +50,17 @@ def criar(estudio_fn, raiz, autorizar, so_local, autor, dono=None, chave_repasse
     autor() -> quem pediu (para o RT01).
     chave_repasse: segredo comum aos PCs da igreja (ver docstring do modulo)."""
     bp = Blueprint("som", __name__)
-    chave = str(chave_repasse or "").strip() or None
+
+    def _valor(x):
+        # dono e chave podem mudar com a Ponte aberta (o PC do som se anuncia sozinho)
+        v = x() if callable(x) else x
+        return str(v or "").strip() or None
+
+    def dono_url():
+        return _valor(dono)
+
+    def chave_atual():
+        return _valor(chave_repasse)
     _autorizar_ponte, _autor_ponte = autorizar, autor
 
     def repasse_valido():
@@ -58,11 +68,12 @@ def criar(estudio_fn, raiz, autorizar, so_local, autor, dono=None, chave_repasse
         recebida = request.headers.get(CAB_CHAVE)
         if recebida is None:
             return None
+        chave = chave_atual()
         return bool(chave) and hmac.compare_digest(str(recebida).encode("utf-8"), chave.encode("utf-8"))
 
     def recusa_repasse():
         return jsonify({"ok": False, "erro": "Repasse entre PCs recusado: chave do som ausente ou errada "
-                                             "(som.chave_repasse precisa ser igual nos dois PCs)."}), 403
+                                             "(o PC do som se pareia sozinho com a principal; veja os avisos do painel)."}), 403
 
     def autorizar(nivel):
         v = repasse_valido()
@@ -91,9 +102,10 @@ def criar(estudio_fn, raiz, autorizar, so_local, autor, dono=None, chave_repasse
 
     def repassar():
         """Este PC nao e o dono: leva o pedido ao PC do som."""
-        url = dono.rstrip("/") + request.full_path.rstrip("?")
+        url = dono_url().rstrip("/") + request.full_path.rstrip("?")
         dados = request.get_data() if request.method == "POST" else None
         cab = {"Content-Type": "application/json", "X-Ponte-Operador": "1"}
+        chave = chave_atual()
         if chave:
             cab[CAB_CHAVE] = chave
             try:
@@ -139,7 +151,7 @@ def criar(estudio_fn, raiz, autorizar, so_local, autor, dono=None, chave_repasse
         recusa = autorizar(False)
         if recusa is not None:
             return recusa
-        if dono:
+        if dono_url():
             return repassar()
         est = estudio_fn()
         if est is None:
@@ -153,7 +165,7 @@ def criar(estudio_fn, raiz, autorizar, so_local, autor, dono=None, chave_repasse
         recusa = autorizar(False)
         if recusa is not None:
             return recusa
-        if dono:
+        if dono_url():
             return repassar()
         est = estudio_fn()
         if est is None:
@@ -167,7 +179,7 @@ def criar(estudio_fn, raiz, autorizar, so_local, autor, dono=None, chave_repasse
         recusa = autorizar(False)
         if recusa is not None:
             return recusa
-        if dono:
+        if dono_url():
             return repassar()
         est = estudio_fn()
         if est is None:
@@ -187,7 +199,7 @@ def criar(estudio_fn, raiz, autorizar, so_local, autor, dono=None, chave_repasse
         recusa = autorizar(False)
         if recusa is not None:
             return recusa
-        if dono:
+        if dono_url():
             return repassar()
         est = estudio_fn()
         if est is None:
@@ -204,7 +216,7 @@ def criar(estudio_fn, raiz, autorizar, so_local, autor, dono=None, chave_repasse
         recusa = autorizar(False)
         if recusa is not None:
             return recusa
-        if dono:
+        if dono_url():
             return repassar()
         est = estudio_fn()
         if est is None:
@@ -216,7 +228,7 @@ def criar(estudio_fn, raiz, autorizar, so_local, autor, dono=None, chave_repasse
         recusa = local_ou_pc()
         if recusa is not None:
             return recusa
-        if dono:
+        if dono_url():
             return repassar()
         est = estudio_fn()
         if est is None:
@@ -228,7 +240,7 @@ def criar(estudio_fn, raiz, autorizar, so_local, autor, dono=None, chave_repasse
         recusa = autorizar(False)
         if recusa is not None:
             return recusa
-        if dono:
+        if dono_url():
             return repassar()
         est = estudio_fn()
         if est is None:
@@ -240,7 +252,7 @@ def criar(estudio_fn, raiz, autorizar, so_local, autor, dono=None, chave_repasse
         recusa = autorizar(False)
         if recusa is not None:
             return recusa
-        if dono:
+        if dono_url():
             return repassar()
         est = estudio_fn()
         if est is None:
@@ -257,7 +269,7 @@ def criar(estudio_fn, raiz, autorizar, so_local, autor, dono=None, chave_repasse
         if recusa is not None:
             return recusa
         est = estudio_fn()
-        if est is None or dono:
+        if est is None or dono_url():
             return indisponivel()
         with sse_trava:
             if sse["n"] >= MAX_SSE:
@@ -286,7 +298,7 @@ def criar(estudio_fn, raiz, autorizar, so_local, autor, dono=None, chave_repasse
         if recusa is not None:
             return recusa
         est = estudio_fn()
-        if est is None or dono:
+        if est is None or dono_url():
             return indisponivel()
         try:
             gerador = est.monitor_cliente(request.args.get("fonte") or "master", autor())
@@ -333,7 +345,7 @@ def criar(estudio_fn, raiz, autorizar, so_local, autor, dono=None, chave_repasse
             recusa = local_ou_pc()
             if recusa is not None:
                 return recusa
-        if dono:
+        if dono_url():
             return repassar()
         est = estudio_fn()
         if est is None:

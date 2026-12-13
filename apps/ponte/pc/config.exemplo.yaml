@@ -1355,11 +1355,8 @@ erros:
 #     ia: false                  # G6 (sugestões)
 #     ia_autonomo: false         # G6, autorização separada
 #   # Repasse entre os PCs da igreja (docs/som/CONTRATOS.md seção 9.4).
-#   # No PC principal (o do Holyrics), `dono` leva /api/som/*, a faixa Som do
-#   # /operador e o passo "som" das ações dos momentos ao PC do som:
+#   # AUTOMÁTICO: o PC do som se anuncia sozinho à principal (endereço e
+#   # chave). Não precisa escrever nada aqui. Só para fixar à mão (isso
+#   # desliga o anúncio), no PC principal e no PC do som:
 #   dono: "http://192.168.0.40:8700"   # SÓ no PC principal: o endereço do PC do som
-#   # A MESMA chave nos DOIS PCs: um texto longo e aleatório (ex.: 40 letras e
-#   # números sorteados). Com ela o PC do som aceita o repasse sem depender de
-#   # operador.permitir; sem ela, vale o pareamento de sempre. Nunca vai para a
-#   # VPS nem para o espelho: fica só neste arquivo.
-#   chave_repasse: "troque-por-um-texto-longo-e-aleatorio"
+#   chave_repasse: "troque-por-um-texto-longo-e-aleatorio"   # a MESMA nos dois PCs
