@@ -43,6 +43,15 @@ servidor recusa.
 - **Salvar versão** grava uma versão nova com nota automática (se algo mudou).
   **Voltar ao GO** sai do modo Editar; o rascunho continua valendo.
 
+## Telão (vídeo ou imagem do Holyrics)
+
+Cada nome de projeção do roteiro (ex.: `slide_especial`) é ligado, na área
+técnica (**Telão → o que mostra**), a um vídeo ou imagem da pasta de mídia do
+Holyrics daquele PC. Envie o arquivo pela aba Mídia do operador ou copie direto
+em `files/media/video`. O vídeo toca **com o som dele** pelo PC da projeção.
+Sem escolha, a cena avisa "trocar à mão"; arquivo que falta não é trocado por
+outro (o GO mostra erro na projeção). Em simulação, só anota.
+
 ## Modos
 
 - **Simulação** — sem equipamento. A luz vai para um quadro virtual, mutes e
