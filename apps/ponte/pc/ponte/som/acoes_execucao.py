@@ -58,7 +58,8 @@ class Executor:
         self.e = estudio
         self._dormir = dormir
         self._agora = agora
-        self._tranca = threading.RLock()
+        self._tranca = threading.RLock()          # dados (curta): execucoes e leases
+        self._tranca_exec = threading.Lock()      # uma execucao/desfazer por vez (pode durar o fade)
         self._execucoes = collections.OrderedDict()
         self._idem = collections.OrderedDict()
 
@@ -167,7 +168,8 @@ class Executor:
         """-> dict {ok, execucao_id, status, passos:[...], desfazer_ate}."""
         if not idempotency_key:
             raise ErroExecucao("Pedido sem idempotency_key.", 400)
-        with self._tranca:
+        # a tela (ultimas, previa) continua lendo enquanto o fade anda
+        with self._tranca_exec:
             anterior = self._idem.get(idempotency_key)
             if anterior is not None:
                 r = dict(anterior, status="duplicado", original=anterior.get("status"))
@@ -327,6 +329,10 @@ class Executor:
                     self._soltar(ex)
 
     def desfazer(self, exec_id, autor, origem="operador_ponte", via=None):
+        with self._tranca_exec:
+            return self._desfazer(exec_id, autor, origem, via)
+
+    def _desfazer(self, exec_id, autor, origem, via):
         with self._tranca:
             ex = self._execucoes.get(str(exec_id or ""))
             if ex is None:
@@ -341,23 +347,29 @@ class Executor:
                 self._soltar(ex)
                 raise ErroExecucao("Passou o prazo do desfazer ({} min).".format(int(DESFAZER_S // 60)))
             ex["desfeita"] = True
-            itens = []
-            r = self._soltar(ex, restaurar=True)
-            for c, item in ((r or {}).get("itens") or {}).items():
-                st = item.get("status")
-                itens.append({"caminho": c, "status": st, "motivo": item.get("motivo"),
-                              "confirmado": _mostrar(c, item.get("valor_lido"))})
-            mx = getattr(self.e, "mixer", None)
-            if ex["mix_antes"] is not None and mx is not None:
-                if mx.revisao == ex["mix_rev_depois"]:
-                    try:
-                        mx.aplicar_estado(ex["mix_antes"], ator=str(autor)[:60], motivo="desfazer ação de mesa")
-                        itens.append({"caminho": "digital/mix", "status": "restaurado", "motivo": None})
-                    except Exception as erro:
-                        itens.append({"caminho": "digital/mix", "status": "pulado", "motivo": str(erro)[:120]})
-                else:
-                    itens.append({"caminho": "digital/mix", "status": "pulado",
-                                  "motivo": "O mix digital mudou depois da ação: não voltou."})
+            lease, ex["lease"] = ex.get("lease"), None
+        itens = []
+        r = None
+        if lease and self.e.guarda is not None:
+            try:
+                r = self.e.guarda.liberar_lease(lease, restaurar=True)
+            except mod_escrita.ErroEscrita:
+                r = None
+        for c, item in ((r or {}).get("itens") or {}).items():
+            st = item.get("status")
+            itens.append({"caminho": c, "status": st, "motivo": item.get("motivo"),
+                          "confirmado": _mostrar(c, item.get("valor_lido"))})
+        mx = getattr(self.e, "mixer", None)
+        if ex["mix_antes"] is not None and mx is not None:
+            if mx.revisao == ex["mix_rev_depois"]:
+                try:
+                    mx.aplicar_estado(ex["mix_antes"], ator=str(autor)[:60], motivo="desfazer ação de mesa")
+                    itens.append({"caminho": "digital/mix", "status": "restaurado", "motivo": None})
+                except Exception as erro:
+                    itens.append({"caminho": "digital/mix", "status": "pulado", "motivo": str(erro)[:120]})
+            else:
+                itens.append({"caminho": "digital/mix", "status": "pulado",
+                              "motivo": "O mix digital mudou depois da ação: não voltou."})
         self._emitir("comando.acao.undone", ex["acao"], ex["id"], autor, origem, quality="observed", itens=itens,
                      via=via)
         return {"ok": True, "execucao_id": ex["id"], "itens": itens,
