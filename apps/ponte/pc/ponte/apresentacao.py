@@ -600,6 +600,9 @@ class AdaptadoresSimulados:
     def projecao(self, valor, acao, contexto):
         if valor == "manter":
             return {"estado": "ok", "detalhe": "manter"}
+        if isinstance(acao, dict) and acao.get("tipo"):
+            return {"estado": "simulado", "detalhe": "{} no telão (virtual): {}".format(
+                "vídeo" if acao["tipo"] == "video" else "imagem", acao.get("ref"))}
         return {"estado": "manual", "detalhe": "trocar à mão: {}".format(valor)}
 
     def cena_segura(self, nome, contexto):
@@ -1602,3 +1605,19 @@ def aplicar_edicao(projeto, op, dados):
     if op == "mover":
         return mover_cue_para(projeto, cue, dados.get("posicao")), cue
     raise ErroApresentacao("edição desconhecida")
+
+
+def projecao_mapeada(v):
+    """O que um nome de projecao do roteiro faz no telao: um video ou imagem
+    da pasta de midia do Holyrics ({tipo, ref}), uma acao da API do Holyrics
+    ({acao, dados}) ou None (trocar a mao)."""
+    if not isinstance(v, dict):
+        return None
+    if v.get("tipo") in ("video", "imagem"):
+        ref = str(v.get("ref") or "").strip().replace("\\", "/")
+        if not ref or ref.startswith("/") or ".." in ref.split("/"):
+            return None
+        return {"tipo": v["tipo"], "ref": ref}
+    if v.get("acao"):
+        return {"acao": str(v["acao"]), "dados": v.get("dados") if isinstance(v.get("dados"), dict) else {}}
+    return None

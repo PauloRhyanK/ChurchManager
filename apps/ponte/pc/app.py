@@ -8605,8 +8605,20 @@ class _AdaptadoresReais:
     def projecao(self, valor, acao, ctx):
         if valor == "manter":
             return {"estado": "ok", "detalhe": "manter"}
-        if not isinstance(acao, dict) or not acao.get("acao"):
+        if not isinstance(acao, dict) or not (acao.get("acao") or acao.get("tipo")):
             return {"estado": "manual", "detalhe": "trocar à mão: {}".format(valor)}
+        if acao.get("tipo") in ("video", "imagem"):
+            # Arquivo da pasta de midia do Holyrics, pelo mesmo caminho da aba
+            # Midia do operador. Arquivo que falta NAO e trocado por outro.
+            raiz = _pasta_imagens()
+            if acao["tipo"] == "video":
+                raiz, extensoes = mod_midia.pasta_de_videos(raiz), mod_midia.VIDEOS
+            else:
+                extensoes = mod_midia.EXT_IMAGENS
+            if mod_midia.arquivo_de_midia(raiz, acao.get("ref"), extensoes) is None:
+                return {"estado": "erro", "detalhe": "{} não está na pasta do Holyrics: trocar à mão".format(acao.get("ref"))}
+            _projecao.mostrar({"tipo": acao["tipo"], "ref": acao["ref"], "titulo": os.path.basename(str(acao["ref"]))})
+            return {"estado": "enviado", "detalhe": "{} no telão: {}".format("Vídeo" if acao["tipo"] == "video" else "Imagem", acao["ref"])}
         cliente = _contexto.get("holyrics")
         if cliente is None:
             return {"estado": "erro", "detalhe": "Holyrics desligado"}
@@ -9023,7 +9035,7 @@ def _apres_editar(pid, dados, autor):
                 mapa["mics"][mic] = {"canal": canal, "confirmado": bool(v.get("confirmado")) and canal is not None}
         for nome, v in (campos.get("projecao") or {}).items():
             if nome in mapa.get("projecao", {}):
-                mapa["projecao"][nome] = v if isinstance(v, dict) and v.get("acao") else None
+                mapa["projecao"][nome] = mod_apresentacao.projecao_mapeada(v)
         if "cena_segura" in campos:
             nome = campos["cena_segura"] or None
             if nome and nome not in (_contexto.get("looks") or {}):

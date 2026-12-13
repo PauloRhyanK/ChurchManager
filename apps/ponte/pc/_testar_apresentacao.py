@@ -351,6 +351,30 @@ conferir("concluir sem mudança não cria versão", r.get_json()["versao"] is No
 r = cli.post(P + "encerrar", json={"operador_id": OP}, headers=H)
 conferir("encerrar", r.status_code == 200)
 
+print("\n== telão: vídeo ou imagem do Holyrics")
+conferir("mapa aceita vídeo", ap.projecao_mapeada({"tipo": "video", "ref": "Natal/vinheta.mp4"}) == {"tipo": "video", "ref": "Natal/vinheta.mp4"})
+conferir("mapa recusa sair da pasta", ap.projecao_mapeada({"tipo": "video", "ref": "../x.mp4"}) is None
+         and ap.projecao_mapeada({"tipo": "video", "ref": "/etc/x.mp4"}) is None)
+conferir("mapa vazio = trocar à mão", ap.projecao_mapeada(None) is None and ap.projecao_mapeada({"tipo": "som", "ref": "a"}) is None)
+conferir("ação da API continua", ap.projecao_mapeada({"acao": "ShowX"}) == {"acao": "ShowX", "dados": {}})
+conferir("simulação anota o vídeo", sim.projecao("vinheta", {"tipo": "video", "ref": "v.mp4"}, {})["estado"] == "simulado")
+midia_tmp = tempfile.mkdtemp()
+os.makedirs(os.path.join(midia_tmp, "image")); os.makedirs(os.path.join(midia_tmp, "video"))
+open(os.path.join(midia_tmp, "video", "vinheta.mp4"), "wb").write(b"\x00" * 16)
+mostrados = []
+pasta_antes, mostrar_antes = ponte._pasta_imagens, ponte._projecao.mostrar
+ponte._pasta_imagens = lambda: os.path.join(midia_tmp, "image")
+ponte._projecao.mostrar = lambda item, **k: mostrados.append(item)
+try:
+    reais = ponte._AdaptadoresReais()
+    r1 = reais.projecao("vinheta", {"tipo": "video", "ref": "vinheta.mp4"}, {})
+    conferir("real: vídeo vai ao Holyrics", r1["estado"] == "enviado" and mostrados and mostrados[0]["tipo"] == "video", r1)
+    r2 = reais.projecao("vinheta", {"tipo": "video", "ref": "falta.mp4"}, {})
+    conferir("real: vídeo que falta não é trocado", r2["estado"] == "erro" and len(mostrados) == 1, r2)
+    conferir("real: sem mapa = à mão", reais.projecao("vinheta", None, {})["estado"] == "manual")
+finally:
+    ponte._pasta_imagens, ponte._projecao.mostrar = pasta_antes, mostrar_antes
+
 real = os.environ.get("PONTE_PACOTE_REAL")
 if real and os.path.exists(real):
     print("\n== pacote real")

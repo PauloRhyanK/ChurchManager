@@ -86,11 +86,41 @@
       tz.append(el('tr', {}, el('td', {text: nomes[z] || z}), el('td', {}, el('input', {type: 'text', 'data-zona': z, value: (v.canais || []).join(', ')})),
         el('td', {}, el('input', {type: 'checkbox', 'data-zona-ok': z, checked: !!v.confirmado}))));
     }
+    desenharTelao(m);
     const cs = $('cena-segura'); cs.textContent = '';
     cs.append(el('option', {value: '', text: '— não definida —'}));
     for (const n of dados.cenas_luz || []) cs.append(el('option', {value: n, text: n, selected: m.cena_segura === n}));
     $('servico').checked = !!m.servico_independente;
     $('nivel').value = (rascunho.audio || {}).nivel_ensaio_db ?? -6;
+  }
+
+  let acervo = null;
+  async function desenharTelao(m) {
+    if (!acervo) {
+      try { acervo = await api('/api/midia'); } catch (e) { acervo = {videos: [], imagens: [], erro: e.message}; }
+    }
+    const aviso = $('telao-aviso');
+    aviso.hidden = !acervo.erro; aviso.textContent = acervo.erro ? 'Mídia do Holyrics: ' + acervo.erro : '';
+    const tb = $('mapa-telao'); tb.textContent = '';
+    for (const [nome, v] of Object.entries(m.projecao || {})) {
+      const cenas = rascunho.cues.filter((c) => c.projecao === nome).map((c) => c.id).join(', ');
+      const sel = el('select', {'data-telao': nome});
+      sel.append(el('option', {value: '', text: 'Trocar à mão'}));
+      const atual = v && v.tipo ? v.tipo + ':' + v.ref : (v && v.acao ? 'acao' : '');
+      if (v && v.acao) sel.append(el('option', {value: 'acao', text: 'Ação do Holyrics: ' + v.acao, selected: true}));
+      const grupo = (rotulo, tipo, itens) => {
+        if (!itens.length) return;
+        const g = el('optgroup', {label: rotulo});
+        for (const i of itens) g.append(el('option', {value: tipo + ':' + i.ref, text: i.nome, selected: atual === tipo + ':' + i.ref}));
+        sel.append(g);
+      };
+      grupo('Vídeos', 'video', acervo.videos || []);
+      grupo('Imagens', 'imagem', acervo.imagens || []);
+      if (v && v.tipo && !sel.querySelector('option:checked[value="' + CSS.escape(atual) + '"]')) {
+        sel.append(el('option', {value: atual, text: v.ref + ' (não está nesta pasta)', selected: true}));
+      }
+      tb.append(el('tr', {}, el('td', {text: nome}), el('td', {text: cenas || '—'}), el('td', {}, sel)));
+    }
   }
 
   function desenharMovimentos() {
@@ -151,6 +181,12 @@
   $('salvar-mapa').addEventListener('click', async () => {
     const campos = {mics: {}, zonas: {}, cena_segura: $('cena-segura').value, servico_independente: $('servico').checked};
     for (const i of document.querySelectorAll('[data-mic]')) campos.mics[i.dataset.mic] = {canal: i.value, confirmado: document.querySelector('[data-mic-ok="' + i.dataset.mic + '"]').checked};
+    campos.projecao = {};
+    for (const s of document.querySelectorAll('[data-telao]')) {
+      if (s.value === 'acao') continue;   // acao da API fica como esta
+      const [tipo, ...resto] = s.value.split(':');
+      campos.projecao[s.dataset.telao] = s.value ? {tipo, ref: resto.join(':')} : null;
+    }
     for (const i of document.querySelectorAll('[data-zona]')) campos.zonas[i.dataset.zona] = {canais: i.value.split(/[ ,;]+/).filter(Boolean).map(Number), confirmado: document.querySelector('[data-zona-ok="' + i.dataset.zona + '"]').checked};
     try {
       await api(base() + '/rascunho', {op: 'mapeamento', campos});
