@@ -535,9 +535,9 @@ ponte._pecas["repertorio"]._buscar = lambda: sem
 ponte._pecas["repertorio"].atualizar()
 acao({"tipo": "ordem", "id": "domingo_manha"})
 d = cliente.get("/api/painel").get_json()
-conferir("o painel do operador volta a mostrar a ordem do culto", d["roteiro"] is None and len(d["ordem"]["momentos"]) == 7)
-conferir("e o celular do musico usa a fila montada aqui", [i["nome"] for i in ponte._pecas["roteiro"].itens()][:5] == [
-    "Pré-culto", "Abertura", "Louvor", "Nada nos separa", "Rio de paz"], [i["nome"] for i in ponte._pecas["roteiro"].itens()][:5])
+conferir("o painel do operador volta a mostrar a ordem do culto", d["roteiro"] is None and len(d["ordem"]["momentos"]) == 9)
+conferir("e o celular do musico usa a fila montada aqui", [i["nome"] for i in ponte._pecas["roteiro"].itens()][:6] == [
+    "Plano do dia", "Pré-culto", "Abertura", "Louvor", "Nada nos separa", "Rio de paz"], [i["nome"] for i in ponte._pecas["roteiro"].itens()][:6])
 
 print("\n" + "-" * 58)
 print("FALHAS: {}".format(len(FALHAS)))

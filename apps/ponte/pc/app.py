@@ -479,6 +479,14 @@ def _salvar_ponteiro():
     Existe porque, se a ponte morrer no meio do culto, o voluntario nao sabe
     recuperar o lugar sozinho.
     """
+    # O ponteiro foi para outro momento (por qualquer caminho): a pergunta e o
+    # Desfazer do momento tocado antes deixam de valer.
+    pendente = _momento_pendente["valor"]
+    if pendente is not None:
+        atual = _ordem.get("atual")
+        momentos = _ordem.get("momentos") or []
+        if atual is None or not 0 <= atual < len(momentos) or momentos[atual] != pendente["momento"]:
+            _momento_pendente["valor"] = None
     try:
         with open(CAMINHO_PONTEIRO, "w", encoding="utf-8") as arquivo:
             json.dump({"ordem": _ordem["id"], "atual": _ordem["atual"],
@@ -578,7 +586,10 @@ def _transicionar(indice_alvo, versao_cliente=None):
             except Exception as erro:
                 print("  [painel] nao consegui encerrar o louvor: {}".format(erro))
         cue = _cues_por_id.get(momento_id) or {}
-        resultados = executar(_sem_luz(cue), _contexto)
+        # Por aqui (painel antigo, roteiro, pedido pela web) ninguem confirma:
+        # os passos criticos ficam de fora (so o /operador pergunta).
+        pronta, aviso = _sem_criticos(_sem_luz(cue))
+        resultados = executar(pronta, _contexto)
     finally:
         _tranca_de_cue.release()
 
@@ -587,8 +598,28 @@ def _transicionar(indice_alvo, versao_cliente=None):
         "nome": cue.get("nome", momento_id),
         "passos": resultados,
         "tudo_ok": all(p["estado"] != "erro" for p in resultados),
+        "aviso": aviso,
         "ordem": retrato,
     }, 200
+
+
+def _sem_criticos(cue):
+    """(cue sem os passos criticos, aviso do que ficou de fora ou None)."""
+    if not isinstance(cue, dict):
+        return cue, None
+    normais, criticos = mod_momentos.separar(cue.get("passos") or [])
+    if not criticos:
+        return cue, None
+    avisos = []
+    if any(isinstance(p, dict) and "obs" in p for p in criticos):
+        avisos.append("transmissão/gravação ficam no botão próprio")
+    if any(isinstance(p, dict) and "luzes" in p for p in criticos):
+        avisos.append("apagar a luz fica no botão da luz")
+    return dict(cue, passos=normais), "; ".join(avisos)
+
+
+def _com_aviso(detalhe, aviso):
+    return detalhe + "; " + aviso if aviso else detalhe
 
 
 @app.get("/api/ordens")
@@ -3020,8 +3051,8 @@ def _ir_para_cue(cue_id):
         corpo, codigo = _transicionar(indice)
         if codigo != 200:
             return {"ok": False, "detalhe": corpo.get("erro") or "o momento não entrou"}
-        return {"ok": corpo["tudo_ok"], "detalhe": _o_que_falhou(corpo["passos"])}
-    corpo, codigo = _rodar_cue_do_painel(cue_id)
+        return {"ok": corpo["tudo_ok"], "detalhe": _com_aviso(_o_que_falhou(corpo["passos"]), corpo.get("aviso"))}
+    corpo, codigo = _rodar_cue_do_painel(cue_id, sem_criticos=True)
     return {"ok": codigo == 200 and bool(corpo.get("ok")), "detalhe": corpo.get("detalhe") or corpo.get("erro") or ""}
 
 
@@ -3153,18 +3184,24 @@ def _sem_luz(cue):
     return dict(cue, passos=passos)
 
 
-def _rodar_cue_do_painel(cue_id):
+def _rodar_cue_do_painel(cue_id, sem_criticos=False):
+    """`sem_criticos`: quem chama nao pergunta nada (roteiro), entao os passos
+    criticos ficam de fora. Os botoes proprios (Transmitir, Gravar) rodam tudo."""
     cue = _cues_por_id.get(cue_id)
     if cue is None:
         return {"erro": "este PC não tem essa ação configurada"}, 404
     if not _tranca_de_cue.acquire(blocking=False):
         return {"erro": "outra ação ainda está rodando. Espere um instante.", "ocupado": True}, 409
+    aviso = None
     try:
-        passos = executar(_sem_luz(cue), _contexto)
+        pronta = _sem_luz(cue)
+        if sem_criticos:
+            pronta, aviso = _sem_criticos(pronta)
+        passos = executar(pronta, _contexto)
     finally:
         _tranca_de_cue.release()
     ok = all(p["estado"] != "erro" for p in passos)
-    return {"ok": ok, "titulo": cue.get("nome", cue_id), "detalhe": _o_que_falhou(passos)}, 200
+    return {"ok": ok, "titulo": cue.get("nome", cue_id), "detalhe": _com_aviso(_o_que_falhou(passos), aviso)}, 200
 
 
 def _luz_do_momento(cue):
@@ -3205,7 +3242,7 @@ def _acao_do_painel(dados, origem):
                 return corpo, codigo
             _luz_escolhida["cena"] = _luz_do_momento(cue) or _luz_escolhida["cena"]
             resultado = {"ok": corpo["tudo_ok"], "titulo": titulo,
-                         "detalhe": _o_que_falhou(corpo["passos"])}
+                         "detalhe": _com_aviso(_o_que_falhou(corpo["passos"]), corpo.get("aviso"))}
         elif tipo in PARES:
             liga, desliga = PARES[tipo]
             resultado, codigo = _rodar_cue_do_painel(liga if dados.get("ligar") else desliga)
@@ -6249,15 +6286,23 @@ def _resultado_de(passos, titulo):
                         "detalhe": str(p.get("detalhe") or "")[:120]} for p in passos]}
 
 
+def _recusa_de_momento(momento_id, versao):
+    """(corpo, codigo) se o momento nao pode ser marcado, senao None. Chamar sob _tranca_ordem."""
+    if momento_id not in _ordem["momentos"]:
+        return {"erro": "esse momento não está na ordem de hoje"}, 404
+    if versao is not None and versao != _ordem["versao"]:
+        return {"erro": "alguém mudou o momento agora há pouco. Confira e toque de novo.",
+                "conflito": True}, 409
+    return None
+
+
 def _marcar_momento(momento_id, versao=None):
     """Muda o momento do culto SEM mexer em equipamento. Move o mesmo
     ponteiro da ordem (o painel antigo e o atual acompanham)."""
     with _tranca_ordem:
-        if momento_id not in _ordem["momentos"]:
-            return {"erro": "esse momento não está na ordem de hoje"}, 404
-        if versao is not None and versao != _ordem["versao"]:
-            return {"erro": "alguém mudou o momento agora há pouco. Confira e toque de novo.",
-                    "conflito": True}, 409
+        recusa = _recusa_de_momento(momento_id, versao)
+        if recusa is not None:
+            return recusa
         _ordem["atual"] = _ordem["momentos"].index(momento_id)
         _ordem["versao"] += 1
         _ordem.setdefault("entradas", {})[momento_id] = time.time()
@@ -6341,6 +6386,14 @@ def _leitores_da_foto():
                 cenas["dados"] = cliente.pedir("GetSceneList")
         return cenas["dados"] or {}
 
+    def fonte_visivel(cena, fonte):
+        # Falha na leitura vira None (foto): o Desfazer avisa "nao voltou".
+        cliente = _contexto.get("obs_saude") or _contexto.get("obs")
+        if cliente is None:
+            return None
+        item = cliente.pedir("GetSceneItemId", {"sceneName": cena, "sourceName": fonte})["sceneItemId"]
+        return bool(cliente.pedir("GetSceneItemEnabled", {"sceneName": cena, "sceneItemId": item})["sceneItemEnabled"])
+
     def telao():
         cliente = _contexto.get("holyrics_saude") or _contexto.get("holyrics")
         if cliente is None:
@@ -6352,9 +6405,7 @@ def _leitores_da_foto():
     return {
         "obs_programa": lambda: lista_de_cenas().get("currentProgramSceneName"),
         "obs_previa": lambda: lista_de_cenas().get("currentPreviewSceneName"),
-        # O cliente do OBS nao le a visibilidade de uma fonte: sem leitura, o
-        # Desfazer avisa "nao voltou: a fonte ..." em vez de adivinhar.
-        "obs_fonte": lambda cena, fonte: None,
+        "obs_fonte": fonte_visivel,
         "telao": telao,
         "luz": lambda: _luz_escolhida.get("cena"),
         "momento": lambda: _ordem_agora().get("atual_id"),
@@ -6383,6 +6434,10 @@ def _entrar_no_momento(momento_id, versao=None):
     if not _tranca_de_cue.acquire(blocking=False):
         return {"erro": "outra ação ainda está rodando. Espere um instante.", "ocupado": True}, 409
     try:
+        with _tranca_ordem:
+            recusa = _recusa_de_momento(momento_id, versao)
+        if recusa is not None:
+            return recusa
         cue = _cues_por_id.get(momento_id) or {}
         pronta = _sem_luz(cue)
         normais, criticos = mod_momentos.separar(
@@ -6409,7 +6464,7 @@ def _entrar_no_momento(momento_id, versao=None):
 def _confirmar_criticos(momento_id, confirmado):
     """O Sim da pergunta: roda so os passos criticos do momento tocado."""
     pendente = _momento_pendente["valor"]
-    if not pendente or pendente["momento"] != momento_id:
+    if not pendente or pendente["momento"] != momento_id or _ordem_agora().get("atual_id") != momento_id:
         return {"erro": "o momento mudou; toque nele de novo"}, 409
     if not pendente.get("criticos"):
         return {"erro": "não há nada esperando confirmação"}, 409
@@ -6436,7 +6491,8 @@ def _desfazer_momento(momento_id):
     """Reaplica a foto de antes do momento (OBS, fontes, telao, luz) e volta o
     ponteiro. Nao desfaz transmissao, gravacao nem musica."""
     pendente = _momento_pendente["valor"]
-    if not pendente or pendente["momento"] != momento_id or _agora() > pendente["desfazer_ate"]:
+    if (not pendente or pendente["momento"] != momento_id or _agora() > pendente["desfazer_ate"]
+            or _ordem_agora().get("atual_id") != momento_id):
         return {"erro": "o tempo para desfazer passou"}, 409
     if not _tranca_de_cue.acquire(blocking=False):
         return {"erro": "outra ação ainda está rodando. Espere um instante.", "ocupado": True}, 409
@@ -6649,7 +6705,8 @@ def _agendar_desfazer(cue, cena_antes):
 def _rodar_automatico(cue):
     """Roda os passos de um momento na hora marcada. Passos criticos (iniciar
     ou parar transmissao/gravacao, apagar a luz) ficam de fora: sao de uma pessoa."""
-    passos = [p for p in (cue.get("passos") or []) if isinstance(p, dict) and not mod_operador.passo_critico(p)]
+    pronta = _sem_luz(cue)
+    passos = [p for p in (pronta.get("passos") or []) if isinstance(p, dict) and not mod_momentos.critico(p)]
     if not passos:
         return
     if not _tranca_de_cue.acquire(timeout=20):
@@ -6657,7 +6714,7 @@ def _rodar_automatico(cue):
         return
     cena_antes = _cena_no_ar()
     try:
-        feitos = executar(_sem_luz({"passos": passos, "nome": cue.get("nome") or cue.get("id")}), _contexto)
+        feitos = executar({"passos": passos, "nome": cue.get("nome") or cue.get("id")}, _contexto)
     finally:
         _tranca_de_cue.release()
     _agendar_desfazer(cue, cena_antes)

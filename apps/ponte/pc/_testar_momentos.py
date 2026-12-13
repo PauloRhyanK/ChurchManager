@@ -247,6 +247,7 @@ conferir("criticos de outro momento: 409", codigo == 409 and "mudou" in corpo.ge
 conferir("criticos de outro momento: nada enviado", pedidos_obs(n) == [], pedidos_obs(n))
 
 OBS.pedir("SetCurrentPreviewScene", {"sceneName": "3. Pregação"})
+OBS.definir_visibilidade("2. Louvor", "Letras - Holyrics", False)
 antes_momento = ponte._ordem_agora().get("atual_id")
 codigo, corpo = tocar("louvor")
 conferir("previa foi para o louvor", OBS.preview == "2. Louvor", OBS.preview)
@@ -254,7 +255,8 @@ codigo, corpo = agir({"tipo": "momento_desfazer", "momento": "louvor"})
 conferir("desfazer responde", codigo == 200, (codigo, corpo))
 conferir("desfazer volta a previa de antes", OBS.preview == "3. Pregação", OBS.preview)
 conferir("desfazer volta o ponteiro", ponte._ordem_agora().get("atual_id") == antes_momento, ponte._ordem_agora().get("atual_id"))
-conferir("desfazer avisa o que nao voltou", "não voltou: a fonte Letras - Holyrics em 2. Louvor" in corpo.get("detalhe", ""), corpo.get("detalhe"))
+conferir("desfazer volta a fonte da letra como estava (oculta)", OBS.visiveis.get(("2. Louvor", "Letras - Holyrics")) is False, OBS.visiveis)
+conferir("fonte lida: sem aviso de fonte", "não voltou: a fonte" not in corpo.get("detalhe", ""), corpo.get("detalhe"))
 codigo, corpo = agir({"tipo": "momento_desfazer", "momento": "louvor"})
 conferir("um nivel so de desfazer", codigo == 409, (codigo, corpo))
 
@@ -293,6 +295,69 @@ conferir("momento_executa false: nada ao OBS", pedidos_obs(n) == [], pedidos_obs
 conferir("momento_executa false: nada ao Holyrics", [a for a, _ in HOLY.historico[n_holy:] if not a.startswith("Get")] == [])
 conferir("retrato diz momento_executa false", cliente.get("/api/operador").get_json()["operador"]["momento_executa"] is False)
 ponte._config["operador"]["momento_executa"] = True
+
+print("== caminhos sem pergunta e pendente velho")
+tocar("pre_culto")
+ponte._config["operador"]["momento_executa"] = False
+tocar("abertura")
+ponte._config["operador"]["momento_executa"] = True
+n = len(OBS.pedidos)
+codigo, corpo = agir({"tipo": "momento_criticos", "momento": "pre_culto", "confirmado": True})
+conferir("trocou de momento so marcando: criticos dao 409", codigo == 409, (codigo, corpo))
+conferir("trocou de momento so marcando: nada de StartStream", "StartStream" not in [p[0] for p in pedidos_obs(n)])
+tocar("pre_culto")
+ponte._momento_pendente["valor"] = dict(ponte._momento_pendente["valor"])   # copia: o ponteiro decide, nao o objeto
+with ponte._tranca_ordem:
+    ponte._ordem["atual"] = ponte._ordem["momentos"].index("abertura")
+codigo, corpo = agir({"tipo": "momento_criticos", "momento": "pre_culto", "confirmado": True})
+conferir("ponteiro em outro momento: criticos dao 409", codigo == 409 and "StartStream" not in [p[0] for p in pedidos_obs(n)], (codigo, corpo))
+tocar("louvor")
+corpo, codigo = ponte._acao_do_painel({"tipo": "ir", "momento": "abertura"}, "local")
+n = len(OBS.pedidos)
+codigo, corpo = agir({"tipo": "momento_desfazer", "momento": "louvor"})
+conferir("trocou pelo painel antigo: desfazer da 409", codigo == 409 and pedidos_obs(n) == [], (codigo, corpo, pedidos_obs(n)))
+
+OBS.pedir("StartStream"); OBS.pedir("StartRecord")
+n = len(OBS.pedidos)
+corpo, codigo = ponte._acao_do_painel({"tipo": "ir", "momento": "pos_culto"}, "local")
+tipos = [p[0] for p in pedidos_obs(n)]
+conferir("painel antigo ir pos_culto: sem StopStream/StopRecord", codigo == 200 and "StopStream" not in tipos and "StopRecord" not in tipos, (corpo, tipos))
+conferir("painel antigo avisa que ficou no botao", "transmissão/gravação ficam no botão próprio" in corpo.get("detalhe", ""), corpo)
+OBS.pedir("StopStream"); OBS.pedir("StopRecord")
+
+from ponte import roteiro as mod_roteiro   # noqa: E402
+ponte._ao_vivo["valor"] = ponte._montar_ao_vivo()
+ponte._pecas["roteiro"] = mod_roteiro.Roteiro()
+ponte._remoto["aceita"] = True
+itens = ponte._ao_vivo["valor"]._roteiro_em_dia().itens()
+indice = next(i for i, it in enumerate(itens) if it.get("cue") == "pre_culto")
+n = len(OBS.pedidos)
+corpo, codigo = ponte._acao_do_painel({"tipo": "roteiro_ir", "indice": indice}, "web")
+tipos = [p[0] for p in pedidos_obs(n)]
+conferir("web roteiro_ir pre_culto entra no momento", codigo == 200 and ponte._ordem_agora().get("atual_id") == "pre_culto", (codigo, corpo))
+conferir("web roteiro_ir pre_culto: sem StartStream/StartRecord", "StartStream" not in tipos and "StartRecord" not in tipos and "SetCurrentPreviewScene" in tipos, tipos)
+
+n = len(OBS.pedidos)
+ponte._rodar_automatico(ponte._cues_por_id["pre_culto"])
+tipos = [p[0] for p in pedidos_obs(n)]
+conferir("agendador pre_culto: sem StartStream/StartRecord", "StartStream" not in tipos and "StartRecord" not in tipos and "SetCurrentPreviewScene" in tipos, tipos)
+
+print("== video do pre-culto: loop e contagem")
+os.makedirs(os.path.join(PASTA, "media", "video", "Fundos"))
+open(os.path.join(PASTA, "media", "video", "Fundos", "azul.mp4"), "wb").write(b"x")
+ponte._plano.definir_vaga("video_pre_culto", "video:Fundos/azul.mp4")
+ponte._pecas["pasta_imagens"] = lambda: pasta_midia   # o _montar_ao_vivo acima troca
+ponte._guardar_hora_do_culto("19:30")
+mostrados = []
+_mostrar = ponte._projecao.mostrar
+ponte._projecao.mostrar = lambda item, *a, **k: (mostrados.append(dict(item)), _mostrar(item, *a, **k))[1]
+n_holy = len(HOLY.historico)
+try:
+    codigo, corpo = tocar("pre_culto")
+finally:
+    ponte._projecao.mostrar = _mostrar
+conferir("loop chega ao _projecao.mostrar", mostrados and mostrados[-1].get("loop") is True and mostrados[-1]["tipo"] == "video", mostrados)
+conferir("contagem ate a hora do culto", ("ShowCountdown", {"time": "19:30", "exact_time": True}) in HOLY.historico[n_holy:], HOLY.historico[n_holy:])
 
 print()
 if FALHAS:

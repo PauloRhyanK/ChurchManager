@@ -57,6 +57,8 @@ class ObsSimulado:
         self.gravando_desde = None
         self.chave = "chave-de-mentira-de-hoje"
         self.pedidos = []
+        self.visiveis = {}           # (cena, fonte) -> visivel; sem registro = visivel
+        self.ids_de_item = {}        # (cena, fonte) -> sceneItemId
 
     # A mesma interface do ClienteOBS -------------------------------------
 
@@ -68,6 +70,7 @@ class ObsSimulado:
 
     def definir_visibilidade(self, cena, fonte, visivel):
         self.pedidos.append(("visibilidade", cena, fonte, bool(visivel)))
+        self.visiveis[(cena, fonte)] = bool(visivel)
 
     # O que o GetInputList devolve. Um teste pode trocar a lista.
     entradas = [("Câmera aberta", "dshow_input"), ("Mesa de som", "wasapi_input_capture"),
@@ -92,6 +95,15 @@ class ObsSimulado:
                 self._cena(dados)
                 self.preview = dados["sceneName"]
                 return {}
+            if tipo == "GetSceneItemId":
+                par = (dados.get("sceneName"), dados.get("sourceName"))
+                return {"sceneItemId": self.ids_de_item.setdefault(par, len(self.ids_de_item) + 1)}
+            if tipo == "GetSceneItemEnabled":
+                par = next((p for p, i in self.ids_de_item.items()
+                            if p[0] == dados.get("sceneName") and i == dados.get("sceneItemId")), None)
+                if par is None:
+                    raise RuntimeError("o OBS simulado nao conhece esse item")
+                return {"sceneItemEnabled": self.visiveis.get(par, True)}
             if tipo == "TriggerStudioModeTransition":
                 self.no_ar = self.preview
                 return {}
@@ -198,7 +210,8 @@ class HolyricsSimulado:
     ACEITAS = {"SetF10", "SetAlert", "ActionNext", "ActionPrevious", "ActionGoToIndex",
                "CloseCurrentPresentation", "ShowLyrics", "ShowImage", "ShowVerse",
                "ShowQuickPresentation", "ShowText", "SetTextCommunicationPanel",
-               "AddLyricsToPlaylist", "RemoveFromLyricsPlaylist", "AddToPlaylist", "PlayVideo"}
+               "AddLyricsToPlaylist", "RemoveFromLyricsPlaylist", "AddToPlaylist", "PlayVideo",
+               "ShowCountdown"}
     ESCRITA_NO_ACERVO = {"CreateItem", "EditItem", "CreateLyrics", "EditLyrics", "CreateSong", "EditSong"}
 
     # Um acervo pequeno, para a busca do painel do operador ter o que achar.
