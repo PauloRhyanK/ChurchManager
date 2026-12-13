@@ -595,6 +595,8 @@ cues:
     nome: Pós-culto
     cor: "#64748b"
     tipo: encerramento
+    # No painel antigo, pergunta antes (para a transmissão e a gravação).
+    confirmar: true
     passos:
       # Não apaga a luz nem desliga nada: isso é o Encerrar.
       - obs: { requestType: StopStream }
