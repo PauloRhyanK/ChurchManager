@@ -9,7 +9,7 @@ import sys
 AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, AQUI)
 
-from ponte import cues   # noqa: E402
+from ponte import cues, momentos   # noqa: E402
 
 FALHAS = []
 
@@ -101,6 +101,50 @@ conferir("midia vazia com senao tela_preta", ch["tela_preta"] == 1 and r[0]["est
 
 r = rodar([{"midia": "x"}, {"musica": {"vaga": "x", "acao": "tocar"}}], {})
 conferir("sem vaga no contexto fica pulado", [p["estado"] for p in r] == ["pulado", "pulado"], r)
+
+print("== criticos e desfazer")
+obs = lambda t, **d: {"obs": {"requestType": t, "requestData": d}}
+cena = obs("SetCurrentProgramScene", sceneName="x")
+holy = {"holyrics": {"action": "SetF10", "payload": {"enable": True}}}
+normais, criticos = momentos.separar([cena, obs("StartStream"), obs("StartRecord"), holy])
+conferir("separar 2 normais e 2 criticos na ordem", normais == [cena, holy] and criticos == [obs("StartStream"), obs("StartRecord")], (normais, criticos))
+conferir("pergunta de comecar", momentos.pergunta(criticos) == "Começar transmissão e gravação?", momentos.pergunta(criticos))
+conferir("pergunta de parar", momentos.pergunta([obs("StopStream"), obs("StopRecord")]) == "Parar transmissão e gravação?")
+conferir("pergunta da luz", momentos.pergunta([{"luzes": "apagar"}]) == "Apagar a luz?")
+conferir("pergunta mista", momentos.pergunta([obs("StartStream"), {"luzes": "apagar"}, obs("StopRecord")]) == "Confirmar: Começar transmissão, Apagar a luz, Parar gravação", momentos.pergunta([obs("StartStream"), {"luzes": "apagar"}, obs("StopRecord")]))
+conferir("fontes_tocadas", momentos.fontes_tocadas([{"obs_fonte": {"cena": "A", "fonte": "B", "visivel": True}}, cena]) == [("A", "B")])
+
+
+def leitor(**sobre):
+    def levanta():
+        raise RuntimeError("sem OBS")
+    base = {"obs_programa": lambda: "2. Louvor", "obs_previa": lambda: "3. Pregação",
+            "obs_fonte": lambda c, f: True, "telao": lambda: {"preto": False, "apresentacao": False},
+            "luz": lambda: "culto", "momento": lambda: "louvor"}
+    for k, v in sobre.items():
+        base[k] = levanta if v == "erro" else v
+    return base
+
+
+fonte_passo = {"obs_fonte": {"cena": "2. Louvor", "fonte": "Letras - Holyrics", "visivel": False}}
+f = momentos.foto(leitor(obs_previa="erro"), [fonte_passo])
+passos, avisos = momentos.passos_de_desfazer(f)
+conferir("leitura que levanta vira None", f["obs_previa"] is None, f)
+conferir("sem previa nao restaura previa", not any(_p.get("obs", {}).get("requestType") == "SetCurrentPreviewScene" for _p in passos), passos)
+
+f = {"obs_programa": "2. Louvor", "obs_previa": "3. Pregação", "fontes": {("2. Louvor", "Letras - Holyrics"): True},
+     "telao": {"preto": False, "apresentacao": False}, "luz": "culto", "momento": "louvor"}
+passos, avisos = momentos.passos_de_desfazer(f)
+esperado = [obs("SetCurrentPreviewScene", sceneName="3. Pregação"), obs("SetCurrentProgramScene", sceneName="2. Louvor"),
+            {"obs_fonte": {"cena": "2. Louvor", "fonte": "Letras - Holyrics", "visivel": True}},
+            {"holyrics": {"action": "SetF10", "payload": {"enable": False}}},
+            {"holyrics": {"action": "CloseCurrentPresentation"}}, {"luzes": "culto"}]
+conferir("desfazer na ordem certa", passos == esperado, passos)
+conferir("desfazer sem passo critico", not any(momentos.critico(_p) for _p in passos) and avisos == [])
+f["telao"] = {"preto": True, "apresentacao": True}
+passos, avisos = momentos.passos_de_desfazer(f)
+conferir("telao com apresentacao avisa", avisos == ["não voltou: o que estava no telão"] and {"holyrics": {"action": "CloseCurrentPresentation"}} not in passos, (avisos, passos))
+conferir("preto restaura SetF10 True", {"holyrics": {"action": "SetF10", "payload": {"enable": True}}} in passos)
 
 print()
 if FALHAS:
