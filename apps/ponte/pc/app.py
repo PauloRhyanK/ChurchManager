@@ -2502,19 +2502,30 @@ def _ip_da_rede():
         sock.close()
 
 
-def _retomar_ordem(config):
-    """Volta para onde o culto estava, se a ponte tiver sido reiniciada.
+# Quanto tempo depois um culto "em andamento" ainda vale ser retomado ao ligar a
+# ponte. Passou disso, quem liga esta CHEGANDO para um culto novo (mesmo valor do
+# iniciar.py, que tambem nao atualiza no meio de um culto).
+RETOMAR_ATE_S = 6 * 3600
 
-    Se nada foi salvo, ou o que foi salvo nao existe mais, carrega a ordem
-    padrao do zero. Nunca estoura: perder o ponteiro e chato, mas nao pode
-    impedir a ponte de subir.
+
+def _retomar_ordem(config):
+    """Volta para onde o culto estava, se a ponte tiver sido reiniciada NO MEIO dele.
+
+    So retoma se o ponteiro e recente e ha um momento em andamento. Antes retomava
+    qualquer ponteiro, de qualquer dia: quem chegava para o culto de domingo via
+    a ordem e o momento onde a sexta tinha parado. Devolve True se retomou; senao
+    carrega a ordem padrao do zero e devolve False. Nunca estoura: perder o
+    ponteiro e chato, mas nao pode impedir a ponte de subir.
     """
     salvo = {}
     try:
         if os.path.exists(CAMINHO_PONTEIRO):
-            with open(CAMINHO_PONTEIRO, "r", encoding="utf-8") as arquivo:
-                salvo = json.load(arquivo) or {}
+            if time.time() - os.path.getmtime(CAMINHO_PONTEIRO) <= RETOMAR_ATE_S:
+                with open(CAMINHO_PONTEIRO, "r", encoding="utf-8") as arquivo:
+                    salvo = json.load(arquivo) or {}
     except Exception:
+        salvo = {}
+    if not isinstance(salvo.get("atual"), int):
         salvo = {}
 
     with _tranca_ordem:
@@ -2533,12 +2544,13 @@ def _retomar_ordem(config):
             if atual is not None:
                 print("  retomando: {} no momento {}".format(
                     _ordem["nome"], _ordem["momentos"][atual]))
-            return
+            return atual is not None
         padrao = config.get("ordem_padrao")
         if padrao in _ordens_por_id:
             _carregar_ordem(padrao)
         elif _ordens_por_id:
             _carregar_ordem(next(iter(_ordens_por_id)))
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -8198,8 +8210,12 @@ def main():
         print("\n  *** SIMULACAO: o OBS e o Holyrics deste painel sao de mentira ***")
     _cues_por_id = indexar_cues(_config)
     _ordens_por_id = indexar_ordens(_config)
-    _retomar_ordem(_config)
+    retomou = _retomar_ordem(_config)
     _chegada = _montar_chegada()
+    if not retomou:
+        # Ligou sem culto em andamento: e um culto NOVO. O formulario e os passos
+        # marcados de antes (mesmo do mesmo dia) nao valem mais.
+        _chegada.recomecar()
     _carregar_maquina()
     # A agenda da semana direto no projetor (so no PC principal, o do Holyrics).
     if _maquina["principal"] is None:

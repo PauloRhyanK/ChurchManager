@@ -27,6 +27,22 @@ MORREU_CEDO = 45.0      # segundos: menos que isso depois de atualizar = versao 
 CULTO_RECENTE = 6 * 3600
 
 
+def _andamento(etapa):
+    """Diz a tela de abertura (abrindo.html) em que passo estamos.
+
+    O iniciar-ponte.ps1 passa onde escrever em PONTE_ANDAMENTO. Fora dele (um
+    desenvolvedor rodando o iniciar.py na mao) nao ha tela e isto nao faz nada.
+    """
+    caminho = os.environ.get("PONTE_ANDAMENTO")
+    if not caminho:
+        return
+    try:
+        with open(caminho, "w", encoding="utf-8") as arq:
+            arq.write("window.PONTE_ABERTURA={etapa:'%s'};" % etapa)
+    except OSError:
+        pass
+
+
 def _maquina():
     """papel e preferencia de atualizacao, lidos sem depender do PyYAML."""
     dados = {"papel": "holyrics", "atualizar": "", "endereco": ""}
@@ -90,12 +106,14 @@ def _atualizar_ao_ligar():
 
 
 def main():
+    _andamento("atualizar")
     try:
         _atualizar_ao_ligar()
     except Exception as erro:
         print("  [atualizacao] ignorada: {}".format(erro))
     while True:
         from ponte import atualizar
+        _andamento("ligar")
         recem = atualizar.acabou_de_atualizar(RAIZ)
         comeco = time.time()
         codigo = subprocess.call([sys.executable, os.path.join(RAIZ, "app.py")], cwd=RAIZ,
