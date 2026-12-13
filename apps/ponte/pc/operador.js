@@ -83,6 +83,8 @@ async function agir(corpo, botao) {
     }
     if (r.status >= 400) { mostrarUltima(r.json.erro || 'não deu certo', false); return r.json; }
     if (r.json.titulo) mostrarUltima(r.json.titulo + (r.json.detalhe && r.json.detalhe !== 'tudo certo' ? ' — ' + r.json.detalhe : ''), r.json.ok !== false);
+    if (corpo.tipo === 'momento' && corpo.momento) depoisDoMomento(corpo.momento, r.json, r.servidor);
+    if (corpo.tipo === 'momento_desfazer') esconderDesfazer();
     consultar();
     return r.json;
   } catch (e) {
@@ -102,7 +104,87 @@ async function enviar(corpo) {
     headers: {'Content-Type': 'application/json', 'X-Ponte-Operador': '1'}, body: JSON.stringify(corpo)});
   let json = {};
   try { json = await r.json(); } catch (e) { json = {erro: 'resposta estranha da Ponte (' + r.status + ')'}; }
-  return {status: r.status, json};
+  const d = Date.parse(r.headers.get('Date') || '');
+  return {status: r.status, json, servidor: isNaN(d) ? null : d};
+}
+
+// -- momento que executa: Desfazer, pergunta e painel (13/12/2026) ------------------
+// O servidor e o navegador podem ter relogios diferentes: a contagem sai de
+// desfazer_ate menos a hora do SERVIDOR (cabecalho Date da resposta). Sem ela,
+// vale o que sobrou no recibo (8 s) e a contagem corre aqui. Nunca passa de 8 s.
+const JANELA_DESFAZER_S = 8;
+let desfazerAtual = null;     // {momento, chave, fim (ms locais)}
+let desfazerTimer = null;
+const perguntadas = new Set(); // "momento|pergunta" ja mostradas nesta pagina (o "Não" nao repete a cada consulta)
+
+function segundosRestantes(desfazerAte, servidorMs) {
+  const rest = servidorMs != null ? desfazerAte - servidorMs / 1000 : JANELA_DESFAZER_S;
+  return Math.max(0, Math.min(JANELA_DESFAZER_S, rest));
+}
+
+function mostrarDesfazer(momento, desfazerAte, servidorMs) {
+  const chave = momento + '|' + desfazerAte;
+  if (desfazerAtual && desfazerAtual.chave === chave) return;   // ja contando: nao reinicia
+  const rest = segundosRestantes(desfazerAte, servidorMs);
+  if (rest <= 0) { esconderDesfazer(); return; }
+  desfazerAtual = {momento, chave, inicio: Date.now(), fim: Date.now() + rest * 1000};
+  const el = $('desfazer');
+  el.innerHTML = '<button type="button" class="bt peq" id="bt-desfazer" data-dica="Desfazer o momento (volta o que ele mudou)" title="Desfazer o momento (volta o que ele mudou)" aria-label="Desfazer">' +
+    IC.desfazer + '<span class="rot">Desfazer</span> <b id="desfazer-seg"></b></button>';
+  el.hidden = false;
+  tique();
+  clearInterval(desfazerTimer);
+  desfazerTimer = setInterval(tique, 250);
+}
+function tique() {
+  if (!desfazerAtual) return;
+  const s = Math.ceil((desfazerAtual.fim - Date.now()) / 1000);
+  if (s <= 0) { esconderDesfazer(); return; }
+  $('desfazer-seg').textContent = s;
+}
+function esconderDesfazer() {
+  clearInterval(desfazerTimer);
+  desfazerAtual = null;
+  const el = $('desfazer');
+  el.hidden = true; el.innerHTML = '';
+}
+$('desfazer').addEventListener('click', ev => {
+  if (!ev.target.closest('#bt-desfazer') || !desfazerAtual) return;
+  agir({tipo: 'momento_desfazer', momento: desfazerAtual.momento}, ev.target.closest('#bt-desfazer'));
+});
+
+async function fazerPerguntaDoMomento(momento, pergunta) {
+  const chave = momento + '|' + pergunta;
+  if (perguntadas.has(chave) || document.querySelector('dialog[open]')) return;
+  perguntadas.add(chave);
+  const sim = await perguntar({titulo: pergunta, texto: '', sim: 'Sim'});
+  if (sim) await agir({tipo: 'momento_criticos', momento, confirmado: true});
+}
+
+// "plano" abre a tela do Plano do dia (Task 6 troca o corpo desta funcao).
+function abrirPlano() { abaFixada = 'preparacao'; }
+function abrirPaineis(paineis) {
+  (paineis || []).forEach(p => {
+    if (p === 'movimento') gaveta = 'luz';
+    else if (p === 'palavra') abaFixada = 'hoje';
+    else if (p === 'plano') abrirPlano();
+  });
+  if (paineis && paineis.length && D) desenhar();
+}
+
+function depoisDoMomento(momento, json, servidorMs) {
+  abrirPaineis(json.paineis);
+  if (json.desfazer_ate != null) mostrarDesfazer(momento, json.desfazer_ate, servidorMs);
+  if (json.pergunta) fazerPerguntaDoMomento(momento, json.pergunta);
+}
+// Ao recarregar a pagina (ou abrir em outro aparelho) o retrato traz o que ainda vale.
+function reconciliarPendente(o, servidorMs) {
+  const p = o.pendente;
+  const valendo = p && p.desfazer_ate != null;
+  // Uma consulta que saiu ANTES do toque pode chegar depois dele: so some se o toque ja tem mais de 2 s.
+  if (desfazerAtual && (!valendo ? Date.now() - desfazerAtual.inicio > 2000 : desfazerAtual.momento !== p.momento)) esconderDesfazer();
+  if (valendo) mostrarDesfazer(p.momento, p.desfazer_ate, servidorMs);
+  if (p && p.pergunta) fazerPerguntaDoMomento(p.momento, p.pergunta);
 }
 
 function mostrarUltima(texto, ok) {
@@ -128,6 +210,7 @@ document.addEventListener('click', ev => {
 const acao = obj => esc(JSON.stringify(obj));
 // Icones das listas (06/12/2026): lapis = editar, play = projetar, volta = do inicio.
 const IC = {
+  desfazer: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
   lapis: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
   play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
   inicio: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v4h4"/></svg>',
@@ -158,6 +241,7 @@ async function consultar() {
     $('faixa-negado').hidden = true;
     $('faixa-conexao').hidden = true;
     D = json;
+    reconciliarPendente(D.operador, Date.parse(r.headers.get('Date') || '') || null);
     const v = D.painel.conteudo_versao;
     if (v !== versaoC) { versaoC = v; buscarConteudo(); }
     desenhar();
@@ -346,13 +430,14 @@ function desenharLinha(p, o) {
     return;
   }
   const atual = p.ordem ? p.ordem.atual : null;
+  const dicaMomento = o.momento_executa ? 'Toque para ir: aciona OBS, telão e luz' : '(trocar aqui não aciona nada)';
   const html = o.momentos.map(m => {
     let classe = 'etapa';
     if (atual != null && m.indice < atual) classe += ' feito';
     else if (m.indice === atual) classe += ' atual';
     else if ((atual == null && m.indice === 0) || m.indice === atual + 1) classe += ' proximo';
     return '<button type="button" class="' + classe + '" title="' + esc(m.nome + (m.resumo ? ' — Ações configuradas: ' + m.resumo : '')) +
-      ' (trocar aqui não aciona nada)" data-a="' + acao({tipo: 'momento', momento: m.id, versao: p.ordem.versao}) + '"' +
+      ' — ' + dicaMomento + '" data-dica="' + dicaMomento + '" data-a="' + acao({tipo: 'momento', momento: m.id, versao: p.ordem.versao}) + '"' +
       (m.indice === atual ? ' aria-current="step"' : '') + '>' + esc(m.nome) + '</button>';
   }).join('');
   if ($('linha').innerHTML !== html) $('linha').innerHTML = html;

@@ -238,7 +238,7 @@ a:hover { color: var(--texto); }
 .luz.apagar .amostra { background: #000; }
 
 /* rodape */
-.rodape { display: grid; grid-template-columns: 1fr auto auto; gap: 16px; align-items: center; padding: 8px 16px; border-top: 1px solid var(--borda); background: #0C1018; font-size: 13px; min-height: 42px; }
+.rodape { display: grid; grid-template-columns: 1fr auto auto auto; gap: 16px; align-items: center; padding: 8px 16px; border-top: 1px solid var(--borda); background: #0C1018; font-size: 13px; min-height: 42px; }
 .alertas { display: flex; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .alerta { color: var(--ambar); }
 .alerta.falha { color: #FFB3B4; }
@@ -248,6 +248,10 @@ a:hover { color: var(--texto); }
 .ultima.falha { color: #FFB3B4; }
 .ultima.falha::before { content: "✕ "; }
 .atalhos { display: flex; gap: 14px; }
+.desfazer { display: flex; align-items: center; }
+.desfazer[hidden] { display: none; }
+.desfazer .bt svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; margin-right: 4px; }
+.desfazer b { min-width: 1ch; font-variant-numeric: tabular-nums; }
 
 /* menus e dialogos */
 .menu { position: fixed; z-index: 40; background: #141B28; border: 1px solid var(--borda-forte); border-radius: 10px; padding: 6px; min-width: 240px; box-shadow: 0 16px 40px rgba(0,0,0,.5); }
