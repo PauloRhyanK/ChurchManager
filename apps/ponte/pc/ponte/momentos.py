@@ -84,11 +84,17 @@ def passos_de_desfazer(f):
     if f.get("obs_previa"):
         passos.append({"obs": {"requestType": "SetCurrentPreviewScene",
                                "requestData": {"sceneName": f["obs_previa"]}}})
+    else:
+        avisos.append("não voltou: a prévia do OBS")
     if f.get("obs_programa"):
         passos.append({"obs": {"requestType": "SetCurrentProgramScene",
                                "requestData": {"sceneName": f["obs_programa"]}}})
+    else:
+        avisos.append("não voltou: a cena no ar do OBS")
     for (cena, fonte), visivel in (f.get("fontes") or {}).items():
-        if visivel is not None:
+        if visivel is None:
+            avisos.append("não voltou: a fonte {} em {}".format(fonte, cena))
+        else:
             passos.append({"obs_fonte": {"cena": cena, "fonte": fonte, "visivel": bool(visivel)}})
     telao = f.get("telao")
     if isinstance(telao, dict):
@@ -97,6 +103,10 @@ def passos_de_desfazer(f):
             avisos.append("não voltou: o que estava no telão")
         else:
             passos.append({"holyrics": {"action": "CloseCurrentPresentation"}})
+    else:
+        avisos.append("não voltou: o telão")
     if f.get("luz"):
         passos.append({"luzes": f["luz"]})
+    else:
+        avisos.append("não voltou: a luz")
     return passos, avisos

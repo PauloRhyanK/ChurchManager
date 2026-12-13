@@ -130,6 +130,13 @@ fonte_passo = {"obs_fonte": {"cena": "2. Louvor", "fonte": "Letras - Holyrics", 
 f = momentos.foto(leitor(obs_previa="erro"), [fonte_passo])
 passos, avisos = momentos.passos_de_desfazer(f)
 conferir("leitura que levanta vira None", f["obs_previa"] is None, f)
+conferir("previa None gera aviso", "não voltou: a prévia do OBS" in avisos, avisos)
+f2 = momentos.foto(leitor(obs_fonte="erro"), [fonte_passo])
+_, av2 = momentos.passos_de_desfazer(f2)
+conferir("fonte None gera aviso com o nome", "não voltou: a fonte Letras - Holyrics em 2. Louvor" in av2, av2)
+f3 = momentos.foto(leitor(obs_programa="erro", telao="erro", luz="erro"), [])
+_, av3 = momentos.passos_de_desfazer(f3)
+conferir("programa, telao e luz None geram aviso", all(a in av3 for a in ("não voltou: a cena no ar do OBS", "não voltou: o telão", "não voltou: a luz")), av3)
 conferir("sem previa nao restaura previa", not any(_p.get("obs", {}).get("requestType") == "SetCurrentPreviewScene" for _p in passos), passos)
 
 f = {"obs_programa": "2. Louvor", "obs_previa": "3. Pregação", "fontes": {("2. Louvor", "Letras - Holyrics"): True},
