@@ -86,6 +86,28 @@ describe("SongsListPage", () => {
     expect(screen.queryByText("Canto Novo")).not.toBeInTheDocument();
   });
 
+  it("depois dos títulos, mostra músicas achadas pelo trecho da letra, com a etiqueta", async () => {
+    api.fetchSongs.mockImplementation(async (params?: { q?: string }) =>
+      params?.q
+        ? {
+            items: [
+              { ...SONGS[0], matchedBy: "title" },
+              { ...SONGS[1], matchedBy: "lyrics" },
+            ],
+            counts: { all: 4, ready: 1, pending: 3 },
+          }
+        : { items: SONGS, counts: { all: 4, ready: 1, pending: 3 } },
+    );
+    renderPage();
+    await screen.findByText("Luz da Manhã");
+    fireEvent.change(screen.getByRole("searchbox", { name: "Procurar música" }), { target: { value: "manha" } });
+    const achada = (await screen.findByLabelText("Achada na letra")).closest("a") as HTMLElement;
+    expect(achada).toHaveTextContent(SONGS[1].title);
+    const links = screen.getAllByRole("link").filter((a) => a.getAttribute("href")?.startsWith("/cultos/musicas/s"));
+    expect(links[0]).toHaveTextContent("Luz da Manhã");
+    expect(links[links.length - 1]).toBe(achada);
+  });
+
   it("sem permissão de edição não oferece Nova música", async () => {
     perms.edit = false;
     renderPage();

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Loader2, Music, Plus, Search } from "lucide-react";
+import { AlignLeft, ChevronRight, Loader2, Music, Plus, Search } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
@@ -10,6 +10,7 @@ import { getApiErrorMessage } from "@/lib/api";
 import { fetchSongs } from "../api/worship-api";
 import { SituationBadge } from "../components/SituationBadge";
 import { plain, songFicha } from "../lib/format";
+import { useLyricsMatches } from "../lib/use-lyrics-matches";
 
 type Filter = "ALL" | "READY" | "PENDING";
 
@@ -18,16 +19,22 @@ export default function SongsListPage() {
   const canEdit = can("WORSHIP", "EDIT");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("ALL");
-  const songsQuery = useQuery({ queryKey: ["worship", "songs"], queryFn: fetchSongs });
+  const songsQuery = useQuery({ queryKey: ["worship", "songs"], queryFn: () => fetchSongs() });
 
   const all = songsQuery.data?.items ?? [];
   const counts = songsQuery.data?.counts ?? { all: 0, ready: 0, pending: 0 };
   const q = plain(search);
-  const items = all.filter(
+  const byTitle = all.filter(
     (s) =>
       (!q || plain(s.title).includes(q)) &&
       (filter === "ALL" || (filter === "READY") === (s.status === "READY")),
   );
+  const lyricsHits = useLyricsMatches(search).filter(
+    (s) =>
+      !byTitle.some((t) => t.id === s.id) &&
+      (filter === "ALL" || (filter === "READY") === (s.status === "READY")),
+  );
+  const items = [...byTitle, ...lyricsHits.map((s) => ({ ...s, matchedBy: "lyrics" as const }))];
 
   const filters: { key: Filter; label: string; count: number }[] = [
     { key: "ALL", label: "Todas", count: counts.all },
@@ -122,7 +129,14 @@ export default function SongsListPage() {
                     <Music className="h-4 w-4" aria-hidden="true" />
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="truncate text-[15px] font-semibold">{song.title}</span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="truncate text-[15px] font-semibold">{song.title}</span>
+                      {song.matchedBy === "lyrics" && (
+                        <span title="Achada na letra" aria-label="Achada na letra" className="flex-none">
+                          <AlignLeft className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                        </span>
+                      )}
+                    </span>
                     <span className="text-[13px] text-muted-foreground">{songFicha(song)}</span>
                   </span>
                   <SituationBadge status={song.status} pending={song.pending} />
