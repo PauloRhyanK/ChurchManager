@@ -22,7 +22,13 @@ ROTULOS = {
     "agenda": "Agenda no projetor",
     "abrir": "Abrir no PC",
     "som": "Som (mesa)",
+    "midia": "Telão (mídia)",
+    "abrir_painel": "Painel",
+    "musica": "Música ambiente",
 }
+
+PAINEIS = ("movimento", "palavra", "plano")
+TIPOS_DE_MIDIA = ("video", "imagem")
 
 
 def executar(cue, contexto):
@@ -65,6 +71,12 @@ def _um_passo(numero, tipo, dados, contexto, nome_da_cue=""):
             return _passo_abrir(numero, rotulo, dados, contexto)
         if tipo == "som":
             return _passo_som(numero, rotulo, dados, contexto, nome_da_cue)
+        if tipo == "midia":
+            return _passo_midia(numero, rotulo, dados, contexto)
+        if tipo == "abrir_painel":
+            return _passo_abrir_painel(numero, rotulo, dados)
+        if tipo == "musica":
+            return _passo_musica(numero, rotulo, dados, contexto)
         return _resultado(
             numero, rotulo, "erro", "tipo de passo desconhecido: {}".format(tipo)
         )
@@ -215,6 +227,71 @@ def _passo_som(numero, rotulo, dados, contexto, nome_da_cue):
     return _resultado(numero, rotulo, estado, detalhe)
 
 
+def _passo_midia(numero, rotulo, dados, contexto):
+    """Projeta no telao o video/imagem escolhido numa vaga do Plano do dia.
+    A ref da vaga e "<tipo>:<caminho>" ("video:Fundos/azul.mp4"). Vaga vazia
+    pula o passo; com `senao: tela_preta` escurece o telao em vez de pular."""
+    vaga = contexto.get("vaga")
+    projetar = contexto.get("projetar_midia")
+    if vaga is None or projetar is None:
+        return _resultado(numero, rotulo, "pulado", "sem Plano do dia neste PC")
+    if not isinstance(dados, dict):
+        dados = {"vaga": str(dados)}
+    nome_da_vaga = str(dados.get("vaga") or "").strip()
+    if not nome_da_vaga:
+        return _resultado(numero, rotulo, "erro", "falta a vaga no config.yaml")
+    ref = vaga(nome_da_vaga)
+    if not ref:
+        if dados.get("senao") == "tela_preta" and contexto.get("tela_preta"):
+            contexto["tela_preta"]()
+            return _resultado(numero, rotulo, "ok", "sem imagem: tela preta")
+        return _resultado(numero, rotulo, "pulado", "nada escolhido no Plano do dia")
+    tipo, _, caminho = str(ref).partition(":")
+    if tipo not in TIPOS_DE_MIDIA or not caminho:
+        return _resultado(
+            numero, rotulo, "erro",
+            "a vaga '{}' está num formato desconhecido".format(nome_da_vaga),
+        )
+    detalhe = projetar(
+        tipo, caminho, bool(dados.get("loop")), dados.get("contagem") == "culto"
+    )
+    return _resultado(numero, rotulo, "ok", detalhe or caminho)
+
+
+def _passo_abrir_painel(numero, rotulo, dados):
+    """Pede ao painel do operador para mostrar uma tela. O passo so registra
+    qual (`painel` no resultado); quem abre e o navegador do operador."""
+    nome = str(dados or "").strip()
+    if nome not in PAINEIS:
+        return _resultado(numero, rotulo, "erro", "painel desconhecido: {}".format(nome))
+    return _resultado(numero, rotulo, "ok", nome, painel=nome)
+
+
+def _passo_musica(numero, rotulo, dados, contexto):
+    """Musica ambiente: `tocar` abre a playlist da vaga e da play;
+    `pausar` aperta a tecla play/pause do PC."""
+    if not isinstance(dados, dict):
+        return _resultado(numero, rotulo, "erro", "passo musica mal escrito")
+    acao = str(dados.get("acao") or "").strip()
+    if acao == "pausar":
+        tecla = contexto.get("tecla_play_pause")
+        if tecla is None:
+            return _resultado(numero, rotulo, "pulado", "simulação: nada foi pausado")
+        tecla()
+        return _resultado(numero, rotulo, "ok", "play/pause enviado")
+    if acao != "tocar":
+        return _resultado(numero, rotulo, "erro", "ação de música desconhecida: {}".format(acao))
+    vaga = contexto.get("vaga")
+    abrir = contexto.get("abrir_no_pc")
+    if vaga is None or abrir is None:
+        return _resultado(numero, rotulo, "pulado", "simulação: nada foi aberto")
+    endereco = vaga(str(dados.get("vaga") or "").strip())
+    if not endereco:
+        return _resultado(numero, rotulo, "pulado", "nada escolhido no Plano do dia")
+    ok, texto = abrir(str(endereco), True)
+    return _resultado(numero, rotulo, "ok" if ok else "erro", texto)
+
+
 def _passo_luzes(numero, rotulo, dados, contexto):
     cliente = contexto.get("luzes")
     if cliente is None:
@@ -241,5 +318,7 @@ def _passo_esperar(numero, rotulo, dados):
     return _resultado(numero, rotulo, "ok", "{:g}s".format(segundos))
 
 
-def _resultado(numero, rotulo, estado, detalhe):
-    return {"passo": numero, "sistema": rotulo, "estado": estado, "detalhe": detalhe}
+def _resultado(numero, rotulo, estado, detalhe, **extra):
+    resultado = {"passo": numero, "sistema": rotulo, "estado": estado, "detalhe": detalhe}
+    resultado.update(extra)
+    return resultado
