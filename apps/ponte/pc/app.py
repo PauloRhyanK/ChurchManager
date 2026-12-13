@@ -323,6 +323,9 @@ def montar_contexto(config):
         contexto["looks"].update(mod_mesa.carregar_looks())
     except mod_mesa.ErroMesa as erro:
         print("[aviso] looks salvas ignoradas: {}".format(erro))
+    # Passo "som" das acoes dos momentos: acao de mesa pelo id, neste PC ou no
+    # PC do som (som.dono, repasse com chave). Ver _som_executar_acao.
+    contexto["som_acao"] = lambda ident, autor: _som_executar_acao(ident, autor)
     return contexto
 
 
@@ -2782,6 +2785,9 @@ def _resumo_do_momento(cue):
                 frase = "mostra o Pix no telão" if (dados.get("payload") or {}).get("show") else "tira o Pix do telão"
         elif "agenda" in passo:
             frase = "abre a agenda no projetor" if str(passo["agenda"]) != "fechar" else "fecha a agenda do projetor"
+        elif "som" in passo:
+            dados = passo["som"]
+            frase = "ação de mesa " + str((dados.get("acao") if isinstance(dados, dict) else dados) or "?")
         elif "abrir" in passo:
             alvo = str((passo["abrir"] or {}).get("endereco") or "")
             frase = ("abre o Spotify" if alvo.startswith("spotify:") else "abre " + alvo.split("/")[2] if alvo.count("/") >= 2 else "abre " + alvo) + \
@@ -6429,7 +6435,7 @@ def _rodar_automatico(cue):
         return
     cena_antes = _cena_no_ar()
     try:
-        feitos = executar(_sem_luz({"passos": passos}), _contexto)
+        feitos = executar(_sem_luz({"passos": passos, "nome": cue.get("nome") or cue.get("id")}), _contexto)
     finally:
         _tranca_de_cue.release()
     _agendar_desfazer(cue, cena_antes)
@@ -6643,7 +6649,7 @@ def _acao_do_operador(dados):
                 return {"erro": "outra ação ainda está rodando. Espere um instante.", "ocupado": True}, 409
             cena_antes = _cena_no_ar()
             try:
-                feitos = executar(_com_hora_do_culto({"passos": passos}), _contexto)
+                feitos = executar(_com_hora_do_culto({"passos": passos, "nome": cue.get("nome", momento)}), _contexto)
             finally:
                 _tranca_de_cue.release()
             _agendar_desfazer(cue, cena_antes)
@@ -8135,12 +8141,98 @@ def _som_player_holyrics():
     return (cliente.pedir("GetMediaPlayerInfo") or {}).get("data")
 
 
+def _som_dono():
+    """Endereco do PC do som quando ESTE PC repassa a ele (config som.dono)."""
+    return str(((_config.get("som") or {}).get("dono")) or "").strip() or None
+
+
+def _som_chave():
+    """Chave do repasse entre os PCs da igreja (som.chave_repasse, a mesma nos dois)."""
+    return str(((_config.get("som") or {}).get("chave_repasse")) or "").strip() or None
+
+
 def _som_registrar_rotas():
     from ponte.som import rotas as som_rotas
     _som_estudio.motivo = None
     _som_estudio.player_holyrics = _som_player_holyrics
-    dono = str(((_config.get("som") or {}).get("dono")) or "").strip() or None
-    app.register_blueprint(som_rotas.criar(_som_estudio, RAIZ, _som_autorizar, _som_so_local, _autor, dono=dono))
+    app.register_blueprint(som_rotas.criar(_som_estudio, RAIZ, _som_autorizar, _som_so_local, _autor,
+                                           dono=_som_dono(), chave_repasse=_som_chave()))
+
+
+def _som_pedir(metodo, caminho, corpo=None, autor="operador", timeout=4.0):
+    """Fala com o estudio sem passar pelo navegador: neste PC, ou no PC do som
+    (som.dono) pelo mesmo repasse com chave das rotas. Nunca levanta excecao.
+    caminho: "acoes" (GET) ou "acoes/<id>/executar" (POST). -> (json, codigo)."""
+    dono = _som_dono()
+    if dono:
+        import urllib.error
+        import urllib.parse
+        import urllib.request
+        from ponte.som import rotas as som_rotas
+        cab = {"Content-Type": "application/json", "X-Ponte-Operador": "1"}
+        chave = _som_chave()
+        if chave:
+            cab[som_rotas.CAB_CHAVE] = chave
+            cab[som_rotas.CAB_AUTOR] = urllib.parse.quote(str(autor or "")[:60])
+        dados = json.dumps(corpo or {}).encode("utf-8") if metodo == "POST" else None
+        pedido = urllib.request.Request(dono.rstrip("/") + "/api/som/" + caminho, data=dados, method=metodo, headers=cab)
+        try:
+            with urllib.request.urlopen(pedido, timeout=timeout) as r:
+                return json.loads(r.read() or b"{}"), r.status
+        except urllib.error.HTTPError as erro:
+            try:
+                resposta = json.loads(erro.read() or b"{}")
+            except Exception:
+                resposta = {}
+            return (resposta if isinstance(resposta, dict) else {}), erro.code
+        except Exception as erro:
+            return {"ok": False, "erro": "O PC do som não respondeu ({}).".format(str(erro)[:80])}, 502
+    est = _som["estudio"]
+    if est is None:
+        return {"ok": False, "indisponivel": _som_estudio.motivo or "Estúdio de som desligado neste PC."}, 503
+    try:
+        if metodo == "GET" and caminho == "acoes":
+            return est.acoes_tela(), 200
+        return est.acao(caminho, corpo or {}, autor)
+    except Exception as erro:
+        return {"ok": False, "erro": "O estúdio de som falhou: {}".format(str(erro)[:120])}, 500
+
+
+def _som_executar_acao(ident, autor):
+    """Passo "som" das acoes dos momentos (ponte/cues.py): executa uma acao de
+    mesa pelo id. -> (estado, detalhe) com estado ok | erro | pulado."""
+    if not _som_dono() and _som["estudio"] is None and not (_config.get("som") or {}).get("ativo"):
+        return "pulado", "sem estúdio de som neste PC (som.ativo ou som.dono)"
+    corpo, codigo = _som_pedir("POST", "acoes/{}/executar".format(ident),
+                               {"idempotency_key": os.urandom(16).hex(), "confirmado": True,
+                                "motivo": str(autor)[:60]}, autor=autor, timeout=20.0)
+    status = corpo.get("status")
+    if codigo == 200 and status == "confirmado":
+        return "ok", "ação de mesa {}: feita".format(ident)
+    motivo = corpo.get("erro") or corpo.get("indisponivel")
+    if not motivo:
+        ruins = [p for p in (corpo.get("passos") or []) if p.get("status") not in ("confirmado", "nao_executado")]
+        motivo = (ruins[0].get("motivo") or ruins[0].get("status")) if ruins else (status or "HTTP {}".format(codigo))
+    return "erro", "ação de mesa {}: {}".format(ident, str(motivo)[:160])
+
+
+@app.get("/api/operador/som")
+def operador_som():
+    """Faixa "Som" do /operador: as acoes de mesa deste PC ou do PC do som.
+    Sempre 200 (o motivo vai no corpo): estudio desligado ou PC do som fora
+    nao pode sujar o painel com erro."""
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    corpo, codigo = _som_pedir("GET", "acoes", autor=_autor(), timeout=3.0)
+    if codigo != 200 or not isinstance(corpo, dict) or corpo.get("ok") is False:
+        motivo = (corpo or {}).get("indisponivel") or (corpo or {}).get("erro") or "o estúdio de som respondeu {}".format(codigo)
+        return jsonify({"ok": True, "disponivel": False, "motivo": str(motivo)[:200], "acoes": []})
+    acoes = [{"id": a.get("id"), "nome": a.get("nome"), "icone": a.get("icone"), "favorita": bool(a.get("favorita")),
+              "confirmar": bool(a.get("confirmar")), "resumo": a.get("resumo") or [], "ultima": a.get("ultima")}
+             for a in corpo.get("acoes") or [] if isinstance(a, dict)]
+    return jsonify({"ok": True, "disponivel": True, "escrita_x32": bool(corpo.get("escrita_x32")),
+                    "pelo_pc_do_som": bool(_som_dono()), "acoes": acoes})
 
 
 _LOCAIS = ("", "127.0.0.1", "localhost", "::1", "0.0.0.0")

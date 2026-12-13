@@ -64,6 +64,8 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const H = {'Content-Type': 'application/json', 'X-Ponte-Operador': '1'};
 let C = null, mudancas = {};
+// Acoes de mesa do estudio de som, para o passo "som" das acoes dos momentos.
+let SOM = {acoes: [], motivo: ''};
 function perguntar(t, x) { return new Promise(r => { const d = $('dlg'); $('dlg-t').textContent = t; $('dlg-x').textContent = x; d.returnValue = ''; d.onclose = () => r(d.returnValue === 'sim'); d.showModal(); }); }
 async function post(url, corpo) { const r = await fetch(url, {method: 'POST', headers: H, body: JSON.stringify(corpo || {})}); let j = {}; try { j = await r.json(); } catch (e) {} return {status: r.status, j}; }
 
@@ -90,7 +92,7 @@ function editorDeAcoes(c) {
       (antes ? '<input type="number" min="1" max="240" data-ap-antes="' + m.id + '" value="' + antes + '" style="width:70px"> <span class="nota">min antes</span>' : '') + '</div>';
     h += lista.map((p, n) => '<div class="linha-botoes" style="margin-top:4px">' +
       '<select data-ap="' + m.id + '" data-n="' + n + '" data-k="tipo" style="width:auto">' + [['camera', 'Câmera'], ['luz', 'Luz'], ['telao', 'Telão'], ['letras', 'Letras na transmissão'], ['pix', 'Pix no telão'],
-          ['agenda', 'Agenda no projetor'], ['abrir', 'Abrir no PC (Spotify, página)'], ['cronometro', 'Cronômetro do Holyrics']]
+          ['agenda', 'Agenda no projetor'], ['abrir', 'Abrir no PC (Spotify, página)'], ['cronometro', 'Cronômetro do Holyrics'], ['som', 'Som (ação de mesa)']]
         .map(([k, r]) => '<option value="' + k + '"' + (p.tipo === k ? ' selected' : '') + '>' + r + '</option>').join('') + '</select>' + camposDoPasso(m.id, n, p) +
       '<span class="nota" style="margin-left:6px">' + (DESFAZ.includes(p.tipo) ? 'desfazer depois de <input type="number" min="0" max="120" data-ap="' + m.id + '" data-n="' + n + '" data-k="desfazer_min" value="' + (p.desfazer_min || '') + '" placeholder="—" style="width:56px"> min' : '') + '</span>' +
       '<button class="bt peq" data-ap-tira="' + m.id + '" data-n="' + n + '">✕</button></div>').join('') +
@@ -113,6 +115,15 @@ function camposDoPasso(mid, n, p) {
   if (p.tipo === 'agenda') return '<select ' + a + ' data-k="estado" style="width:auto"><option value="abrir"' + (p.estado !== 'fechar' ? ' selected' : '') + '>abrir</option><option value="fechar"' + (p.estado === 'fechar' ? ' selected' : '') + '>fechar</option></select>';
   if (p.tipo === 'abrir') return '<input type="text" ' + a + ' data-k="endereco" value="' + esc(p.endereco || '') + '" placeholder="link do Spotify ou https://…" style="width:260px">' +
     '<select ' + a + ' data-k="tocar" style="width:auto"><option value="0"' + (!p.tocar ? ' selected' : '') + '>só abrir</option><option value="1"' + (p.tocar ? ' selected' : '') + '>abrir e tocar</option></select>';
+  if (p.tipo === 'som') {
+    // As acoes de mesa vem do estudio (deste PC ou do PC do som). Sem estudio, a
+    // escolhida continua na lista para nao se perder ao salvar.
+    const lista = SOM.acoes.slice();
+    if (p.acao && !lista.some(a => a.id === p.acao)) lista.unshift({id: p.acao, nome: p.acao + ' (não achada agora)'});
+    return '<select ' + a + ' data-k="acao" style="width:auto" title="' + esc(SOM.motivo || 'Ação de mesa do estúdio de som (a guarda da mesa decide o que pode)') + '">' +
+      (lista.length ? '' : '<option value="">(sem estúdio de som)</option>') +
+      lista.map(o => '<option value="' + esc(o.id) + '"' + (o.id === p.acao ? ' selected' : '') + '>' + esc(o.nome) + '</option>').join('') + '</select>';
+  }
   if (p.tipo === 'cronometro') return '<input type="text" ' + a + ' data-k="ate" value="' + esc(p.ate || '') + '" placeholder="18:00 ou culto" style="width:110px"> <span class="nota">até esta hora (“culto” = a hora do culto de hoje)</span>';
   return '<select ' + a + ' data-k="cena" style="width:auto">' + opcoes(C.cenas_obs.length ? C.cenas_obs : [p.cena || ''], p.cena) + '</select>' +
     '<input type="text" ' + a + ' data-k="fonte" value="' + esc(p.fonte || '') + '" placeholder="fonte do OBS" style="width:150px">' +
@@ -126,6 +137,7 @@ function passoPadrao(tipo) {
   if (tipo === 'agenda') return {tipo, estado: 'abrir'};
   if (tipo === 'abrir') return {tipo, endereco: '', tocar: false};
   if (tipo === 'cronometro') return {tipo, ate: 'culto'};
+  if (tipo === 'som') return {tipo, acao: (SOM.acoes[0] || {}).id || ''};
   return {tipo: 'letras', cena: C.cenas_obs[0] || '', fonte: 'Letras - Holyrics', visivel: true};
 }
 function mudouAcoes() { mudancas['operador.acoes_dos_momentos'] = acoesEdit; desenharCampos(); $('msg').textContent = 'Ações mudadas: salve para valer'; }
@@ -318,6 +330,16 @@ async function carregar() {
   if (!r.ok) { $('faixa').textContent = j.erro; $('faixa').hidden = false; return; }
   C = j; desenharCampos();
   carregarAparelhos();
+  carregarSom();
+}
+
+async function carregarSom() {
+  try {
+    const r = await fetch('/api/operador/som', {cache: 'no-store'});
+    const j = await r.json();
+    SOM = {acoes: (j.acoes || []).map(a => ({id: a.id, nome: a.nome})), motivo: j.disponivel ? '' : (j.motivo || '')};
+  } catch (e) { SOM = {acoes: [], motivo: 'Estúdio de som sem resposta'}; }
+  if (C) desenharCampos();
 }
 
 async function carregarAparelhos() {
