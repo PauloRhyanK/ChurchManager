@@ -339,7 +339,9 @@ conferir("cena salva na mesa se exclui", codigo == 200 and "teste_excluir" not i
 
 print("\nVersao da Biblia, cronometro ate o culto e receita da abertura (06/12/2026)")
 versoes = ponte._ler_versoes_biblia()
-conferir("lista as Biblias do Holyrics, portugues primeiro", [v["id"] for v in versoes][:2] == ["pt_acf", "pt_nvi"], versoes)
+conferir("lista so as Biblias em portugues do Holyrics", [v["id"] for v in versoes] == ["pt_acf", "pt_nvi"], versoes)
+codigo, corpo = agir({"tipo": "biblia_versao", "versao": "en_kjv"})
+conferir("versao em ingles nao e aceita", codigo == 400, corpo)
 codigo, corpo = agir({"tipo": "biblia_versao", "versao": "pt_nvi"})
 conferir("escolhe a versao", codigo == 200 and (ponte._conf_operador().get("versiculo") or {}).get("versao") == "pt_nvi", corpo)
 codigo, corpo = agir({"tipo": "biblia_versao", "versao": "xx_naoexiste"})
