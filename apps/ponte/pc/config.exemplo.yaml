@@ -1362,6 +1362,9 @@ erros:
 #     luz_musical: false         # G4
 #     ia: false                  # G6 (sugestões)
 #     ia_autonomo: false         # G6, autorização separada
+#   # Ações de mesa no /operador e nos momentos do culto (o /som mostra todas).
+#   # Sem a linha, só "Som do PC":
+#   operador_acoes: [sompc]
 #   # Repasse entre os PCs da igreja (docs/som/CONTRATOS.md seção 9.4).
 #   # AUTOMÁTICO: o PC do som se anuncia sozinho à principal (endereço e
 #   # chave). Não precisa escrever nada aqui. Só para fixar à mão (isso
