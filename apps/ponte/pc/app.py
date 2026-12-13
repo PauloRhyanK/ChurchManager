@@ -51,6 +51,8 @@ from ponte import luz_virtual as mod_luz_virtual
 from ponte import sistema as mod_sistema
 from ponte import lista_do_culto as mod_lista
 from ponte import midia as mod_midia
+from ponte import momentos as mod_momentos
+from ponte import plano_do_dia as mod_plano
 from ponte import musicas as mod_musicas
 from ponte import projecao as mod_projecao
 from ponte import palavra as mod_palavra
@@ -328,6 +330,13 @@ def montar_contexto(config):
     # Passo "som" das acoes dos momentos: acao de mesa pelo id, neste PC ou no
     # PC do som (som.dono, repasse com chave). Ver _som_executar_acao.
     contexto["som_acao"] = lambda ident, autor: _som_executar_acao(ident, autor)
+    # Passos dos momentos automaticos (ponte/cues.py): vagas do Plano do dia,
+    # midia no telao, tela preta e a tecla de musica. Na simulacao, sem tecla.
+    contexto["vaga"] = lambda vaga_id: _plano.vaga(vaga_id)
+    contexto["projetar_midia"] = lambda tipo, ref, loop, contagem: _projetar_midia(tipo, ref, loop, contagem)
+    contexto["tela_preta"] = _tela_preta
+    contexto["tecla_play_pause"] = None if SIMULAR else (
+        lambda: mod_sistema.tecla_play_pause(bool(_config.get("_isolado"))))
     return contexto
 
 
@@ -3113,11 +3122,30 @@ def _com_hora_do_culto(cue):
     return dict(cue, passos=passos) if mudou else cue
 
 
+def _com_luz_do_plano(cue):
+    """Passo `luzes: "@<vaga>"` vira a cena escolhida naquela vaga do Plano do
+    dia. Vaga vazia: o passo sai (nao ha cena para mandar)."""
+    if not isinstance(cue, dict):
+        return cue
+    passos, mudou = [], False
+    for p in cue.get("passos") or []:
+        luz = p.get("luzes") if isinstance(p, dict) else None
+        if isinstance(luz, str) and luz.startswith("@"):
+            mudou = True
+            cena = _plano.vaga(luz[1:])
+            if cena:
+                passos.append(dict(p, luzes=cena))
+            continue
+        passos.append(p)
+    return dict(cue, passos=passos) if mudou else cue
+
+
 def _sem_luz(cue):
     """A cue sem os passos de luz, se a luz fixa estiver ligada (e com a hora do
-    culto no cronometro, ver _com_hora_do_culto)."""
-    cue = _com_hora_do_culto(cue)
-    if not isinstance(cue, dict) or not _luz_fixa():
+    culto no cronometro e a luz do Plano do dia nos passos "@vaga"). Cue com
+    `luz_do_momento: true` (Pre-culto, Abertura) troca a luz mesmo assim."""
+    cue = _com_luz_do_plano(_com_hora_do_culto(cue))
+    if not isinstance(cue, dict) or not _luz_fixa() or cue.get("luz_do_momento") is True:
         return cue
     passos = [p for p in (cue.get("passos") or []) if not (isinstance(p, dict) and "luzes" in p)]
     if not passos:
@@ -6118,6 +6146,8 @@ def _retrato_do_operador():
             "pastas_palavra": _pastas_da_palavra(),
             "recado_palco": _recado_no_palco["texto"],
             "luz_fixa": _luz_fixa(),
+            "momento_executa": bool(conf.get("momento_executa", True)),
+            "pendente": _retrato_do_pendente(ordem.get("atual_id")),
         },
     }
 
@@ -6243,6 +6273,211 @@ def _marcar_momento(momento_id, versao=None):
     nome = (_cues_por_id.get(momento_id) or {}).get("nome", momento_id)
     return {"ok": True, "titulo": "Momento: " + str(nome),
             "detalhe": "nenhum equipamento foi acionado"}, 200
+
+
+# -- momentos automaticos (13/12/2026) -----------------------------------------
+# Tocar num momento no /operador roda a cue dele (operador.momento_executa,
+# padrao true). Os passos criticos ficam esperando o "Sim"; antes de rodar, a
+# Ponte tira uma foto do estado para o Desfazer (8 s, um nivel so). A logica
+# pura mora em ponte/momentos.py; aqui so os leitores e as travas.
+_plano = mod_plano.PlanoDoDia(os.path.join(DADOS, "_plano_do_dia.json"), mod_plano.vagas_do_config(_config))
+_agora = time.time                  # o teste troca, para o Desfazer nao esperar 8 s
+_momento_pendente = {"valor": None}  # {momento, nome, criticos, pergunta, foto, desfazer_ate}
+
+
+class _MidiaRecusada(Exception):
+    def __init__(self, mensagem, codigo):
+        super().__init__(mensagem)
+        self.codigo = codigo
+
+
+def _projetar_midia(tipo, ref, loop=False, contagem=False):
+    """Video ou imagem da pasta do Holyrics no telao. Devolve o texto do que foi
+    feito; recusa com _MidiaRecusada (mensagem e codigo HTTP). `contagem` poe o
+    cronometro ate a hora do culto depois do video (spec §8: a conferir se o
+    Holyrics mostra a contagem por cima do video)."""
+    if _contexto.get("holyrics") is None:
+        raise _MidiaRecusada("o telão está desligado neste PC", 400)
+    raiz = _pasta_imagens()
+    raiz_tipo = raiz if tipo == "imagem" else mod_midia.pasta_de_videos(raiz)
+    extensoes = mod_midia.EXT_IMAGENS if tipo == "imagem" else mod_midia.VIDEOS
+    if mod_midia.arquivo_de_midia(raiz_tipo, ref, extensoes) is None:
+        raise _MidiaRecusada("esse arquivo não está na pasta do Holyrics", 404)
+    item = {"tipo": tipo, "ref": ref, "titulo": os.path.basename(ref)}
+    if loop:
+        item["loop"] = True
+    try:
+        _projecao.mostrar(item)
+    except Exception as erro:
+        raise _MidiaRecusada("o Holyrics não abriu: " + str(erro)[:120], 502)
+    texto = ("vídeo" if tipo == "video" else "imagem") + " no telão: " + os.path.basename(ref)[:50]
+    if contagem:
+        hora = _hora_do_culto()
+        if hora:
+            _contexto["holyrics"].pedir("ShowCountdown", {"time": hora, "exact_time": True})
+            texto += "; contagem até " + hora
+        else:
+            texto += "; sem hora do culto, sem contagem"
+    return texto
+
+
+def _tela_preta():
+    cliente = _contexto.get("holyrics")
+    if cliente is None:
+        raise RuntimeError("o telão está desligado neste PC")
+    cliente.pedir("SetF10", {"enable": True})
+
+
+def _leitores_da_foto():
+    """O estado de agora, lido na hora (o _estado de fundo pode ter 3 s de
+    atraso, e dois toques seguidos fotografariam o antes do primeiro)."""
+    cenas = {}
+
+    def lista_de_cenas():
+        if "dados" not in cenas:
+            cenas["dados"] = None       # OBS fora: uma espera so, nao uma por leitura
+            cliente = _contexto.get("obs_saude") or _contexto.get("obs")
+            if cliente is not None:
+                cenas["dados"] = cliente.pedir("GetSceneList")
+        return cenas["dados"] or {}
+
+    def telao():
+        cliente = _contexto.get("holyrics_saude") or _contexto.get("holyrics")
+        if cliente is None:
+            return None
+        atual = (cliente.pedir("GetCurrentPresentation") or {}).get("data")
+        preto = bool((cliente.pedir("GetF10") or {}).get("data"))
+        return {"preto": preto, "apresentacao": bool(atual)}
+
+    return {
+        "obs_programa": lambda: lista_de_cenas().get("currentProgramSceneName"),
+        "obs_previa": lambda: lista_de_cenas().get("currentPreviewSceneName"),
+        # O cliente do OBS nao le a visibilidade de uma fonte: sem leitura, o
+        # Desfazer avisa "nao voltou: a fonte ..." em vez de adivinhar.
+        "obs_fonte": lambda cena, fonte: None,
+        "telao": telao,
+        "luz": lambda: _luz_escolhida.get("cena"),
+        "momento": lambda: _ordem_agora().get("atual_id"),
+    }
+
+
+def _avisos_deste_pc(avisos):
+    """Sem o sistema neste PC, nao ha o que voltar: o aviso some."""
+    sem = []
+    if _contexto.get("luzes") is None:
+        sem.append("não voltou: a luz")
+    if _contexto.get("obs") is None:
+        sem += ["não voltou: a prévia do OBS", "não voltou: a cena no ar do OBS"]
+    if _contexto.get("holyrics") is None:
+        sem.append("não voltou: o telão")
+    return [a for a in avisos if a not in sem]
+
+
+def _paineis_de(resultados):
+    return [p["painel"] for p in resultados if p.get("painel") and p.get("estado") == "ok"]
+
+
+def _entrar_no_momento(momento_id, versao=None):
+    """Muda o momento E roda a cue dele, menos os criticos (que esperam o Sim).
+    Devolve (corpo, codigo)."""
+    if not _tranca_de_cue.acquire(blocking=False):
+        return {"erro": "outra ação ainda está rodando. Espere um instante.", "ocupado": True}, 409
+    try:
+        cue = _cues_por_id.get(momento_id) or {}
+        pronta = _sem_luz(cue)
+        normais, criticos = mod_momentos.separar(
+            [p for p in (pronta.get("passos") or []) if isinstance(p, dict)])
+        foto = mod_momentos.foto(_leitores_da_foto(), normais)
+        corpo, codigo = _marcar_momento(momento_id, versao)
+        if codigo != 200:
+            return corpo, codigo
+        nome = str(cue.get("nome", momento_id))
+        resultados = executar(dict(pronta, passos=normais, nome=nome), _contexto)
+        _luz_escolhida["cena"] = _luz_do_momento({"passos": normais}) or _luz_escolhida["cena"]
+        pergunta = mod_momentos.pergunta(criticos) if criticos else None
+        desfazer_ate = _agora() + mod_momentos.JANELA_DESFAZER_S
+        _momento_pendente["valor"] = {"momento": momento_id, "nome": nome, "criticos": criticos,
+                                      "pergunta": pergunta, "foto": foto, "desfazer_ate": desfazer_ate}
+    finally:
+        _tranca_de_cue.release()
+    _pedir_estado_ja()
+    return {"ok": all(p["estado"] != "erro" for p in resultados), "titulo": "Momento: " + nome,
+            "detalhe": _o_que_falhou(resultados), "passos": resultados,
+            "paineis": _paineis_de(resultados), "pergunta": pergunta, "desfazer_ate": desfazer_ate}, 200
+
+
+def _confirmar_criticos(momento_id, confirmado):
+    """O Sim da pergunta: roda so os passos criticos do momento tocado."""
+    pendente = _momento_pendente["valor"]
+    if not pendente or pendente["momento"] != momento_id:
+        return {"erro": "o momento mudou; toque nele de novo"}, 409
+    if not pendente.get("criticos"):
+        return {"erro": "não há nada esperando confirmação"}, 409
+    if not confirmado:
+        return {"erro": pendente["pergunta"], "confirmar": True}, 409
+    if not _tranca_de_cue.acquire(blocking=False):
+        return {"erro": "outra ação ainda está rodando. Espere um instante.", "ocupado": True}, 409
+    try:
+        if _momento_pendente["valor"] is not pendente:
+            return {"erro": "o momento mudou; toque nele de novo"}, 409
+        criticos = pendente["criticos"]
+        pendente.update(criticos=[], pergunta=None)
+        resultados = executar({"passos": criticos, "nome": pendente["nome"]}, _contexto)
+        if any(isinstance(p, dict) and "luzes" in p for p in criticos):
+            _luz_escolhida["cena"] = _luz_do_momento({"passos": criticos}) or _luz_escolhida["cena"]
+    finally:
+        _tranca_de_cue.release()
+    _pedir_estado_ja()
+    return {"ok": all(p["estado"] != "erro" for p in resultados), "titulo": pendente["nome"] + ": confirmado",
+            "detalhe": _o_que_falhou(resultados), "passos": resultados}, 200
+
+
+def _desfazer_momento(momento_id):
+    """Reaplica a foto de antes do momento (OBS, fontes, telao, luz) e volta o
+    ponteiro. Nao desfaz transmissao, gravacao nem musica."""
+    pendente = _momento_pendente["valor"]
+    if not pendente or pendente["momento"] != momento_id or _agora() > pendente["desfazer_ate"]:
+        return {"erro": "o tempo para desfazer passou"}, 409
+    if not _tranca_de_cue.acquire(blocking=False):
+        return {"erro": "outra ação ainda está rodando. Espere um instante.", "ocupado": True}, 409
+    try:
+        if _momento_pendente["valor"] is not pendente:
+            return {"erro": "o tempo para desfazer passou"}, 409
+        _momento_pendente["valor"] = None
+        foto = pendente["foto"]
+        passos, avisos = mod_momentos.passos_de_desfazer(foto)
+        resultados = executar({"passos": passos, "nome": "Desfazer " + pendente["nome"]}, _contexto)
+        if foto.get("luz") and any(p.get("sistema") == "Luzes" and p["estado"] == "ok" for p in resultados):
+            _luz_escolhida["cena"] = foto["luz"]
+        anterior = foto.get("momento")
+        with _tranca_ordem:
+            existe = anterior in _ordem["momentos"]
+        if existe:
+            _marcar_momento(anterior)
+        else:
+            with _tranca_ordem:
+                _ordem["atual"] = None
+                _ordem["versao"] += 1
+            _salvar_ponteiro()
+    finally:
+        _tranca_de_cue.release()
+    _pedir_estado_ja()
+    avisos = _avisos_deste_pc(avisos)
+    falhou = _o_que_falhou(resultados)
+    detalhe = "; ".join(avisos + ([falhou] if falhou != "tudo certo" else [])) or "tudo voltou"
+    return {"ok": all(p["estado"] != "erro" for p in resultados), "titulo": "Desfeito: " + pendente["nome"],
+            "detalhe": detalhe, "passos": resultados}, 200
+
+
+def _retrato_do_pendente(atual_id):
+    """Pergunta e prazo do Desfazer do ultimo momento tocado, enquanto valem."""
+    pendente = _momento_pendente["valor"]
+    if not pendente or pendente["momento"] != atual_id:
+        return None
+    desfazer_ate = pendente["desfazer_ate"] if _agora() <= pendente["desfazer_ate"] else None
+    if pendente.get("pergunta") is None and desfazer_ate is None:
+        return None
+    return {"momento": pendente["momento"], "pergunta": pendente.get("pergunta"), "desfazer_ate": desfazer_ate}
 
 
 def _canal_da_igreja():
@@ -6599,7 +6834,20 @@ def _acao_do_operador(dados):
                 return corpo, codigo
             resultado = corpo
         elif tipo == "momento":
-            corpo, codigo = _marcar_momento(str(dados.get("momento") or ""), dados.get("versao"))
+            if _conf_operador().get("momento_executa", True):
+                corpo, codigo = _entrar_no_momento(str(dados.get("momento") or ""), dados.get("versao"))
+            else:
+                corpo, codigo = _marcar_momento(str(dados.get("momento") or ""), dados.get("versao"))
+            if codigo != 200:
+                return corpo, codigo
+            resultado = corpo
+        elif tipo == "momento_criticos":
+            corpo, codigo = _confirmar_criticos(str(dados.get("momento") or ""), bool(dados.get("confirmado")))
+            if codigo != 200:
+                return corpo, codigo
+            resultado = corpo
+        elif tipo == "momento_desfazer":
+            corpo, codigo = _desfazer_momento(str(dados.get("momento") or ""))
             if codigo != 200:
                 return corpo, codigo
             resultado = corpo
@@ -6636,7 +6884,7 @@ def _acao_do_operador(dados):
                 return {"erro": "outra ação ainda está rodando. Espere um instante.", "ocupado": True}, 409
             cena_antes = _cena_no_ar()
             try:
-                feitos = executar(_com_hora_do_culto({"passos": passos, "nome": cue.get("nome", momento)}), _contexto)
+                feitos = executar(_com_luz_do_plano(_com_hora_do_culto({"passos": passos, "nome": cue.get("nome", momento)})), _contexto)
             finally:
                 _tranca_de_cue.release()
             _agendar_desfazer(cue, cena_antes)
@@ -6959,14 +7207,10 @@ def _acao_do_operador(dados):
                 resultado = {"ok": True, "titulo": "No telão: " + ref + (" (imagem {})".format(slide + 1) if slide else ""),
                              "detalhe": "use Avançar e Voltar"}
             elif qual in ("imagem", "video"):
-                raiz_tipo = raiz if qual == "imagem" else mod_midia.pasta_de_videos(raiz)
-                extensoes = mod_midia.EXT_IMAGENS if qual == "imagem" else mod_midia.VIDEOS
-                if mod_midia.arquivo_de_midia(raiz_tipo, ref, extensoes) is None:
-                    return {"erro": "esse arquivo não está na pasta do Holyrics"}, 404
                 try:
-                    _projecao.mostrar({"tipo": qual, "ref": ref, "titulo": os.path.basename(ref)})
-                except Exception as erro:
-                    return {"erro": "o Holyrics não abriu: " + str(erro)[:120]}, 502
+                    _projetar_midia(qual, ref)
+                except _MidiaRecusada as erro:
+                    return {"erro": str(erro)}, erro.codigo
                 resultado = {"ok": True, "titulo": ("Vídeo" if qual == "video" else "Imagem") + " no telão: " + os.path.basename(ref)[:50],
                              "detalhe": "aceito pelo Holyrics"}
             else:
@@ -9248,7 +9492,7 @@ def api_apresentacao_exportar(pid):
 
 
 def main():
-    global _config, _contexto, _cues_por_id, _ordens_por_id, _chegada
+    global _config, _contexto, _cues_por_id, _ordens_por_id, _chegada, _plano
 
     _config = carregar_config()
     # Erros ao GlitchTip: SENTRY_DSN do Windows ou `erros: dsn:` do config.yaml.
@@ -9257,6 +9501,7 @@ def main():
                        "simulacao" if SIMULAR else "pc",
                        mod_versao.calcular(RAIZ)):
         print("  Erros vao para o GlitchTip.")
+    _plano = mod_plano.PlanoDoDia(os.path.join(DADOS, "_plano_do_dia.json"), mod_plano.vagas_do_config(_config))
     _contexto = montar_contexto(_config)
     # A luz nao apaga ao reiniciar (ponte/luz_memoria.py). So no agente, que
     # e o modo da igreja, e nunca na simulacao.

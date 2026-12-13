@@ -382,7 +382,7 @@ class EstadoDoCulto:
 
 # Acoes proprias do painel do operador (moram no app.py, _acao_do_operador).
 ACOES = (
-    "momento", "momento_aplicar", "estado", "culto_novo", "hora_culto", "automatico_cancelar",
+    "momento", "momento_aplicar", "momento_criticos", "momento_desfazer", "estado", "culto_novo", "hora_culto", "automatico_cancelar",
     "transmissao_dispensar", "live_dispensar", "live_dados",
     "obs_cena", "obs_cortar", "obs_reativar", "consertar", "agenda_projetor", "gravar", "transmitir", "encerrar_culto",
     "musica", "versiculo", "telao_preta",

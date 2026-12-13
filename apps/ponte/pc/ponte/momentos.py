@@ -81,16 +81,18 @@ def foto(ler, passos):
 def passos_de_desfazer(f):
     """(passos no formato das cues, avisos). Nao desfaz transmissao, gravacao nem musica."""
     passos, avisos = [], []
-    if f.get("obs_previa"):
-        passos.append({"obs": {"requestType": "SetCurrentPreviewScene",
-                               "requestData": {"sceneName": f["obs_previa"]}}})
-    else:
-        avisos.append("não voltou: a prévia do OBS")
+    # O programa antes da previa: trocar o programa pode mexer na previa
+    # (OBS com "trocar cenas" ligado, e o OBS simulado); a previa por ultimo fica.
     if f.get("obs_programa"):
         passos.append({"obs": {"requestType": "SetCurrentProgramScene",
                                "requestData": {"sceneName": f["obs_programa"]}}})
     else:
         avisos.append("não voltou: a cena no ar do OBS")
+    if f.get("obs_previa"):
+        passos.append({"obs": {"requestType": "SetCurrentPreviewScene",
+                               "requestData": {"sceneName": f["obs_previa"]}}})
+    else:
+        avisos.append("não voltou: a prévia do OBS")
     for (cena, fonte), visivel in (f.get("fontes") or {}).items():
         if visivel is None:
             avisos.append("não voltou: a fonte {} em {}".format(fonte, cena))

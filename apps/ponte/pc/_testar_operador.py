@@ -157,6 +157,9 @@ holy = ponte._contexto["holyrics"]
 antes_holy = len(holy.historico)
 antes_obs = (obs().get("no_ar"), obs().get("preview"))
 luz_antes = ponte._luz_escolhida.get("cena")
+# Com operador.momento_executa: false, tocar no momento so muda a tela (o
+# padrao true executa; ver _testar_momentos.py).
+ponte._config.setdefault("operador", {})["momento_executa"] = False
 codigo, corpo = agir({"tipo": "momento", "momento": "pregacao"})
 _reler()
 conferir("trocar de momento responde", codigo == 200, corpo)
