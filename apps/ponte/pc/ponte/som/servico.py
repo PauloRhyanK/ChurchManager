@@ -22,6 +22,7 @@ import uuid
 
 import numpy as np
 
+from ponte.som import acoes as mod_acoes, acoes_execucao
 from ponte.som import analise, assistente, automacao, calibracao, captura, contexto, eventos, gravacao
 from ponte.som import luz_musical, mixer as mod_mixer, tempo, transporte
 from ponte.som.dsp import ErroParametro
@@ -37,7 +38,15 @@ GATE_DA_FLAG = {"captura": "G1", "x32_leitura": "G1", "x32_escrita": "G3", "srt"
 GATES = ("G0", "G1", "G2", "G3", "G4", "G5", "G6", "G7")
 ALLOWLIST_SIMULACAO = [
     {"caminho": "auxin/0[12]/mix/on", "modos": ["ensaio"]},
-    {"caminho": "auxin/0[12]/mix/fader", "min": 0.0, "max": 0.75, "passo_max": 0.1, "modos": ["ensaio"]}]
+    {"caminho": "auxin/0[12]/mix/fader", "min": 0.0, "max": 0.75, "passo_max": 0.1, "modos": ["ensaio"]},
+    # acoes de mesa na simulacao: a tabela sugerida do plano (vozes 17-22, Aux 3/4, DCA 1-4)
+    {"caminho": "ch/1[7-9]/mix/on", "modos": ["ensaio"]}, {"caminho": "ch/2[0-2]/mix/on", "modos": ["ensaio"]},
+    {"caminho": "ch/1[7-9]/mix/fader", "min": 0.0, "max": 0.75, "passo_max": 0.15, "modos": ["ensaio"]},
+    {"caminho": "ch/2[0-2]/mix/fader", "min": 0.0, "max": 0.75, "passo_max": 0.15, "modos": ["ensaio"]},
+    {"caminho": "auxin/0[34]/mix/on", "modos": ["ensaio"]},
+    {"caminho": "auxin/0[34]/mix/fader", "min": 0.0, "max": 0.75, "passo_max": 0.15, "modos": ["ensaio"]},
+    {"caminho": "dca/[1-4]/on", "modos": ["ensaio"]},
+    {"caminho": "dca/[1-4]/fader", "min": 0.0, "max": 0.75, "passo_max": 0.15, "modos": ["ensaio"]}]
 CAT_MIXER = {"vs": "instrumento", "livre": "outro", "ambiente": "ambiente"}
 PARAMETROS_X32_TELA = None   # montado na primeira leitura
 
@@ -128,6 +137,8 @@ class Estudio:
         self._parar_pipeline = threading.Event()
         self._clip_ultimo = {}
         self._replay = None
+        self.acoes = mod_acoes.Acoes(os.path.join(pasta, "acoes.json"))
+        self.executor_acoes = acoes_execucao.Executor(self)
         self._iniciado = False
 
     # -- persistencia de modo/flags/gates ------------------------------------------
@@ -229,6 +240,10 @@ class Estudio:
         self._iniciado = False
         try:
             self._salvar_mix()
+        except Exception:
+            pass
+        try:
+            self.executor_acoes.fechar()       # solta os leases das acoes (sem restaurar)
         except Exception:
             pass
         self._desmontar_hardware()
@@ -853,6 +868,11 @@ class Estudio:
     # -- comandos --------------------------------------------------------------------------------
     def acao(self, rota, corpo, autor):
         try:
+            partes = rota.split("/")
+            if len(partes) == 3 and partes[0] == "acoes" and partes[2] in ("executar", "desfazer", "simular"):
+                r = self._acao_de_mesa(partes[1], partes[2], corpo or {}, autor)
+                r.setdefault("ok", True)
+                return r, 200 if r.get("ok") else 409
             f = getattr(self, "_a_" + rota.replace("/", "_"), None) if "_" not in rota and "-" not in rota else None
             if f is None:
                 return {"ok": False, "erro": "ação desconhecida: {}".format(rota)}, 404
@@ -861,12 +881,130 @@ class Estudio:
             return r, 200 if r.get("ok") else 409
         except ErroEstudio as erro:
             return {"ok": False, "erro": str(erro)}, erro.codigo
+        except mod_acoes.ErroVersao as erro:
+            return {"ok": False, "erro": str(erro), "conflito": True}, 409
+        except acoes_execucao.ErroExecucao as erro:
+            return {"ok": False, "erro": str(erro)}, erro.codigo
         except mod_mixer.ErroConflito as erro:
             return {"ok": False, "erro": "Outra pessoa mudou o mix antes (revisão diferente). Confira e tente de novo.",
                     "detalhe": str(erro)}, 409
-        except (ErroParametro, ValueError, calibracao.ErroCalibracao, automacao.ErroRegra, assistente.ErroAssistente,
+        except (ErroParametro, ValueError, mod_acoes.ErroAcao, calibracao.ErroCalibracao, automacao.ErroRegra, assistente.ErroAssistente,
                 luz_musical.ErroLuzMusical, eventos.ErroEvento, gravacao.ErroConsentimento, gravacao.ErroGravacao) as erro:
             return {"ok": False, "erro": str(erro)}, 400
+
+    # acoes de mesa (acoes.py / acoes_execucao.py; contrato em CONTRATOS.md secao 9)
+    def acoes_tela(self):
+        ultimas = self.executor_acoes.ultimas()
+        lista = []
+        for a in self.acoes.listar():
+            a["fisica"] = mod_acoes.fisica(a)
+            a["resumo"] = [mod_acoes.descrever_passo(p) for p in a["passos"]]
+            a["ultima"] = ultimas.get(a["id"])
+            lista.append(a)
+        return {"acoes": lista, "icones": list(mod_acoes.ICONES), "tipos": list(mod_acoes.TIPOS),
+                "alvos": self._alvos_acoes(), "presets": [p["nome"] for p in self.presets.listar()],
+                "escrita_x32": self.guarda is not None and self._escrita_autorizada("tela", "", None),
+                "desfazer_s": acoes_execucao.DESFAZER_S}
+
+    def _alvos_acoes(self):
+        """Canais que a allowlist deixa mexer agora (com o nome da mesa, se lido)."""
+        if self.guarda is None:
+            return []
+        out = []
+        for alvo in (["ch/{:02d}".format(n) for n in range(1, 33)] + ["auxin/{:02d}".format(n) for n in range(1, 9)]
+                     + ["bus/{:02d}".format(n) for n in range(1, 17)] + ["mtx/{:02d}".format(n) for n in range(1, 7)]
+                     + ["dca/{}".format(n) for n in range(1, 9)] + ["main/st"]):
+            on, fader = mod_acoes.caminhos_do_alvo(alvo)
+            if self.guarda.regra_para(on) is None and self.guarda.regra_para(fader) is None:
+                continue
+            nome = None
+            if self.x32 is not None:
+                nome = self.x32.valor(alvo + "/config/name")[0] or None
+            regra = self.guarda.regra_para(fader)
+            out.append({"alvo": alvo, "nome": nome, "liga": self.guarda.regra_para(on) is not None,
+                        "fader": regra is not None,
+                        "max_db": round(mod_catalogo.fader_para_db(regra["max"]), 1)
+                        if regra and regra.get("max") is not None else None})
+        return out
+
+    def _a_acoes(self, c, autor):
+        """Cria ou edita (corpo: {acao, expected_versao})."""
+        a = self.acoes.salvar(c.get("acao") or {}, autor, c.get("expected_versao"))
+        self.registro.emitir("comando.acao.saved", resource="acao/" + a["id"], origin="operador_ponte",
+                             actor_id=str(autor)[:60], quality="commanded",
+                             payload={"nome": a["nome"], "versao": a["versao"],
+                                      "passos": [mod_acoes.descrever_passo(p) for p in a["passos"]]})
+        return {"acao": a, "nota": "Ação salva (versão {}).".format(a["versao"])}
+
+    def _a_acoes_apagar(self, c, autor):
+        a = self.acoes.apagar(c.get("id"), c.get("expected_versao"))
+        self.registro.emitir("comando.acao.deleted", resource="acao/" + a["id"], origin="operador_ponte",
+                             actor_id=str(autor)[:60], quality="commanded", payload={"nome": a["nome"],
+                                                                                    "versao": a["versao"]})
+        return {"nota": "Ação apagada."}
+
+    def _a_acoes_duplicar(self, c, autor):
+        a = self.acoes.duplicar(c.get("id"), autor)
+        return {"acao": a, "nota": "Cópia criada."}
+
+    def _a_acoes_previa(self, c, autor):
+        """O que muda na mesa e no mix, sem mexer em nada (acao salva ou ainda em edicao)."""
+        acao = c.get("acao") or self.acoes.obter(c.get("id"))
+        if acao is None:
+            raise ErroEstudio("Ação não encontrada.", 404)
+        return self.executor_acoes.previa(acao)
+
+    def _acao_de_mesa(self, ident, verbo, c, autor, origem="operador_ponte", via=None):
+        acao = self.acoes.obter(ident)
+        if acao is None and verbo != "desfazer":
+            raise ErroEstudio("Ação não encontrada: {}.".format(ident), 404)
+        if verbo == "executar":
+            if acao["confirmar"] and c.get("confirmado") is not True:
+                raise ErroEstudio("Esta ação pede confirmação (confirmado: true).", 400)
+            return self.executor_acoes.executar(acao, autor, c.get("idempotency_key"), c.get("motivo") or "",
+                                                origem=origem, via=via)
+        if verbo == "desfazer":
+            exec_id = c.get("execucao_id") or ((self.executor_acoes.ultimas().get(ident) or {}).get("execucao_id"))
+            return self.executor_acoes.desfazer(exec_id, autor, origem=origem, via=via)
+        return self.simular_acao(acao, autor)
+
+    def executar_acao_remota(self, ident, autor, idempotency_key, via):
+        """Para o controle de longe (remoto.py): mesma execucao, com `via` no RT01."""
+        r, codigo = self.acao("acoes/{}/executar".format(ident),
+                              {"idempotency_key": idempotency_key, "confirmado": True, "motivo": "pedido " + via},
+                              autor)
+        return r, codigo
+
+    def simular_acao(self, acao, autor):
+        """Roda a acao numa areia (X32 simulada propria + copia do mix). Nada real muda."""
+        regras = list(self.guarda._regras) if self.guarda is not None else ALLOWLIST_SIMULACAO
+        areia = AreiaX32(self.registro, allowlist=regras)
+        try:
+            mix = mod_mixer.Mixer(taxa=self.taxa, canais=self.canais, mapa=self._mapa_mixer(), bloco=self.bloco)
+            try:
+                mix.aplicar_estado(self.mixer.estado(), ator="areia", motivo="cópia para simular")
+            except Exception:
+                pass
+
+            class _Areia:
+                guarda = areia.guarda
+                x32 = areia.obs
+                registro = None
+                presets = self.presets
+                mixer = mix
+
+            exe = acoes_execucao.Executor(_Areia(), dormir=lambda s: None)
+            r = exe.executar(acao, autor, uuid.uuid4().hex, motivo="simulação")
+            desfeito = exe.desfazer(r["execucao_id"], autor) if r.get("desfazer") else None
+        finally:
+            areia.fechar()
+        self.registro.emitir("comando.acao.simulated", resource="acao/" + acao["id"], origin="simulacao",
+                             actor_id=str(autor)[:60], quality="simulated",
+                             payload={"nome": acao["nome"], "status": r["status"],
+                                      "passos": [{k: p.get(k) for k in ("passo", "status", "motivo")}
+                                                 for p in r["passos"]]})
+        return {"ok": True, "simulado": True, "status": r["status"], "erro": r.get("erro"), "passos": r["passos"],
+                "desfazer": desfeito, "nota": "Simulação numa mesa de mentira: nada foi enviado à mesa do estúdio."}
 
     # mix digital
     def _a_mix_ajuste(self, c, autor):
@@ -1381,7 +1519,7 @@ class AreiaX32:
     para simular uma regra sem tocar em nada real (nem na X32 da simulacao
     principal)."""
 
-    def __init__(self, registro_real):
+    def __init__(self, registro_real, allowlist=None):
         self.registro = _RegistroMudo()
         self.relogio = tempo.Relogio()
         self.catalogo = mod_catalogo.Catalogo()
@@ -1390,7 +1528,8 @@ class AreiaX32:
         self.obs = mod_observador.ObservadorX32("127.0.0.1", self.sim.porta, self.registro, self.catalogo, self.relogio,
                                                 stale_s=10.0, taxa_polling=3000, device_id="x32-areia")
         self.obs.comecar()
-        self.guarda = mod_escrita.GuardaDeEscrita(self.obs, self.catalogo, self.registro, allowlist=ALLOWLIST_SIMULACAO,
+        regras = [dict(r, modos=["ensaio"]) for r in (allowlist or ALLOWLIST_SIMULACAO)]
+        self.guarda = mod_escrita.GuardaDeEscrita(self.obs, self.catalogo, self.registro, allowlist=regras,
                                                   modo=lambda: "ensaio", relogio=self.relogio, device_id="x32-areia")
         self.x32 = self.obs
         try:

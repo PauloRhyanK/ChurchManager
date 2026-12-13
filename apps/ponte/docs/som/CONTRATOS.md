@@ -116,3 +116,118 @@ Prefixo `/api/som`. Toda resposta JSON tem `contrato`, `namespace`, `modo`,
 `X-Ponte-Operador: 1`, `idempotency_key` e motivo; recusa stale, conflito
 (`expected_revision`), fora de limite e não autorizado. Streaming de estado e
 medidores por SSE (`/api/som/fluxo`), até 15 Hz; PCM nunca vai em JSON.
+
+## 9. Ações de mesa (`acoes.py`, `acoes_execucao.py`)
+
+Botões nomeados que fazem várias coisas de uma vez. **Não são cenas da X32**:
+a Ponte nunca grava, carrega nem apaga cena. Arquivo `_som/acoes.json`
+(`schema: 1`), uma entrada por ação com a versão atual e as 10 anteriores.
+
+### 9.1 Modelo
+
+```json
+{"id": "micpastor", "nome": "Microfone do pastor", "icone": "mic",
+ "passos": [{"tipo": "ligar", "alvo": "ch/17"},
+            {"tipo": "fader", "alvo": "ch/17", "db": -5, "fade_s": 1.5}],
+ "confirmar": true, "desfazer": true, "favorita": true,
+ "versao": 3, "em": 1765650000.0, "autor": "Ana (operador)"}
+```
+
+- `id`: `[a-z0-9]{1,32}` (gerado do nome quando vazio). `nome`: até 40 letras.
+- `icone` ∈ `mic, mic-off, pc, pc-off, vozes, silencio, mais, menos, musica,
+  palavra, transmissao, estrela, luz, sino`.
+- Passos (1 a 12), em ordem:
+
+| tipo | campos | o que faz |
+|---|---|---|
+| `ligar` / `desligar` | `alvo` | `<alvo>/mix/on` (DCA: `dca/N/on`) = 1 / 0 |
+| `fader` | `alvo`, `db` (-90 a 0), `fade_s` (0 a 10, padrão 1,5) | fader até o nível, em degraus ≤ passo máximo da regra |
+| `preset` | `nome` | aplica um preset do mix **digital** da transmissão |
+| `transmissao` | `delta_db` (-6 a +6, ≠ 0) | sobe/baixa o master do mix digital |
+
+- `alvo` ∈ `ch/01–32`, `auxin/01–08`, `bus/01–16`, `mtx/01–06`, `dca/1–8`, `main/st`.
+  Caminho OSC cru (`caminho`) é recusado.
+- Recusado na validação, com texto em pt-BR: cena, roteamento, patch, ganho,
+  trim/headamp, nomes, links, config, load/save. A guarda recusa de novo
+  (`x32/escrita.py`: `PROIBIDOS` e allowlist só de fader e liga/desliga).
+- `confirmar`: padrão `true` se houver passo físico. `desfazer`: padrão `true`.
+- Ação válida ≠ ação permitida: o que pode mexer **agora** é a allowlist da
+  guarda (`som.x32.escrita`, combinada com o técnico) + modo + flag `x32_escrita`.
+
+### 9.2 Execução
+
+1. Confere **todos** os passos antes de enviar qualquer coisa (allowlist,
+   modo, homologação ao vivo, flag de escrita, faixa da regra, leitura atual).
+   Um passo negado ⇒ `status: negado` e nada é enviado.
+2. Lease dos parâmetros físicos (valor de antes), validade `DESFAZER_S` = 300 s.
+   Uma ação nova nos mesmos parâmetros substitui a anterior (que perde o desfazer).
+3. Passos em ordem pela `GuardaDeEscrita` (leitura antes e depois). O fader
+   anda em degraus ≤ 95% do `passo_max`, partindo do valor **lido**.
+4. Para no primeiro passo que falhar: `status: parcial` (algo confirmou) ou o
+   status do passo (`negado`, `timeout`, `conflito`). Os seguintes ficam
+   `nao_executado`.
+5. Mexida humana (mesa, ou painel com `humano=True`) revoga o lease: a Ponte
+   não escreve mais e o desfazer pula aquele parâmetro.
+
+Desfazer: libera o lease restaurando só o que continua como a Ponte deixou; o
+mix digital volta se ninguém o mexeu depois (mesma revisão). Uma vez só.
+
+### 9.3 HTTP
+
+Envelope e regras da seção 8 (marca `X-Ponte-Operador: 1` em todo POST).
+
+| Rota | Corpo | Resposta |
+|---|---|---|
+| `GET /api/som/acoes` | — | `acoes[]` (com `fisica`, `resumo[]`, `ultima`), `icones`, `tipos`, `alvos[]` (`alvo, nome, liga, fader, max_db`), `presets[]`, `escrita_x32`, `desfazer_s` |
+| `POST /api/som/acoes` | `{acao, expected_versao?}` | `{acao}`; versão diferente ⇒ 409 `conflito: true` |
+| `POST /api/som/acoes/apagar` | `{id, expected_versao?}` | `{nota}` |
+| `POST /api/som/acoes/duplicar` | `{id}` | `{acao}` |
+| `POST /api/som/acoes/previa` | `{id}` ou `{acao}` (em edição) | `{pode, itens[]: {passo, caminho, agora, depois, muda, pode, motivo}}` |
+| `POST /api/som/acoes/<id>/executar` | `{idempotency_key, confirmado, motivo?}` | ver abaixo |
+| `POST /api/som/acoes/<id>/desfazer` | `{execucao_id?}` (padrão: a última) | `{itens[]: {caminho, status, motivo}, restaurados, pulados}` |
+| `POST /api/som/acoes/<id>/simular` | — | como executar, com `simulado: true` e o desfazer da areia |
+
+`confirmado: true` é obrigatório quando a ação tem `confirmar` (senão 400).
+Mesma `idempotency_key` ⇒ `status: duplicado`, nada reenviado.
+
+Resposta de executar:
+
+```json
+{"ok": true, "execucao_id": "3f2a…", "status": "confirmado|parcial|negado|timeout|conflito|duplicado",
+ "erro": null, "desfazer": true, "desfazer_s": 300,
+ "passos": [{"indice": 1, "passo": "ch/17 até -5 dB em 1.5 s", "caminho": "ch/17/mix/fader",
+             "pedido": -5.0, "enviado": -5.0, "confirmado": -5.1, "status": "confirmado",
+             "motivo": null, "correlation_id": "…"}]}
+```
+
+`pedido` = o que a ação quer; `enviado` = o último valor mandado à mesa;
+`confirmado` = o que a leitura de volta mostrou (fader em dB, liga/desliga
+como `ligado`/`desligado`).
+
+Simular roda numa **areia**: X32 simulada própria, com a mesma allowlist da
+guarda real e uma cópia do mix digital. Nada vai à mesa do estúdio.
+
+RT01 (mesmo `correlation_id` = `execucao_id`, `actor_id` = quem pediu):
+`comando.acao.requested` → `comando.acao.denied` | `comando.acao.completed` |
+`comando.acao.partial`; `comando.acao.undone`; `comando.acao.simulated`
+(`origin: simulacao`); edição: `comando.acao.saved`, `comando.acao.deleted`.
+Cada passo físico tem também o ciclo `comando.*` da guarda (seção 2).
+
+### 9.4 Repasse entre PCs da igreja
+
+O PC que não fala com a mesa (a principal) repassa `/api/som/*` ao PC do som
+(`som.dono`). Com a chave:
+
+- **Chave**: `som.chave_repasse` no `config.yaml`, **igual nos dois PCs**
+  (texto longo, aleatório). Sem chave, vale o comportamento antigo (o dono
+  autentica o pedido como aparelho e depende de `operador.permitir`).
+- **Cabeçalhos** enviados pelo PC que repassa: `X-Ponte-Chave-Som: <chave>` e
+  `X-Ponte-Autor-Som: <autor original, URL-encoded, até 60>`.
+- **No dono**: chave certa ⇒ o pedido é aceito sem pareamento e o RT01 grava
+  `"<autor original> (pelo PC <ip>)"`. Cabeçalho presente com chave errada,
+  vazia ou o dono sem chave ⇒ **403**
+  `{"ok": false, "erro": "Repasse entre PCs recusado: chave do som ausente ou errada (…)"}`,
+  sem cair para outra autenticação.
+- Governança (`SO_LOCAL`: modo, flags, gates, exclusões, allowlist) continua
+  só no próprio PC do som, com ou sem chave.
+- A chave nunca sai da rede da igreja (não vai para a VPS nem para o espelho).
