@@ -5735,7 +5735,11 @@ def _ler_versoes_biblia():
         lingua = v.get("language") if isinstance(v.get("language"), dict) else {}
         lista.append({"id": ident, "titulo": str(v.get("title") or ident),
                       "lingua": str(lingua.get("iso") or ident.split("_")[0])})
-    lista.sort(key=lambda x: (x["lingua"] != "pt", x["titulo"].lower()))
+    # So as versoes em portugues (13/12/2026: a lista do Holyrics vinha com
+    # varios idiomas misturados). Sem nenhuma em portugues, fica a lista toda.
+    em_portugues = [x for x in lista if x["lingua"].lower().replace("_", "-").split("-")[0] == "pt"]
+    lista = em_portugues or lista
+    lista.sort(key=lambda x: x["titulo"].lower())
     _versoes_biblia.update({"lista": lista, "em": time.time()})
     return lista
 
