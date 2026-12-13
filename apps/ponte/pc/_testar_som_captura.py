@@ -320,75 +320,80 @@ try:
 finally:
     os.environ["PATH"] = path_antes
 
-falso = os.path.join(TMP, "ffmpeg_falso.sh")
-with open(falso, "w") as f:
-    f.write("#!/bin/sh\n"
-            "for a in \"$@\"; do\n"
-            "  if [ \"$a\" = \"-version\" ]; then echo 'ffmpeg version 0.0-falso'; exit 0; fi\n"
-            "  if [ \"$a\" = \"-protocols\" ]; then echo 'Input:'; echo '  srt'; exit 0; fi\n"
-            "done\n"
-            "head -c 2000 > /dev/null\n"
-            "sleep 0.3\n"
-            "echo 'Connection to srt://127.0.0.1:9000 failed: Connection refused' >&2\n"
-            "exit 1\n")
-os.chmod(falso, 0o755)
-info = transporte.localizar_ffmpeg(falso)
-conferir("localizar_ffmpeg: versao, sha256 e origem", info["versao"] == "0.0-falso" and len(info["sha256"]) == 64
-         and info["origem"] == "configurado" and info["srt"] is True, info)
-srt = transporte.SaidaSRT("127.0.0.1", 9000, ffmpeg=falso, backoff=(0.2, 0.4), registro=reg, max_blocos=50)
-srt.comecar()
-esperar(lambda: srt.estado == "conectando", 2.0)
 estereo = (np.sin(np.arange(480) / 10.0)[:, None] * np.ones((1, 2)) * 0.5).astype(np.float32)
-parar_envio = threading.Event()
+if os.name == "nt":
+    # os FFmpeg falsos abaixo sao scripts /bin/sh: no Windows nao rodam
+    print("  PULADO  FFmpeg falso (script sh): nao roda no Windows")
+else:
+    falso = os.path.join(TMP, "ffmpeg_falso.sh")
+    with open(falso, "w") as f:
+        f.write("#!/bin/sh\n"
+                "for a in \"$@\"; do\n"
+                "  if [ \"$a\" = \"-version\" ]; then echo 'ffmpeg version 0.0-falso'; exit 0; fi\n"
+                "  if [ \"$a\" = \"-protocols\" ]; then echo 'Input:'; echo '  srt'; exit 0; fi\n"
+                "done\n"
+                "head -c 2000 > /dev/null\n"
+                "sleep 0.3\n"
+                "echo 'Connection to srt://127.0.0.1:9000 failed: Connection refused' >&2\n"
+                "exit 1\n")
+    os.chmod(falso, 0o755)
+    info = transporte.localizar_ffmpeg(falso)
+    conferir("localizar_ffmpeg: versao, sha256 e origem", info["versao"] == "0.0-falso" and len(info["sha256"]) == 64
+             and info["origem"] == "configurado" and info["srt"] is True, info)
+    srt = transporte.SaidaSRT("127.0.0.1", 9000, ffmpeg=falso, backoff=(0.2, 0.4), registro=reg, max_blocos=50)
+    srt.comecar()
+    esperar(lambda: srt.estado == "conectando", 2.0)
+    estereo = (np.sin(np.arange(480) / 10.0)[:, None] * np.ones((1, 2)) * 0.5).astype(np.float32)
+    parar_envio = threading.Event()
 
 
-def alimentar():
-    # mais rapido que o tempo real: enche pipe e fila enquanto o falso
-    # (le 2 KB, espera 0,3 s e morre) nao le
-    while not parar_envio.is_set():
-        for _ in range(20):
-            srt.enviar(estereo)
-        time.sleep(0.001)
+    def alimentar():
+        # mais rapido que o tempo real: enche pipe e fila enquanto o falso
+        # (le 2 KB, espera 0,3 s e morre) nao le
+        while not parar_envio.is_set():
+            for _ in range(20):
+                srt.enviar(estereo)
+            time.sleep(0.001)
 
 
-th = threading.Thread(target=alimentar, daemon=True)
-th.start()
-caiu = esperar(lambda: srt.status()["tentativas"] >= 2, 5.0)
-st_caiu = srt.status()
-esperar(lambda: srt.status()["reconexoes"] >= 1, 5.0)
-parar_envio.set(); th.join()
-st = srt.status()
-t0 = time.monotonic()
-srt.parar()
-dt_parar = time.monotonic() - t0
-conferir("ffmpeg morreu => reconecta com backoff", caiu and st["tentativas"] >= 2 and st["reconexoes"] >= 1,
-         (st["tentativas"], st["reconexoes"]))
-conferir("fila esvaziada na queda (nao acumula atraso)", st["esvaziados"] > 0, st["esvaziados"])
-conferir("fila cheia descarta e conta", st["descartados"] > 0, st["descartados"])
-conferir("stderr do ffmpeg no diagnostico", "Connection refused" in (st_caiu["ultimo_erro"] or "") or
-         "Connection refused" in (st["ultimo_erro"] or ""), st_caiu["ultimo_erro"])
-conferir("status nao finge que o OBS recebeu", st["receptor_confirmado"] is None)
-conferir("parar() rapido", dt_parar < 3.0 and srt.estado == "parado", round(dt_parar, 2))
-conferir("eventos distribuicao.srt.*", all(eventos("distribuicao.srt." + k) for k in
-                                           ("started", "disconnected", "reconnected", "stopped")))
+    th = threading.Thread(target=alimentar, daemon=True)
+    th.start()
+    caiu = esperar(lambda: srt.status()["tentativas"] >= 2, 5.0)
+    st_caiu = srt.status()
+    esperar(lambda: srt.status()["reconexoes"] >= 1, 5.0)
+    parar_envio.set(); th.join()
+    st = srt.status()
+    t0 = time.monotonic()
+    srt.parar()
+    dt_parar = time.monotonic() - t0
+    conferir("ffmpeg morreu => reconecta com backoff", caiu and st["tentativas"] >= 2 and st["reconexoes"] >= 1,
+             (st["tentativas"], st["reconexoes"]))
+    conferir("fila esvaziada na queda (nao acumula atraso)", st["esvaziados"] > 0, st["esvaziados"])
+    conferir("fila cheia descarta e conta", st["descartados"] > 0, st["descartados"])
+    conferir("stderr do ffmpeg no diagnostico", "Connection refused" in (st_caiu["ultimo_erro"] or "") or
+             "Connection refused" in (st["ultimo_erro"] or ""), st_caiu["ultimo_erro"])
+    conferir("status nao finge que o OBS recebeu", st["receptor_confirmado"] is None)
+    conferir("parar() rapido", dt_parar < 3.0 and srt.estado == "parado", round(dt_parar, 2))
+    conferir("eventos distribuicao.srt.*", all(eventos("distribuicao.srt." + k) for k in
+                                               ("started", "disconnected", "reconnected", "stopped")))
 
-travado = os.path.join(TMP, "ffmpeg_travado.sh")
-with open(travado, "w") as f:
-    f.write("#!/bin/sh\n"
-            "for a in \"$@\"; do if [ \"$a\" = \"-version\" ]; then echo 'ffmpeg version 0.0-travado'; exit 0; fi; done\n"
-            "trap '' TERM\n"
-            "while true; do sleep 0.1; done\n")
-os.chmod(travado, 0o755)
-srt = transporte.SaidaSRT("127.0.0.1", 9000, ffmpeg=travado, timeout_parar=0.5)
-srt.comecar()
-esperar(lambda: srt.estado == "conectando", 2.0)
-for _ in range(100):                       # > 64 KB: a escrita bloqueia no pipe
-    srt.enviar(estereo)
-time.sleep(0.5)
-t0 = time.monotonic()
-srt.parar()
-conferir("ffmpeg travado (ignora TERM): parar() mata com timeout", time.monotonic() - t0 < 4.0 and srt.estado == "parado",
-         round(time.monotonic() - t0, 2))
+    travado = os.path.join(TMP, "ffmpeg_travado.sh")
+    with open(travado, "w") as f:
+        f.write("#!/bin/sh\n"
+                "for a in \"$@\"; do if [ \"$a\" = \"-version\" ]; then echo 'ffmpeg version 0.0-travado'; exit 0; fi; done\n"
+                "trap '' TERM\n"
+                "while true; do sleep 0.1; done\n")
+    os.chmod(travado, 0o755)
+    srt = transporte.SaidaSRT("127.0.0.1", 9000, ffmpeg=travado, timeout_parar=0.5)
+    srt.comecar()
+    esperar(lambda: srt.estado == "conectando", 2.0)
+    for _ in range(100):                       # > 64 KB: a escrita bloqueia no pipe
+        srt.enviar(estereo)
+    time.sleep(0.5)
+    t0 = time.monotonic()
+    srt.parar()
+    conferir("ffmpeg travado (ignora TERM): parar() mata com timeout", time.monotonic() - t0 < 4.0 and srt.estado == "parado",
+             round(time.monotonic() - t0, 2))
 
 real = transporte.localizar_ffmpeg()
 if real.get("caminho") is None:

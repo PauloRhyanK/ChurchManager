@@ -112,9 +112,11 @@ def criar(estudio_fn, raiz, autorizar, so_local, autor, dono=None, chave_repasse
                 cab[CAB_AUTOR] = urllib.parse.quote(str(autor() or "")[:60])
             except Exception:
                 pass
+        # executar/desfazer esperam o fade e a leitura de volta (fade ate 10 s por passo)
+        demorado = request.method == "POST" and re.search(r"/(executar|desfazer|simular)$|/remoto/pedido$", request.path)
         try:
             with urllib.request.urlopen(urllib.request.Request(url, data=dados, method=request.method, headers=cab),
-                                        timeout=4) as r:
+                                        timeout=60 if demorado else 4) as r:
                 return Response(r.read(), status=r.status, content_type=r.headers.get("Content-Type", "application/json"))
         except urllib.error.HTTPError as erro:
             return Response(erro.read(), status=erro.code, content_type="application/json")
@@ -280,11 +282,18 @@ def criar(estudio_fn, raiz, autorizar, so_local, autor, dono=None, chave_repasse
             try:
                 ultimo = None
                 fim = time.monotonic() + 3600
+                vivo = time.monotonic()
                 while time.monotonic() < fim:
                     m = est.medidores()
                     if m is not None and m.get("t") != ultimo:
                         ultimo = m.get("t")
+                        vivo = time.monotonic()
                         yield "event: medidores\ndata: {}\n\n".format(json.dumps(m, separators=(",", ":")))
+                    elif time.monotonic() - vivo > 5:
+                        # sem medidor (captura parada): um sinal de vida a cada 5 s faz
+                        # a aba fechada soltar a vaga na hora, nao em 1 h
+                        vivo = time.monotonic()
+                        yield ": vivo\n\n"
                     time.sleep(0.08)
             finally:
                 with sse_trava:

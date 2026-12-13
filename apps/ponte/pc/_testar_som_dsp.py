@@ -444,7 +444,7 @@ def bench(usar):
 # tempo de CPU da thread (nao conta quando o SO tira a thread do processador)
 # e tempo de parede (inclui a fila do SO; depende da carga da maquina)
 try:
-    print("  carga da máquina (load average 1 min): {:.1f} em {} núcleos".format(os.getloadavg()[0], os.cpu_count()))
+    print("  carga da máquina (load average 1 min): {:.1f} em {} núcleos".format(os.getloadavg()[0] if hasattr(os, "getloadavg") else float("nan"), os.cpu_count()))
 except OSError:
     pass
 resultados = {}
