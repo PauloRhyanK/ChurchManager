@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Som de longe — Ponte do Culto</title>
+<style>
+:root{--fundo:#0b1016;--caixa:#131b24;--linha:#243040;--texto:#e8eef6;--suave:#b9c6d6;--apagado:#8fa0b4;
+  --marca:#2563eb;--ok:#16a34a;--aviso:#d97706;--erro:#dc2626}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--fundo);color:var(--texto);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  padding:max(14px,env(safe-area-inset-top)) 14px max(20px,env(safe-area-inset-bottom))}
+main{max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+header{display:flex;align-items:center;gap:10px}
+h1{margin:0;font-size:22px;flex:1}
+.selos{display:flex;gap:6px}
+.selo{font-size:20px;width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--caixa);
+  border:1px solid var(--linha);opacity:.45}
+.selo.ligado{opacity:1;border-color:var(--ok)}
+.faixa{border-radius:12px;padding:10px 12px;background:var(--caixa);border:1px solid var(--linha);color:var(--suave);font-size:15px}
+.faixa.erro{border-color:var(--erro);color:#fca5a5}
+.grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.acao{position:relative;min-height:96px;border-radius:16px;border:1px solid var(--linha);background:var(--caixa);color:var(--texto);
+  font:inherit;padding:12px 10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;cursor:pointer}
+.acao .ic{font-size:30px}
+.acao .nome{font-size:14px;font-weight:600;text-align:center}
+.acao:disabled{opacity:.4;cursor:not-allowed}
+.acao.favorita{border-color:#3b82f6}
+.acao .desf{position:absolute;top:6px;right:6px;font-size:13px;border-radius:8px;border:1px solid var(--linha);background:var(--fundo);
+  color:var(--suave);padding:2px 7px}
+form{display:flex;flex-direction:column;gap:10px;background:var(--caixa);border:1px solid var(--linha);border-radius:16px;padding:16px}
+input{height:52px;border-radius:12px;border:1px solid var(--linha);background:var(--fundo);color:var(--texto);padding:0 14px;
+  font:inherit;font-size:22px;letter-spacing:.2em;text-transform:uppercase}
+button.prim{height:50px;border-radius:12px;border:none;background:var(--marca);color:#fff;font:inherit;font-weight:700;cursor:pointer}
+.pe{display:flex;justify-content:space-between;color:var(--apagado);font-size:13px}
+.pe button{background:none;border:none;color:var(--apagado);text-decoration:underline;font:inherit;cursor:pointer}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);max-width:92vw;padding:12px 16px;border-radius:12px;
+  background:#1f2937;border:1px solid var(--linha);font-size:15px;display:none}
+.toast.ok{border-color:var(--ok)}.toast.erro{border-color:var(--erro)}
+dialog{border:1px solid var(--linha);border-radius:16px;background:var(--caixa);color:var(--texto);max-width:340px}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+dialog .bot{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+dialog button{height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--linha);background:var(--fundo);color:var(--texto);font:inherit}
+dialog button.sim{background:var(--marca);border-color:var(--marca);color:#fff;font-weight:700}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>🎚️ Som</h1>
+    <div class="selos">
+      <span class="selo" id="s-igreja" title="Igreja conectada">⛪</span>
+      <span class="selo" id="s-mesa" title="Mesa lida pelo PC do som">🎛️</span>
+      <span class="selo" id="s-longe" title="Controle de longe ligado no PC do som">📡</span>
+    </div>
+  </header>
+  <div class="faixa" id="aviso" hidden></div>
+  <form id="parear" hidden>
+    <label for="codigo">Código do PC do som</label>
+    <input id="codigo" maxlength="9" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required>
+    <button class="prim" type="submit">Parear este aparelho</button>
+  </form>
+  <div class="grade" id="acoes"></div>
+  <div class="pe" id="pe" hidden><span id="quem"></span><button id="esquecer" type="button">esquecer este aparelho</button></div>
+</main>
+<dialog id="conf"><div id="conf-txt"></div><div class="bot"><button value="nao" id="conf-nao">Cancelar</button><button class="sim" id="conf-sim">Fazer</button></div></dialog>
+<div class="toast" id="toast" role="status"></div>
+<script>
+(function () {
+  var ICONES = { mic: '🎤', 'mic-off': '🔇', pc: '💻', 'pc-off': '⏏️', vozes: '👥', silencio: '🤫', mais: '➕', menos: '➖',
+    musica: '🎵', palavra: '📖', transmissao: '📡', estrela: '⭐', luz: '💡', sino: '🔔' };
+  var $ = function (id) { return document.getElementById(id); };
+  var vistos = {}, ultimo = null, espera = {};
+
+  function avisar(texto, tipo) {
+    var t = $('toast'); t.textContent = texto; t.className = 'toast ' + (tipo || ''); t.style.display = 'block';
+    clearTimeout(avisar.t); avisar.t = setTimeout(function () { t.style.display = 'none'; }, 4500);
+  }
+  function enviar(url, corpo) {
+    return fetch(url, { method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-Ponte-Operador': '1' }, body: JSON.stringify(corpo || {}) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { j._codigo = r.status; return j; }); });
+  }
+  function confirmar(texto) {
+    return new Promise(function (ok) {
+      var d = $('conf'); $('conf-txt').textContent = texto;
+      $('conf-sim').onclick = function () { d.close(); ok(true); };
+      $('conf-nao').onclick = function () { d.close(); ok(false); };
+      d.showModal();
+    });
+  }
+  function agir(a, op) {
+    var p = (op === 'executar' && a.confirmar) ? confirmar(a.nome + '?') : Promise.resolve(true);
+    p.then(function (sim) {
+      if (!sim) return;
+      enviar('/api/som-longe/' + op, { acao: a.id, confirmado: true }).then(function (r) {
+        if (r._codigo !== 200) { avisar(r.erro || 'Não foi.', 'erro'); return; }
+        espera[r.id_pedido] = true; avisar('⏳ ' + a.nome);
+      });
+    });
+  }
+  function desenhar(d) {
+    $('s-igreja').className = 'selo' + (d.viva ? ' ligado' : '');
+    $('s-mesa').className = 'selo' + (d.estado && d.estado.x32 ? ' ligado' : '');
+    $('s-longe').className = 'selo' + (d.ativo ? ' ligado' : '');
+    var aviso = d.erro || (!d.pareado ? null : (!d.ativo ? 'Controle de longe desligado no PC do som.' :
+      (!d.pareado.pode ? 'O perfil deste aparelho só acompanha agora.' : null)));
+    $('aviso').hidden = !aviso; $('aviso').textContent = aviso || ''; $('aviso').className = 'faixa' + (d.erro ? ' erro' : '');
+    $('parear').hidden = !!d.pareado || !d.viva || !d.tem_som;
+    $('pe').hidden = !d.pareado;
+    if (d.pareado) $('quem').textContent = '📱 ' + d.pareado.nome + ' · ' + d.pareado.perfil;
+    var grade = $('acoes'), chave = JSON.stringify([d.acoes, d.ativo, d.pareado, d.estado]);
+    if (chave !== ultimo) {
+      ultimo = chave; grade.innerHTML = '';
+      var lista = (d.acoes || []).slice().sort(function (x, y) { return (y.favorita ? 1 : 0) - (x.favorita ? 1 : 0); });
+      var pode = d.ativo && d.pareado && d.pareado.pode;
+      lista.forEach(function (a) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'acao' + (a.favorita ? ' favorita' : '');
+        var semMesa = a.fisica && !(d.estado && d.estado.escrita);
+        b.disabled = !pode || semMesa;
+        b.title = semMesa ? 'Escrita na mesa desligada no PC do som' : a.nome;
+        var ic = document.createElement('span'); ic.className = 'ic'; ic.textContent = ICONES[a.icone] || '⭐';
+        var nm = document.createElement('span'); nm.className = 'nome'; nm.textContent = a.nome;
+        b.appendChild(ic); b.appendChild(nm);
+        b.addEventListener('click', function () { agir(a, 'executar'); });
+        if (a.ultima && a.ultima.desfazer && pode) {
+          var u = document.createElement('span'); u.className = 'desf'; u.textContent = '↶'; u.title = 'Desfazer';
+          u.addEventListener('click', function (ev) { ev.stopPropagation(); agir(a, 'desfazer'); });
+          b.appendChild(u);
+        }
+        grade.appendChild(b);
+      });
+    }
+    (d.resultados || []).forEach(function (r) {
+      if (vistos[r.id] || !espera[r.id]) return;
+      vistos[r.id] = true; delete espera[r.id];
+      avisar((r.ok ? '✅ ' : '⚠️ ') + (r.titulo || '') + (r.detalhe ? ' — ' + r.detalhe : ''), r.ok ? 'ok' : 'erro');
+    });
+  }
+  function ler() {
+    fetch('/api/som-longe', { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (r) { if (r.status === 401) { location.href = '/entrar'; return null; } return r.json(); })
+      .then(function (d) { if (d) desenhar(d); })
+      .catch(function () { $('aviso').hidden = false; $('aviso').textContent = 'Sem internet.'; })
+      .then(function () { setTimeout(ler, 2000); });
+  }
+  $('parear').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    enviar('/api/som-longe/parear', { codigo: $('codigo').value.trim() }).then(function (r) {
+      if (r._codigo !== 200) { avisar(r.erro || 'Não pareou.', 'erro'); return; }
+      espera[r.id_pedido] = true; $('codigo').value = ''; avisar('⏳ ' + r.titulo);
+    });
+  });
+  $('esquecer').addEventListener('click', function () {
+    enviar('/api/som-longe/esquecer').then(function () { ultimo = null; avisar('Aparelho esquecido aqui. No PC do som, apague também.'); });
+  });
+  ler();
+})();
+</script>
+</body>
+</html>

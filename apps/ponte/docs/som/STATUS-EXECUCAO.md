@@ -68,3 +68,22 @@ replay validado, contador de SSE atômico, luz com no máximo ~3 pulsos/s e piso
 Pendentes conhecidos (menores, documentados): o repasse para o PC do som (`som.dono`) não
 leva SSE/monitor e depende de `operador.permitir`; slot do anel da captura pode ser
 reaproveitado se o consumidor travar por mais de 2× o anel; `_perdidos` do registro sem trava.
+
+## Ações de mesa e controle de longe (13/12/2026)
+
+Plano `som-controle-total` (PLANO-CONTROLE-TOTAL.md), executado nesta sessão
+com o ok do dono. Contrato: CONTRATOS.md seções 9 e 10. **Nada homologado**:
+G3 (ações na mesa real, com a allowlist combinada com o técnico) continua presencial.
+
+| Parte | Status | Evidência offline |
+|---|---|---|
+| Ação de mesa (modelo, validação, versões) | testado_offline | `_testar_som_contrato_acoes.py` |
+| Executar / desfazer / simular pela guarda | testado_offline · aguardando_hardware | `_testar_som_acoes.py` (leitura de volta, mexida humana, substituição, negações, RT01) |
+| Repasse entre PCs com chave (`som.chave_repasse`) | testado_offline | `_testar_som_acoes.py`, `_testar_som_operador.py` (dois servidores na mesma máquina) |
+| Tela Ações no `/som` e botões no Operacional | testado_offline | navegador em simulação e no protótipo |
+| Faixa Som no `/operador` e passo `som` nos momentos | testado_offline | `_testar_som_operador.py`, navegador |
+| Controle de longe (aparelho pareado, flag `controle_longe`) | testado_offline | `_testar_som_remoto.py`; navegador: web local + PC em simulação, parear, executar e desfazer de longe com autor no RT01 |
+| Segurança do caminho remoto | testado_offline | `_testar_som_seguranca_remota.py`, SEGURANCA-DE-LONGE.md |
+
+Fora desta entrega (decisão do dono): escuta de longe.
+Não testado: dois PCs reais na rede da igreja, X32 real, espelho real com a VPS de produção.
