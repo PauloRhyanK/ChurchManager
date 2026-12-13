@@ -39,6 +39,9 @@
       if (!a) return Promise.resolve({ ok: false, erro: 'Ainda não há snapshot da mesa.' });
       return fetch('/api/som/x32/diff?a=' + encodeURIComponent(a), { cache: 'no-store' }).then(function (r) { return r.json(); });
     },
+    acoes: function () {
+      return fetch('/api/som/acoes', { cache: 'no-store' }).then(function (r) { return r.json(); });
+    },
     ouvirMedidores: function (cb) {
       if (!window.EventSource) return;
       var es = new EventSource('/api/som/fluxo');
@@ -50,6 +53,7 @@
     estado: function () { return window.SomPrototipo.estado(); },
     acao: function (r, c) { return window.SomPrototipo.acao(r, c); },
     historico: function (f) { return window.SomPrototipo.historico(f); },
+    acoes: function () { return window.SomPrototipo.acoes(); },
     diff: function () { return Promise.resolve({ ok: true, diferencas: [{ caminho: 'ch/17/mix/fader', antes: -4.0, depois: -0.5 }, { caminho: 'ch/18/mix/on', antes: 1, depois: 0 }] }); },
     ouvirMedidores: function (cb) { setInterval(function () { cb(window.SomPrototipo.medidores()); }, 80); }
   } : null;
@@ -124,7 +128,28 @@
     sol: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     lua: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
     tx: '<path d="M2 12h3l3-8 4 16 3-8h7"/>',
-    ok: '<path d="M20 6L9 17l-5-5"/>', x: '<path d="M18 6L6 18M6 6l12 12"/>'
+    ok: '<path d="M20 6L9 17l-5-5"/>', x: '<path d="M18 6L6 18M6 6l12 12"/>',
+    acoes: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M10 8l6 4-6 4z"/>',
+    editar: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+    lixo: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/>',
+    olho: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/>',
+    areia: '<path d="M9 3h6M10 3v6L4 20h16L14 9V3"/>',
+    mais: '<path d="M12 5v14M5 12h14"/>', subir: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+    // ícones das ações de mesa (lista `icones` do GET /api/som/acoes)
+    'a-mic': '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/>',
+    'a-mic-off': '<path d="M2 2l20 20M9 9v1a3 3 0 0 0 5.1 2.1M15 9.3V5a3 3 0 0 0-5.9-.6M17 16.9A7 7 0 0 1 5 10M19 10a7 7 0 0 1-.1 1.2M12 17v5M8 22h8"/>',
+    'a-pc': '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',
+    'a-pc-off': '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4M3 4l18 12"/>',
+    'a-vozes': '<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2M16 3.1a4 4 0 0 1 0 7.8M22 21v-2a4 4 0 0 0-3-3.9"/>',
+    'a-silencio': '<path d="M11 5L6 9H2v6h4l5 4zM23 9l-6 6M17 9l6 6"/>',
+    'a-mais': '<path d="M11 5L6 9H2v6h4l5 4zM19 8v8M15 12h8"/>',
+    'a-menos': '<path d="M11 5L6 9H2v6h4l5 4zM15 12h8"/>',
+    'a-musica': '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+    'a-palavra': '<path d="M2 4h7a3 3 0 0 1 3 3v14a2 2 0 0 0-2-2H2zM22 4h-7a3 3 0 0 0-3 3v14a2 2 0 0 1 2-2h8z"/>',
+    'a-transmissao': '<path d="M2 12h3l3-8 4 16 3-8h7"/>',
+    'a-estrela': '<path d="M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/>',
+    'a-luz': '<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>',
+    'a-sino': '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/>'
   };
   function ic(nome) {
     var sp = document.createElement('span');
@@ -156,7 +181,7 @@
 
   function modal(opts) {
     var veu = h('div', { class: 'veu', role: 'dialog', 'aria-modal': 'true', 'aria-label': opts.titulo });
-    var caixa = h('div', { class: 'modal' + (opts.fisico ? ' fisico' : '') });
+    var caixa = h('div', { class: 'modal' + (opts.fisico ? ' fisico' : '') + (opts.classe ? ' ' + opts.classe : '') });
     function fechar() { veu.remove(); document.removeEventListener('keydown', esc); }
     function esc(e) { if (e.key === 'Escape') fechar(); }
     document.addEventListener('keydown', esc);
@@ -230,6 +255,7 @@
     { g: 'Mesa digital', id: 'estudio', t: 'Estúdio', c: 'C02', tag: 'digital' },
     { g: 'Mesa digital', id: 'presets', t: 'Presets', c: 'C08', tag: 'digital' },
     { g: 'Mesa física', id: 'salao', t: 'X32 do salão', c: 'C04', tag: 'fisico' },
+    { g: 'Mesa física', id: 'acoes', t: 'Ações de mesa', c: 'C18', tag: 'fisico' },
     { g: 'Mesa física', id: 'calibracao', t: 'Calibração', c: 'C05' },
     { g: 'Saídas', id: 'distribuicao', t: 'Distribuição', c: 'C06' },
     { g: 'Saídas', id: 'gravacoes', t: 'Gravações', c: 'C09' },
@@ -406,7 +432,7 @@
       'data-dica': 'Pausa automações e assistente na hora. O mix fica como está e tudo segue registrado.',
       onclick: function () { agir('automacoes/suspender', { id: '*' }, 'Automações pausadas. Você está no controle.').then(function () { if (S.ia.modo !== 'observador') agir('ia/modo', { modo: 'observador' }); }); } },
       ic('mao'), S.automacoes.kill ? 'No controle' : 'Assumir');
-    return [cabecalho('Operacional', 'C01', [assumir]), alertas(),
+    return [cabecalho('Operacional', 'C01', [assumir]), alertas(), painelAcoesFavoritas(),
       h('div', { class: 'grade-2' },
         h('div', { class: 'painel digital' }, h('div', { class: 'painel-cab' }, h('h2', { text: 'Grupos da transmissão' }), h('span', { class: 'ident digital', text: 'TRANSMISSÃO' }),
           h('div', { class: 'direita' }, btIc('desfazer', 'Desfazer o último ajuste digital', function () { agir('mix/desfazer', {}); }))), grupos,
@@ -973,6 +999,302 @@
           }))))];
   };
 
+  // -- ações de mesa (CONTRATOS.md §9): botões nomeados, prévia, executar, desfazer --------
+  var ACS = null;   // última resposta de GET /api/som/acoes
+  var RES = null;   // último resultado mostrado: { acao, tipo: executar|desfazer|simular, r }
+  var ROT_ST = { confirmado: 'confirmado', parcial: 'parcial', negado: 'negado', timeout: 'sem resposta', conflito: 'conflito', duplicado: 'repetido',
+    nao_executado: 'não executado', restaurado: 'restaurado', pulado: 'pulado', sem_mudanca: 'já estava assim' };
+  var ROT_TIPO = { ligar: 'Ligar', desligar: 'Desligar', fader: 'Fader', preset: 'Preset (TX)', transmissao: 'Transmissão ±dB' };
+  function precisaAcoes() { var v = vistaAtual(); return PAGINA !== 'luz' && (v === 'operacional' || v === 'acoes'); }
+  function carregarAcoes() {
+    return Fonte.acoes().then(function (r) {
+      if (r && Array.isArray(r.acoes)) ACS = r;
+      else if (r && r.erro) ACS = { erro: r.erro, acoes: [], icones: [], alvos: [], presets: [], escrita_x32: false, desfazer_s: 0 };
+      return ACS;
+    }).catch(function () { return ACS; });
+  }
+  function icAcao(nome) { return ic(ICONES['a-' + nome] ? 'a-' + nome : 'a-estrela'); }
+  function stCls(st) { return st === 'confirmado' || st === 'restaurado' || st === 'sem_mudanca' ? 'ok' : st === 'parcial' || st === 'duplicado' || st === 'pulado' || st === 'nao_executado' ? 'alerta' : 'critico'; }
+  function valAcao(v) {
+    if (v == null) return '—';
+    if (v === '-inf') return '−∞';
+    if (typeof v === 'number') return db(v);
+    return String(v);
+  }
+  function mmss(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+  function bloqueioAcao(a) {
+    if (a.fisica && ACS && ACS.escrita_x32 === false) return 'Escrita na X32 desligada (Segurança e flags › Escrita na X32).';
+    return null;
+  }
+  function restaDesfazer(a) {
+    var u = a.ultima;
+    if (!u || !u.desfazer || !ACS) return 0;
+    var s = ACS.desfazer_s || 0;
+    return u.em ? Math.max(0, u.em + s - Date.now() / 1000) : s;
+  }
+  function dicaAcao(a) {
+    return a.nome + ' · ' + (a.resumo || []).join(' · ') + (a.confirmar ? ' · pede confirmação' : '') + (a.fisica ? ' · mexe no SALÃO' : ' · só TRANSMISSÃO');
+  }
+
+  function executarAcao(a) {
+    var bloq = bloqueioAcao(a);
+    if (bloq) { toast(bloq, true); return; }
+    function vai(confirmado) {
+      return Fonte.acao('acoes/' + encodeURIComponent(a.id) + '/executar', { idempotency_key: chave(), confirmado: confirmado, motivo: 'botão "' + a.nome + '"' })
+        .then(function (r) {
+          r = r || { ok: false, erro: 'Sem resposta.' };
+          RES = { acao: a, tipo: 'executar', r: r };
+          if (r.ok === false) toast(a.nome + ': ' + (r.erro || ROT_ST[r.status] || 'não foi possível'), true);
+          else toast(a.nome + ': ' + (r.nota || ROT_ST[r.status] || 'feito'));
+          return atualizar();
+        }).catch(function (e) { toast('Falhou: ' + e.message, true); });
+    }
+    if (!a.confirmar) { vai(false); return; }
+    modal({ titulo: a.nome + '?', fisico: a.fisica, confirmar: 'Executar',
+      corpo: [a.fisica ? h('span', { class: 'ident fisico', text: 'SALÃO · X32' }) : h('span', { class: 'ident digital', text: 'TRANSMISSÃO' }),
+        h('ul', { class: 'resumo-acao' }, (a.resumo || []).map(function (t) { return h('li', { class: 'num', text: t }); }))],
+      aoConfirmar: function () { vai(true); } });
+  }
+  function desfazerAcao(a) {
+    var u = a.ultima || {};
+    Fonte.acao('acoes/' + encodeURIComponent(a.id) + '/desfazer', { execucao_id: u.execucao_id }).then(function (r) {
+      r = r || { ok: false, erro: 'Sem resposta.' };
+      RES = { acao: a, tipo: 'desfazer', r: r };
+      if (r.ok === false) toast(r.erro || 'Não foi possível desfazer.', true);
+      else toast('Desfeito: ' + (r.restaurados || 0) + ' de volta' + (r.pulados ? ', ' + r.pulados + ' pulado(s)' : '') + '.', !!r.pulados);
+      return atualizar();
+    }).catch(function (e) { toast('Falhou: ' + e.message, true); });
+  }
+
+  function tabelaPassos(passos) {
+    return h('table', { class: 'tab compacta' },
+      h('thead', {}, h('tr', {}, ['Passo', 'Pedido', 'Enviado', 'Confirmado', ''].map(function (t) { return h('th', { text: t }); }))),
+      h('tbody', {}, (passos || []).map(function (p) {
+        var dica = (ROT_ST[p.status] || p.status) + (p.motivo ? ': ' + p.motivo : '');
+        return h('tr', {}, h('td', { class: 'num', text: p.passo }), h('td', { class: 'num', text: valAcao(p.pedido) }), h('td', { class: 'num', text: valAcao(p.enviado) }),
+          h('td', { class: 'num', text: valAcao(p.confirmado) }),
+          h('td', {}, h('span', { class: 'st-ic ' + stCls(p.status), tabindex: '0', 'aria-label': dica, 'data-dica': dica }, ic(p.status === 'confirmado' ? 'ok' : p.status === 'nao_executado' ? 'info' : 'x'))));
+      })));
+  }
+  function tabelaDesfazer(itens) {
+    return h('table', { class: 'tab compacta' },
+      h('thead', {}, h('tr', {}, ['Parâmetro', 'Agora', ''].map(function (t) { return h('th', { text: t }); }))),
+      h('tbody', {}, (itens || []).map(function (i) {
+        var dica = (ROT_ST[i.status] || i.status) + (i.motivo ? ': ' + i.motivo : '');
+        return h('tr', {}, h('td', { class: 'num', text: i.caminho }), h('td', { class: 'num', text: valAcao(i.confirmado) }),
+          h('td', {}, h('span', { class: 'st-ic ' + stCls(i.status), tabindex: '0', 'aria-label': dica, 'data-dica': dica }, ic(stCls(i.status) === 'ok' ? 'ok' : 'x'))));
+      })));
+  }
+  function resultadoAcao(res, semFechar) {
+    if (!res) return null;
+    var r = res.r || {}, a = res.acao || {};
+    var st = res.tipo === 'desfazer' ? (r.ok === false ? 'negado' : r.pulados ? 'pulado' : 'restaurado') : (r.status || (r.ok === false ? 'negado' : 'confirmado'));
+    var rot = res.tipo === 'desfazer' ? (r.ok === false ? 'não desfeito' : 'desfeito') : (ROT_ST[st] || st);
+    return h('div', { class: 'res-acao', role: 'status' },
+      h('div', { class: 'painel-cab' }, icAcao(a.icone), h('strong', { text: a.nome || '' }),
+        res.tipo === 'simular' || r.simulado ? h('span', { class: 'pilula azul', text: 'simulação', 'data-dica': r.nota || 'Mesa de mentira: nada foi à mesa do estúdio.' }) : null,
+        res.tipo === 'desfazer' ? h('span', { class: 'pilula', text: 'desfazer' }) : null,
+        h('span', { class: 'pilula ' + stCls(st), text: rot }),
+        semFechar ? null : h('div', { class: 'direita' }, btIc('x', 'Esconder o resultado', function () { RES = null; render(); }))),
+      r.erro ? h('p', { class: 'alerta alerta-alerta', text: r.erro }) : null,
+      res.tipo === 'desfazer' ? (r.itens ? tabelaDesfazer(r.itens) : null) : (r.passos ? tabelaPassos(r.passos) : null),
+      res.tipo === 'simular' && r.desfazer && r.desfazer.itens ? h('div', {}, h('h4', { text: 'Desfazer (na simulação)' }), tabelaDesfazer(r.desfazer.itens)) : null);
+  }
+
+  function botaoAcao(a) {
+    var bloq = bloqueioAcao(a), resta = restaDesfazer(a);
+    var dica = dicaAcao(a) + (bloq ? ' · ' + bloq : '');
+    return h('div', { class: 'acao-grande-w' },
+      h('button', { class: 'acao-grande ' + (a.fisica ? 'fis' : 'dig'), type: 'button', 'aria-disabled': bloq ? 'true' : null, 'aria-label': dica, 'data-dica': dica,
+        onclick: function () { if (bloq) { toast(bloq, true); return; } executarAcao(a); } }, icAcao(a.icone), h('span', { text: a.nome })),
+      resta > 0 ? btIc('desfazer', 'Desfazer "' + a.nome + '" · resta ' + mmss(resta), function () { desfazerAcao(a); }, 'desf-acao') : null);
+  }
+  function painelAcoesFavoritas() {
+    if (!ACS) return null;
+    var favs = ACS.acoes.filter(function (a) { return a.favorita; });
+    return h('div', { class: 'painel' },
+      h('div', { class: 'painel-cab' }, h('h2', { text: 'Ações de mesa' }),
+        ACS.escrita_x32 === false ? h('span', { class: 'pilula alerta', text: 'SALÃO bloqueado', 'data-dica': 'Escrita na X32 desligada: só ações da transmissão funcionam.' }) : null,
+        h('div', { class: 'direita' }, h('a', { class: 'bt-ic', href: '#acoes', 'aria-label': 'Gerenciar ações', 'data-dica': 'Gerenciar ações' }, ic('acoes')))),
+      ACS.erro ? h('p', { class: 'fraco', text: ACS.erro }) : null,
+      favs.length ? h('div', { class: 'acoes-grandes' }, favs.map(botaoAcao)) : h('p', { class: 'fraco' }, 'Nenhuma favorita. ', h('a', { href: '#acoes', text: 'Escolher' })),
+      RES ? resultadoAcao(RES) : null);
+  }
+
+  V.acoes = function () {
+    if (!ACS) { carregarAcoes().then(function () { if (!document.querySelector('.veu')) render(); }); return [cabecalho('Ações de mesa', 'C18'), h('p', { class: 'vazio', text: 'Carregando…' })]; }
+    var lista = h('div', { class: 'lista-sug' }, ACS.acoes.map(function (a) {
+      var bloq = bloqueioAcao(a), resta = restaDesfazer(a);
+      return h('div', { class: 'sug linha-acao' },
+        h('span', { class: 'ic-acao ' + (a.fisica ? 'fis' : 'dig') }, icAcao(a.icone)),
+        h('strong', { tabindex: '0', text: a.nome, 'data-dica': dicaAcao(a) }),
+        a.favorita ? h('span', { class: 'fav', 'aria-label': 'Favorita', 'data-dica': 'Favorita: botão grande no Operacional' }, icAcao('estrela')) : null,
+        a.fisica ? h('span', { class: 'ident fisico', text: 'SALÃO', 'data-dica': 'Mexe na X32 do salão' }) : h('span', { class: 'ident digital', text: 'TX', 'data-dica': 'Só o mix da transmissão' }),
+        h('span', { class: 'num fraco', text: 'v' + a.versao, 'data-dica': 'Versão ' + a.versao + ' · ' + (a.autor || '—') }),
+        a.ultima ? h('span', { class: 'pilula ' + stCls(a.ultima.desfeita ? 'restaurado' : a.ultima.status), text: a.ultima.desfeita ? 'desfeita' : (ROT_ST[a.ultima.status] || a.ultima.status),
+          'data-dica': 'Última: ' + (a.ultima.autor || '—') + (a.ultima.em ? ' às ' + hora(a.ultima.em * 1000) : '') }) : null,
+        h('div', { class: 'acoes' },
+          btIc('tocar', bloq || 'Executar', function () { if (bloq) { toast(bloq, true); return; } executarAcao(a); }, '', bloq ? { 'aria-disabled': 'true' } : null),
+          resta > 0 ? btIc('desfazer', 'Desfazer · resta ' + mmss(resta), function () { desfazerAcao(a); }) : null,
+          btIc('editar', 'Editar', function () { abrirEditor(a); }),
+          btIc('copiar', 'Duplicar', function () { agir('acoes/duplicar', { id: a.id }, 'Cópia criada.'); }),
+          btIc('lixo', 'Apagar', function () {
+            modal({ titulo: 'Apagar "' + a.nome + '"?', perigo: true, confirmar: 'Apagar', corpo: h('p', { class: 'fraco', text: 'A mesa não muda.' }),
+              aoConfirmar: function () { agir('acoes/apagar', { id: a.id, expected_versao: a.versao }, 'Ação apagada.'); } });
+          })));
+    }));
+    return [cabecalho('Ações de mesa', 'C18', [
+      ACS.escrita_x32 === false ? h('span', { class: 'pilula alerta', text: 'SALÃO bloqueado', tabindex: '0', 'data-dica': 'Escrita na X32 desligada: ações do salão ficam desabilitadas.' })
+        : h('span', { class: 'pilula ok', text: 'SALÃO liberado', tabindex: '0', 'data-dica': 'Escrita na X32 permitida (só o que está na lista de permissões).' }),
+      h('button', { class: 'bt prim', type: 'button', 'data-dica': 'Nova ação', 'aria-label': 'Nova ação', onclick: function () { abrirEditor(null); } }, ic('mais'), 'Nova')],
+      info('Não é cena da X32: a Ponte nunca grava nem carrega cena.')), alertas(),
+      ACS.erro ? h('p', { class: 'alerta alerta-alerta', text: ACS.erro }) : null,
+      ACS.acoes.length ? h('div', { class: 'painel' }, lista) : h('p', { class: 'vazio', text: 'Nenhuma ação.' }),
+      RES ? h('div', { class: 'painel' }, resultadoAcao(RES)) : null];
+  };
+
+  function abrirEditor(a) {
+    var novo = !a;
+    var versao = novo ? null : a.versao;
+    var R = novo ? { nome: '', icone: 'estrela', favorita: false, confirmar: true, desfazer: true, passos: [{ tipo: 'ligar', alvo: '' }] }
+      : { nome: a.nome, icone: a.icone, favorita: !!a.favorita, confirmar: !!a.confirmar, desfazer: a.desfazer !== false,
+        passos: (a.passos || []).map(function (p) { return Object.assign({}, p); }) };
+    var sujo = novo;
+    var alvos = (ACS && ACS.alvos) || [], presets = (ACS && ACS.presets) || [], icones = (ACS && ACS.icones && ACS.icones.length) ? ACS.icones : ['estrela'];
+    var caixaPassos = h('div', { class: 'ed-passos' });
+    var caixaRes = h('div', { class: 'ed-res', 'aria-live': 'polite' });
+    var btSimular = h('button', { class: 'bt', type: 'button', onclick: function () { simular(); } }, ic('areia'), 'Simular');
+
+    function marcarSujo() { sujo = true; caixaRes.innerHTML = ''; estadoSimular(); }
+    function estadoSimular() {
+      var d = sujo ? (novo ? 'Salve antes de simular' : 'Salve as mudanças antes de simular') : 'Simular numa mesa de mentira (nada vai ao salão)';
+      btSimular.setAttribute('data-dica', d); btSimular.setAttribute('aria-label', d);
+      if (sujo) btSimular.setAttribute('aria-disabled', 'true'); else btSimular.removeAttribute('aria-disabled');
+    }
+    function numero(v) { var n = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isNaN(n) ? null : n; }
+    // corpo de escrita montado campo a campo (nunca o objeto lido)
+    function acaoParaEnviar() {
+      var o = { nome: String(R.nome || '').trim(), icone: R.icone, favorita: !!R.favorita, confirmar: !!R.confirmar, desfazer: !!R.desfazer,
+        passos: R.passos.map(function (p) {
+          if (p.tipo === 'fader') return { tipo: 'fader', alvo: String(p.alvo || '').trim(), db: numero(p.db), fade_s: numero(p.fade_s) };
+          if (p.tipo === 'preset') return { tipo: 'preset', nome: p.nome || '' };
+          if (p.tipo === 'transmissao') return { tipo: 'transmissao', delta_db: numero(p.delta_db) };
+          return { tipo: p.tipo, alvo: String(p.alvo || '').trim() };
+        }) };
+      if (!novo) o.id = a.id;
+      return o;
+    }
+    function campo(at) { return eventosInteracao(h('input', at)); }
+    function desenharPassos() {
+      caixaPassos.innerHTML = '';
+      R.passos.forEach(function (p, i) {
+        var linha = h('div', { class: 'ed-passo' }, h('span', { class: 'num fraco', text: i + 1 }));
+        linha.appendChild(h('select', { 'aria-label': 'Tipo do passo ' + (i + 1), onchange: function (e) {
+          var t = e.target.value; var alvo = p.alvo;
+          R.passos[i] = t === 'fader' ? { tipo: t, alvo: alvo || '', db: -10, fade_s: 1.5 } : t === 'preset' ? { tipo: t, nome: presets[0] || '' }
+            : t === 'transmissao' ? { tipo: t, delta_db: 3 } : { tipo: t, alvo: alvo || '' };
+          marcarSujo(); desenharPassos();
+        } }, Object.keys(ROT_TIPO).map(function (t) { var o = h('option', { value: t, text: ROT_TIPO[t] }); if (t === p.tipo) o.selected = true; return o; })));
+        if (p.tipo === 'ligar' || p.tipo === 'desligar' || p.tipo === 'fader') {
+          linha.appendChild(campo({ class: 'alvo num', list: 'alvos-acoes', value: p.alvo || '', placeholder: 'ch/17', 'aria-label': 'Alvo',
+            'data-dica': 'Canal: ch/01–32, auxin/01–08, bus/01–16, mtx/01–06, dca/1–8, main/st', oninput: function (e) { p.alvo = e.target.value; marcarSujo(); } }));
+          var al = alvos.filter(function (x) { return x.alvo === String(p.alvo || '').trim().toLowerCase(); })[0];
+          if (al && al.nome) linha.appendChild(h('span', { class: 'fraco', text: al.nome }));
+        }
+        if (p.tipo === 'fader') {
+          linha.appendChild(campo({ class: 'n num', type: 'number', min: -90, max: 0, step: 0.5, value: p.db, 'aria-label': 'Nível em dB', 'data-dica': 'Nível em dB (−90 a 0)', oninput: function (e) { p.db = e.target.value; marcarSujo(); } }));
+          linha.appendChild(h('span', { class: 'fraco', text: 'dB' }));
+          linha.appendChild(campo({ class: 'n num', type: 'number', min: 0, max: 10, step: 0.5, value: p.fade_s == null ? 1.5 : p.fade_s, 'aria-label': 'Fade em segundos', 'data-dica': 'Fade em segundos (0 a 10)', oninput: function (e) { p.fade_s = e.target.value; marcarSujo(); } }));
+          linha.appendChild(h('span', { class: 'fraco', text: 's' }));
+        }
+        if (p.tipo === 'preset') {
+          var nomes = presets.slice(); if (p.nome && nomes.indexOf(p.nome) < 0) nomes.unshift(p.nome);
+          linha.appendChild(h('select', { 'aria-label': 'Preset digital', 'data-dica': 'Preset do mix da TRANSMISSÃO', onchange: function (e) { p.nome = e.target.value; marcarSujo(); } },
+            nomes.length ? nomes.map(function (n) { var o = h('option', { value: n, text: n }); if (n === p.nome) o.selected = true; return o; }) : h('option', { value: '', text: 'nenhum preset' })));
+        }
+        if (p.tipo === 'transmissao') {
+          linha.appendChild(campo({ class: 'n num', type: 'number', min: -6, max: 6, step: 0.5, value: p.delta_db, 'aria-label': 'Variação em dB', 'data-dica': 'Volume da transmissão: −6 a +6 dB', oninput: function (e) { p.delta_db = e.target.value; marcarSujo(); } }));
+          linha.appendChild(h('span', { class: 'fraco', text: 'dB' }));
+        }
+        linha.appendChild(h('div', { class: 'acoes' },
+          i > 0 ? btIc('subir', 'Subir o passo', function () { var x = R.passos.splice(i, 1)[0]; R.passos.splice(i - 1, 0, x); marcarSujo(); desenharPassos(); }) : null,
+          btIc('x', 'Tirar o passo', function () { R.passos.splice(i, 1); marcarSujo(); desenharPassos(); }, '', R.passos.length < 2 ? { disabled: true } : null)));
+        caixaPassos.appendChild(linha);
+      });
+      if (R.passos.length < 12) caixaPassos.appendChild(btIc('mais', 'Mais um passo', function () { R.passos.push({ tipo: 'ligar', alvo: '' }); marcarSujo(); desenharPassos(); }));
+    }
+    function previa() {
+      caixaRes.innerHTML = ''; caixaRes.appendChild(h('p', { class: 'fraco', text: 'Conferindo…' }));
+      Fonte.acao('acoes/previa', { acao: Object.assign(acaoParaEnviar(), novo ? { id: 'previa' } : {}) }).then(function (r) {
+        caixaRes.innerHTML = '';
+        if (!r || r.ok === false) { caixaRes.appendChild(h('p', { class: 'alerta alerta-alerta', text: (r && r.erro) || 'Sem resposta.' })); return; }
+        caixaRes.appendChild(h('div', { class: 'painel-cab' }, ic('olho'), h('strong', { text: 'Prévia' }),
+          h('span', { class: 'pilula ' + (r.pode ? 'ok' : 'critico'), text: r.pode ? 'pode agora' : 'não pode agora' })));
+        caixaRes.appendChild(h('table', { class: 'tab compacta' },
+          h('thead', {}, h('tr', {}, ['Passo', 'Agora', '', 'Depois', ''].map(function (t) { return h('th', { text: t }); }))),
+          h('tbody', {}, (r.itens || []).map(function (i) {
+            var dica = i.pode ? (i.muda === false ? 'Já está assim' : 'Pode') : (i.motivo || 'Não pode');
+            return h('tr', { class: i.muda === false ? 'igual' : '' }, h('td', { class: 'num', text: i.passo }), h('td', { class: 'num', text: valAcao(i.agora) }), h('td', { class: 'fraco', text: '→' }),
+              h('td', { class: 'num', text: valAcao(i.depois) }),
+              h('td', {}, h('span', { class: 'st-ic ' + (i.pode ? 'ok' : 'critico'), tabindex: '0', 'aria-label': dica, 'data-dica': dica }, ic(i.pode ? 'ok' : 'x'))));
+          }))));
+        var negados = (r.itens || []).filter(function (i) { return !i.pode; });
+        if (negados.length) caixaRes.appendChild(h('ul', { class: 'motivos' }, negados.map(function (i) { return h('li', { text: (i.indice + 1) + ': ' + i.motivo }); })));
+      }).catch(function (e) { caixaRes.innerHTML = ''; caixaRes.appendChild(h('p', { class: 'alerta alerta-alerta', text: 'Falhou: ' + e.message })); });
+    }
+    function simular() {
+      if (sujo) { toast(btSimular.getAttribute('data-dica'), true); return; }
+      caixaRes.innerHTML = ''; caixaRes.appendChild(h('p', { class: 'fraco', text: 'Simulando…' }));
+      Fonte.acao('acoes/' + encodeURIComponent(a.id) + '/simular', {}).then(function (r) {
+        caixaRes.innerHTML = '';
+        anexar(caixaRes, resultadoAcao({ acao: a, tipo: 'simular', r: r || { ok: false, erro: 'Sem resposta.' } }, true));
+      }).catch(function (e) { caixaRes.innerHTML = ''; caixaRes.appendChild(h('p', { class: 'alerta alerta-alerta', text: 'Falhou: ' + e.message })); });
+    }
+    function salvar() {
+      var corpo = { acao: acaoParaEnviar() };
+      if (!novo) corpo.expected_versao = versao;
+      Fonte.acao('acoes', corpo).then(function (r) {
+        r = r || { ok: false, erro: 'Sem resposta.' };
+        if (r.conflito) { toast(r.erro || 'Outra pessoa mudou esta ação. Recarregando.', true); fechar(); carregarAcoes().then(render); return; }
+        if (r.ok === false || !r.acao) { toast(r.erro || 'Não foi possível salvar.', true); caixaRes.innerHTML = ''; caixaRes.appendChild(h('p', { class: 'alerta alerta-alerta', text: r.erro || 'Não foi possível salvar.' })); return; }
+        toast(r.nota || 'Ação salva.');
+        a = r.acao; novo = false; versao = r.acao.versao; sujo = false; estadoSimular();
+        titulo.textContent = 'Editar ação · v' + versao;
+        carregarAcoes();
+      }).catch(function (e) { toast('Falhou: ' + e.message, true); });
+    }
+    function toggle(chave, rotulo, icone, dica) {
+      var b = h('button', { class: 'bt peq', type: 'button', 'aria-pressed': String(!!R[chave]), 'data-dica': dica, onclick: function () {
+        R[chave] = !R[chave]; b.setAttribute('aria-pressed', String(R[chave])); marcarSujo();
+      } }, icone ? icAcao(icone) : null, rotulo);
+      return b;
+    }
+    var grade = h('div', { class: 'ed-icones', role: 'radiogroup', 'aria-label': 'Ícone' }, icones.map(function (n) {
+      var b = h('button', { class: 'bt-ic', type: 'button', role: 'radio', 'aria-checked': String(R.icone === n), 'aria-pressed': String(R.icone === n), 'aria-label': n, 'data-dica': n, onclick: function () {
+        R.icone = n; grade.querySelectorAll('button').forEach(function (x) { var on = x === b; x.setAttribute('aria-pressed', String(on)); x.setAttribute('aria-checked', String(on)); }); marcarSujo();
+      } }, icAcao(n));
+      return b;
+    }));
+    desenharPassos(); estadoSimular();
+    var fechar = modal({ titulo: novo ? 'Nova ação' : 'Editar ação · v' + versao, classe: 'larga', cancelar: 'Fechar', confirmar: 'Salvar',
+      corpo: [
+        h('datalist', { id: 'alvos-acoes' }, alvos.map(function (x) { return h('option', { value: x.alvo, label: x.alvo + (x.nome ? ' · ' + x.nome : '') + (x.max_db != null ? ' · máx ' + x.max_db + ' dB' : '') }); })),
+        h('div', { class: 'ed-linha' },
+          h('label', { class: 'campo', style: 'flex:1' }, 'Nome', eventosInteracao(h('input', { id: 'ed-nome', maxlength: 40, value: R.nome, oninput: function (e) { R.nome = e.target.value; marcarSujo(); } }))),
+          toggle('favorita', 'Favorita', 'estrela', 'Botão grande no Operacional'),
+          toggle('confirmar', 'Confirmar', null, 'Pede confirmação antes de executar'),
+          toggle('desfazer', 'Desfazer', null, 'Permite desfazer por ' + mmss((ACS && ACS.desfazer_s) || 300))),
+        grade,
+        h('h4', { text: 'Passos' }), caixaPassos,
+        alvos.length ? null : h('p', { class: 'fraco', text: 'Nenhum canal liberado na lista de permissões.' }),
+        h('div', { class: 'ciclo' },
+          h('button', { class: 'bt', type: 'button', 'data-dica': 'Ver o que muda, sem mexer em nada', onclick: previa }, ic('olho'), 'Prévia'),
+          btSimular),
+        caixaRes],
+      aoConfirmar: function () { salvar(); return false; } });
+    var titulo = document.querySelector('.modal.larga h2');
+  }
+
   // -- render -----------------------------------------------------------------------------
   function render() {
     if (!S) return;
@@ -1018,7 +1340,8 @@
 
   // -- ciclo ------------------------------------------------------------------------------------
   function atualizar() {
-    return Fonte.estado().then(function (novo) {
+    return Promise.all([Fonte.estado(), precisaAcoes() ? carregarAcoes() : null]).then(function (res) {
+      var novo = res[0];
       if (novo && novo.indisponivel) {
         app.innerHTML = '';
         app.appendChild(h('div', { class: 'faixa erro', role: 'alert', text: novo.indisponivel }));

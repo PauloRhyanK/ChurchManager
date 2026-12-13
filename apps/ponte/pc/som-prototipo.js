@@ -292,6 +292,248 @@
     'distribuicao/fallback': function (c) { S.distribuicao.fallback = c.fonte; S.distribuicao.srt.fonte = c.fonte; return { ok: true }; }
   };
 
+  // -- ações de mesa (CONTRATOS.md §9), sintéticas: mesma forma das rotas reais --------
+  var AC_ICONES = ['mic', 'mic-off', 'pc', 'pc-off', 'vozes', 'silencio', 'mais', 'menos', 'musica', 'palavra', 'transmissao', 'estrela', 'luz', 'sino'];
+  var AC_TIPOS = ['ligar', 'desligar', 'fader', 'preset', 'transmissao'];
+  var AC_FISICOS = ['ligar', 'desligar', 'fader'];
+  var AC_DESFAZER_S = 300;
+  var AC_ALVO_RE = /^(ch\/(0[1-9]|[12][0-9]|3[0-2])|auxin\/0[1-8]|bus\/(0[1-9]|1[0-6])|mtx\/0[1-6]|dca\/[1-8]|main\/st)$/;
+  // o que a "allowlist" sintética deixa mexer (a mesma tabela da simulação real: vozes 17–22, Aux 1–4, DCA 1–4)
+  var AC_PERMITIDOS = /^(ch\/(1[7-9]|2[0-2])|auxin\/0[1-4]|dca\/[1-4])$/;
+  var AC_SUGERIDAS = [
+    { id: 'micpastor', nome: 'Microfone do pastor', icone: 'mic', favorita: true, passos: [{ tipo: 'ligar', alvo: 'ch/17' }, { tipo: 'fader', alvo: 'ch/17', db: -5, fade_s: 1.5 }] },
+    { id: 'micpastoroff', nome: 'Desligar microfone do pastor', icone: 'mic-off', favorita: true, passos: [{ tipo: 'desligar', alvo: 'ch/17' }] },
+    { id: 'sompc', nome: 'Som do PC (vídeo)', icone: 'pc', favorita: true, passos: [{ tipo: 'ligar', alvo: 'auxin/01' }, { tipo: 'ligar', alvo: 'auxin/02' },
+      { tipo: 'fader', alvo: 'auxin/01', db: -10, fade_s: 1.5 }, { tipo: 'fader', alvo: 'auxin/02', db: -10, fade_s: 1.5 }] },
+    { id: 'sompcoff', nome: 'Tirar som do PC', icone: 'pc-off', favorita: true, passos: [{ tipo: 'desligar', alvo: 'auxin/01' }, { tipo: 'desligar', alvo: 'auxin/02' }] },
+    { id: 'vozes', nome: 'Vozes ligadas', icone: 'vozes', passos: [18, 19, 20, 21, 22].map(function (n) { return { tipo: 'ligar', alvo: 'ch/' + n }; }) },
+    { id: 'silencio', nome: 'Silêncio no palco', icone: 'silencio', passos: [18, 19, 20, 21, 22].map(function (n) { return { tipo: 'desligar', alvo: 'ch/' + n }; }) },
+    { id: 'transmais', nome: 'Transmissão +3 dB', icone: 'mais', confirmar: false, passos: [{ tipo: 'transmissao', delta_db: 3 }] },
+    { id: 'transmenos', nome: 'Transmissão −3 dB', icone: 'menos', confirmar: false, passos: [{ tipo: 'transmissao', delta_db: -3 }] }];
+  // estado sintético da X32 para as ações: caminho -> valor (fader em dB, liga/desliga 0/1)
+  var MESA = { 'ch/17/mix/on': 1, 'ch/17/mix/fader': -2.1, 'auxin/01/mix/on': 1, 'auxin/01/mix/fader': -29.7, 'auxin/02/mix/on': 1, 'auxin/02/mix/fader': -29.7 };
+  [18, 19, 20, 21, 22].forEach(function (n) { MESA['ch/' + n + '/mix/on'] = n === 18 ? 0 : 1; MESA['ch/' + n + '/mix/fader'] = -6; });
+  ['03', '04'].forEach(function (n) { MESA['auxin/' + n + '/mix/on'] = 0; MESA['auxin/' + n + '/mix/fader'] = -20; });
+  [1, 2, 3, 4].forEach(function (n) { MESA['dca/' + n + '/on'] = 1; MESA['dca/' + n + '/fader'] = -3.5; });
+  var AC = {};          // id -> {atual, versoes}
+  var AC_EXEC = [];     // execuções (mais nova no fim)
+  var AC_IDEM = {};
+
+  function acErro(t) { var e = new Error(t); e.acao = true; return e; }
+  function acNorm(t) { return String(t || '').trim().replace(/^\/+|\/+$/g, '').toLowerCase().replace(/^ch\/(\d)$/, 'ch/0$1'); }
+  function acCaminhos(alvo) { return /^dca\//.test(alvo) ? [alvo + '/on', alvo + '/fader'] : [alvo + '/mix/on', alvo + '/mix/fader']; }
+  function acCaminho(p) { if (AC_FISICOS.indexOf(p.tipo) < 0) return null; var c = acCaminhos(p.alvo); return p.tipo === 'fader' ? c[1] : c[0]; }
+  function acPasso(p, i) {
+    var rot = 'Passo ' + (i + 1);
+    var t = String(p && p.tipo || '').toLowerCase();
+    if (AC_TIPOS.indexOf(t) < 0) {
+      if (/cena|scene|rotea|routing|patch|ganho|gain|trim|headamp|nome|name|link|config|load|save/.test(JSON.stringify(p || {}))) throw acErro(rot + ': A Ponte nunca mexe em cena, roteamento, ganho de entrada, nomes ou links da mesa.');
+      throw acErro(rot + ': tipo desconhecido (use ligar, desligar, fader, preset ou transmissão).');
+    }
+    if (p.caminho != null) throw acErro(rot + ": use 'alvo' (ex.: ch/17), não caminho OSC.");
+    if (AC_FISICOS.indexOf(t) >= 0) {
+      var alvo = acNorm(p.alvo);
+      if (!AC_ALVO_RE.test(alvo)) throw acErro('Alvo desconhecido: "' + (p.alvo || '') + '". Use ch/01–32, auxin/01–08, bus/01–16, mtx/01–06, dca/1–8 ou main/st.');
+      if (t !== 'fader') return { tipo: t, alvo: alvo };
+      var d = parseFloat(p.db), f = p.fade_s == null ? 1.5 : parseFloat(p.fade_s);
+      if (isNaN(d) || d > 0 || d < -90) throw acErro(rot + ': o nível do fader vai de -90 a 0 dB (nunca acima de 0).');
+      if (isNaN(f) || f < 0 || f > 10) throw acErro(rot + ': o fade vai de 0 a 10 segundos.');
+      return { tipo: t, alvo: alvo, db: Math.round(d * 10) / 10, fade_s: Math.round(f * 10) / 10 };
+    }
+    if (t === 'preset') { if (!p.nome) throw acErro(rot + ': informe o nome do preset digital.'); return { tipo: t, nome: String(p.nome) }; }
+    var dd = parseFloat(p.delta_db);
+    if (isNaN(dd) || dd === 0 || Math.abs(dd) > 6) throw acErro(rot + ': o volume da transmissão muda de -6 a +6 dB por vez.');
+    return { tipo: t, delta_db: Math.round(dd * 10) / 10 };
+  }
+  function acValidar(a) {
+    if (!a || typeof a !== 'object') throw acErro('Ação inválida.');
+    var id = String(a.id || '').trim().toLowerCase();
+    if (!/^[a-z0-9]{1,32}$/.test(id)) throw acErro('Identificador inválido: só letras minúsculas e números, até 32.');
+    var nome = String(a.nome || '').replace(/\s+/g, ' ').trim();
+    if (!nome || nome.length > 40) throw acErro('Dê um nome curto à ação (até 40 letras).');
+    var icone = a.icone || 'estrela';
+    if (AC_ICONES.indexOf(icone) < 0) throw acErro('Ícone desconhecido.');
+    if (!Array.isArray(a.passos) || !a.passos.length) throw acErro('A ação precisa de pelo menos um passo.');
+    if (a.passos.length > 12) throw acErro('No máximo 12 passos por ação.');
+    var passos = a.passos.map(acPasso);
+    var fis = passos.some(function (p) { return AC_FISICOS.indexOf(p.tipo) >= 0; });
+    return { id: id, nome: nome, icone: icone, passos: passos, confirmar: a.confirmar == null ? fis : !!a.confirmar, desfazer: a.desfazer !== false, favorita: !!a.favorita };
+  }
+  function acDescrever(p) {
+    if (p.tipo === 'ligar') return 'ligar ' + p.alvo;
+    if (p.tipo === 'desligar') return 'desligar ' + p.alvo;
+    if (p.tipo === 'fader') return p.alvo + ' até ' + p.db + ' dB em ' + p.fade_s + ' s';
+    if (p.tipo === 'preset') return 'preset digital "' + p.nome + '"';
+    return 'transmissão ' + (p.delta_db > 0 ? '+' : '') + p.delta_db + ' dB';
+  }
+  function acGerarId(nome) {
+    var base = String(nome || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '').slice(0, 24) || 'acao';
+    var id = base, n = 2; while (AC[id]) { id = (base + n).slice(0, 32); n += 1; }
+    return id;
+  }
+  function acSalvar(acao, autor, expected) {
+    acao = Object.assign({}, acao || {});
+    if (!acao.id) acao.id = acGerarId(acao.nome);
+    var limpa = acValidar(acao), doc = AC[limpa.id];
+    if (!doc) {
+      if (expected != null && expected !== 0) { var e = acErro('Esta ação foi apagada por outra pessoa.'); e.conflito = true; throw e; }
+      doc = { atual: null, versoes: [] }; limpa.versao = 1;
+    } else {
+      if (expected != null && +expected !== doc.atual.versao) { var e2 = acErro('Outra pessoa mudou esta ação (versão ' + doc.atual.versao + ', você editou a ' + expected + '). Abra de novo.'); e2.conflito = true; throw e2; }
+      limpa.versao = doc.atual.versao + 1; doc.versoes = doc.versoes.concat([doc.atual]).slice(-10);
+    }
+    limpa.em = Date.now() / 1000; limpa.autor = autor;
+    doc.atual = limpa; AC[limpa.id] = doc;
+    return JSON.parse(JSON.stringify(limpa));
+  }
+  AC_SUGERIDAS.forEach(function (s) { acSalvar(s, 'sugestão da Ponte'); });
+
+  function acMostrar(c, v) { if (v == null) return null; return /fader$/.test(c) ? Math.round(v * 10) / 10 : (v ? 'ligado' : 'desligado'); }
+  function acConferir(a, mesa) {
+    return a.passos.map(function (p, i) {
+      var c = acCaminho(p), alvo = c ? (p.tipo === 'fader' ? p.db : p.tipo === 'ligar' ? 1 : 0) : null, motivo = null;
+      if (c) {
+        if (!AC_PERMITIDOS.test(p.alvo)) motivo = c + ' fora da lista de permissões da Ponte (combinar com o técnico).';
+        else if (S.x32.stale) motivo = 'Sem leitura atual da mesa: comando bloqueado.';
+        else if (p.tipo === 'fader' && p.db > 0) motivo = c + ': nível acima do máximo combinado (0 dB).';
+      } else if (p.tipo === 'preset' && !S.presets.some(function (x) { return x.nome === p.nome; })) motivo = 'Preset digital "' + p.nome + '" não existe.';
+      return { i: i, p: p, c: c, alvo: alvo, motivo: motivo };
+    });
+  }
+  function acPrevia(a) {
+    a = acValidar(a);
+    var itens = acConferir(a, MESA).map(function (x) {
+      var it = { indice: x.i, passo: acDescrever(x.p), tipo: x.p.tipo, caminho: x.c, pode: !x.motivo, motivo: x.motivo };
+      if (x.c) { var agora = MESA[x.c]; it.agora = acMostrar(x.c, agora); it.depois = acMostrar(x.c, x.alvo); it.muda = agora == null || Math.abs(agora - x.alvo) > 0.05; }
+      else if (x.p.tipo === 'transmissao') { var m = S.master.fader_db == null ? -90 : S.master.fader_db; it.agora = m; it.depois = Math.min(6, Math.round((m + x.p.delta_db) * 10) / 10); it.muda = true; }
+      else { it.agora = null; it.depois = x.p.nome; it.muda = true; }
+      return it;
+    });
+    return { ok: true, acao: a, itens: itens, pode: itens.every(function (i) { return i.pode; }) };
+  }
+  function acItem(x, status, motivo, enviado, lido, cid) {
+    return { indice: x.i, passo: acDescrever(x.p), tipo: x.p.tipo, caminho: x.c, pedido: x.c ? acMostrar(x.c, x.alvo) : (x.p.nome || x.p.delta_db),
+      enviado: x.c ? acMostrar(x.c, enviado) : enviado, confirmado: x.c ? acMostrar(x.c, lido) : lido, status: status, motivo: motivo, correlation_id: cid || null };
+  }
+  // roda os passos numa "mesa" (a sintética ou a areia); a leitura de volta do fader tem o arredondamento da mesa
+  function acRodar(a, mesa, mix, autor, simulado) {
+    var exec = 'x' + Math.random().toString(36).slice(2, 12);
+    var conf = acConferir(a, mesa);
+    var negados = conf.filter(function (x) { return x.motivo; });
+    if (!simulado) log('comando.acao.requested', 'acao/' + a.id, { correlation_id: exec, payload: { nome: a.nome, passos: a.passos.map(acDescrever) } });
+    if (negados.length) {
+      if (!simulado) log('comando.acao.denied', 'acao/' + a.id, { correlation_id: exec, payload: { motivo: negados[0].motivo } });
+      return { ok: false, execucao_id: exec, status: 'negado', erro: negados[0].motivo, desfazer: false, desfazer_s: 0,
+        passos: conf.map(function (x) { return acItem(x, x.motivo ? 'negado' : 'nao_executado', x.motivo); }) };
+    }
+    var antes = {}, mixAntes = { fader_db: mix.fader_db, preset: mix._preset || null };
+    var passos = conf.map(function (x, k) {
+      var cid = exec + '-' + k;
+      if (x.c) {
+        if (!(x.c in antes)) antes[x.c] = mesa[x.c];
+        var lido = /fader$/.test(x.c) ? Math.round((x.alvo + (Math.random() - 0.5) * 0.2) * 10) / 10 : x.alvo;
+        mesa[x.c] = lido;
+        if (!simulado) log('comando.confirmed', 'x32/' + x.c, { correlation_id: cid, origin: 'ponte_confirmada', new: lido });
+        return acItem(x, 'confirmado', null, x.alvo, lido, cid);
+      }
+      if (x.p.tipo === 'preset') { mix._preset = x.p.nome; if (!simulado) log('mixer.preset.restored', 'digital/presets/' + x.p.nome); return acItem(x, 'confirmado', null, x.p.nome, x.p.nome); }
+      var m = mix.fader_db == null ? -90 : mix.fader_db, alvo = Math.round(Math.min(6, Math.max(-90, m + x.p.delta_db)) * 10) / 10;
+      mix.fader_db = alvo;
+      if (!simulado) log('mixer.parameter.changed', 'digital/master/fader_db', { old: m, new: alvo });
+      return acItem(x, 'confirmado', null, alvo, alvo);
+    });
+    var desf = a.desfazer !== false;
+    var reg = { id: exec, acao: a, autor: autor, em: Date.now() / 1000, status: 'confirmado', passos: passos, antes: antes, mixAntes: mixAntes, desfeita: false, substituida: false };
+    if (!simulado) {
+      AC_EXEC.forEach(function (e) { if (!e.desfeita && Object.keys(e.antes).some(function (c) { return c in antes; })) e.substituida = true; });
+      AC_EXEC.push(reg); if (AC_EXEC.length > 40) AC_EXEC.shift();
+      log('comando.acao.completed', 'acao/' + a.id, { correlation_id: exec, quality: 'observed', payload: { nome: a.nome } });
+    }
+    return { ok: true, execucao_id: exec, status: 'confirmado', erro: null, passos: passos, desfazer: desf, desfazer_s: desf ? AC_DESFAZER_S : 0, _reg: reg };
+  }
+  function acDesfazer(reg, mesa, mix, simulado) {
+    if (reg.desfeita) throw acErro('Esta ação já foi desfeita.');
+    if (reg.substituida) throw acErro('Outra ação mexeu nos mesmos canais depois: desfazer não vale mais.');
+    if (reg.acao.desfazer === false) throw acErro('Esta ação não tem desfazer.');
+    if (Date.now() / 1000 > reg.em + AC_DESFAZER_S) throw acErro('Passou o prazo do desfazer (5 min).');
+    reg.desfeita = true;
+    var itens = Object.keys(reg.antes).map(function (c) { mesa[c] = reg.antes[c]; return { caminho: c, status: 'restaurado', motivo: null, confirmado: acMostrar(c, mesa[c]) }; });
+    if (reg.passos.some(function (p) { return !p.caminho; })) { mix.fader_db = reg.mixAntes.fader_db; itens.push({ caminho: 'digital/mix', status: 'restaurado', motivo: null }); }
+    if (!simulado) log('comando.acao.undone', 'acao/' + reg.acao.id, { correlation_id: reg.id, quality: 'observed' });
+    return { ok: true, execucao_id: reg.id, itens: itens, restaurados: itens.length, pulados: 0 };
+  }
+  function acUltimas() {
+    var out = {}, agora = Date.now() / 1000;
+    AC_EXEC.forEach(function (e) {
+      out[e.acao.id] = { execucao_id: e.id, status: e.status, autor: e.autor, em: e.em, desfeita: e.desfeita,
+        desfazer: !e.desfeita && !e.substituida && agora <= e.em + AC_DESFAZER_S && e.acao.desfazer !== false };
+    });
+    return out;
+  }
+  function acTela() {
+    var ult = acUltimas();
+    var alvos = [];
+    for (var n = 17; n <= 22; n++) alvos.push({ alvo: 'ch/' + n, nome: NOMES[n - 1], liga: true, fader: true, max_db: 0 });
+    [['01', 'PC da projeção L'], ['02', 'PC da projeção R'], ['03', 'PC Audio L'], ['04', 'PC Audio R']].forEach(function (x) { alvos.push({ alvo: 'auxin/' + x[0], nome: x[1], liga: true, fader: true, max_db: 0 }); });
+    [1, 2, 3, 4].forEach(function (n) { alvos.push({ alvo: 'dca/' + n, nome: ['Bateria', 'Instrumentos', 'Vozes', 'Pregação'][n - 1], liga: true, fader: true, max_db: 0 }); });
+    var lista = Object.keys(AC).map(function (id) {
+      var a = JSON.parse(JSON.stringify(AC[id].atual));
+      a.fisica = a.passos.some(function (p) { return AC_FISICOS.indexOf(p.tipo) >= 0; });
+      a.resumo = a.passos.map(acDescrever); a.ultima = ult[id] || null;
+      return a;
+    });
+    return { contrato: 'som/1', namespace: 'acoes', modo: S.modo, revisao: S.revisao, em: iso(agora()), stale: false,
+      acoes: lista, icones: AC_ICONES.slice(), tipos: AC_TIPOS.slice(), alvos: alvos, presets: S.presets.map(function (p) { return p.nome; }),
+      escrita_x32: true, desfazer_s: AC_DESFAZER_S };
+  }
+  function acRotas(rota, c) {
+    var m = /^acoes\/([^/]+)\/(executar|desfazer|simular)$/.exec(rota);
+    try {
+      if (rota === 'acoes') { var s = acSalvar(c.acao, 'PC do som', c.expected_versao); log('comando.acao.saved', 'acao/' + s.id, { payload: { nome: s.nome, versao: s.versao } }); return { ok: true, acao: s, nota: 'Ação salva (versão ' + s.versao + ').' }; }
+      if (rota === 'acoes/apagar') {
+        var d = AC[c.id]; if (!d) throw acErro('Ação não encontrada.');
+        if (c.expected_versao != null && +c.expected_versao !== d.atual.versao) return { ok: false, conflito: true, erro: 'Outra pessoa mudou esta ação antes. Abra de novo.' };
+        delete AC[c.id]; log('comando.acao.deleted', 'acao/' + c.id); return { ok: true, nota: 'Ação apagada.' };
+      }
+      if (rota === 'acoes/duplicar') {
+        var o = AC[c.id]; if (!o) throw acErro('Ação não encontrada.');
+        var cp = JSON.parse(JSON.stringify(o.atual)); delete cp.id; cp.nome = (cp.nome + ' (cópia)').slice(0, 40);
+        return { ok: true, acao: acSalvar(cp, 'PC do som'), nota: 'Cópia criada.' };
+      }
+      if (rota === 'acoes/previa') {
+        var alvo = c.acao || (AC[c.id] && AC[c.id].atual);
+        if (!alvo) return { ok: false, erro: 'Ação não encontrada.' };
+        return acPrevia(alvo);
+      }
+      if (!m) return null;
+      var ac = AC[m[1]] && AC[m[1]].atual;
+      if (!ac && m[2] !== 'desfazer') return { ok: false, erro: 'Ação não encontrada: ' + m[1] + '.' };
+      if (m[2] === 'executar') {
+        if (ac.confirmar && c.confirmado !== true) return { ok: false, erro: 'Esta ação pede confirmação (confirmado: true).' };
+        if (!c.idempotency_key) return { ok: false, erro: 'Pedido sem idempotency_key.' };
+        if (AC_IDEM[c.idempotency_key]) return Object.assign({}, AC_IDEM[c.idempotency_key], { status: 'duplicado', nota: 'Pedido repetido: nada foi reenviado.' });
+        var r = acRodar(ac, MESA, S.master, 'PC do som', false); delete r._reg;
+        AC_IDEM[c.idempotency_key] = r;
+        return r;
+      }
+      if (m[2] === 'desfazer') {
+        var eid = c.execucao_id || (acUltimas()[m[1]] || {}).execucao_id;
+        var reg = AC_EXEC.filter(function (e) { return e.id === eid; })[0];
+        if (!reg) return { ok: false, erro: 'Execução não encontrada (a Ponte reiniciou ou é antiga).' };
+        return acDesfazer(reg, MESA, S.master, false);
+      }
+      // simular: areia própria (cópia da mesa e do master); nada real muda
+      var areia = JSON.parse(JSON.stringify(MESA)), mixA = { fader_db: S.master.fader_db };
+      var rs = acRodar(ac, areia, mixA, 'PC do som', true), regA = rs._reg; delete rs._reg;
+      var desf = rs.ok && regA ? acDesfazer(regA, areia, mixA, true) : null;
+      log('comando.acao.simulated', 'acao/' + ac.id, { origin: 'simulacao', quality: 'simulated', payload: { nome: ac.nome, status: rs.status } });
+      return { ok: true, simulado: true, status: rs.status, erro: rs.erro, passos: rs.passos, desfazer: desf, nota: 'Simulação numa mesa de mentira: nada foi enviado à mesa do estúdio.' };
+    } catch (e) {
+      if (e && e.acao) return { ok: false, erro: e.message, conflito: e.conflito || undefined };
+      throw e;
+    }
+  }
+
   // -- jornadas J01–J09 -------------------------------------------------------
   function set(fn) { return fn; }
   var JORNADAS = [
@@ -359,6 +601,7 @@
     medidores: medidores,
     acao: function (rota, corpo) {
       var f = ACOES[rota];
+      if (!f && /^acoes(\/|$)/.test(rota)) return Promise.resolve(acRotas(rota, corpo || {}) || { ok: false, erro: 'Ação não existe no protótipo: ' + rota });
       if (!f) return Promise.resolve({ ok: false, erro: 'Ação não existe no protótipo: ' + rota });
       var r = f(corpo || {});
       return Promise.resolve(r);
@@ -368,6 +611,7 @@
       if (filtros && filtros.familia) lista = lista.filter(function (e) { return e.type.indexOf(filtros.familia + '.') === 0 || (filtros.familia === 'x32' && e.resource && e.resource.indexOf('x32/') === 0); });
       return Promise.resolve({ eventos: lista, lacunas: lista.filter(function (e) { return e.type === 'telemetry.gap'; }) });
     },
+    acoes: function () { return Promise.resolve(acTela()); },
     jornadas: JORNADAS,
     _S: S
   };
