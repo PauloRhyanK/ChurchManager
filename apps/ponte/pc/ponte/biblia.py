@@ -70,6 +70,14 @@ class Biblia:
                 vers = 1 if passo > 0 else len(caps[cap - 1])
             # senao o laco vira o livro
 
+    def capitulos(self, livro):
+        """Quantos versiculos tem cada capitulo do livro (1 = Genesis):
+        [31, 25, ...]. Para a grade de capitulo e versiculo do painel."""
+        livros = self._carregar()["livros"]
+        if not (1 <= livro <= len(livros)):
+            return []
+        return [len(cap) for cap in livros[livro - 1]]
+
     def trecho(self, ref, nomes):
         """O versiculo (ou intervalo) de `ref` (o dict de ler_referencia) com o
         anterior e o proximo: {atual, anterior, proximo, credito}. Cada um e
@@ -95,4 +103,8 @@ class Biblia:
                  "texto": " ".join("{}{}".format("" if len(textos) == 1 else "{} ".format(ini + i), t or "")
                                    for i, t in enumerate(textos)).strip()}
         return {"atual": atual, "anterior": item(self._vizinho(livro, cap, ini, -1)),
-                "proximo": item(self._vizinho(livro, cap, fim, 1)), "credito": self.credito()}
+                "proximo": item(self._vizinho(livro, cap, fim, 1)), "credito": self.credito(),
+                # Onde o versiculo esta, para a grade de numeros do painel.
+                "livro": {"numero": livro, "abrev": nomes(livro)[0], "nome": nomes(livro)[1],
+                          "capitulos": self.capitulos(livro)},
+                "capitulo": cap, "versiculo": ini, "ate": fim}
