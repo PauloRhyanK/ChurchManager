@@ -38,6 +38,8 @@ _treino/
 # estudio de som (/som): linha do tempo, gravacoes, calibracao e presets reais.
 # Audio de pessoas e logs do culto NUNCA vao para o repositorio publico.
 pc/_som/
+# Modo Apresentacao: audios, roteiro com nomes do elenco, versoes e logs
+pc/_apresentacoes/
 *.flac
 *.db
 *.db-wal

@@ -22,6 +22,8 @@ import yaml
 from flask import Flask, Response, g, jsonify, redirect, request, send_from_directory
 
 from ponte import agenda as mod_agenda
+from ponte import apresentacao as mod_apresentacao
+from ponte import apresentacao_luz as mod_apres_luz
 from ponte import letras_cm as mod_letras_cm
 from ponte import achar_principal as mod_achar
 from ponte import atualizar as mod_atualizar
@@ -2295,6 +2297,11 @@ def pagina_aqui():
     if _maquina["principal"] is None and _maquina["papel"] == "holyrics" and request.args.get("inicio"):
         return redirect("/?inicio=1")
     return send_from_directory(RAIZ, "aqui.html")
+
+
+@app.get("/luz-paleta.js")
+def luz_paleta_js():
+    return send_from_directory(RAIZ, "luz-paleta.js")
 
 
 @app.get("/guia.js")
@@ -8488,6 +8495,647 @@ def _som_ligar():
         _som["estudio"] = None
         _som_estudio.motivo = "O estúdio de som não subiu: {}".format(str(erro)[:160])
         print("  [som] " + _som_estudio.motivo)
+
+
+
+# -- Modo Apresentacao (teatro) ------------------------------------------------
+#
+# Roteiro de uma apresentacao com GO pelo celular/tablet. Ver
+# ponte/apresentacao.py (regras) e docs/MODO-APRESENTACAO.md. Tres modos:
+#
+#   simulacao       padrao: nada sai para equipamento (quadro virtual)
+#   ensaio_tecnico  equipamento real, so no PC da projecao, fora do culto e
+#                   de transmissao, com as tres confirmacoes da equipe
+#   ao_vivo         so com `apresentacao.ao_vivo_autorizado: true` no
+#                   config.yaml (decisao da equipe tecnica) e versao aprovada
+#
+# A luz sai pelo MESMO cliente de luz do culto (um emissor so), so nos canais
+# confirmados; mutes so pela guarda da X32 do estudio de som (allowlist,
+# lease e leitura de volta); audio toca no PC que abrir /apresentacao/tocador.
+
+_apres = {"repo": mod_apresentacao.Repositorio(os.path.join(DADOS, "_apresentacoes")), "sessoes": {},
+          "sim": None, "real": None, "tranca": threading.Lock()}
+
+
+class _AdaptadoresReais:
+    def __init__(self):
+        self.esmaecedor = mod_apres_luz.Esmaecedor(self._ler, self._aplicar, passo=0.1)
+
+    @staticmethod
+    def _cliente():
+        return _contexto.get("luzes")
+
+    def _ler(self):
+        cliente = self._cliente()
+        if cliente is None:
+            return {}
+        if hasattr(cliente, "retrato"):
+            return {int(k): int(v) for k, v in (cliente.retrato().get("canais") or {}).items()}
+        quadro = getattr(cliente, "_quadro", None)
+        return {i + 1: int(v) for i, v in enumerate(quadro)} if quadro is not None else {}
+
+    def _aplicar(self, canais):
+        cliente = self._cliente()
+        if cliente is not None and not _sessao_calibracao().ativa():
+            cliente.aplicar(canais)
+
+    def luz(self, plano, ctx):
+        if self._cliente() is None:
+            return {"estado": "pendente", "detalhe": "luz desligada neste PC (luzes.driver: nenhum)"}
+        if _sessao_calibracao().ativa():
+            return {"estado": "bloqueado", "detalhe": "calibração aberta: um emissor por vez"}
+        if not plano["canais"]:
+            return {"estado": "pendente", "detalhe": "nenhum canal da look está confirmado"}
+        self.esmaecedor.ir(plano["canais"], plano["fade_s"])
+        return {"estado": "enviado", "detalhe": "{} canais, fade {:g} s (Art-Net não confirma: sem retorno)".format(
+            len(plano["canais"]), plano["fade_s"])}
+
+    def parar_esmaecimento(self):
+        self.esmaecedor.cancelar()
+
+    def movimento(self, mov, ctx):
+        motor = _contexto.get("movimento")
+        if motor is None:
+            return {"estado": "erro", "detalhe": "o motor de movimento não carregou"}
+        if mov.get("requires_calibration") and not _apres_calibracao_validada():
+            return {"estado": "bloqueado", "detalhe": "{}: sem calibração validada; fachos estáticos".format(mov["id"])}
+        perigosos = {m["id"] for m in motor.catalogo() if m.get("perigoso")}
+        if mov["modo_ponte"] in perigosos:
+            return {"estado": "bloqueado", "detalhe": "modo perigoso (estrobo) nunca roda no teatro"}
+        try:
+            motor.escolher(mov["modo_ponte"])
+        except mod_movimento.ErroMovimento as erro:
+            return {"estado": "erro", "detalhe": str(erro)}
+        return {"estado": "enviado", "detalhe": "{} → modo {}".format(mov["id"], mov["modo_ponte"])}
+
+    def parar_movimento(self, ctx):
+        motor = _contexto.get("movimento")
+        if motor is None:
+            return {"estado": "pendente", "detalhe": "sem motor de movimento"}
+        for f in (lambda: motor.definir_estudio(None), lambda: motor.escolher(None)):
+            try:
+                f()
+            except Exception:
+                pass
+        _seguir_cede()
+        cliente = self._cliente()
+        if cliente is not None:
+            try:
+                cliente.reenviar()
+            except Exception:
+                pass
+        return {"estado": "enviado", "detalhe": "movimentos parados (fachos na posição da cena)"}
+
+    def mics(self, desejado, mapa, ctx):
+        itens, erros = {}, 0
+        for mic, aberto in desejado.items():
+            m = (mapa or {}).get(str(mic)) or {}
+            if not m.get("canal") or not m.get("confirmado"):
+                itens[str(mic)] = {"estado": "orientacao", "aberto": aberto, "detalhe": "sem canal confirmado"}
+                continue
+            r = _apres_x32(m["canal"], aberto, "{}-mic{}".format(ctx.get("go_id"), mic), ctx.get("autor"))
+            itens[str(mic)] = dict(r, aberto=aberto)
+            erros += r["estado"] == "erro"
+        mapeados = [k for k, v in itens.items() if v["estado"] != "orientacao"]
+        if not mapeados:
+            return {"estado": "orientacao", "detalhe": "nenhum microfone do teatro mapeado: mutes à mão", "itens": itens}
+        return {"estado": "erro" if erros else "enviado", "itens": itens,
+                "detalhe": "{} canais comandados, {} com erro".format(len(mapeados), erros)}
+
+    def projecao(self, valor, acao, ctx):
+        if valor == "manter":
+            return {"estado": "ok", "detalhe": "manter"}
+        if not isinstance(acao, dict) or not acao.get("acao"):
+            return {"estado": "manual", "detalhe": "trocar à mão: {}".format(valor)}
+        cliente = _contexto.get("holyrics")
+        if cliente is None:
+            return {"estado": "erro", "detalhe": "Holyrics desligado"}
+        cliente.pedir(str(acao["acao"]), acao.get("dados") or {})
+        return {"estado": "enviado", "detalhe": "Holyrics: {}".format(acao["acao"])}
+
+    def cena_segura(self, nome, ctx):
+        if not nome:
+            return {"estado": "pendente", "detalhe": "cena segura não definida: acender serviço à mão"}
+        look = (_contexto.get("looks") or {}).get(str(nome))
+        cliente = self._cliente()
+        if look is None or cliente is None:
+            return {"estado": "erro", "detalhe": "cena segura {} indisponível neste PC".format(nome)}
+        canais = {n: 0 for n in range(1, 513)}
+        for canal, valor in look.items():
+            canais[int(canal)] = int(valor)
+        cliente.aplicar(canais)
+        return {"estado": "enviado", "detalhe": "cena {} (sem retorno do Art-Net)".format(nome)}
+
+
+def _apres_adaptadores(modo):
+    if modo == "simulacao" or SIMULAR or _config.get("_isolado"):
+        if _apres["sim"] is None:
+            _apres["sim"] = mod_apresentacao.AdaptadoresSimulados(_config.get("grupos_de_luz") or {})
+        return _apres["sim"]
+    if _apres["real"] is None:
+        _apres["real"] = _AdaptadoresReais()
+    return _apres["real"]
+
+
+def _apres_calibracao_validada():
+    try:
+        modelo = _templo.ativo()
+    except Exception:
+        return False
+    tipos = {t["id"]: t for t in modelo.get("tipos_de_equipamento") or []}
+    moveis = [e for e in modelo.get("equipamentos") or []
+              if "pan_tilt" in ((tipos.get(e.get("tipo")) or {}).get("capacidades") or [])]
+    return bool(moveis) and all(mod_geometria_luz.estado(e.get("calibracao")) == "validado" for e in moveis)
+
+
+def _apres_x32(canal, aberto, chave, autor):
+    import urllib.error
+    import urllib.request
+    corpo = {"caminho": "ch/{:02d}/mix/on".format(int(canal)), "valor": 1 if aberto else 0,
+             "idempotency_key": str(chave)[:80], "motivo": "Modo Apresentação"}
+    dono = str(((_config.get("som") or {}).get("dono")) or "").strip()
+    try:
+        if dono:
+            pedido = urllib.request.Request(dono.rstrip("/") + "/api/som/x32/comando", data=json.dumps(corpo).encode(),
+                                            method="POST", headers={"Content-Type": "application/json",
+                                                                    "X-Ponte-Operador": "1"})
+            try:
+                with urllib.request.urlopen(pedido, timeout=4) as r:
+                    resposta = json.loads(r.read().decode("utf-8"))
+            except urllib.error.HTTPError as erro:
+                resposta = json.loads(erro.read().decode("utf-8") or "{}")
+        else:
+            est = _som.get("estudio")
+            if est is None:
+                return {"estado": "erro", "detalhe": "estúdio de som desligado: a X32 não é comandada daqui"}
+            resposta, _codigo = est.acao("x32/comando", corpo, str(autor or "apresentação")[:60])
+    except Exception as erro:
+        return {"estado": "erro", "detalhe": "X32: {}".format(str(erro)[:100])}
+    if resposta.get("ok"):
+        return {"estado": "enviado", "detalhe": "canal {} {} (lido de volta)".format(canal, "aberto" if aberto else "mudo")}
+    return {"estado": "erro", "detalhe": "canal {}: {}".format(canal, resposta.get("erro") or resposta.get("status"))}
+
+
+def _apres_sessao(pid):
+    with _apres["tranca"]:
+        sessao = _apres["sessoes"].get(pid)
+        if sessao is None:
+            _apres["repo"].indice(pid)          # 404 se nao existe
+            sessao = mod_apresentacao.Sessao(_apres["repo"], pid, _apres_adaptadores,
+                                             lambda: _config.get("grupos_de_luz") or {})
+            _apres["sessoes"][pid] = sessao
+        return sessao
+
+
+def _apres_erro(erro):
+    corpo = {"erro": str(erro)}
+    corpo.update(getattr(erro, "extra", {}) or {})
+    return jsonify(corpo), getattr(erro, "codigo", 400)
+
+
+def _apres_bloqueio_modo(pid, modo, dados):
+    """None quando pode abrir/trocar para `modo`; senao o motivo."""
+    if modo == "simulacao":
+        return None
+    if SIMULAR or _config.get("_isolado"):
+        return "esta Ponte está em simulação/treino: só o ensaio sem equipamento"
+    if not _e_local():
+        return "ensaio técnico e ao vivo só se abrem no PC da projeção"
+    if _sessao_calibracao().ativa():
+        return "a calibração está aberta: um emissor por vez"
+    if modo == "ensaio_tecnico":
+        bloqueio = _bloqueio_da_calibracao()
+        if bloqueio and "luz está desligada" not in bloqueio:
+            return bloqueio
+        conf = dados.get("confirmacoes") or {}
+        if not all(conf.get(k) for k in ("equipe_tecnica", "salao_em_ensaio", "emissor_unico")):
+            return "confirme: equipe técnica presente, salão em ensaio e um emissor de luz só"
+        return None
+    if modo == "ao_vivo":
+        if not (_config.get("apresentacao") or {}).get("ao_vivo_autorizado"):
+            return ("ao vivo bloqueado: falta a autorização técnica (apresentacao.ao_vivo_autorizado: true "
+                    "no config.yaml deste PC)")
+        projeto = _apres["repo"].carregar(pid, dados.get("versao"))
+        if projeto.get("status") != "aprovada":
+            return "ao vivo só com a versão aprovada pela equipe técnica"
+        bloqueios = [p for p in mod_apresentacao.pendencias(projeto, _config.get("grupos_de_luz") or {},
+                                                            _apres_calibracao_validada())
+                     if p["nivel"] == "bloqueia_ao_vivo" and p["tipo"] != "aprovacao"]
+        if bloqueios and not dados.get("confirmo_pendencias"):
+            return "há {} pendências que pedem decisão da equipe técnica antes do ao vivo".format(len(bloqueios))
+        return None
+    return "modo inválido"
+
+
+def _apres_operador(dados):
+    return str(dados.get("operador_id") or request.headers.get("X-Ponte-Aparelho") or "")[:64]
+
+
+@app.get("/apresentacao")
+def pagina_apresentacao():
+    return send_from_directory(RAIZ, "apresentacao.html")
+
+
+@app.get("/apresentacao/tocador")
+def pagina_apresentacao_tocador():
+    return send_from_directory(RAIZ, "apresentacao-tocador.html")
+
+
+@app.get("/apresentacao/tecnica")
+def pagina_apresentacao_tecnica():
+    return send_from_directory(RAIZ, "apresentacao-tecnica.html")
+
+
+@app.get("/apresentacao-<parte>.<ext>")
+@app.get("/apresentacao.<ext>")
+def apresentacao_estatico(ext, parte=None):
+    if ext not in ("css", "js") or (parte is not None and parte not in ("tocador", "tecnica", "editar")):
+        return jsonify({"erro": "não encontrado"}), 404
+    nome = "apresentacao{}.{}".format("-" + parte if parte else "", ext)
+    resposta = send_from_directory(RAIZ, nome)
+    resposta.headers["Cache-Control"] = "no-cache"
+    return resposta
+
+
+@app.get("/api/apresentacao")
+def api_apresentacao_lista():
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    lista = _apres["repo"].listar()
+    for item in lista:
+        try:
+            item["sessao_aberta"] = bool(_apres_sessao(item["id"]).estado)
+        except mod_apresentacao.ErroApresentacao:
+            item["sessao_aberta"] = False
+    return jsonify({"apresentacoes": lista, "local": bool(getattr(g, "local", False)),
+                    "simulacao": bool(SIMULAR or _config.get("_isolado")), "autor": _autor(),
+                    "ao_vivo_autorizado": bool((_config.get("apresentacao") or {}).get("ao_vivo_autorizado"))})
+
+
+@app.post("/api/apresentacao/importar")
+def api_apresentacao_importar():
+    barrado = _barrar_nao_local()
+    if barrado:
+        return barrado
+    arquivo = request.files.get("pacote")
+    if arquivo is None:
+        return jsonify({"erro": "envie o ZIP no campo pacote"}), 400
+    pasta = os.path.join(DADOS, "_apresentacoes")
+    os.makedirs(pasta, exist_ok=True)
+    temporario = os.path.join(pasta, "_upload-{}.zip".format(os.getpid()))
+    try:
+        arquivo.save(temporario)
+        pid, versao = _apres["repo"].importar(temporario, autor=_autor())
+    except mod_apresentacao.ErroApresentacao as erro:
+        return _apres_erro(erro)
+    finally:
+        try:
+            os.remove(temporario)
+        except OSError:
+            pass
+    projeto = _apres["repo"].carregar(pid)
+    _anotar("Apresentação importada", True, "{} — versão {}".format(projeto.get("nome"), versao), "apresentacao")
+    return jsonify({"id": pid, "versao": versao, "contagem": mod_apresentacao.contagem(projeto),
+                    "erros": mod_apresentacao.validar(projeto)})
+
+
+@app.get("/api/apresentacao/<pid>")
+def api_apresentacao_projeto(pid):
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    try:
+        repo = _apres["repo"]
+        sessao = _apres_sessao(pid)
+        projeto = sessao.projeto if sessao.estado else repo.carregar(pid, request.args.get("versao"))
+        indice = repo.indice(pid)
+    except mod_apresentacao.ErroApresentacao as erro:
+        return _apres_erro(erro)
+    grupos = _config.get("grupos_de_luz") or {}
+    previas = {lid: mod_apres_luz.plano(l, grupos, projeto.get("mapeamento"), None, projeto.get("patch"))["itens"]
+               for lid, l in (projeto.get("looks") or {}).items()}
+    return jsonify({"projeto": projeto, "contagem": mod_apresentacao.contagem(projeto),
+                    "erros": mod_apresentacao.validar(projeto),
+                    "pendencias": mod_apresentacao.pendencias(projeto, grupos, _apres_calibracao_validada()),
+                    "previas": previas, "indice": indice, "local": bool(getattr(g, "local", False)),
+                    "modos_luz": (_contexto["movimento"].catalogo() if _contexto.get("movimento") else []),
+                    "cenas_luz": sorted((_contexto.get("looks") or {}).keys())})
+
+
+@app.get("/api/apresentacao/<pid>/estado")
+def api_apresentacao_estado(pid):
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    try:
+        sessao = _apres_sessao(pid)
+    except mod_apresentacao.ErroApresentacao as erro:
+        return _apres_erro(erro)
+    operador = str(request.args.get("operador") or "")[:64]
+    if operador:
+        sessao.sinal_do_operador(operador)
+    corpo = sessao.retrato()
+    corpo["sou_operador"] = sessao.eh_operador(operador)
+    corpo["pode_comandar"] = getattr(g, "local", False) or _acesso.pode_comandar(
+        _acesso.quem(request.cookies.get(mod_acesso.COOKIE)))
+    return jsonify(corpo)
+
+
+@app.get("/api/apresentacao/<pid>/arquivo/<asset>")
+def api_apresentacao_arquivo(pid, asset):
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    try:
+        projeto = _apres["repo"].carregar(pid)
+        caminho = _apres["repo"].caminho_asset(pid, (projeto.get("assets") or {}).get(asset))
+    except mod_apresentacao.ErroApresentacao as erro:
+        return _apres_erro(erro)
+    if caminho is None:
+        return jsonify({"erro": "mídia indisponível"}), 404
+    return send_from_directory(os.path.dirname(caminho), os.path.basename(caminho), conditional=True)
+
+
+@app.get("/api/apresentacao/<pid>/roteiro.pdf")
+def api_apresentacao_pdf(pid):
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    try:
+        pasta = os.path.join(_apres["repo"].pasta(pid), "arquivos", "originais")
+    except mod_apresentacao.ErroApresentacao as erro:
+        return _apres_erro(erro)
+    pdfs = sorted(n for n in (os.listdir(pasta) if os.path.isdir(pasta) else []) if n.lower().endswith(".pdf"))
+    if not pdfs:
+        return jsonify({"erro": "o pacote não trouxe o PDF"}), 404
+    return send_from_directory(pasta, pdfs[0])
+
+
+@app.post("/api/apresentacao/<pid>/<acao>")
+def api_apresentacao_acao(pid, acao):
+    """Comandos do painel GO. Escrita: aparelho que pode comandar + marca do
+    painel. O operador ativo e o aparelho que assumiu (`operador_id`)."""
+    dados = request.get_json(silent=True) or {}
+    if acao in ("versao", "aprovar", "rascunho"):
+        barrado = _barrar_nao_local()
+    else:
+        barrado = _barrar_operador(True)
+    if barrado:
+        return barrado
+    autor = _autor()
+    op = _apres_operador(dados)
+    try:
+        sessao = _apres_sessao(pid)
+        if acao == "abrir":
+            modo = str(dados.get("modo") or "simulacao")
+            for outro, s in list(_apres["sessoes"].items()):
+                if outro != pid and s.estado:
+                    raise mod_apresentacao.ErroApresentacao("outra apresentação está com a sessão aberta", 409)
+            motivo = _apres_bloqueio_modo(pid, modo, dados)
+            if motivo:
+                return jsonify({"erro": motivo, "bloqueado": True}), 403
+            corpo = sessao.abrir(dados.get("versao"), modo, autor)
+            if op:
+                corpo = sessao.assumir(op, autor)
+                # simulacao e ensaio retomam o que estava sendo editado
+                if modo != "ao_vivo" and not dados.get("versao") and \
+                        os.path.exists(os.path.join(_apres["repo"].pasta(pid), "rascunho.json")):
+                    corpo = sessao.usar_projeto(_apres["repo"].rascunho(pid), op, autor, {"op": "abrir_com_rascunho"})
+            _anotar("Apresentação aberta", True, "{} — {}".format(mod_apresentacao.NOMES_MODOS[modo], pid), "apresentacao")
+            return jsonify(corpo)
+        if acao == "modo":
+            modo = str(dados.get("modo") or "")
+            motivo = _apres_bloqueio_modo(pid, modo, dict(dados, versao=(sessao.estado or {}).get("versao")))
+            if motivo:
+                return jsonify({"erro": motivo, "bloqueado": True}), 403
+            return jsonify(sessao.trocar_modo(modo, autor))
+        if acao == "encerrar":
+            if sessao.estado and sessao.estado.get("modo") != "simulacao" and not getattr(g, "local", False) \
+                    and not sessao.eh_operador(op):
+                raise mod_apresentacao.ErroApresentacao("só o operador ou o PC da projeção encerra", 403)
+            sessao.encerrar(autor)
+            return jsonify({"aberta": False})
+        if acao == "assumir":
+            return jsonify(sessao.assumir(op, autor, bool(dados.get("forcar"))))
+        if acao == "selecionar":
+            return jsonify(sessao.selecionar(dados.get("cue"), op, autor))
+        if acao == "go":
+            resultado = sessao.go(dados.get("go_id"), dados.get("alvo"), op, autor, dados.get("decisoes") or {})
+            return jsonify(dict(resultado, estado_sessao=sessao.retrato()))
+        if acao == "audio":
+            campos = {k: dados.get(k) for k in ("pos", "delta", "trim_db")}
+            return jsonify(sessao.audio(str(dados.get("acao") or ""), op, autor, **campos))
+        if acao == "ajuste":
+            corpo = sessao.ajuste(dados, op, autor)
+            if dados.get("reaplicar") and sessao.estado.get("atual") is not None:
+                corpo = sessao.reaplicar_luz(op, autor, "ajuste")
+            return jsonify(corpo)
+        if acao == "recompor":
+            return jsonify(sessao.reaplicar_luz(op, autor, "recompor"))
+        if acao == "parar-movimento":
+            return jsonify(sessao.parar_movimento(op, autor))
+        if acao == "seguro":
+            corpo = sessao.ambiente_seguro(op, autor)
+            _anotar("Apresentação: ambiente seguro", True, str((corpo.get("resultado") or {}).get("luz", {}).get("detalhe")),
+                    "apresentacao")
+            return jsonify(corpo)
+        if acao == "marcar":
+            return jsonify(sessao.marcar(dados.get("cue"), op, autor))
+        if acao == "capturar":
+            return jsonify(sessao.capturar(op, autor))
+        if acao == "tocador":
+            return jsonify(sessao.relato_do_tocador(str(dados.get("id") or "")[:64], dados))
+        if acao == "editar":
+            # Modo Editar da tela do GO: so o operador, nunca ao vivo; grava no
+            # rascunho e a sessao passa a seguir o rascunho (vale do proximo GO).
+            repo = _apres["repo"]
+            sessao.exigir_edicao(op)
+            projeto, foco = mod_apresentacao.aplicar_edicao(repo.rascunho(pid), str(dados.get("op") or ""), dados)
+            repo.salvar_rascunho(pid, projeto)
+            retrato = sessao.usar_projeto(projeto, op, autor, {"op": dados.get("op"), "cue": dados.get("cue"),
+                                                                "foco": foco})
+            return jsonify({"foco": foco, "estado_sessao": retrato})
+        if acao == "previa-luz":
+            return jsonify(sessao.previa_luz(str(dados.get("cue") or ""), dados.get("luz") or {}, op, autor))
+        if acao == "concluir":
+            repo = _apres["repo"]
+            sessao.exigir_edicao(op)
+            rascunho = repo.rascunho(pid)
+            base = repo.carregar(pid)
+            dif = mod_apresentacao.comparar(base, rascunho)
+            if not dif:
+                return jsonify({"versao": None, "mudancas": 0})
+            cenas = sorted({d["cue"] for d in dif if d.get("cue")})
+            nota = "modo Editar: " + (("cenas " + ", ".join(cenas[:12])) if cenas else "ordem e luz")
+            n = repo.salvar_versao(pid, rascunho, autor, nota)
+            sessao.usar_projeto(repo.carregar(pid, n), op, autor, {"op": "concluir", "versao": n})
+            with sessao._tranca:
+                sessao.estado["versao"] = n
+                sessao.projeto["versao"] = n
+                sessao.estado["segue_rascunho"] = False
+                sessao._salvar()
+            return jsonify({"versao": n, "mudancas": len(dif), "nota": nota})
+        if acao == "rascunho":
+            return jsonify(_apres_editar(pid, dados, autor))
+        if acao == "versao":
+            repo = _apres["repo"]
+            n = repo.salvar_versao(pid, repo.rascunho(pid), autor, str(dados.get("nota") or ""))
+            return jsonify({"versao": n})
+        if acao == "aprovar":
+            _apres["repo"].aprovar(pid, dados.get("versao"), autor)
+            _anotar("Apresentação: versão aprovada", True, "{} v{}".format(pid, dados.get("versao")), "apresentacao")
+            return jsonify(_apres["repo"].indice(pid))
+    except mod_apresentacao.ErroApresentacao as erro:
+        return _apres_erro(erro)
+    except (TypeError, ValueError) as erro:
+        return jsonify({"erro": "dado inválido: {}".format(erro)}), 400
+    return jsonify({"erro": "ação desconhecida"}), 404
+
+
+def _apres_editar(pid, dados, autor):
+    """Edicao simples no RASCUNHO (nunca na versao aprovada)."""
+    repo = _apres["repo"]
+    projeto = repo.rascunho(pid)
+    op = str(dados.get("op") or "")
+    if op == "descartar":
+        repo.descartar_rascunho(pid)
+        return {"rascunho": repo.rascunho(pid)}
+    if op == "editar":
+        projeto = mod_apresentacao.editar_cue(projeto, str(dados.get("cue")), dados.get("campos") or {})
+    elif op == "mover":
+        projeto = mod_apresentacao.mover_cue(projeto, str(dados.get("cue")), dados.get("direcao"))
+    elif op == "duplicar":
+        projeto = mod_apresentacao.duplicar_cue(projeto, str(dados.get("cue")))
+    elif op == "mapeamento":
+        mapa = projeto.setdefault("mapeamento", {})
+        campos = dados.get("campos") or {}
+        for zona, v in (campos.get("zonas") or {}).items():
+            if zona in mod_apres_luz.ZONAS and isinstance(v, dict):
+                mapa["zonas"][zona] = {"canais": [int(c) for c in v.get("canais") or [] if 1 <= int(c) <= 512],
+                                       "confirmado": bool(v.get("confirmado"))}
+        for mic, v in (campos.get("mics") or {}).items():
+            if mic in mapa.get("mics", {}) and isinstance(v, dict):
+                canal = v.get("canal")
+                canal = int(canal) if canal not in (None, "") else None
+                if canal is not None and not 1 <= canal <= 32:
+                    raise mod_apresentacao.ErroApresentacao("canal da X32 entre 1 e 32")
+                mapa["mics"][mic] = {"canal": canal, "confirmado": bool(v.get("confirmado")) and canal is not None}
+        for nome, v in (campos.get("projecao") or {}).items():
+            if nome in mapa.get("projecao", {}):
+                mapa["projecao"][nome] = v if isinstance(v, dict) and v.get("acao") else None
+        if "cena_segura" in campos:
+            nome = campos["cena_segura"] or None
+            if nome and nome not in (_contexto.get("looks") or {}):
+                raise mod_apresentacao.ErroApresentacao("a cena {} não existe neste PC".format(nome))
+            mapa["cena_segura"] = nome
+        if "servico_independente" in campos:
+            mapa["servico_independente"] = bool(campos["servico_independente"])
+    elif op == "movimento":
+        mov = projeto["movimentos"].get(str(dados.get("id")))
+        if mov is None:
+            raise mod_apresentacao.ErroApresentacao("movimento não existe", 404)
+        modo = dados.get("modo_ponte") or None
+        catalogo = {m["id"]: m for m in (_contexto["movimento"].catalogo() if _contexto.get("movimento") else [])}
+        if modo and modo not in catalogo:
+            raise mod_apresentacao.ErroApresentacao("modo de movimento {} não existe na Ponte".format(modo))
+        if modo and catalogo[modo].get("perigoso"):
+            raise mod_apresentacao.ErroApresentacao("o teatro não usa estrobo nem modo marcado como perigoso")
+        mov["modo_ponte"] = modo
+        mov["aprovado"] = bool(dados.get("aprovado")) and bool(modo)
+    elif op == "divergencia":
+        lista = projeto.setdefault("divergencias", [])
+        if dados.get("indice") is not None:
+            lista[int(dados["indice"])]["resolvida"] = bool(dados.get("resolvida"))
+            lista[int(dados["indice"])]["decisao"] = str(dados.get("decisao") or "")[:300]
+        elif dados.get("texto"):
+            lista.append({"texto": str(dados["texto"])[:400], "cues": [str(c) for c in dados.get("cues") or []],
+                          "resolvida": False, "autor": autor, "em": mod_apresentacao.agora_iso()})
+    elif op == "audio":
+        projeto.setdefault("audio", {})["nivel_ensaio_db"] = max(-40.0, min(0.0, float(dados.get("nivel_ensaio_db"))))
+    else:
+        raise mod_apresentacao.ErroApresentacao("edição desconhecida")
+    repo.salvar_rascunho(pid, projeto)
+    return {"rascunho": projeto, "pendencias": mod_apresentacao.pendencias(projeto, _config.get("grupos_de_luz") or {},
+                                                                         _apres_calibracao_validada())}
+
+
+@app.get("/api/apresentacao/<pid>/tocador")
+def api_apresentacao_tocador(pid):
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    try:
+        sessao = _apres_sessao(pid)
+    except mod_apresentacao.ErroApresentacao as erro:
+        return _apres_erro(erro)
+    return jsonify(sessao.comando_do_tocador(str(request.args.get("id") or "")[:64], _autor()))
+
+
+@app.get("/api/apresentacao/<pid>/rascunho")
+def api_apresentacao_rascunho(pid):
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    try:
+        repo = _apres["repo"]
+        rascunho = repo.rascunho(pid)
+        atual = repo.carregar(pid)
+    except mod_apresentacao.ErroApresentacao as erro:
+        return _apres_erro(erro)
+    return jsonify({"rascunho": rascunho, "diferencas": mod_apresentacao.comparar(atual, rascunho),
+                    "indice": repo.indice(pid),
+                    "pendencias": mod_apresentacao.pendencias(rascunho, _config.get("grupos_de_luz") or {},
+                                                              _apres_calibracao_validada())})
+
+
+@app.get("/api/apresentacao/<pid>/comparar")
+def api_apresentacao_comparar(pid):
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    try:
+        a = _apres["repo"].carregar(pid, request.args.get("a"))
+        b = _apres["repo"].carregar(pid, request.args.get("b"))
+    except mod_apresentacao.ErroApresentacao as erro:
+        return _apres_erro(erro)
+    return jsonify({"diferencas": mod_apresentacao.comparar(a, b)})
+
+
+@app.get("/api/apresentacao/<pid>/log")
+def api_apresentacao_log(pid):
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    try:
+        sessao = _apres_sessao(pid)
+    except mod_apresentacao.ErroApresentacao as erro:
+        return _apres_erro(erro)
+    formato = request.args.get("formato")
+    if formato == "csv":
+        resposta = Response(mod_apresentacao.log_csv(sessao.log()), mimetype="text/csv; charset=utf-8")
+        resposta.headers["Content-Disposition"] = "attachment; filename={}-log.csv".format(pid)
+        return resposta
+    if formato == "jsonl":
+        texto = "".join(json.dumps(l, ensure_ascii=False) + "\n" for l in sessao.log())
+        resposta = Response(texto, mimetype="application/x-ndjson; charset=utf-8")
+        resposta.headers["Content-Disposition"] = "attachment; filename={}-log.jsonl".format(pid)
+        return resposta
+    return jsonify({"log": sessao.log(int(request.args.get("limite") or 60))})
+
+
+@app.get("/api/apresentacao/<pid>/exportar")
+def api_apresentacao_exportar(pid):
+    barrado = _barrar_nao_local()
+    if barrado:
+        return barrado
+    try:
+        dados = _apres["repo"].exportar(pid)
+    except mod_apresentacao.ErroApresentacao as erro:
+        return _apres_erro(erro)
+    resposta = Response(dados, mimetype="application/zip")
+    resposta.headers["Content-Disposition"] = "attachment; filename={}.zip".format(pid)
+    return resposta
 
 
 
