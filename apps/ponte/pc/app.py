@@ -6760,6 +6760,12 @@ def _acao_do_operador(dados):
                     condutor.luz_na_mao()
                 except Exception:
                     pass
+                if dados.get("slide"):
+                    # Da previa: a partir deste slide.
+                    try:
+                        _projecao.adaptador.passar(int(dados["slide"]))
+                    except Exception:
+                        pass
                 # Musica do dia e louvor: o contexto acompanha, sem acionar nada.
                 if _ao_vivo["valor"] is not None:
                     louvor = next((c for c in _ao_vivo["valor"].momentos_do_louvor()
@@ -6774,7 +6780,13 @@ def _acao_do_operador(dados):
                     return {"erro": "essa música não tem letra no Holyrics"}, 400
                 if condutor is not None and condutor.tem_musica():
                     condutor.encerrar()
-                _projecao.mostrar({"tipo": "musica", "ref": hid, "titulo": str(dados.get("titulo") or hid)[:60]})
+                item = {"tipo": "musica", "ref": hid, "titulo": str(dados.get("titulo") or hid)[:60]}
+                try:
+                    if int(dados.get("slide") or 0) > 0:
+                        item["slide"] = int(dados["slide"])      # da previa: a partir deste slide
+                except (TypeError, ValueError):
+                    pass
+                _projecao.mostrar(item)
                 resultado = {"ok": True, "titulo": "Música: " + str(dados.get("titulo") or hid)[:60],
                              "detalhe": "aceito pelo Holyrics"}
         elif tipo == "versiculo":
@@ -6834,6 +6846,42 @@ def _acao_do_operador(dados):
                 volta = (_aviso_na_tarja.get("antes") or {}).get("show")
                 resultado = {"ok": True, "titulo": "Aviso na tarja do telão: " + linha[:40],
                              "detalhe": "ao tirar, o Pix volta" if volta else "aceito pelo Holyrics"}
+        elif tipo == "midia_projetar":
+            # Algo da aba Midia (ou da previa): uma pasta de imagens a partir
+            # de um slide, uma imagem solta ou um video da pasta do Holyrics.
+            if _contexto.get("holyrics") is None:
+                return {"erro": "o telão está desligado neste PC"}, 400
+            qual, ref = str(dados.get("qual") or ""), str(dados.get("ref") or "")
+            raiz = _pasta_imagens()
+            if qual == "pasta":
+                arquivos = mod_midia.imagens_da_pasta(raiz, ref)
+                if not arquivos:
+                    return {"erro": "essa pasta não está nas imagens do Holyrics"}, 404
+                try:
+                    slide = max(0, min(int(dados.get("slide") or 0), len(arquivos) - 1))
+                except (TypeError, ValueError):
+                    slide = 0
+                try:
+                    _projecao.mostrar({"tipo": "imagem", "ref": ref, "titulo": ref})
+                    if slide:
+                        _projecao.adaptador.passar(slide)
+                except Exception as erro:
+                    return {"erro": "o Holyrics não abriu a pasta: " + str(erro)[:120]}, 502
+                resultado = {"ok": True, "titulo": "No telão: " + ref + (" (imagem {})".format(slide + 1) if slide else ""),
+                             "detalhe": "use Avançar e Voltar"}
+            elif qual in ("imagem", "video"):
+                raiz_tipo = raiz if qual == "imagem" else mod_midia.pasta_de_videos(raiz)
+                extensoes = mod_midia.EXT_IMAGENS if qual == "imagem" else mod_midia.VIDEOS
+                if mod_midia.arquivo_de_midia(raiz_tipo, ref, extensoes) is None:
+                    return {"erro": "esse arquivo não está na pasta do Holyrics"}, 404
+                try:
+                    _projecao.mostrar({"tipo": qual, "ref": ref, "titulo": os.path.basename(ref)})
+                except Exception as erro:
+                    return {"erro": "o Holyrics não abriu: " + str(erro)[:120]}, 502
+                resultado = {"ok": True, "titulo": ("Vídeo" if qual == "video" else "Imagem") + " no telão: " + os.path.basename(ref)[:50],
+                             "detalhe": "aceito pelo Holyrics"}
+            else:
+                return {"erro": "não sei projetar isso"}, 400
         elif tipo == "pasta_palavra":
             # Abre no telao uma pasta de imagens do Holyrics (os slides do
             # pregador) como apresentacao: Avancar e Voltar passam por elas.
@@ -7802,6 +7850,51 @@ def conteudo_biblioteca():
     if barrado:
         return barrado
     return jsonify({"itens": mod_midia.biblioteca(_pasta_imagens())})
+
+
+@app.get("/api/midia")
+def midia_acervo():
+    """Tudo da pasta de midia do Holyrics (pastas de imagens, imagens soltas,
+    videos), para a aba Midia do painel. So lista; nada vai para o telao."""
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    raiz = _pasta_imagens()
+    if not raiz:
+        return jsonify({"erro": "não achei a pasta de imagens do Holyrics", "pastas": [], "imagens": [], "videos": []})
+    return jsonify(mod_midia.acervo_do_holyrics(raiz))
+
+
+@app.get("/api/midia/pasta")
+def midia_pasta():
+    """As imagens de uma pasta, na ordem, para a previa."""
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    arquivos = mod_midia.imagens_da_pasta(_pasta_imagens(), str(request.args.get("nome") or ""))
+    if arquivos is None:
+        return jsonify({"erro": "essa pasta não está nas imagens do Holyrics"}), 404
+    return jsonify({"nome": request.args.get("nome"), "arquivos": arquivos})
+
+
+@app.get("/api/midia/arquivo")
+def midia_arquivo():
+    """Uma imagem (ou video, com de=video) da pasta do Holyrics, para a
+    miniatura da previa. So le de dentro da pasta de midia."""
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    raiz = _pasta_imagens()
+    if request.args.get("de") == "video":
+        raiz, extensoes = mod_midia.pasta_de_videos(raiz), mod_midia.VIDEOS
+    else:
+        extensoes = mod_midia.EXT_IMAGENS
+    caminho = mod_midia.arquivo_de_midia(raiz, request.args.get("ref"), extensoes)
+    if caminho is None:
+        return jsonify({"erro": "arquivo não encontrado"}), 404
+    resposta = send_from_directory(os.path.dirname(caminho), os.path.basename(caminho), conditional=True)
+    resposta.headers["Cache-Control"] = "max-age=300"
+    return resposta
 
 
 @app.get("/api/conteudo/diagnostico")

@@ -42,6 +42,27 @@ calcula). Partes coloridas à esquerda, slides do telão à direita. Gravar no
 Holyrics sempre pede confirmação; sem Holyrics Plan, abre o editor do Holyrics
 preenchido ou entrega o texto pronto para colar. Também abre pela busca.
 
+## Prévia, Bíblia e Mídia (13/12/2026)
+
+- **Prévia (olhar antes de exibir):** tocar numa música (do dia, da lista do
+  Holyrics ou da lista do culto), numa pasta de imagens, numa imagem ou num
+  vídeo — ou no ícone de olho da linha — abre a PRÉVIA (borda azul) no lugar
+  da letra, ao lado do telão. O telão **não muda**. Tocar num slide escolhe;
+  **Projetar** (ou duplo toque no slide) exibe a partir dele. Esc ou ✕ fecham
+  a prévia sem tirar o telão. O play da linha continua projetando direto.
+- **Bíblia:** com um versículo no telão, quadradinhos de capítulo e versículo
+  aparecem por cima do texto. Capítulo só troca os números (não projeta);
+  versículo projeta, na versão do chip escolhido. As versões ficam numa linha;
+  o que não cabe vira "+N".
+- **Aba Mídia:** todas as pastas de imagens, imagens soltas e vídeos da pasta
+  de mídia do Holyrics (antes só as pastas "Pregação"/"Palavra"). A pasta
+  `Ponte` (importações) continua em Conteúdo. Rotas: `GET /api/midia`,
+  `/api/midia/pasta?nome=`, `/api/midia/arquivo?ref=` (miniatura, só de dentro
+  da pasta de mídia) e a ação `midia_projetar`.
+- **Não validado no PC da igreja:** a ordem das imagens de uma pasta no
+  Holyrics (a Ponte usa a ordem natural do nome: "2" antes de "10") — conferir
+  que "Projetar do N" cai na imagem certa.
+
 ## Configuração (opcional)
 
 Bloco `operador:` comentado no fim de `config.exemplo.yaml`. Para o tipo de
