@@ -231,3 +231,47 @@ O PC que não fala com a mesa (a principal) repassa `/api/som/*` ao PC do som
 - Governança (`SO_LOCAL`: modo, flags, gates, exclusões, allowlist) continua
   só no próprio PC do som, com ou sem chave.
 - A chave nunca sai da rede da igreja (não vai para a VPS nem para o espelho).
+
+## 10. Controle de longe (`remoto.py`, versão web `/som`)
+
+A igreja liga para a VPS, nunca o contrário. Caminho de um toque no celular:
+
+```
+celular (web /som, senha da equipe + aparelho pareado)
+  → POST /api/som-longe/executar   (VPS: confere o que a igreja anunciou e põe na fila)
+  → principal busca a fila (espelho, tipo "som")
+  → PC do som: POST /api/som/remoto/pedido com a chave do repasse (9.4)
+  → remoto.Remoto.pedido decide → acoes/<id>/executar pela guarda
+  → resultado volta na próxima volta do espelho (resultados_web)
+```
+
+- **Pareamento**: no PC do som (ou na principal, repassado com a chave),
+  `POST /api/som/remoto/codigo {nome, perfil}` gera um código de 8 letras,
+  uso único, 10 min (`perfil` ∈ operador, supervisor, acompanhar). Na web, o
+  aparelho logado digita o código; a web cria um segredo aleatório (cookie
+  `ponte_som`, HttpOnly, SameSite=Strict, 180 dias) e o leva na fila. O PC
+  guarda só o SHA-256 do segredo, com o nome e o perfil escolhidos no PC.
+- **Retrato para a web** (`GET /api/som/remoto/web`, só local ou com a chave;
+  a principal manda junto do espelho, campo `som`):
+  `{versao, ativo, em, codigos[]: {resumo, expira_em}, aparelhos[]: {resumo, nome, perfil, pode},
+  acoes[]: {id, nome, icone, confirmar, favorita, fisica, ultima}, estado: {modo, x32, escrita}}`.
+  Só resumos SHA-256; nenhum segredo, nenhum áudio.
+- **Pedido** (fila → `POST /api/som/remoto/pedido`, só local ou com a chave):
+  `{op: parear|executar|desfazer, id_pedido, em, token, codigo?, acao?, confirmado?}`.
+  O PC recusa (e grava `comando.remoto.denied`): operação desconhecida, sem
+  id, sem hora, fora de ±45 s (`VALIDADE_S`), `id_pedido` repetido, aparelho
+  não pareado, flag `controle_longe` desligada, perfil sem comando
+  (acompanhar; supervisor sem `remoto/intervencao` liberada no PC).
+  Aceito ⇒ `comando.remoto.accepted` e a execução da ação com
+  `actor_id = "<nome> (<perfil>, de longe)"`.
+- **No PC** (`SO_LOCAL` + `LOCAL_OU_PC`): `config/flag controle_longe` (só no
+  PC do som), `remoto/codigo`, `remoto/esquecer {id}`,
+  `remoto/intervencao {minutos}`; `GET /api/som/remoto` lista aparelhos e
+  códigos pendentes (sem hash).
+- **Web** (`apps/ponte/web/app.py`): `GET /som` (página `pc/som-longe.html`),
+  `GET /api/som-longe`, `POST /api/som-longe/{parear,executar,desfazer,esquecer}`.
+  Todas atrás da senha da equipe; os POST exigem `X-Ponte-Operador: 1`
+  (CSRF) e o pareamento conta erros por endereço (5 erros ⇒ 1 min).
+- Não passa pela chave "aceitar comandos pela web" do painel: o som tem a
+  chave dele (`controle_longe`), no PC do som.
+- Escuta de longe **não** existe nesta versão (decisão do dono, 07/12/2026).

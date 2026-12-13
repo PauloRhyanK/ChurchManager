@@ -2156,6 +2156,17 @@ def _pedido_da_web(comando):
             _resultados_web.appendleft({"id": ident, "ok": codigo == 200 and resultado.get("ok", True) is not False,
                                         "titulo": resultado.get("titulo") or resultado.get("erro") or "",
                                         "detalhe": resultado.get("detalhe") or "", "em": time.time()})
+    elif tipo == "som":
+        # Acao de mesa (ou pareamento) pedida de longe. Quem decide e o PC do
+        # som (ponte/som/remoto.py): aparelho pareado, perfil, flag
+        # controle_longe, validade e repeticao. Nao passa pela chave "aceitar
+        # comandos pela web": o som tem a chave dele, no PC do som.
+        ident = str(corpo.get("id_pedido") or "")[:20]
+        r = _som_remoto_pedir(corpo)
+        if ident:
+            _resultados_web.appendleft({"id": ident, "ok": bool(r.get("ok")), "titulo": r.get("titulo") or "",
+                                        "detalhe": r.get("detalhe") or "", "em": time.time()})
+        _som_web["em"] = 0          # o retrato do som segue no proximo envio
     elif tipo == "musico":
         # O toque do musico pelo celular, vindo pela internet. Como o do
         # pregador: o link e a autorizacao, e o codigo e conferido aqui.
@@ -2197,10 +2208,79 @@ def _montar_espelho():
                                # `rede`: onde este PC atende na rede da igreja.
                                # E o que deixa o PC do som achar este aqui
                                # quando o roteador troca o endereco.
-                               extra=lambda: {"painel": _retrato_do_painel(),
+                               extra=lambda: {"painel": _retrato_do_painel(), "som": _som_para_a_web(),
                                               "rede": {"enderecos": mod_achar.enderecos_locais(
                                                   _porta["valor"])}},
                                conteudo=_conteudo_para_a_web)
+
+
+# -- o som de longe (ponte/som/remoto.py) -------------------------------------
+# A principal leva o retrato curto do som para a web e traz os pedidos de la.
+# Com o estudio aqui mesmo, fala direto; senao, com o PC do som (som.dono),
+# pela chave do repasse (CONTRATOS.md 9.4). Sem chave nao ha som de longe.
+_som_web = {"em": 0, "dados": None}
+
+
+def _som_dono_e_chave():
+    conf = _config.get("som") or {}
+    dono = str(conf.get("dono") or "").strip().rstrip("/") or None
+    chave = str(conf.get("chave_repasse") or "").strip() or None
+    return dono, chave
+
+
+def _som_ao_dono(metodo, caminho, corpo=None, timeout=5.0):
+    """Pede ao PC do som com a chave. -> (corpo, codigo)."""
+    import urllib.error
+    import urllib.request
+    from ponte.som import rotas as som_rotas
+    dono, chave = _som_dono_e_chave()
+    if not dono or not chave:
+        return {"erro": "sem PC do som com chave de repasse"}, 503
+    dados = json.dumps(corpo or {}).encode("utf-8") if metodo == "POST" else None
+    pedido = urllib.request.Request(dono + caminho, data=dados, method=metodo, headers={
+        "Content-Type": "application/json", "X-Ponte-Operador": "1", som_rotas.CAB_CHAVE: chave,
+        som_rotas.CAB_AUTOR: "pedido%20de%20longe"})
+    try:
+        with urllib.request.urlopen(pedido, timeout=timeout) as resposta:
+            return json.loads(resposta.read().decode("utf-8")), resposta.status
+    except urllib.error.HTTPError as erro:
+        try:
+            return json.loads(erro.read().decode("utf-8")), erro.code
+        except Exception:
+            return {"erro": "o PC do som respondeu {}".format(erro.code)}, erro.code
+    except Exception as erro:
+        return {"erro": "o PC do som não respondeu ({})".format(str(erro)[:60])}, 502
+
+
+def _som_remoto_pedir(corpo):
+    est = _som["estudio"]
+    if est is not None:
+        return est.remoto.pedido(est, corpo)
+    resposta, codigo = _som_ao_dono("POST", "/api/som/remoto/pedido", corpo)
+    if codigo != 200:
+        return {"ok": False, "titulo": "Recusado", "detalhe": resposta.get("erro") or "o PC do som recusou"}
+    return {"ok": bool(resposta.get("resultado_ok")), "titulo": resposta.get("titulo") or "",
+            "detalhe": resposta.get("detalhe") or ""}
+
+
+def _som_para_a_web():
+    """Retrato curto do som (so hashes, sem audio), guardado por 5 s."""
+    if time.time() - _som_web["em"] < 5:
+        return _som_web["dados"]
+    dados = None
+    try:
+        est = _som["estudio"]
+        if est is not None:
+            dados = est.remoto_web()
+        elif all(_som_dono_e_chave()):
+            resposta, codigo = _som_ao_dono("GET", "/api/som/remoto/web", timeout=3.0)
+            if codigo == 200:
+                dados = {k: resposta.get(k) for k in ("versao", "ativo", "em", "codigos", "aparelhos", "acoes",
+                                                      "estado")}
+    except Exception as erro:
+        print("  [som] retrato para a web falhou: {}".format(erro))
+    _som_web.update(em=time.time(), dados=dados)
+    return dados
 
 
 # -- o cofre na versao web ----------------------------------------------------

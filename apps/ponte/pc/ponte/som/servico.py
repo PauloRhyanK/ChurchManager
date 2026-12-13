@@ -22,7 +22,7 @@ import uuid
 
 import numpy as np
 
-from ponte.som import acoes as mod_acoes, acoes_execucao
+from ponte.som import acoes as mod_acoes, acoes_execucao, remoto as mod_remoto
 from ponte.som import analise, assistente, automacao, calibracao, captura, contexto, eventos, gravacao
 from ponte.som import luz_musical, mixer as mod_mixer, tempo, transporte
 from ponte.som.dsp import ErroParametro
@@ -142,6 +142,7 @@ class Estudio:
         self._replay = None
         self.acoes = mod_acoes.Acoes(os.path.join(pasta, "acoes.json"))
         self.executor_acoes = acoes_execucao.Executor(self)
+        self.remoto = mod_remoto.Remoto(os.path.join(pasta, "remoto.json"), self.registro)
         self._iniciado = False
 
     # -- persistencia de modo/flags/gates ------------------------------------------
@@ -886,6 +887,8 @@ class Estudio:
             return {"ok": False, "erro": str(erro)}, erro.codigo
         except mod_acoes.ErroVersao as erro:
             return {"ok": False, "erro": str(erro), "conflito": True}, 409
+        except mod_remoto.ErroRemoto as erro:
+            return {"ok": False, "erro": str(erro)}, 400
         except acoes_execucao.ErroExecucao as erro:
             return {"ok": False, "erro": str(erro)}, erro.codigo
         except mod_mixer.ErroConflito as erro:
@@ -977,6 +980,28 @@ class Estudio:
                               {"idempotency_key": idempotency_key, "confirmado": True, "motivo": "pedido " + via},
                               autor)
         return r, codigo
+
+    # controle de longe (remoto.py; CONTRATOS.md secao 10)
+    def remoto_tela(self):
+        return dict(self.remoto.tela(), ativo=bool(self.flags.get("controle_longe")))
+
+    def remoto_web(self):
+        return self.remoto.resumo_para_web(self)
+
+    def _a_remoto_codigo(self, c, autor):
+        return self.remoto.gerar_codigo(c.get("nome"), c.get("perfil") or "operador", autor)
+
+    def _a_remoto_esquecer(self, c, autor):
+        return self.remoto.esquecer(str(c.get("id") or ""), autor)
+
+    def _a_remoto_intervencao(self, c, autor):
+        return self.remoto.liberar_intervencao(c.get("minutos"), autor)
+
+    def _a_remoto_pedido(self, c, autor):
+        """Pedido da web trazido pela principal. O autor e o aparelho pareado
+        (o token), nunca quem repassou."""
+        r = self.remoto.pedido(self, c)
+        return dict(r, ok=True, resultado_ok=r.get("ok"))
 
     def simular_acao(self, acao, autor):
         """Roda a acao numa areia (X32 simulada propria + copia do mix). Nada real muda."""

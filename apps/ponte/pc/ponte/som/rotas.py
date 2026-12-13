@@ -37,6 +37,10 @@ CAB_CHAVE = "X-Ponte-Chave-Som"
 CAB_AUTOR = "X-Ponte-Autor-Som"
 SO_LOCAL = ("modo", "config/flag", "homologacao", "gravacoes/apagar", "historico/apagar", "historico/retencao",
             "historico/preservar", "x32/allowlist", "automacoes/homologar")
+# So no proprio PC OU por repasse de outro PC da igreja com a chave (o PC que
+# repassa ja conferiu que a pessoa estava nele): pareamento do controle de longe
+# e o pedido da web trazido pela principal.
+LOCAL_OU_PC = ("remoto/codigo", "remoto/esquecer", "remoto/intervencao", "remoto/pedido", "remoto/web")
 MAX_SSE = 6
 
 
@@ -190,6 +194,35 @@ def criar(estudio_fn, raiz, autorizar, so_local, autor, dono=None, chave_repasse
             return indisponivel()
         return envelope(dict(est.acoes_tela(), _namespace="acoes"), est=est)
 
+    def local_ou_pc():
+        if repasse_valido() is True:
+            return None
+        return so_local()
+
+    @bp.get("/api/som/remoto")
+    def remoto_tela():
+        recusa = autorizar(False)
+        if recusa is not None:
+            return recusa
+        if dono:
+            return repassar()
+        est = estudio_fn()
+        if est is None:
+            return indisponivel()
+        return envelope(dict(est.remoto_tela(), _namespace="remoto"), est=est)
+
+    @bp.get("/api/som/remoto/web")
+    def remoto_web():
+        recusa = local_ou_pc()
+        if recusa is not None:
+            return recusa
+        if dono:
+            return repassar()
+        est = estudio_fn()
+        if est is None:
+            return indisponivel()
+        return envelope(dict(est.remoto_web(), _namespace="remoto"), est=est)
+
     @bp.get("/api/som/x32/estado")
     def x32_estado():
         recusa = autorizar(False)
@@ -294,6 +327,10 @@ def criar(estudio_fn, raiz, autorizar, so_local, autor, dono=None, chave_repasse
             return envelope({"ok": False, "erro": "ação desconhecida"}, 404)
         if any(rota == r or rota.startswith(r + "/") for r in SO_LOCAL):
             recusa = so_local()
+            if recusa is not None:
+                return recusa
+        if rota in LOCAL_OU_PC:
+            recusa = local_ou_pc()
             if recusa is not None:
                 return recusa
         if dono:

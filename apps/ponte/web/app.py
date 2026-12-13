@@ -488,6 +488,143 @@ def painel_imagem():
     return Response(status=204)
 
 
+# -- o som de longe (pc/ponte/som/remoto.py) -------------------------------------
+#
+# Acoes de mesa pela URL oficial. Duas chaves: a senha da equipe (porteiro) E
+# um aparelho pareado com codigo gerado no PC do som. A web so confere o que a
+# igreja anunciou (resumos SHA-256, como o link do pregador) e poe o pedido na
+# fila; quem decide e o PC do som, que confere tudo de novo. Nada de audio nem
+# de OSC passa por aqui.
+
+COOKIE_SOM = "ponte_som"
+_som_pedidos = collections.deque(maxlen=40)     # ids dos pedidos do som feitos daqui
+
+
+def _som_retrato():
+    with _tranca:
+        return _igreja_viva(), dict(_igreja.get("som") or {}), list(((_igreja["painel"] or {}).get("resultados_web") or []))
+
+
+def _som_aparelho(som):
+    token = request.cookies.get(COOKIE_SOM) or ""
+    if len(token) < 32:
+        return None
+    h = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    for a in som.get("aparelhos") or []:
+        if isinstance(a, dict) and hmac.compare_digest(str(a.get("resumo") or ""), h):
+            return a
+    return None
+
+
+def _som_csrf():
+    # cabecalho proprio: outro site nao consegue mandar sem preflight (CORS)
+    if request.headers.get("X-Ponte-Operador") != "1":
+        return jsonify({"erro": "pedido sem a marca do painel"}), 403
+    return None
+
+
+@app.get("/som")
+def pagina_som_longe():
+    return send_from_directory(PASTA_PC, "som-longe.html")
+
+
+@app.get("/api/som-longe")
+def som_longe_retrato():
+    viva, som, resultados = _som_retrato()
+    aparelho = _som_aparelho(som) if som else None
+    ids = set(_som_pedidos)
+    corpo = {"viva": viva, "tem_som": bool(som), "ativo": bool(som.get("ativo")),
+             "estado": som.get("estado") or {}, "codigos": bool(som.get("codigos")),
+             "pareado": {"nome": aparelho.get("nome"), "perfil": aparelho.get("perfil"),
+                         "pode": bool(aparelho.get("pode"))} if aparelho else None,
+             "resultados": [r for r in resultados if isinstance(r, dict) and r.get("id") in ids][:8]}
+    if aparelho:
+        corpo["acoes"] = som.get("acoes") or []
+    if not viva:
+        corpo["erro"] = "Sem contato com a igreja."
+    elif not som:
+        corpo["erro"] = "O estúdio de som não está ligado na igreja (ou falta a chave entre os PCs)."
+    return jsonify(corpo)
+
+
+def _som_enfileirar(corpo):
+    ident = uuid.uuid4().hex[:12]
+    with _tranca:
+        if not _igreja_viva():
+            return None
+        _fila.append({"tipo": "som", "passo": None, "em": time.time(),
+                      "corpo": dict(corpo, id_pedido=ident, em=time.time())})
+        _som_pedidos.append(ident)
+    return ident
+
+
+@app.post("/api/som-longe/parear")
+def som_longe_parear():
+    recusa = _som_csrf()
+    if recusa is not None:
+        return recusa
+    ip = _ip()
+    if _bloqueado(ip):
+        return jsonify({"erro": "Muitas tentativas. Espere um minuto."}), 429
+    dados = request.get_json(silent=True) or {}
+    codigo = re.sub(r"[\s-]", "", str(dados.get("codigo") or "")).upper()[:16]
+    viva, som, _ = _som_retrato()
+    agora = time.time()
+    h = hashlib.sha256(codigo.encode("utf-8")).hexdigest()
+    valido = any(isinstance(c, dict) and hmac.compare_digest(str(c.get("resumo") or ""), h)
+                 and isinstance(c.get("expira_em"), (int, float)) and agora < c["expira_em"]
+                 for c in som.get("codigos") or [])
+    if not codigo or not valido:
+        _errou(ip)
+        return jsonify({"erro": "Código errado ou vencido. Gere outro no PC do som."}), 404
+    token = secrets.token_urlsafe(32)
+    ident = _som_enfileirar({"op": "parear", "codigo": codigo, "token": token})
+    if ident is None:
+        return jsonify({"erro": "Sem contato com a igreja — o pedido não foi enviado."}), 503
+    resposta = jsonify({"ok": True, "id_pedido": ident, "titulo": "Pareando com o PC do som…"})
+    resposta.set_cookie(COOKIE_SOM, token, max_age=180 * 24 * 3600, httponly=True, samesite="Strict",
+                        secure=os.environ.get("PONTE_HTTP") != "1", path="/")
+    return resposta
+
+
+@app.post("/api/som-longe/esquecer")
+def som_longe_esquecer():
+    recusa = _som_csrf()
+    if recusa is not None:
+        return recusa
+    resposta = jsonify({"ok": True})
+    resposta.delete_cookie(COOKIE_SOM, path="/")
+    return resposta
+
+
+@app.post("/api/som-longe/<op>")
+def som_longe_acao(op):
+    recusa = _som_csrf()
+    if recusa is not None:
+        return recusa
+    if op not in ("executar", "desfazer"):
+        return jsonify({"erro": "o som de longe não faz isso"}), 400
+    dados = request.get_json(silent=True) or {}
+    viva, som, _ = _som_retrato()
+    if not viva or not som:
+        return jsonify({"erro": "Sem contato com o som da igreja — o pedido não foi enviado."}), 503
+    if not som.get("ativo"):
+        return jsonify({"erro": "O controle de longe está desligado no PC do som."}), 403
+    aparelho = _som_aparelho(som)
+    if aparelho is None:
+        return jsonify({"erro": "Este aparelho não está pareado com o PC do som."}), 403
+    if not aparelho.get("pode"):
+        return jsonify({"erro": "O perfil deste aparelho não comanda agora."}), 403
+    acao = str(dados.get("acao") or "")
+    if acao not in [a.get("id") for a in som.get("acoes") or [] if isinstance(a, dict)]:
+        return jsonify({"erro": "Ação desconhecida."}), 404
+    ident = _som_enfileirar({"op": op, "acao": acao, "confirmado": dados.get("confirmado") is True,
+                             "token": request.cookies.get(COOKIE_SOM)})
+    if ident is None:
+        return jsonify({"erro": "Sem contato com a igreja — o pedido não foi enviado."}), 503
+    return jsonify({"ok": True, "id_pedido": ident, "titulo": "Pedido enviado ao PC do som"})
+
+
 @app.get("/api/versao")
 def versao():
     return jsonify({"versao": VERSAO, "em": SUBIU_EM, "arquivos": ARQUIVOS})
@@ -760,8 +897,10 @@ def espelho():
     agora = time.time()
     with _tranca:
         painel = dados.get("painel")
+        som = dados.get("som")
         _igreja.update({"chegada": chegada, "em": agora, "maquina": str(dados.get("maquina") or ""),
-                        "painel": painel if isinstance(painel, dict) else None})
+                        "painel": painel if isinstance(painel, dict) else None,
+                        "som": som if isinstance(som, dict) else None})
         # Onde o principal atende na rede da igreja, e de que internet ele
         # liga. Ver /api/principal.
         rede = dados.get("rede") if isinstance(dados.get("rede"), dict) else {}
