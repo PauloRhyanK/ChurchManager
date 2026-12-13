@@ -25,7 +25,9 @@ PASTAS_FORA = ("__pycache__", ".venv", "venv", "obs", "_versao_anterior", "_do_i
                # Uma atualizacao nunca pode apagar nem contar estes.
                "historico", "templo", "ajustes_versoes", "_treino",
                # estudio de som: linha do tempo, gravacoes, calibracao, presets
-               "_som")
+               "_som",
+               # Modo Apresentacao: projetos (audios, roteiro, versoes, logs)
+               "_apresentacoes")
 FINAIS_FORA = (".log", ".wav", ".mp3", ".m4a", ".pyc", ".pem", ".key", ".flac", ".db", ".db-wal", ".db-shm")
 
 

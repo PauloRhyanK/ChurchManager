@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#090C12">
+<title>Apresentação — Ponte</title>
+<link rel="stylesheet" href="/apresentacao.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-lista" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></symbol>
+  <symbol id="i-pausa" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+  <symbol id="i-parar" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></symbol>
+  <symbol id="i-ajuste" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+  <symbol id="i-escudo" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+  <symbol id="i-luz" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></symbol>
+  <symbol id="i-som" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+  <symbol id="i-tela" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1"/><path d="M8 20h8M12 16v4"/></symbol>
+  <symbol id="i-mov" viewBox="0 0 24 24"><path d="M4 12c3-6 5-6 8 0s5 6 8 0"/></symbol>
+  <symbol id="i-busca" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4-4"/></symbol>
+  <symbol id="i-fechar" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-lapis" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/></symbol>
+  <symbol id="i-mais" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-copia" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="1"/><path d="M4 16V4h12"/></symbol>
+  <symbol id="i-lixo" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="i-cima" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-baixo" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+  <symbol id="i-alerta" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/></symbol>
+  <symbol id="i-volta" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2"/><path d="M4 4v4h4"/></symbol>
+  <symbol id="i-pdf" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></symbol>
+</svg>
+
+<header class="topo">
+  <button class="ico so-celular" id="abrir-roteiro" data-dica="Roteiro" aria-label="Abrir roteiro"><svg><use href="#i-lista"/></svg></button>
+  <div class="titulo">
+    <strong id="nome-espetaculo">Apresentação</strong>
+    <span class="selo" id="selo-modo">—</span>
+  </div>
+  <span class="chip" id="chip-operador" hidden></span>
+  <button class="ico" id="btn-editar" data-dica="Editar cenas" aria-label="Editar cenas" hidden><svg><use href="#i-lapis"/></svg></button>
+  <a class="ico" id="link-pdf" href="#" target="_blank" data-dica="Roteiro original (PDF)" aria-label="Roteiro original em PDF" hidden><svg><use href="#i-pdf"/></svg></a>
+</header>
+
+<div class="faixa" id="faixa" hidden></div>
+<div class="faixa-editar" id="faixa-editar" hidden>
+  <span><b>Editando</b> · o GO está desligado · vale do próximo GO</span>
+  <span class="faixa-botoes"><button class="btn" id="ed-salvar">Salvar versão</button><button class="btn primario" id="ed-sair">Voltar ao GO</button></span>
+</div>
+
+<!-- sem sessao aberta -->
+<section class="inicio" id="tela-inicio" hidden>
+  <h2>Modo Apresentação</h2>
+  <p class="suave" id="inicio-texto">Nenhuma sessão aberta.</p>
+  <div id="inicio-lista"></div>
+  <p class="suave pequeno">Ensaio técnico e ao vivo se abrem no PC da projeção, em <a href="/apresentacao/tecnica">Área técnica</a>.</p>
+</section>
+
+<div class="layout" id="tela-go" hidden>
+  <main class="palco">
+    <!-- cue ativa -->
+    <section class="cartao agora" id="agora">
+      <div class="rotulo">No ar</div>
+      <div class="cue-linha"><span class="cue-id" id="agora-id">—</span><span class="cue-nome" id="agora-nome">Nada executado ainda</span></div>
+      <div class="previa" id="agora-previa"></div>
+      <div class="subcues" id="agora-subcues"></div>
+      <div class="resultados" id="agora-resultados"></div>
+      <button class="btn acertar" id="btn-acertar" hidden><svg><use href="#i-lapis"/></svg><span>Acertar esta cena</span></button>
+    </section>
+
+    <!-- modo Editar: a cena em foco -->
+    <section class="cartao editor" id="editor" hidden></section>
+
+    <!-- proxima -->
+    <section class="cartao proxima" id="proxima">
+      <div class="rotulo"><span id="proxima-rotulo">Próxima</span> <span class="aviso-salto" id="aviso-salto" hidden>salto · fora da ordem</span></div>
+      <div class="cue-linha"><span class="cue-id" id="prox-id">—</span><span class="cue-nome" id="prox-nome">—</span></div>
+      <div class="gatilho" id="prox-gatilho">—</div>
+      <div class="etiquetas" id="prox-etiquetas"></div>
+      <div class="ato" id="prox-ato" hidden></div>
+    </section>
+
+    <button class="go" id="go" disabled>
+      <span class="go-texto">GO</span>
+      <span class="go-alvo" id="go-alvo"></span>
+    </button>
+
+    <!-- audio -->
+    <section class="cartao audio" id="audio">
+      <div class="audio-topo">
+        <svg class="ic"><use href="#i-som"/></svg>
+        <span id="audio-nome">Sem áudio</span>
+        <span class="estado-audio" id="audio-estado">—</span>
+      </div>
+      <div class="barra"><div class="barra-cheia" id="audio-barra"></div></div>
+      <div class="audio-baixo">
+        <span id="audio-tempo">0:00 / 0:00</span>
+        <div class="audio-botoes">
+          <button class="btn" id="btn-pausa" disabled><svg><use href="#i-pausa"/></svg><span>Pausar</span></button>
+          <button class="btn perigo" id="btn-parar" disabled><svg><use href="#i-parar"/></svg><span>Parar (fade)</span></button>
+        </div>
+      </div>
+    </section>
+
+    <nav class="acoes">
+      <button class="btn" id="btn-ajustes"><svg><use href="#i-ajuste"/></svg><span>Ajustes rápidos</span></button>
+      <button class="btn aviso" id="btn-recompor" hidden><svg><use href="#i-volta"/></svg><span>Recompor luz</span></button>
+      <button class="btn seguro" id="btn-seguro"><svg><use href="#i-escudo"/></svg><span>Ambiente seguro</span></button>
+    </nav>
+    <div class="rodape-sessao">
+      <span id="overrides" class="overrides"></span>
+      <button class="link" id="btn-encerrar">Encerrar sessão</button>
+    </div>
+  </main>
+
+  <aside class="roteiro" id="roteiro">
+    <div class="roteiro-topo">
+      <label class="busca"><svg><use href="#i-busca"/></svg><input id="busca" type="search" placeholder="Buscar cue, fala, nome…" autocomplete="off"></label>
+      <button class="ico so-celular" id="fechar-roteiro" aria-label="Fechar roteiro"><svg><use href="#i-fechar"/></svg></button>
+    </div>
+    <p class="dica-roteiro">Tocar numa linha só seleciona. Quem executa é o GO.</p>
+    <ol class="lista" id="lista"></ol>
+  </aside>
+</div>
+
+<!-- confirmacao antes do GO -->
+<div class="fundo-modal" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-titulo">
+    <h3 id="modal-titulo">Antes do GO</h3>
+    <div id="modal-corpo"></div>
+    <div class="modal-botoes">
+      <button class="btn" id="modal-cancelar">Cancelar</button>
+      <button class="btn primario" id="modal-ok">GO</button>
+    </div>
+  </div>
+</div>
+
+<!-- ajustes rapidos -->
+<div class="fundo-modal" id="gaveta" hidden>
+  <div class="gaveta" role="dialog" aria-modal="true" aria-labelledby="gaveta-titulo">
+    <div class="gaveta-topo"><h3 id="gaveta-titulo">Ajustes rápidos</h3><button class="ico" id="gaveta-fechar" aria-label="Fechar"><svg><use href="#i-fechar"/></svg></button></div>
+    <div class="ajuste">
+      <label for="aj-frente"><svg class="ic"><use href="#i-luz"/></svg>Luz frontal <b id="aj-frente-v">0</b></label>
+      <input type="range" id="aj-frente" min="-100" max="50" step="5" value="0">
+    </div>
+    <div class="ajuste">
+      <label for="aj-fundo"><svg class="ic"><use href="#i-luz"/></svg>Fundo (barras e cortina) <b id="aj-fundo-v">0</b></label>
+      <input type="range" id="aj-fundo" min="-100" max="50" step="5" value="0">
+    </div>
+    <label class="caixa"><input type="checkbox" id="aj-global"> Manter nas próximas cenas</label>
+    <div class="ajuste">
+      <label for="aj-volume"><svg class="ic"><use href="#i-som"/></svg>Volume da reprodução <b id="aj-volume-v">0 dB</b></label>
+      <input type="range" id="aj-volume" min="-24" max="6" step="1" value="0">
+      <span class="suave pequeno">Relativo ao nível ensaiado. Não mexe em master nem ganho.</span>
+    </div>
+    <div class="ajuste">
+      <span class="rotulo-ajuste"><svg class="ic"><use href="#i-mic"/></svg>Microfones do teatro (tocar = mudo)</span>
+      <div class="mics" id="aj-mics"></div>
+    </div>
+    <div class="ajuste">
+      <span class="rotulo-ajuste">Áudio</span>
+      <div class="linha-botoes">
+        <button class="btn" data-pular="-10">−10 s</button>
+        <button class="btn" data-pular="-5">−5 s</button>
+        <button class="btn" data-pular="5">+5 s</button>
+        <button class="btn" data-pular="10">+10 s</button>
+      </div>
+    </div>
+    <div class="linha-botoes">
+      <button class="btn" id="aj-parar-mov"><svg><use href="#i-mov"/></svg><span>Parar movimento</span></button>
+      <button class="btn" id="aj-capturar"><svg><use href="#i-luz"/></svg><span>Capturar look (rascunho)</span></button>
+      <button class="btn" id="aj-marcar" hidden><span>Marcar ponto da subcue</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- paineis do modo Editar -->
+<div class="fundo-modal" id="painel" hidden>
+  <div class="gaveta painel" role="dialog" aria-modal="true" aria-labelledby="painel-titulo">
+    <div class="gaveta-topo"><h3 id="painel-titulo"></h3><button class="ico" id="painel-fechar" aria-label="Fechar"><svg><use href="#i-fechar"/></svg></button></div>
+    <div id="painel-corpo"></div>
+  </div>
+</div>
+
+<div class="aviso-flutuante" id="toast" role="status" aria-live="polite" hidden></div>
+<script src="/luz-paleta.js"></script>
+<script src="/apresentacao.js"></script>
+<script src="/apresentacao-editar.js"></script>
+</body>
+</html>
