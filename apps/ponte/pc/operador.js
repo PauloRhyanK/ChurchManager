@@ -2436,3 +2436,117 @@ $('biblia-versao').addEventListener('change', async ev => {
   await agir({tipo: 'biblia_versao', versao: ev.target.value});
   bibliaEm = 0; carregarVersoesBiblia();
 });
+
+// -- Som: acoes de mesa favoritas (13/12/2026) ----------------------------------
+// Le /api/operador/som (sempre 200, o motivo vem no corpo): as acoes deste PC
+// ou do PC do som (som.dono, repasse com chave). Clicar executa pela guarda da
+// mesa em /api/som/acoes/<id>/executar. Estudio fora: botoes travados com o
+// motivo na dica, e o resto do painel nao muda. Nunca houve estudio: a faixa some.
+const IC_SOM = {
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  'mic-off': '<path d="M15 9.3V6a3 3 0 0 0-5.7-1.3M9 9v2a3 3 0 0 0 5 2.2M5 11a7 7 0 0 0 11.5 5.4M19 11a7 7 0 0 1-.6 2.8M12 18v3M3 3l18 18"/>',
+  pc: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  'pc-off': '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M3 3l18 18"/>',
+  vozes: '<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.4"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M14.5 14.6c.8-.4 1.6-.6 2.5-.6 2.5 0 4.5 2 4.5 4.5"/>',
+  silencio: '<path d="M11 5 6 9H3v6h3l5 4zM22 9l-6 6M16 9l6 6"/>',
+  mais: '<path d="M11 5 6 9H3v6h3l5 4zM19 9v6M16 12h6"/>',
+  menos: '<path d="M11 5 6 9H3v6h3l5 4zM16 12h6"/>',
+  musica: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  palavra: '<path d="M2 4h7a3 3 0 0 1 3 3v14a2 2 0 0 0-2-2H2zM22 4h-7a3 3 0 0 0-3 3v14a2 2 0 0 1 2-2h8z"/>',
+  transmissao: '<circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19.1 4.9a10 10 0 0 1 0 14.2M4.9 19.1a10 10 0 0 1 0-14.2"/>',
+  estrela: '<path d="M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/>',
+  luz: '<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>',
+  sino: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/>',
+};
+const somEstado = {acoes: null, disponivel: false, motivo: '', ocupado: false, html: ''};
+try { somEstado.acoes = JSON.parse(lembrar('som_acoes', 'null')); } catch (e) { somEstado.acoes = null; }
+
+async function consultarSom() {
+  try {
+    const r = await fetch('/api/operador/som', {cache: 'no-store'});
+    if (!r.ok) return;           // aparelho nao pareado: o painel ja avisa
+    const j = await r.json();
+    somEstado.disponivel = !!j.disponivel;
+    somEstado.motivo = j.motivo || '';
+    if (j.disponivel) {
+      somEstado.acoes = (j.acoes || []).filter(a => a.favorita);
+      guardar('som_acoes', JSON.stringify(somEstado.acoes.map(a => ({id: a.id, nome: a.nome, icone: a.icone, confirmar: a.confirmar, resumo: a.resumo}))));
+    }
+  } catch (e) {
+    somEstado.disponivel = false;
+    somEstado.motivo = 'Sem resposta da Ponte';
+  }
+  desenharSom();
+}
+
+function desenharSom() {
+  const lista = somEstado.acoes || [];
+  $('area-som').hidden = !lista.length;
+  if (!lista.length) return;
+  const trava = !somEstado.disponivel || somEstado.ocupado;
+  const h = lista.map(a => {
+    const dica = somEstado.disponivel ? a.nome + ((a.resumo || []).length ? ': ' + a.resumo.join(', ') : '') : a.nome + ' — ' + somEstado.motivo;
+    const ult = a.ultima && somEstado.disponivel ? (a.ultima.status === 'confirmado' ? ' feito' : ' falhou') : '';
+    return '<button type="button" class="bt-som' + ult + '" data-som="' + esc(a.id) + '" title="' + esc(dica) + '" aria-label="' + esc(dica) + '"' +
+      (trava ? ' disabled' : '') + '><svg viewBox="0 0 24 24" aria-hidden="true">' + (IC_SOM[a.icone] || IC_SOM.estrela) + '</svg></button>';
+  }).join('');
+  if (h !== somEstado.html) { somEstado.html = h; $('som-acoes').innerHTML = h; }
+  // Desfazer: a execucao mais recente que ainda pode voltar.
+  const volta = somEstado.disponivel ? lista.filter(a => a.ultima && a.ultima.desfazer).sort((x, y) => y.ultima.em - x.ultima.em)[0] : null;
+  const bd = $('som-desfazer');
+  bd.hidden = !volta;
+  if (volta) {
+    bd.dataset.som = volta.id; bd.dataset.exec = volta.ultima.execucao_id;
+    bd.title = 'Desfazer: ' + volta.nome; bd.setAttribute('aria-label', bd.title);
+    bd.disabled = somEstado.ocupado;
+  }
+}
+
+async function postarSom(rota, corpo) {
+  const r = await fetch('/api/som/' + rota, {method: 'POST', cache: 'no-store',
+    headers: {'Content-Type': 'application/json', 'X-Ponte-Operador': '1'}, body: JSON.stringify(corpo)});
+  let json = {};
+  try { json = await r.json(); } catch (e) { json = {erro: 'resposta estranha (' + r.status + ')'}; }
+  return {status: r.status, json};
+}
+
+function motivoSom(j, status) {
+  if (j.erro || j.indisponivel) return j.erro || j.indisponivel;
+  const ruim = (j.passos || []).find(p => p.status !== 'confirmado' && p.status !== 'nao_executado');
+  return ruim ? (ruim.motivo || ruim.status) : (j.status || 'não deu certo (' + status + ')');
+}
+
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-som]');
+  if (!b || b.disabled || somEstado.ocupado) return;
+  ev.preventDefault();
+  const a = (somEstado.acoes || []).find(x => x.id === b.dataset.som) || {id: b.dataset.som, nome: b.dataset.som};
+  const desfazer = b.id === 'som-desfazer';
+  if (!desfazer && a.confirmar && !(await perguntar({titulo: a.nome + '?', texto: (a.resumo || []).join('\n'), sim: 'Executar'}))) {
+    mostrarUltima('Cancelado', true);
+    return;
+  }
+  somEstado.ocupado = true; desenharSom();
+  try {
+    const r = desfazer
+      ? await postarSom('acoes/' + encodeURIComponent(a.id) + '/desfazer', {execucao_id: b.dataset.exec})
+      : await postarSom('acoes/' + encodeURIComponent(a.id) + '/executar', {
+        idempotency_key: (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)),
+        confirmado: true});
+    const j = r.json;
+    if (desfazer) {
+      const ok = r.status === 200 && j.ok !== false;
+      mostrarUltima('Som: ' + a.nome + (ok ? ' — desfeito' + (j.pulados ? ' (' + j.pulados + ' mexido à mão, ficou)' : '') : ' — ' + motivoSom(j, r.status)), ok);
+    } else {
+      const ok = r.status === 200 && j.status === 'confirmado';
+      mostrarUltima('Som: ' + a.nome + (ok ? ' — feito' : ' — ' + motivoSom(j, r.status)), ok);
+    }
+  } catch (e) {
+    mostrarUltima('Som: sem resposta da Ponte', false);
+  } finally {
+    somEstado.ocupado = false;
+    consultarSom();
+  }
+});
+setInterval(consultarSom, 5000);
+consultarSom();

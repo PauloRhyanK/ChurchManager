@@ -776,3 +776,14 @@ body.foco-prep .checa .ic { width: 22px; height: 22px; font-size: 13px; }
 .ic-tipo { display: inline-flex; color: var(--suave); }
 .ic-tipo svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .chip-versao[hidden] { display: none; }
+
+/* -- Som: acoes de mesa favoritas (13/12/2026), so icones com dica ------------ */
+.area-som { flex: none; padding: 8px 12px; }
+.cab-som { justify-content: flex-start; }
+.som-acoes { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; }
+.bt-som { width: 40px; height: 40px; display: inline-grid; place-items: center; border-radius: 10px;
+  border: 1px solid var(--borda-forte); background: var(--area-2); color: var(--texto); }
+.bt-som:hover:not(:disabled) { border-color: var(--azul); color: var(--azul); }
+.bt-som svg { width: 20px; height: 20px; }
+.bt-som.feito { border-color: var(--verde); }
+.bt-som.falhou { border: 1px dashed var(--vermelho); }
