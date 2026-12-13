@@ -21,6 +21,7 @@ ROTULOS = {
     "esperar": "Esperar",
     "agenda": "Agenda no projetor",
     "abrir": "Abrir no PC",
+    "som": "Som (mesa)",
 }
 
 
@@ -31,6 +32,7 @@ def executar(cue, contexto):
     """
     resultados = []
     numero = 0
+    nome = str(cue.get("nome") or cue.get("id") or "").strip()
     for passo in cue.get("passos") or []:
         if not isinstance(passo, dict):
             numero += 1
@@ -40,11 +42,11 @@ def executar(cue, contexto):
             continue
         for tipo, dados in passo.items():
             numero += 1
-            resultados.append(_um_passo(numero, tipo, dados, contexto))
+            resultados.append(_um_passo(numero, tipo, dados, contexto, nome))
     return resultados
 
 
-def _um_passo(numero, tipo, dados, contexto):
+def _um_passo(numero, tipo, dados, contexto, nome_da_cue=""):
     rotulo = ROTULOS.get(tipo, tipo)
     try:
         if tipo == "obs":
@@ -61,6 +63,8 @@ def _um_passo(numero, tipo, dados, contexto):
             return _passo_agenda(numero, rotulo, dados, contexto)
         if tipo == "abrir":
             return _passo_abrir(numero, rotulo, dados, contexto)
+        if tipo == "som":
+            return _passo_som(numero, rotulo, dados, contexto, nome_da_cue)
         return _resultado(
             numero, rotulo, "erro", "tipo de passo desconhecido: {}".format(tipo)
         )
@@ -192,6 +196,23 @@ def _passo_abrir(numero, rotulo, dados, contexto):
         return _resultado(numero, rotulo, "pulado", "simulação: nada foi aberto")
     ok, texto = abrir(str(dados.get("endereco") or ""), bool(dados.get("tocar")))
     return _resultado(numero, rotulo, "ok" if ok else "erro", texto)
+
+
+def _passo_som(numero, rotulo, dados, contexto, nome_da_cue):
+    """Executa uma acao de mesa do estudio de som pelo id: {"som": "micpastor"}
+    ou {"som": {"acao": "micpastor"}}. `som_acao(id, autor) -> (estado, detalhe)`
+    vem do app.py: no PC do som chama o estudio direto; na principal repassa ao
+    PC do som (som.dono) com a chave. A guarda da mesa decide o que pode."""
+    executar_acao = contexto.get("som_acao")
+    ident = dados.get("acao") if isinstance(dados, dict) else dados
+    ident = str(ident or "").strip()
+    if not ident:
+        return _resultado(numero, rotulo, "erro", "falta o id da ação de mesa")
+    if executar_acao is None:
+        return _resultado(numero, rotulo, "pulado", "sem estúdio de som neste PC")
+    autor = "momento {}".format(nome_da_cue) if nome_da_cue else "ações do momento"
+    estado, detalhe = executar_acao(ident, autor)
+    return _resultado(numero, rotulo, estado, detalhe)
 
 
 def _passo_luzes(numero, rotulo, dados, contexto):
