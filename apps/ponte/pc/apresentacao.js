@@ -237,8 +237,12 @@
     const f = $('faixa');
     const avisos = [];
     if (!estado.sou_operador) avisos.push(estado.operador && estado.operador.ativo ? 'Só acompanhando: toque em "Assumir" para operar.' : 'Toque em "Assumir" para operar.');
-    if (!estado.playback.online) avisos.push('Tocador sem sinal: abra /apresentacao/tocador no PC ligado ao som.');
-    if (avisos.length) { f.textContent = avisos.join(' '); f.className = 'faixa'; f.hidden = false; f.dataset.rede = '1'; }
+    const semSom = !estado.playback.online;
+    if (avisos.length || semSom) {
+      f.textContent = avisos.join(' '); f.className = 'faixa' + (semSom ? ' erro' : ''); f.hidden = false; f.dataset.rede = '1';
+      if (semSom) f.append((avisos.length ? ' ' : ''), el('b', {text: 'Som desligado: as cenas seguem SEM áudio. '}),
+        el('a', {href: '/apresentacao/tocador', target: '_blank', style: 'color:inherit', text: 'Abra o tocador no PC do som e toque em Ligar o tocador.'}));
+    }
     desenharAssumir();
 
     desenharAgora();
@@ -331,7 +335,7 @@
     $('prox-gatilho').textContent = cue ? (cue.gatilho || '—') : '—';
     const et = $('prox-etiquetas'); et.textContent = '';
     if (cue) {
-      if (cue.confirmacoes.length) et.append(el('span', {class: 'etiqueta alerta', title: cue.confirmacoes.join(' · ')}, icone('alerta'), 'Confirmar: ' + cue.confirmacoes.join(' · ')));
+      if (cue.confirmacoes.length) et.append(el('span', {class: 'etiqueta alerta', title: cue.confirmacoes.join(' · ')}, icone('alerta'), 'Lembrete: ' + cue.confirmacoes.join(' · ')));
       const a = cue.audio;
       if (a.acao === 'start') et.append(el('span', {class: 'etiqueta' + (req.midia_indisponivel ? ' ruim' : ''), title: req.midia_indisponivel ? req.midia_indisponivel.motivo : ''}, icone('som'), (req.midia_indisponivel ? 'Mídia indisponível: ' : 'Toca ') + a.asset));
       else if (a.acao === 'stop') et.append(el('span', {class: 'etiqueta'}, icone('parar'), 'Para o áudio'));
@@ -384,7 +388,7 @@
       const icones = el('span', {class: 'licones'});
       if (c.audio.acao === 'start') icones.append('♪ ' + c.audio.asset);
       if (c.movimento) icones.append(' · ' + c.movimento);
-      if (c.confirmacoes.length) icones.append(' · confirmar');
+      if (c.confirmacoes.length) icones.append(' · lembrete');
       if (c.mics_abertos.length) icones.append(' · MIC ' + c.mics_abertos.join(','));
       const b = el('button', {class: 'linha' + (c.subcue ? ' sub' : ''), 'data-id': c.id, 'data-busca': [c.id, c.nome, c.gatilho, c.observacao, c.look, c.audio.asset].join(' ').toLowerCase()},
         el('span', {class: 'lid', text: c.id}), el('span', {class: 'lnome'}, c.nome, ' ', el('span', {class: 'marcador'})),
@@ -434,8 +438,9 @@
     if (goPendente || !estado || !estado.sou_operador) return;
     const req = estado.requisitos || {};
     if (!req.alvo) return;
-    const precisa = (req.confirmacoes && req.confirmacoes.length) || req.midia_indisponivel || req.decidir_audio_ativo || req.salto;
-    if (precisa) abrirConfirmacao(req); else dispararGo(req.alvo, {});
+    // O GO muda a cena direto. So abre a janela num salto com audio
+    // tocando, para escolher entre manter e parar.
+    if (req.decidir_audio_ativo) abrirConfirmacao(req); else dispararGo(req.alvo, {});
   }
 
   function abrirConfirmacao(req) {
