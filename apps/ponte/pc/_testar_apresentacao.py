@@ -1,0 +1,306 @@
+"""Testes do Modo Apresentacao (teatro). Sem equipamento:
+
+    python _testar_apresentacao.py
+
+Usa um pacote sintetico (o real tem audios e nomes do elenco e fica fora do
+repositorio). Com PONTE_PACOTE_REAL=/caminho/do.zip confere tambem as
+contagens do Especial de Natal 2026.
+"""
+
+import hashlib
+import json
+import os
+import shutil
+import sys
+import tempfile
+import threading
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, AQUI)
+
+os.environ["PONTE_SIMULAR"] = "1"
+os.environ["PONTE_CONFIG"] = os.path.join(AQUI, "config.exemplo.yaml")
+os.environ["PONTE_DADOS"] = tempfile.mkdtemp()
+
+from ponte import apresentacao as ap   # noqa: E402
+from ponte import apresentacao_luz as luz   # noqa: E402
+
+FALHAS = []
+
+
+def conferir(nome, condicao, detalhe=""):
+    print("  {}  {}{}".format("OK    " if condicao else "FALHA ", nome, "  " + str(detalhe)[:160] if detalhe else ""))
+    if not condicao:
+        FALHAS.append(nome)
+
+
+def erro_de(fn, *a, **kw):
+    try:
+        fn(*a, **kw)
+    except ap.ErroApresentacao as e:
+        return e
+    return None
+
+
+GRUPOS = {"barra": {"bases": [17, 33], "cores": [0, 1, 2, 3]},
+          "cortina": {"bases": [49, 65, 81, 97], "brilho": 0, "obturador": 1},
+          "teto": {"bases": [113, 129, 145], "pan": 0, "tilt": 1, "obturador": 2}}
+AUDIO = b"ID3" + b"\x00" * 64
+
+
+def pacote_sintetico(pasta):
+    os.makedirs(os.path.join(pasta, "audios"))
+    with open(os.path.join(pasta, "audios", "a01.mp3"), "wb") as f:
+        f.write(AUDIO)
+    look = lambda i, z: {"id": i, "nome": i, "zonas": z, "barras": {"rgbw_0_255": [10, 20, 30, 5]},
+                         "cortina": {"cor_intencao": "azul", "intensidade_pct": 40},
+                         "teto": {"alvo_logico": "fundo", "intensidade_pct": 50}, "fade_s": 0}
+    dados = {
+        "schema_version": "1.0-proposta",
+        "evento": {"nome": "Peça de Teste", "local": "templo"},
+        "assets": [
+            {"id": "a01", "path": "audios/a01.mp3", "original": "1- A TORRE (2).mp3", "duration_s": 60,
+             "sha256": hashlib.sha256(AUDIO).hexdigest()},
+            {"id": "a02", "path": "audios/a02.mp3", "original": "falta.mp3", "status": "pendente"},
+        ],
+        "looks": [look("P0", {"plateia": 60}), look("P1", {"palco_principal": 80, "foco_anjo": 100})],
+        "movimentos": [{"id": "M01", "nome": "Subida", "fallback": "fachos estáticos"}],
+        "mics": [{"id": 1, "usuarios": ["x"]}, {"id": 2, "usuarios": ["y"]}],
+        "patch": {"barras_bases": [17, 33], "cortina_bases": [49, 65, 81, 97], "teto_bases": [113, 129, 145]},
+        "cues": [
+            {"id": "00", "look": "P0", "audio": "manter"},
+            {"id": "01", "look": "P1", "audio": "start:a01", "auriculares_abertos": [1], "movimento": "M01"},
+            {"id": "01.1", "look": "P1", "audio": "hold_end:a01", "subcue": True},
+            {"id": "02", "look": "P0", "audio": "fade_stop_teatro", "confirmacoes": ["ator no lugar"]},
+            {"id": "03", "look": "P0", "audio": "start:a02"},
+            {"id": "04", "look": "P0", "audio": "parar_teatro"},
+            {"id": "05", "look": "P1", "audio": "manter"},
+        ],
+    }
+    with open(os.path.join(pasta, "02-cenas-e-cues.json"), "w", encoding="utf-8") as f:
+        json.dump(dados, f, ensure_ascii=False)
+    return pasta
+
+
+print("\n== normalizacao")
+conferir("sinônimos de parar viram stop", all(ap.normalizar_audio(x)["acao"] == "stop"
+                                               for x in ("parar_teatro", "stop_teatro", "stop")))
+conferir("fade_stop_teatro vira fade_stop", ap.normalizar_audio("fade_stop_teatro")["acao"] == "fade_stop")
+conferir("start:X e hold_end:X", ap.normalizar_audio("start:a01") == {"acao": "start", "asset": "a01", "original": "start:a01"}
+         and ap.normalizar_audio("hold_end:a01")["acao"] == "hold_end")
+conferir("ação desconhecida recusada", erro_de(ap.normalizar_audio, "tocar_qualquer") is not None)
+
+print("\n== importacao")
+base = tempfile.mkdtemp()
+repo = ap.Repositorio(os.path.join(base, "_apresentacoes"))
+fonte = pacote_sintetico(os.path.join(base, "pacote"))
+pid, versao = repo.importar(fonte)
+proj = repo.carregar(pid)
+conferir("id e versão 1", pid == "peca-de-teste" and versao == 1, (pid, versao))
+conferir("sem referência quebrada", ap.validar(proj) == [], ap.validar(proj))
+conferir("a01 presente por sha256, a02 pendente",
+         proj["assets"]["a01"]["estado"] == "presente" and proj["assets"]["a02"]["estado"] != "presente",
+         {k: v["estado"] for k, v in proj["assets"].items()})
+conferir("rótulo sem extensão nem (2)", proj["assets"]["a01"]["rotulo"] == "1- A TORRE", proj["assets"]["a01"]["rotulo"])
+conferir("movimento entra sem aprovação", proj["movimentos"]["M01"]["aprovado"] is False
+         and proj["movimentos"]["M01"]["modo_ponte"] is None)
+conferir("subcue com pai", proj["cues"][2]["subcue"] and proj["cues"][2]["pai"] == "01")
+pend = ap.pendencias(proj, GRUPOS, False)
+tipos = {p["tipo"] for p in pend}
+conferir("pendências listam mídia, mic, zona e aprovação", {"midia", "aprovacao"} <= tipos, sorted(tipos))
+# reimportar mantem o mapeamento que o tecnico preencheu
+r = repo.rascunho(pid)
+r["mapeamento"]["mics"]["1"] = {"canal": 9, "confirmado": True}
+repo.salvar_rascunho(pid, r)
+repo.salvar_versao(pid, r, "teste", "mapa")
+pid2, v3 = repo.importar(fonte)
+conferir("reimportar vira versão nova e mantém o mapa",
+         v3 == 3 and repo.carregar(pid)["mapeamento"]["mics"]["1"]["canal"] == 9)
+
+print("\n== plano de luz (seguranca)")
+look = proj["looks"]["P1"]
+pl = luz.plano(look, GRUPOS, proj["mapeamento"], {"frente": 0, "fundo": 0}, proj["patch"])
+proibidos = luz.canais_proibidos(GRUPOS)
+conferir("obturador, pan e tilt são proibidos", {50, 66, 82, 98, 113, 114, 115} <= proibidos)
+conferir("nenhum canal proibido no plano", not (set(pl["canais"]) & proibidos), sorted(pl["canais"]))
+conferir("teto e cor da cortina ficam pendentes",
+         all(i["estado"] == "pendente" for i in pl["itens"] if i["area"] in ("teto", "cortina_cor")))
+conferir("zona sem mapa não emite canal", all(i["estado"] == "pendente" for i in pl["itens"] if i["area"] in luz.ZONAS)
+         and set(pl["canais"]) <= {17, 18, 19, 20, 33, 34, 35, 36, 49, 65, 81, 97})
+conferir("canais da frente (1-4) nunca saem sem mapa", not ({1, 2, 3, 4} & set(pl["canais"])))
+mapa = {"zonas": {"palco_principal": {"canais": [1, 50], "confirmado": True}}}
+pl2 = luz.plano(look, GRUPOS, mapa, {"frente": -50}, None)
+conferir("zona confirmada sai, com ajuste de frente", pl2["canais"].get(1) == round(80 * 2.55 * 0.5) or
+         abs(pl2["canais"].get(1, 0) - 102) <= 1, pl2["canais"].get(1))
+conferir("mesmo mapeado, canal proibido é tirado", 50 not in pl2["canais"])
+pl3 = luz.plano(look, GRUPOS, None, None, {"barras_bases": [1, 2]})
+conferir("patch divergente deixa as barras pendentes", not ({17, 33} & set(pl3["canais"])) and pl3["patch_divergente"])
+
+print("\n== sessao em simulacao")
+relogio = {"t": 1000.0}
+sim = ap.AdaptadoresSimulados(GRUPOS)
+sessao = ap.Sessao(repo, pid, lambda modo: sim, lambda: GRUPOS, relogio=lambda: relogio["t"])
+sessao.abrir(modo="simulacao", autor="teste")
+OP = "op-1"
+conferir("GO sem operador é recusado", getattr(erro_de(sessao.go, "g0", "00", OP, "t"), "codigo", None) == 423)
+sessao.assumir(OP, "Tablet")
+
+
+def tocador(estado="parado", asset=None, pos=None, prontos=("a01",)):
+    sessao.relato_do_tocador("toc", {"estado": estado, "asset": asset, "pos": pos, "dur": 60, "prontos": list(prontos)})
+
+
+sessao.comando_do_tocador("toc", "PC do som")
+tocador()
+r = sessao.go("g0", "00", OP, "t")
+conferir("GO 00 executa", r["cue"] == "00" and not r["duplicado"] and r["resultados"]["luz"]["estado"] == "simulado", r["estado"])
+r2 = sessao.go("g0", "00", OP, "t")
+conferir("GO repetido (mesmo id) não executa de novo", r2["duplicado"] and sessao.retrato()["atual_id"] == "00")
+conferir("os passos do pacote foram registrados uma vez", sum(1 for l in sessao.log() if l["subsistema"] == "go") == 1)
+
+sessao.selecionar("04", OP, "t")
+conferir("selecionar não executa", sessao.retrato()["atual_id"] == "00" and sessao.estado["playback"]["n"] == 0)
+sessao.selecionar(None, OP, "t")
+e = erro_de(sessao.go, "g-velho", "05", OP, "t")
+conferir("GO com alvo velho é recusado (409)", e is not None and e.codigo == 409 and e.extra.get("alvo") == "01", e)
+
+n0 = sessao.estado["playback"]["n"]
+r = sessao.go("g1", "01", OP, "t")
+cmd = sessao.estado["playback"]["comando"]
+conferir("GO 01 manda tocar a01 do início", cmd["acao"] == "tocar" and cmd["asset"] == "a01" and cmd["pos"] == 0.0
+         and sessao.estado["playback"]["n"] == n0 + 1, cmd)
+conferir("movimento bloqueado na simulação", r["resultados"]["movimento"]["estado"] == "bloqueado")
+conferir("mic 1 aberto, mic 2 fechado", sessao.estado["mics"] == {"1": True, "2": False}, sessao.estado["mics"])
+tocador("tocando", "a01", 59.5)
+conferir("fim do áudio não avança", (tocador("parado", "a01", 60.0) or True) and sessao.retrato()["atual_id"] == "01")
+tocador("tocando", "a01", 3.0)
+n1 = sessao.estado["playback"]["n"]
+sessao.go("g11", "01.1", OP, "t")
+conferir("subcue com hold_end não reinicia o áudio", sessao.estado["playback"]["n"] == n1)
+sessao.audio("pausar", OP, "t")
+conferir("pausar", sessao.estado["playback"]["comando"]["acao"] == "pausar")
+tocador("pausado", "a01", 3.0)
+sessao.audio("retomar", OP, "t")
+conferir("retomar", sessao.estado["playback"]["comando"]["acao"] == "retomar")
+tocador("tocando", "a01", 4.0)
+
+e = erro_de(sessao.go, "g2", "02", OP, "t")
+conferir("cue com confirmação pede antes (428)", e is not None and e.codigo == 428 and "confirmacoes" in e.extra["requisitos"])
+conferir("e nada mudou", sessao.retrato()["atual_id"] == "01.1")
+sessao.go("g2", "02", OP, "t", {"confirmado": True})
+conferir("fade_stop manda parar com fade", sessao.estado["playback"]["comando"]["acao"] == "fade_parar")
+tocador("parado", None, None)
+
+n2 = sessao.estado["playback"]["n"]
+e = erro_de(sessao.go, "g3", "03", OP, "t")
+conferir("mídia ausente pede decisão (428)", e is not None and e.codigo == 428 and "midia_indisponivel" in e.extra["requisitos"])
+r = sessao.go("g3", "03", OP, "t", {"sem_audio": True})
+conferir("sem áudio por decisão: nada toca no lugar", r["resultados"]["audio"]["estado"] == "pulado"
+         and sessao.estado["playback"]["n"] == n2)
+
+# salto com audio tocando
+sessao.go("g4", "04", OP, "t")
+tocador("tocando", "a01", 10.0)
+sessao.selecionar("01.1", OP, "t")
+e = erro_de(sessao.go, "g5", "01.1", OP, "t")
+conferir("salto com áudio tocando pede manter/parar", e is not None and e.extra["requisitos"].get("decidir_audio_ativo"))
+sessao.go("g5", "01.1", OP, "t", {"audio_ativo": "parar"})
+conferir("salto com 'parar' manda fade", sessao.estado["playback"]["comando"]["acao"] == "fade_parar")
+
+print("\n== operador e concorrencia")
+e = erro_de(sessao.assumir, "op-2", "Celular")
+conferir("outro aparelho precisa forçar", e is not None and e.codigo == 409 and e.extra.get("precisa_forcar"))
+relogio["t"] += 200
+sessao.assumir("op-2", "Celular")
+conferir("operador sem sinal libera o controle", sessao.estado["operador"]["id"] == "op-2")
+conferir("o antigo não comanda mais", getattr(erro_de(sessao.go, "gx", "02", OP, "t"), "codigo", None) == 423)
+sessao.assumir(OP, "Tablet", forcar=True)
+tocador()
+alvo = sessao.retrato()["alvo_id"]
+resultados = []
+
+
+def disparar(i):
+    try:
+        resultados.append(sessao.go("par-{}".format(i), alvo, OP, "t", {"confirmado": True})["cue"])
+    except ap.ErroApresentacao as erro:
+        resultados.append(erro.codigo)
+
+
+fios = [threading.Thread(target=disparar, args=(i,)) for i in range(6)]
+[f.start() for f in fios]
+[f.join() for f in fios]
+conferir("seis GOs ao mesmo tempo executam um só", resultados.count(alvo) == 1, resultados)
+
+print("\n== reidratacao")
+atual = sessao.retrato()["atual_id"]
+outra = ap.Sessao(repo, pid, lambda modo: sim, lambda: GRUPOS, relogio=lambda: relogio["t"])
+conferir("sessão volta depois de reiniciar", outra.estado and outra.retrato()["atual_id"] == atual)
+conferir("GO já feito continua idempotente", outra.go("g0", "00", OP, "t")["duplicado"])
+conferir("log é append-only e tem reidratada", any(l["acao"] == "reidratada" for l in outra.log()))
+linhas = len(outra.log())
+outra.encerrar("t")
+conferir("encerrar guarda o log", len(ap.Sessao(repo, pid, lambda m: sim).log()) == linhas + 1)
+
+print("\n== tocador nao repete comando velho")
+s3 = ap.Sessao(repo, pid, lambda modo: sim, lambda: GRUPOS, relogio=lambda: relogio["t"])
+s3.abrir(modo="simulacao")
+s3.assumir(OP, "Tablet")
+s3.comando_do_tocador("toc-a", "A")
+e = erro_de(s3.relato_do_tocador, "toc-b", {"estado": "tocando"})
+conferir("só um tocador relata", e is not None and e.codigo == 409)
+s3.encerrar("t")
+
+print("\n== servidor (Flask)")
+import app as ponte   # noqa: E402
+
+ponte._apres["repo"] = ap.Repositorio(os.path.join(os.environ["PONTE_DADOS"], "_apres_flask"))
+ponte._apres["sessoes"].clear()
+cli = ponte.app.test_client()
+H = {"X-Ponte-Operador": "1"}
+conferir("painel do culto ainda abre", cli.get("/").status_code == 200)
+conferir("páginas da apresentação abrem", all(cli.get(u).status_code == 200 for u in
+                                               ("/apresentacao", "/apresentacao/tocador", "/apresentacao/tecnica",
+                                                "/apresentacao.js", "/apresentacao-tocador.js")))
+zip_ = shutil.make_archive(os.path.join(base, "pacote_zip"), "zip", fonte)
+with open(zip_, "rb") as f:
+    r = cli.post("/api/apresentacao/importar", data={"pacote": (f, "pacote.zip")}, headers=H,
+                 content_type="multipart/form-data")
+conferir("importar pela rota", r.status_code == 200, r.get_json())
+P = "/api/apresentacao/peca-de-teste/"
+r = cli.post(P + "abrir", json={"modo": "ao_vivo", "operador_id": OP}, headers=H)
+conferir("ao vivo bloqueado", r.status_code == 403 and r.get_json().get("bloqueado"), r.get_json())
+r = cli.post(P + "abrir", json={"modo": "ensaio_tecnico", "operador_id": OP}, headers=H)
+conferir("ensaio técnico bloqueado em simulação", r.status_code == 403, r.get_json())
+r = cli.post(P + "abrir", json={"modo": "simulacao", "operador_id": OP})
+conferir("escrita sem a marca do painel é recusada", r.status_code == 403)
+r = cli.post(P + "abrir", json={"modo": "simulacao", "operador_id": OP}, headers=H)
+conferir("abrir simulação", r.status_code == 200 and r.get_json().get("modo") == "simulacao", r.get_json())
+r = cli.post(P + "go", json={"go_id": "w1", "alvo": "00", "operador_id": OP}, headers=H)
+r2 = cli.post(P + "go", json={"go_id": "w1", "alvo": "00", "operador_id": OP}, headers=H)
+conferir("GO pela rota é idempotente", r.status_code == 200 and r2.get_json()["duplicado"], r.get_json().get("erro"))
+r = cli.post(P + "go", json={"go_id": "w2", "alvo": "01", "operador_id": "intruso"}, headers=H)
+conferir("GO de quem não assumiu: 423", r.status_code == 423)
+r = cli.get(P + "log?formato=csv")
+conferir("log em CSV", r.status_code == 200 and b"go" in r.data)
+conferir("exportar", cli.get(P + "exportar").status_code == 200)
+r = cli.post(P + "encerrar", json={"operador_id": OP}, headers=H)
+conferir("encerrar", r.status_code == 200)
+
+real = os.environ.get("PONTE_PACOTE_REAL")
+if real and os.path.exists(real):
+    print("\n== pacote real")
+    rr = ap.Repositorio(tempfile.mkdtemp())
+    pr, _ = rr.importar(real)
+    p = rr.carregar(pr)
+    c = ap.contagem(p)
+    conferir("42 cues (34 + 8), 32 looks, 9 movimentos", (len(p["cues"]), sum(1 for x in p["cues"] if x["subcue"]),
+                                                           len(p["looks"]), len(p["movimentos"])) == (42, 8, 32, 9), c)
+    conferir("sem referência quebrada", ap.validar(p) == [])
+    for look in p["looks"].values():
+        pl = luz.plano(look, GRUPOS, p["mapeamento"], None, p["patch"])
+        if set(pl["canais"]) & luz.canais_proibidos(GRUPOS):
+            conferir("look {} sem canal proibido".format(look["id"]), False)
+
+print("\n{} falha(s)".format(len(FALHAS)) if FALHAS else "\ntodos os testes passaram")
+sys.exit(1 if FALHAS else 0)

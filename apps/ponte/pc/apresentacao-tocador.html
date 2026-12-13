@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tocador da apresentação — Ponte</title>
+<link rel="stylesheet" href="/apresentacao.css">
+<style>
+  .tocador { padding: 16px; display: flex; flex-direction: column; gap: 12px; max-width: 760px; }
+  .grande { font-size: 28px; font-weight: 800; }
+  .arquivos { display: grid; gap: 6px; }
+  .arquivo { display: flex; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--area); border: 1px solid var(--borda); }
+  .arquivo.ok { border-color: var(--verde); }
+  .arquivo.erro { border-color: var(--vermelho); color: var(--vermelho); }
+  .arquivo.tocando { background: var(--verde-fundo); }
+</style>
+</head>
+<body>
+<header class="topo">
+  <div class="titulo"><strong>Tocador da apresentação</strong><span class="selo" id="selo">—</span></div>
+</header>
+<main class="tocador">
+  <p class="suave">Este PC toca os áudios do teatro pela saída de som ligada à mesa. Os celulares só mandam comandos. Deixe esta aba aberta e em primeiro plano.</p>
+  <button class="go" id="ligar"><span class="go-texto" style="font-size:28px">Ligar o tocador</span><span class="go-alvo">o navegador só libera o som depois de um toque</span></button>
+  <section class="cartao" id="painel" hidden>
+    <div class="rotulo">Agora</div>
+    <div class="grande" id="agora">Parado</div>
+    <div class="barra"><div class="barra-cheia" id="barra"></div></div>
+    <div class="audio-baixo"><span id="tempo">0:00 / 0:00</span><span id="nivel" class="suave"></span></div>
+    <p class="suave pequeno" id="situacao"></p>
+  </section>
+  <section class="arquivos" id="arquivos"></section>
+</main>
+<script src="/apresentacao-tocador.js"></script>
+</body>
+</html>
