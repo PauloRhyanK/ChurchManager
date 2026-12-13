@@ -61,6 +61,16 @@ plano.definir_titulo("a" * 150)
 conferir("titulo corta em 100", len(plano.retrato()["titulo_youtube"]) == 100)
 plano.marcar_conferido("luz_oracao", True)
 conferir("conferido grava", plano.retrato()["conferidos"] == {"luz_oracao": True})
+plano.marcar_conferido("microfones", True)
+conferir("conferido aceita id que nao e vaga", plano.retrato()["conferidos"].get("microfones") is True)
+try:
+    plano.definir_vaga("nao_existe", "x")
+    conferir("definir_vaga desconhecida levanta", False)
+except ValueError:
+    conferir("definir_vaga desconhecida levanta", True)
+plano.definir_vaga("imagem_pos_culto", "imagem:a.png")
+plano.definir_vaga("imagem_pos_culto", None)
+conferir("definir_vaga None limpa", plano.vaga("imagem_pos_culto") is None)
 conferir("titulo_sugerido", pd.titulo_sugerido("2026-12-14") == "Culto · 14/12/2026 · Igreja Paraíso")
 
 print("persistencia")
@@ -68,13 +78,15 @@ plano.definir_vaga("slides_pregacao", "slides:x")
 reaberto = pd.PlanoDoDia(caminho, pd.vagas_do_config({}), hoje=lambda: "2026-12-13")
 r2 = reaberto.retrato()
 conferir("reabrir no mesmo dia mantem", r2["vagas"]["slides_pregacao"] == "slides:x" and r2["hora"] == "19:00"
-         and r2["ordem"] == "culto_domingo" and r2["conferidos"] == {"luz_oracao": True})
+         and r2["ordem"] == "culto_domingo" and r2["conferidos"] == {"luz_oracao": True, "microfones": True})
 
 print("virada de dia")
 dia["v"] = "2026-12-14"
 r3 = plano.retrato()
 conferir("vaga semanal mantem", r3["vagas"]["video_pre_culto"] == "video:Fundos/a.mp4")
 conferir("vaga do dia zera", r3["vagas"]["slides_pregacao"] is None)
+conferir("hora zera", r3["hora"] == "")
+conferir("ordem fica", r3["ordem"] == "culto_domingo")
 conferir("conferidos zera", r3["conferidos"] == {})
 conferir("titulo zera", r3["titulo_youtube"] == "")
 conferir("dia novo", r3["dia"] == "2026-12-14")
