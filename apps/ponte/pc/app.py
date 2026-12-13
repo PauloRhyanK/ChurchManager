@@ -541,7 +541,7 @@ def _retrato_da_ordem():
     }
 
 
-def _transicionar(indice_alvo, versao_cliente=None):
+def _transicionar(indice_alvo, versao_cliente=None, confirmado_no_painel=False):
     """Move o ponteiro e dispara o momento. Devolve (corpo, codigo_http).
 
     ORDEM DAS TRAVAS, e so se erra uma vez:
@@ -586,9 +586,12 @@ def _transicionar(indice_alvo, versao_cliente=None):
             except Exception as erro:
                 print("  [painel] nao consegui encerrar o louvor: {}".format(erro))
         cue = _cues_por_id.get(momento_id) or {}
-        # Por aqui (painel antigo, roteiro, pedido pela web) ninguem confirma:
-        # os passos criticos ficam de fora (so o /operador pergunta).
-        pronta, aviso = _sem_criticos(_sem_luz(cue))
+        # Os passos criticos so rodam se alguem confirmou: no painel antigo, a
+        # cue com `confirmar: true` ja perguntou (confirmado_no_painel). Roteiro
+        # e pedido pela web nunca rodam criticos (so o /operador pergunta).
+        pronta, aviso = _sem_luz(cue), None
+        if not (confirmado_no_painel and cue.get("confirmar") is True):
+            pronta, aviso = _sem_criticos(pronta)
         resultados = executar(pronta, _contexto)
     finally:
         _tranca_de_cue.release()
@@ -655,7 +658,7 @@ def ir_para_momento(momento_id):
         except ValueError:
             return jsonify({"erro": "'{}' nao esta na ordem carregada".format(
                 momento_id)}), 404
-    corpo, codigo = _transicionar(indice, dados.get("versao"))
+    corpo, codigo = _transicionar(indice, dados.get("versao"), confirmado_no_painel=True)
     return jsonify(corpo), codigo
 
 
@@ -3219,7 +3222,7 @@ def _acao_do_painel(dados, origem):
                 if momento not in _ordem["momentos"]:
                     return {"erro": "esse momento não está na ordem de hoje"}, 404
                 indice = _ordem["momentos"].index(momento)
-            corpo, codigo = _transicionar(indice, dados.get("versao"))
+            corpo, codigo = _transicionar(indice, dados.get("versao"), confirmado_no_painel=origem != "web")
             cue = _cues_por_id.get(momento) or {}
             titulo = cue.get("nome", momento)
             if codigo != 200:
@@ -6361,10 +6364,13 @@ def _tela_preta():
     cliente.pedir("SetF10", {"enable": True})
 
 
-def _leitores_da_foto():
+def _leitores_da_foto(leitura=None):
     """O estado de agora, lido na hora (o _estado de fundo pode ter 3 s de
-    atraso, e dois toques seguidos fotografariam o antes do primeiro)."""
+    atraso, e dois toques seguidos fotografariam o antes do primeiro).
+    `leitura["sem_estudio"]` fica True quando o OBS respondeu sem previa: Modo
+    Estudio desligado (como o painel ja deduz em "modo_estudio")."""
     cenas = {}
+    leitura = leitura if leitura is not None else {}
 
     def lista_de_cenas():
         if "dados" not in cenas:
@@ -6372,6 +6378,7 @@ def _leitores_da_foto():
             cliente = _contexto.get("obs_saude") or _contexto.get("obs")
             if cliente is not None:
                 cenas["dados"] = cliente.pedir("GetSceneList")
+                leitura["sem_estudio"] = bool(cenas["dados"]) and cenas["dados"].get("currentPreviewSceneName") is None
         return cenas["dados"] or {}
 
     def fonte_visivel(cena, fonte):
@@ -6430,7 +6437,9 @@ def _entrar_no_momento(momento_id, versao=None):
         pronta = _sem_luz(cue)
         normais, criticos = mod_momentos.separar(
             [p for p in (pronta.get("passos") or []) if isinstance(p, dict)])
-        foto = mod_momentos.foto(_leitores_da_foto(), normais)
+        leitura = {}
+        foto = mod_momentos.foto(_leitores_da_foto(leitura), normais)
+        foto["sem_estudio"] = bool(leitura.get("sem_estudio"))
         corpo, codigo = _marcar_momento(momento_id, versao)
         if codigo != 200:
             return corpo, codigo
@@ -6507,6 +6516,8 @@ def _desfazer_momento(momento_id):
         _tranca_de_cue.release()
     _pedir_estado_ja()
     avisos = _avisos_deste_pc(avisos)
+    if foto.get("sem_estudio"):
+        avisos = [a for a in avisos if a != "não voltou: a prévia do OBS"]   # nao havia previa
     falhou = _o_que_falhou(resultados)
     detalhe = "; ".join(avisos + ([falhou] if falhou != "tudo certo" else [])) or "tudo voltou"
     return {"ok": all(p["estado"] != "erro" for p in resultados), "titulo": "Desfeito: " + pendente["nome"],

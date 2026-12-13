@@ -59,6 +59,7 @@ class ObsSimulado:
         self.pedidos = []
         self.visiveis = {}           # (cena, fonte) -> visivel; sem registro = visivel
         self.ids_de_item = {}        # (cena, fonte) -> sceneItemId
+        self.modo_estudio = True     # False: sem previa, como o OBS com o Modo Estudio desligado
 
     # A mesma interface do ClienteOBS -------------------------------------
 
@@ -84,14 +85,19 @@ class ObsSimulado:
             del self.pedidos[:-200]
             if tipo == "GetVersion":
                 return {"obsVersion": "simulado", "obsWebSocketVersion": "5.0.0"}
+            if tipo == "GetStudioModeEnabled":
+                return {"studioModeEnabled": self.modo_estudio}
             if tipo == "GetSceneList":
-                return {"currentProgramSceneName": self.no_ar, "currentPreviewSceneName": self.preview,
+                return {"currentProgramSceneName": self.no_ar,
+                        "currentPreviewSceneName": self.preview if self.modo_estudio else None,
                         "scenes": [{"sceneName": c, "sceneIndex": i} for i, c in enumerate(reversed(CENAS))]}
             if tipo == "SetCurrentProgramScene":
                 self._cena(dados)
                 self.no_ar = self.preview = dados["sceneName"]
                 return {}
             if tipo == "SetCurrentPreviewScene":
+                if not self.modo_estudio:
+                    raise RuntimeError("o Modo Estúdio não está ligado")
                 self._cena(dados)
                 self.preview = dados["sceneName"]
                 return {}

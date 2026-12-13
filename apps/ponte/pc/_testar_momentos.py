@@ -317,13 +317,16 @@ n = len(OBS.pedidos)
 codigo, corpo = agir({"tipo": "momento_desfazer", "momento": "louvor"})
 conferir("trocou pelo painel antigo: desfazer da 409", codigo == 409 and pedidos_obs(n) == [], (codigo, corpo, pedidos_obs(n)))
 
+n = len(OBS.pedidos)
+corpo, codigo = ponte._acao_do_painel({"tipo": "ir", "momento": "pre_culto"}, "local")
+tipos = [p[0] for p in pedidos_obs(n)]
+conferir("painel antigo ir pre_culto (sem confirmar): sem StartStream/StartRecord", codigo == 200 and "StartStream" not in tipos and "StartRecord" not in tipos, (corpo, tipos))
+conferir("painel antigo avisa que ficou no botao", "transmissão/gravação ficam no botão próprio" in corpo.get("detalhe", ""), corpo)
 OBS.pedir("StartStream"); OBS.pedir("StartRecord")
 n = len(OBS.pedidos)
 corpo, codigo = ponte._acao_do_painel({"tipo": "ir", "momento": "pos_culto"}, "local")
 tipos = [p[0] for p in pedidos_obs(n)]
-conferir("painel antigo ir pos_culto: sem StopStream/StopRecord", codigo == 200 and "StopStream" not in tipos and "StopRecord" not in tipos, (corpo, tipos))
-conferir("painel antigo avisa que ficou no botao", "transmissão/gravação ficam no botão próprio" in corpo.get("detalhe", ""), corpo)
-OBS.pedir("StopStream"); OBS.pedir("StopRecord")
+conferir("painel antigo ir pos_culto (confirmar: true): para transmissao e gravacao", codigo == 200 and "StopStream" in tipos and "StopRecord" in tipos, (corpo, tipos))
 
 from ponte import roteiro as mod_roteiro   # noqa: E402
 ponte._ao_vivo["valor"] = ponte._montar_ao_vivo()
@@ -337,10 +340,33 @@ tipos = [p[0] for p in pedidos_obs(n)]
 conferir("web roteiro_ir pre_culto entra no momento", codigo == 200 and ponte._ordem_agora().get("atual_id") == "pre_culto", (codigo, corpo))
 conferir("web roteiro_ir pre_culto: sem StartStream/StartRecord", "StartStream" not in tipos and "StartRecord" not in tipos and "SetCurrentPreviewScene" in tipos, tipos)
 
+OBS.pedir("StartStream"); OBS.pedir("StartRecord")
+indice = next(i for i, it in enumerate(itens) if it.get("cue") == "encerrar")
+n = len(OBS.pedidos)
+corpo, codigo = ponte._acao_do_painel({"tipo": "roteiro_ir", "indice": indice}, "web")
+tipos = [p[0] for p in pedidos_obs(n)]
+conferir("web roteiro_ir encerrar: sem StopStream/StopRecord", ponte._ordem_agora().get("atual_id") == "encerrar" and "StopStream" not in tipos and "StopRecord" not in tipos, (corpo, tipos))
+n = len(OBS.pedidos)
+corpo, codigo = ponte._acao_do_painel({"tipo": "ir", "momento": "encerrar"}, "local")
+tipos = [p[0] for p in pedidos_obs(n)]
+conferir("painel antigo ir encerrar (confirmar: true): StopStream e StopRecord", codigo == 200 and "StopStream" in tipos and "StopRecord" in tipos, (corpo, tipos))
+corpo, codigo = ponte._acao_do_painel({"tipo": "ir", "momento": "encerrar"}, "web")
+conferir("painel pela web nao roda criticos nem de cue com confirmar", "transmissão/gravação ficam no botão próprio" in (corpo or {}).get("detalhe", "") or codigo != 200, (codigo, corpo))
+
 n = len(OBS.pedidos)
 ponte._rodar_automatico(ponte._cues_por_id["pre_culto"])
 tipos = [p[0] for p in pedidos_obs(n)]
 conferir("agendador pre_culto: sem StartStream/StartRecord", "StartStream" not in tipos and "StartRecord" not in tipos and "SetCurrentPreviewScene" in tipos, tipos)
+
+print("== OBS sem Modo Estudio")
+OBS.modo_estudio = False
+codigo, corpo = tocar("louvor")
+codigo, corpo = agir({"tipo": "momento_desfazer", "momento": "louvor"})
+conferir("sem Modo Estudio: desfazer sem aviso da previa", codigo == 200 and "prévia" not in corpo.get("detalhe", ""), (codigo, corpo))
+OBS.modo_estudio = True
+tocar("louvor")
+_, corpo = agir({"tipo": "momento_desfazer", "momento": "louvor"})
+conferir("com Modo Estudio e previa lida: sem aviso da previa", "prévia" not in corpo.get("detalhe", ""), corpo)
 
 print("== video do pre-culto: loop e contagem")
 os.makedirs(os.path.join(PASTA, "media", "video", "Fundos"))
