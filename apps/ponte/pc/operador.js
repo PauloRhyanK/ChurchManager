@@ -23,7 +23,7 @@ const ABAS = [
   // 06/12/2026: de 8 abas para 4. "Hoje" junta Louvor, Palavra e a lista do
   // culto numa lista so; "Preparação" vira "Encerrar" no pos-culto; "Mais"
   // junta Ofertório e Celulares e live.
-  ['hoje', 'Hoje'], ['preparacao', 'Preparação'], ['avisos', 'Avisos'], ['mais', 'Mais'],
+  ['hoje', 'Hoje'], ['midia', 'Mídia'], ['preparacao', 'Preparação'], ['avisos', 'Avisos'], ['mais', 'Mais'],
 ];
 const ABA_DO_TIPO = {geral: 'avisos', louvor: 'hoje', palavra: 'hoje', lista: 'hoje',
   ofertorio: 'mais', celulares: 'mais', encerramento: 'preparacao'};
@@ -132,6 +132,11 @@ const IC = {
   play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
   inicio: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v4h4"/></svg>',
   novo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M17 15v6M14 18h6"/></svg>',
+  // Olho = previa: so olhar, o telao nao muda (12/12/2026).
+  olho: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  pasta: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg>',
+  imagem: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/></svg>',
+  video: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg>',
 };
 const ic = nome => ' title="' + nome + '" aria-label="' + nome + '"';
 const botao = (rotulo, obj, classe, extra) =>
@@ -452,7 +457,9 @@ function desenharTelao(p) {
   const ehVerso = !vazio && !comLetra && (tv.tipo === 'verse' || /^\S+\s+\d+[.:]\d+/.test(tv.nome || ''));
   // No foco sobra espaco embaixo do telao: entra o retorno do palco (06/12/2026).
   if (modoFoco === 'projecao') h += htmlRetorno(p, slides, i, vazio);
-  if (ehVerso) {
+  if (PREVIA) {
+    h = '<div class="col-esq">' + h + '</div><div class="col-letra col-previa">' + htmlPrevia() + '</div>';
+  } else if (ehVerso) {
     h = '<div class="col-esq">' + h + '</div><div class="col-letra">' + htmlVersiculoNoAr(tv.nome) + '</div>';
   } else if (comLetra) {
     h = '<div class="col-esq">' + h + '</div><div class="col-letra">' + htmlFaixaDasPartes(slides, i) + htmlLetraEmLista(slides, i) + '</div>';
@@ -463,8 +470,9 @@ function desenharTelao(p) {
   }
   if (h !== telaoAntes) {
     telaoAntes = h;
-    $('telao').classList.toggle('com-letra', comLetra || ehVerso);
+    $('telao').classList.toggle('com-letra', comLetra || ehVerso || !!PREVIA);
     $('telao').innerHTML = h;
+    ajustarVersoes();
     const at = $('telao').querySelector('.mini.atual');
     if (at) at.scrollIntoView({block: 'nearest', inline: 'center'});
     const lista = $('telao').querySelector('.letra-lista'), linha = lista && lista.querySelector('.ll.atual');
@@ -511,7 +519,7 @@ function htmlVersiculoNoAr(nome) {
   if (v.carregando) return '<p class="nota">Lendo o versículo…</p>';
   if (v.erro) return '<p class="nota">' + esc(v.erro) + '</p>';
   const linha = (x, classe, rotulo) => x ? '<div class="vv ' + classe + '"><div class="vr">' + esc(rotulo) + ' · ' + esc(x.referencia) + '</div><div class="vt">' + esc(x.texto) + '</div></div>' : '';
-  return htmlVersoesDoVerso(nome) + '<div class="versos">' + linha(v.anterior, 'ant', 'Anterior') + linha(v.atual, 'atual', 'No ar') + linha(v.proximo, 'prox', 'Próximo') + '</div>' +
+  return htmlVersoesDoVerso(nome) + htmlGradeBiblia(nome, v) + '<div class="versos">' + linha(v.anterior, 'ant', 'Anterior') + linha(v.atual, 'atual', 'No ar') + linha(v.proximo, 'prox', 'Próximo') + '</div>' +
     '<p class="credito-biblia">Texto da ' + esc(v.credito || 'Bíblia Livre') + '. Pode não ser a mesma versão do telão.</p>';
 }
 
@@ -519,22 +527,77 @@ function htmlVersiculoNoAr(nome) {
 // no Holyrics; tocar reprojeta o mesmo versiculo nela, sem mudar a padrao (a
 // caixinha da busca). O Holyrics nao entrega o texto das versoes: comparar e
 // olhando o telao.
-let versaoDoVerso = {nome: null, versao: null};
+// A versao escolhida num chip vale tambem para os versiculos tocados na grade
+// de numeros (12/12/2026); um versiculo novo pela busca volta a padrao.
+let versaoNav = null;
+let versoesAbertas = false;
 function htmlVersoesDoVerso(nome) {
   const lista = (bibliaVersoes && bibliaVersoes.versoes) || [];
   if (lista.length < 2) return '';
-  const base = n => String(n || '').replace(/^(.*\d)\D*$/, '$1');     // "João 3:16 (NVI)" -> "João 3:16"
-  const ativa = base(versaoDoVerso.nome) === base(nome) ? versaoDoVerso.versao : (bibliaVersoes.atual || null);
+  const ativa = versaoNav || (bibliaVersoes.atual || null);
   const sigla = v => (v.id.split('_')[1] || v.id).toUpperCase();
-  return '<div class="versoes-verso" role="group" aria-label="Ver este versículo em outra versão"><span class="nota">Ver em:</span>' +
-    lista.map(v => '<button type="button" class="chip-versao' + (v.id === ativa ? ' ativa' : '') + '" data-versao-chip="' + esc(v.id) + '" data-nome="' + esc(nome) +
+  // Uma linha so (12/12/2026): o que nao cabe some e vira o "+N" (ajustarVersoes).
+  return '<div class="versoes-verso' + (versoesAbertas ? ' abertas' : '') + '" role="group" aria-label="Ver este versículo em outra versão"><span class="nota">Ver em:</span>' +
+    lista.map(v => '<button type="button" class="chip-versao' + (v.id === ativa ? ' ativa' : '') + '" data-versao-chip="' + esc(v.id) +
       '" data-a="' + acao({tipo: 'versiculo', referencia: nome, versao: v.id}) + '" title="' + esc(v.titulo) + ' (só este versículo; a padrão fica na busca)"' +
-      (v.id === ativa ? ' aria-pressed="true"' : ' aria-pressed="false"') + '>' + esc(sigla(v)) + '</button>').join('') + '</div>';
+      (v.id === ativa ? ' aria-pressed="true"' : ' aria-pressed="false"') + '>' + esc(sigla(v)) + '</button>').join('') +
+    '<button type="button" class="chip-versao mais" data-versoes-mais' + (versoesAbertas ? ' title="Mostrar menos">−' : ' hidden title="Mostrar as outras versões">') + '</button></div>';
 }
+// Esconde as versoes que nao cabem na linha (a ativa fica) e conta no "+N".
+function ajustarVersoes() {
+  const caixa = document.querySelector('#telao .versoes-verso');
+  if (!caixa || versoesAbertas) return;
+  const mais = caixa.querySelector('[data-versoes-mais]');
+  const chips = [...caixa.querySelectorAll('[data-versao-chip]')];
+  chips.forEach(c => { c.hidden = false; });
+  mais.hidden = true;
+  if (caixa.scrollWidth <= caixa.clientWidth) return;
+  mais.hidden = false;
+  let escondidas = 0;
+  for (let n = chips.length - 1; n >= 0 && caixa.scrollWidth > caixa.clientWidth; n--) {
+    if (chips[n].classList.contains('ativa')) continue;
+    chips[n].hidden = true;
+    escondidas++;
+    mais.textContent = '+' + escondidas;
+  }
+}
+window.addEventListener('resize', ajustarVersoes);
 document.addEventListener('click', ev => {
   const c = ev.target.closest('[data-versao-chip]');
-  if (c) versaoDoVerso = {nome: c.dataset.nome, versao: c.dataset.versaoChip};
+  if (c) versaoNav = c.dataset.versaoChip;
+  if (ev.target.closest('[data-versoes-mais]')) { versoesAbertas = !versoesAbertas; telaoAntes = ''; if (D) desenhar(); }
 }, true);
+
+// -- grade de capitulo e versiculo (12/12/2026) -------------------------------------
+// Quadradinhos por cima do versiculo no ar. Tocar num capitulo so troca os
+// versiculos da grade (nada vai ao telao); tocar num versiculo projeta.
+let bibliaNav = {nome: null, cap: null};
+function htmlGradeBiblia(nome, v) {
+  const L = v.livro;
+  if (!L || !L.capitulos || !L.capitulos.length) return '';
+  if (bibliaNav.nome !== nome) bibliaNav = {nome, cap: v.capitulo};
+  const cap = Math.min(Math.max(1, bibliaNav.cap || 1), L.capitulos.length);
+  const ate = v.ate || v.versiculo;
+  const caps = L.capitulos.map((_, n) => '<button type="button" class="gb-n' + (n + 1 === cap ? ' sel' : '') + (n + 1 === v.capitulo ? ' no-ar' : '') +
+    '" data-bib-cap="' + (n + 1) + '" title="' + esc(L.nome + ' ' + (n + 1)) + ' (só mostra os versículos)">' + (n + 1) + '</button>').join('');
+  const versos = [];
+  for (let n = 1; n <= L.capitulos[cap - 1]; n++) {
+    const noAr = cap === v.capitulo && n >= v.versiculo && n <= ate;
+    const ref = L.abrev + ' ' + cap + ':' + n;
+    const pedido = versaoNav ? {tipo: 'versiculo', referencia: ref, versao: versaoNav} : {tipo: 'versiculo', referencia: ref};
+    versos.push('<button type="button" class="gb-n' + (noAr ? ' no-ar' : '') + '" data-a="' + acao(pedido) + '" title="Projetar ' + esc(ref) + '">' + n + '</button>');
+  }
+  return '<div class="grade-biblia">' +
+    '<div class="gb-rot">' + esc(L.nome) + ' · capítulo</div><div class="gb-nums gb-caps">' + caps + '</div>' +
+    '<div class="gb-rot">Versículo · ' + esc(L.abrev + ' ' + cap) + (cap !== v.capitulo ? ' <span class="nota">(no ar: ' + v.capitulo + ')</span>' : '') + '</div>' +
+    '<div class="gb-nums">' + versos.join('') + '</div></div>';
+}
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-bib-cap]');
+  if (!b) return;
+  bibliaNav.cap = Number(b.dataset.bibCap);
+  telaoAntes = ''; if (D) desenhar();
+});
 
 // A parte de cada slide: o Holyrics so marca o primeiro slide de cada parte
 // (slide_description); os seguintes herdam.
@@ -551,7 +614,9 @@ function corDaParteDoSlide(nome) {
   if (/intro|final|instrument|solo|fim|outro|tag/.test(n)) return 'p-outra';
   return 'p-verso';
 }
-function htmlFaixaDasPartes(slides, i) {
+// alvo(n): o atributo de cada bloco; o padrao projeta (a previa so escolhe).
+function htmlFaixaDasPartes(slides, i, alvo) {
+  alvo = alvo || (n => 'data-a="' + acao({tipo: 'telao_slide', para: n}) + '"');
   const partes = partesDosSlides(slides);
   if (!partes.some(Boolean)) return '';
   const blocos = [];
@@ -561,7 +626,7 @@ function htmlFaixaDasPartes(slides, i) {
   });
   return '<div class="faixa-partes">' + blocos.map(b => '<button type="button" class="fp ' + corDaParteDoSlide(b.nome) +
     (i >= b.ini && i <= b.fim ? ' atual' : '') + '" style="flex:' + (b.fim - b.ini + 1) + '" title="' + esc(b.nome || 'sem nome') + ' · slides ' +
-    (b.ini + 1) + '–' + (b.fim + 1) + '" data-a="' + acao({tipo: 'telao_slide', para: b.ini}) + '">' + esc(b.nome || '·') + '</button>').join('') + '</div>';
+    (b.ini + 1) + '–' + (b.fim + 1) + '" ' + alvo(b.ini) + '>' + esc(b.nome || '·') + '</button>').join('') + '</div>';
 }
 function htmlLetraEmLista(slides, i) {
   const partes = partesDosSlides(slides);
@@ -573,6 +638,166 @@ function htmlLetraEmLista(slides, i) {
       esc((s.linhas || []).join('\n') || (s.imagem ? '(imagem)' : '')) +
       (recados ? '<i class="recado">// ' + esc(recados) + '</i>' : '') + (n === i + 1 ? '<em class="eprox">próximo</em>' : '') + '</span></button>';
   }).join('') + '</div>';
+}
+
+// -- previa: olhar antes de exibir (12/12/2026) -------------------------------------
+// Tocar numa linha (musica, pasta, imagem, video, item da lista) ou no olho
+// abre a PREVIA ao lado do telao. Nada vai ao telao: so o botao Projetar (ou
+// um duplo toque num slide) manda. A descricao `d` vem do data-previa da linha:
+//   {k: 'musica', hid?, do_dia?, titulo}   {k: 'pasta', ref}   {k: 'imagem'|'video', ref}
+//   {k: 'apres', arquivos, titulo}         + uid quando e um item da lista do culto
+let PREVIA = null;     // {d, chave, sel, itens, carregando, erro}
+const chaveDe = d => JSON.stringify(d);
+const ehPrevia = d => !!PREVIA && PREVIA.chave === chaveDe(d);
+const urlMidia = (ref, video) => '/api/midia/arquivo?' + (video ? 'de=video&' : '') + 'ref=' + encodeURIComponent(ref);
+
+function abrirPrevia(d) {
+  if (ehPrevia(d)) { fecharPrevia(); return; }      // tocar de novo fecha
+  PREVIA = {d, chave: chaveDe(d), sel: 0, itens: null, carregando: false, erro: null};
+  carregarPrevia(PREVIA);
+  telaoAntes = ''; contextoHtml = ''; if (D) desenhar();
+}
+function fecharPrevia() { PREVIA = null; telaoAntes = ''; contextoHtml = ''; if (D) desenhar(); }
+
+async function carregarPrevia(pv) {
+  const d = pv.d;
+  let url = null;
+  if (d.k === 'musica' && d.hid) url = '/api/conteudo/musica/' + encodeURIComponent(d.hid);
+  else if (d.k === 'pasta') url = '/api/midia/pasta?nome=' + encodeURIComponent(d.ref);
+  else if (d.k === 'apres') { pv.itens = d.arquivos || []; return; }
+  if (!url) return;
+  pv.carregando = true;
+  try {
+    const r = await fetch(url, {cache: 'no-store'});
+    const j = await r.json();
+    if (!r.ok) pv.erro = j.erro || 'não deu para ler';
+    else pv.itens = d.k === 'musica' ? (j.slides || []) : (j.arquivos || []);
+  } catch (e) { pv.erro = 'sem resposta da Ponte'; }
+  pv.carregando = false;
+  if (PREVIA === pv) { telaoAntes = ''; if (D) desenhar(); }
+}
+
+// O pedido que projeta a previa, a partir do slide n.
+function pedidoDaPrevia(d, n) {
+  n = n || 0;
+  if (d.uid) return d.k === 'apres' ? {tipo: 'lista_projetar', uid: d.uid, slide: n} : {tipo: 'lista_projetar', uid: d.uid};
+  if (d.k === 'musica') {
+    const base = d.do_dia ? {tipo: 'musica', do_dia: d.do_dia} : {tipo: 'musica', holyrics_id: d.hid, titulo: d.titulo};
+    return n ? Object.assign(base, {slide: n}) : base;
+  }
+  if (d.k === 'pasta') return {tipo: 'midia_projetar', qual: 'pasta', ref: d.ref, slide: n};
+  return {tipo: 'midia_projetar', qual: d.k, ref: d.ref};
+}
+// Item da lista do culto que e musica nao abre num slide: o Projetar vai do inicio.
+const previaTemSlide = d => !(d.uid && d.k !== 'apres') && ['musica', 'pasta', 'apres'].includes(d.k);
+
+function htmlPrevia() {
+  const pv = PREVIA, d = pv.d;
+  const nome = d.titulo || (d.ref ? String(d.ref).split('/').pop() : 'Prévia');
+  const sel = previaTemSlide(d) ? pv.sel : 0;
+  let h = '<div class="previa-cab"><span class="marca-previa" title="Só olhando: o telão não muda">PRÉVIA</span>' +
+    '<span class="previa-nome" title="' + esc(nome) + '">' + esc(nome) + '</span>' +
+    botao(IC.play + '<span>' + (sel ? 'Projetar do ' + (sel + 1) : 'Projetar') + '</span>', pedidoDaPrevia(d, sel), 'peq forte bt-projetar-previa', ' data-previa-projetar') +
+    '<button type="button" class="bt peq bt-ic" data-previa-fechar' + ic('Fechar a prévia (Esc)') + '>' + ICONE.tirar + '</button></div>';
+  if (pv.carregando) return h + '<p class="nota">Lendo…</p>';
+  if (pv.erro) return h + '<p class="nota">' + esc(pv.erro) + '</p>';
+  const dica = '<p class="nota previa-dica">Toque para escolher, duplo toque projeta a partir dele.</p>';
+  if (d.k === 'musica') {
+    if (!d.hid) return h + '<p class="nota">Esta música ainda não tem letra no Holyrics.</p>';
+    const slides = (pv.itens || []).map(x => ({descricao: x.parte, linhas: String(x.texto || '').split('\n')}));
+    if (!slides.length) return h + '<p class="nota">A letra está vazia.</p>';
+    const partes = partesDosSlides(slides);
+    return h + htmlFaixaDasPrevia(slides, sel) + '<div class="letra-lista" role="list">' + slides.map((x, n) =>
+      '<button type="button" role="listitem" class="ll ' + corDaParteDoSlide(partes[n]) + (n === sel ? ' sel' : '') + '" data-previa-slide="' + n + '">' +
+      '<span class="n">' + (n + 1) + '</span><span class="bp"></span><span class="t">' + (x.descricao ? '<b class="parte">' + esc(x.descricao) + '</b>' : '') +
+      esc(x.linhas.join('\n')) + '</span></button>').join('') + '</div>' + (d.uid ? '' : dica);
+  }
+  if (d.k === 'pasta' || d.k === 'apres') {
+    const arqs = pv.itens || [];
+    if (!arqs.length) return h + '<p class="nota">A pasta está vazia.</p>';
+    return h + '<div class="previa-grade">' + arqs.map((a, n) => '<button type="button" class="mini' + (n === sel ? ' sel' : '') + '" data-previa-slide="' + n + '" title="' + esc(a.split('/').pop()) + '">' +
+      '<img alt="" loading="lazy" src="' + esc(urlMidia(a)) + '"><span class="n">' + (n + 1) + '</span></button>').join('') + '</div>' + dica;
+  }
+  if (d.k === 'imagem') return h + '<img class="previa-uma" alt="" src="' + esc(urlMidia(d.ref)) + '">';
+  if (d.k === 'video') return h + '<video class="previa-uma" controls muted preload="metadata" src="' + esc(urlMidia(d.ref, true)) + '"></video>' +
+    '<p class="nota">O vídeo toca só aqui, sem som. Projetar manda para o telão.</p>';
+  return h;
+}
+function htmlFaixaDasPrevia(slides, i) {
+  return htmlFaixaDasPartes(slides, i, n => 'data-previa-slide="' + n + '"');
+}
+
+// Linha que abre a previa: data-previa na linha e no olho.
+const attrPrevia = d => ' data-previa="' + acao(d) + '"';
+const olho = d => '<button type="button" class="bt peq bt-ic bt-olho' + (ehPrevia(d) ? ' ativo' : '') + '"' + attrPrevia(d) + ic('Prévia: só olhar, o telão não muda') + '>' + IC.olho + '</button>';
+
+document.addEventListener('click', ev => {
+  if (ev.target.closest('[data-previa-fechar]')) { ev.preventDefault(); fecharPrevia(); return; }
+  if (ev.target.closest('[data-previa-projetar]')) { PREVIA = null; telaoAntes = ''; contextoHtml = ''; return; }   // o data-a manda
+  const s = ev.target.closest('[data-previa-slide]');
+  if (s && PREVIA) {
+    PREVIA.sel = Number(s.dataset.previaSlide) || 0;
+    telaoAntes = ''; if (D) desenhar();
+    return;
+  }
+  const linha = ev.target.closest('[data-previa]');
+  if (!linha) return;
+  // Botao de acao dentro da linha (play, lapis) faz o dele.
+  const outro = ev.target.closest('[data-a], [data-letra-editar], [data-letra-nova], a, input, select, textarea');
+  if (outro && !outro.hasAttribute('data-previa')) return;
+  ev.preventDefault();
+  abrirPrevia(JSON.parse(linha.dataset.previa));
+});
+document.addEventListener('dblclick', ev => {
+  const s = ev.target.closest('[data-previa-slide]');
+  if (!s || !PREVIA || !previaTemSlide(PREVIA.d)) return;
+  ev.preventDefault();
+  const pedido = pedidoDaPrevia(PREVIA.d, Number(s.dataset.previaSlide) || 0);
+  PREVIA = null; telaoAntes = ''; contextoHtml = '';
+  agir(pedido);
+});
+// Esc fecha a previa antes de tirar o telao.
+window.addEventListener('keydown', ev => {
+  if (ev.key !== 'Escape' || !PREVIA || document.querySelector('dialog[open]')) return;
+  if (ev.target.closest && ev.target.closest('input,textarea,select,[contenteditable]')) return;
+  ev.preventDefault();
+  ev.stopPropagation();      // o Esc do telao (tirar) nao roda junto
+  fecharPrevia();
+}, true);
+
+// -- aba Midia: tudo da pasta de midia do Holyrics (12/12/2026) ---------------------
+let MIDIA = null, midiaEm = 0, midiaBuscando = false;
+async function buscarMidia() {
+  if (midiaBuscando) return;
+  midiaBuscando = true;
+  try {
+    const r = await fetch('/api/midia', {cache: 'no-store'});
+    const j = await r.json();
+    MIDIA = r.ok ? j : {erro: j.erro || 'não deu para ler a pasta do Holyrics'};
+  } catch (e) { MIDIA = {erro: 'sem resposta da Ponte'}; }
+  midiaEm = Date.now(); midiaBuscando = false;
+  contextoHtml = ''; if (D) desenhar();
+}
+setInterval(() => { if (D && abaAtual(D.operador) === 'midia' && Date.now() - midiaEm > 20000) buscarMidia(); }, 1000);
+
+function linhaDeMidia(d, icone, nome, det, pedido) {
+  return '<li class="item item-previa' + (ehPrevia(d) ? ' em-previa' : '') + '"' + attrPrevia(d) + '><span class="ic-tipo">' + icone + '</span>' +
+    '<span class="nome" title="' + esc(nome) + '">' + esc(nome) + '</span>' + (det ? '<span class="det">' + esc(det) + '</span>' : '') +
+    olho(d) + botao(IC.play, pedido, 'peq forte bt-ic', ic('Projetar')) + '</li>';
+}
+function ctxMidia() {
+  if (MIDIA === null) { buscarMidia(); return '<p class="nota">Lendo a pasta de mídia do Holyrics…</p>'; }
+  const M = MIDIA;
+  let h = M.erro ? '<p class="aviso-ctx curto">' + esc(M.erro) + '</p>' : '';
+  const pastas = M.pastas || [], imagens = M.imagens || [], videos = M.videos || [];
+  if (!pastas.length && !imagens.length && !videos.length) return h + '<p class="vazio-ctx">A pasta de mídia do Holyrics está vazia.</p>';
+  if (pastas.length) h += '<div class="titulo-area secao-hoje">Pastas de imagens · ' + pastas.length + '</div><ul class="lista">' +
+    pastas.map(x => linhaDeMidia({k: 'pasta', ref: x.nome}, IC.pasta, x.nome, x.imagens + ' imagens', {tipo: 'midia_projetar', qual: 'pasta', ref: x.nome})).join('') + '</ul>';
+  if (videos.length) h += '<div class="titulo-area secao-hoje">Vídeos · ' + videos.length + '</div><ul class="lista">' +
+    videos.map(x => linhaDeMidia({k: 'video', ref: x.ref}, IC.video, x.nome, x.ref.includes('/') ? x.ref.split('/')[0] : '', {tipo: 'midia_projetar', qual: 'video', ref: x.ref})).join('') + '</ul>';
+  if (imagens.length) h += '<div class="titulo-area secao-hoje">Imagens soltas · ' + imagens.length + '</div><ul class="lista">' +
+    imagens.map(x => linhaDeMidia({k: 'imagem', ref: x.ref}, IC.imagem, x.nome, '', {tipo: 'midia_projetar', qual: 'imagem', ref: x.ref})).join('') + '</ul>';
+  return h + '<p class="nota" style="margin-top:8px">Toque na linha ou no olho para ver antes. O play projeta.</p>';
 }
 
 // Teclado, como no Holyrics: fora da busca e dos campos de texto.
@@ -637,6 +862,7 @@ function desenharContexto(p, o) {
   let h = '';
   if (aba === 'preparacao') h = emEncerramento(o) ? ctxEncerrar(p, o) : ctxPreparacao(p, o);
   else if (aba === 'hoje') h = ctxHoje(p, o);
+  else if (aba === 'midia') h = ctxMidia();
   else if (aba === 'mais') h = '<div class="titulo-area secao-hoje">Ofertório</div>' + ctxOfertorio(p) +
     '<div class="titulo-area secao-hoje">Celulares e live</div>' + ctxCelulares(p);
   else h = ctxAvisos(p);
@@ -799,9 +1025,12 @@ function htmlListaHolyrics(musicasDoDia) {
   const lista = LH.filter(m => !ja.has(String(m.id)));
   if (!lista.length) return musicasDoDia.length ? '' : '<p class="vazio-ctx">A lista do Holyrics também está vazia.</p>';
   return '<div class="titulo-area sub-hoje">Lista do Holyrics · ' + lista.length + '</div><ul class="lista">' +
-    lista.map((m, n) => '<li class="item"><span class="ord">' + (n + 1) + '</span><span class="nome">' + esc(m.titulo) + '</span>' +
+    lista.map((m, n) => {
+      const d = {k: 'musica', hid: String(m.id), titulo: m.titulo};
+      return '<li class="item item-previa' + (ehPrevia(d) ? ' em-previa' : '') + '"' + attrPrevia(d) + '><span class="ord">' + (n + 1) + '</span><span class="nome">' + esc(m.titulo) + '</span>' + olho(d) +
       '<button type="button" class="bt peq bt-ic" data-letra-editar="' + esc(m.id) + '" data-tit="' + esc(m.titulo) + '"' + ic('Editar letra') + '>' + IC.lapis + '</button>' +
-      botao(IC.play, {tipo: 'musica', holyrics_id: m.id, titulo: m.titulo}, 'peq forte bt-ic', ic('Projetar')) + '</li>').join('') + '</ul>';
+      botao(IC.play, {tipo: 'musica', holyrics_id: m.id, titulo: m.titulo}, 'peq forte bt-ic', ic('Projetar')) + '</li>';
+    }).join('') + '</ul>';
 }
 
 // As pastas de imagens do Holyrics com os slides do pregador ("Pregação",
@@ -809,8 +1038,11 @@ function htmlListaHolyrics(musicasDoDia) {
 function htmlPastasDaPalavra(o) {
   const pastas = o.pastas_palavra || [];
   if (!pastas.length) return '<p class="nota" title="Ponha as imagens do pregador numa pasta “Pregação” nas imagens do Holyrics, ou cadastre a Palavra no ChurchManager.">Sem slides da Palavra hoje. Versículo: digite na busca.</p>';
-  return '<ul class="lista">' + pastas.map(x => '<li class="item"><span class="nome">' + esc(x.nome) + '</span><span class="det">' + x.imagens + ' imagens</span>' +
-    botao(IC.play, {tipo: 'pasta_palavra', pasta: x.nome}, 'peq forte bt-ic', ic('Abrir no telão')) + '</li>').join('') + '</ul>';
+  return '<ul class="lista">' + pastas.map(x => {
+    const d = {k: 'pasta', ref: x.nome};
+    return '<li class="item item-previa' + (ehPrevia(d) ? ' em-previa' : '') + '"' + attrPrevia(d) + '><span class="nome">' + esc(x.nome) + '</span><span class="det">' + x.imagens + ' imagens</span>' +
+      olho(d) + botao(IC.play, {tipo: 'pasta_palavra', pasta: x.nome}, 'peq forte bt-ic', ic('Abrir no telão')) + '</li>';
+  }).join('') + '</ul>';
 }
 
 // "Hoje": o culto numa lista so, em blocos na ordem do culto. O aviso de "sem
@@ -851,11 +1083,12 @@ function ctxLouvor(p, o, compacto) {
     const doHolyrics = htmlListaHolyrics([]);
     return (doHolyrics.includes('class="lista"') ? '' : motivo) + doHolyrics + criar;
   }
-  return '<ul class="lista">' + musicas.map((m, n) => '<li class="item' + (m.id === atual ? ' atual' : '') + '">' +
+  const dDe = m => ({k: 'musica', hid: m.holyrics_id ? String(m.holyrics_id) : null, do_dia: m.id, titulo: m.titulo});
+  return '<ul class="lista">' + musicas.map((m, n) => '<li class="item item-previa' + (m.id === atual ? ' atual' : '') + (ehPrevia(dDe(m)) ? ' em-previa' : '') + '"' + attrPrevia(dDe(m)) + '>' +
     '<span class="ord">' + (n + 1) + '</span><span class="nome">' + esc(m.titulo) + '</span>' +
     (m.tom ? '<span class="det">' + esc(m.tom) + '</span>' : '') +
     (m.id === atual ? '<span class="marca-ar">NO TELÃO</span>' : '') +
-    (m.holyrics_id ? '<button type="button" class="bt peq bt-ic" data-letra-editar="' + esc(m.holyrics_id) + '" data-tit="' + esc(m.titulo) + '"' + ic('Editar letra') + '>' + IC.lapis + '</button>' +
+    (m.holyrics_id ? olho(dDe(m)) + '<button type="button" class="bt peq bt-ic" data-letra-editar="' + esc(m.holyrics_id) + '" data-tit="' + esc(m.titulo) + '"' + ic('Editar letra') + '>' + IC.lapis + '</button>' +
       botao(m.id === atual ? IC.inicio : IC.play, {tipo: 'musica', do_dia: m.id}, 'peq bt-ic' + (m.id === atual ? '' : ' forte'), ic(m.id === atual ? 'Do início' : 'Projetar'))
       : '<button type="button" class="bt peq forte bt-ic" data-letra-nova="' + esc(m.titulo) + '" title="Criar letra (ainda não tem no Holyrics)" aria-label="Criar letra">' + IC.novo + '</button>') +
     '</li>').join('') + '</ul>' + htmlListaHolyrics(musicas) + criar;
@@ -881,6 +1114,14 @@ function ctxPalavra(p, o) {
   return h;
 }
 
+// O item da lista do culto como previa (musica, imagem, video, apresentacao).
+function previaDoItem(it) {
+  const ref = it.ref;
+  if (it.tipo === 'musica' && ref) return {k: 'musica', hid: String(ref), titulo: it.titulo, uid: it.uid};
+  if ((it.tipo === 'imagem' || it.tipo === 'video') && typeof ref === 'string' && ref) return {k: it.tipo, ref, titulo: it.titulo, uid: it.uid};
+  if (it.tipo === 'apresentacao' && ref && (ref.arquivos || []).length) return {k: 'apres', arquivos: ref.arquivos, titulo: it.titulo, uid: it.uid};
+  return null;
+}
 const ROTULO_ITEM = {musica: 'Música', versiculo: 'Versículo', imagem: 'Imagem', apresentacao: 'Apresentação', video: 'Vídeo', texto: 'Texto'};
 function ctxLista(o) {
   const L = o.lista || {itens: []};
@@ -894,8 +1135,9 @@ function ctxLista(o) {
         '<span class="det">' + (i + 1) + ' / ' + total + '</span>' +
         botao('▶', {tipo: 'lista_projetar', uid: it.uid, slide: i + 1}, 'peq forte', i + 1 >= total ? ' disabled' : '');
     }
-    return '<li class="item' + (atual ? ' atual' : '') + '"><span class="ord">' + (n + 1) + '</span>' +
-      '<span class="det" style="width:80px">' + (ROTULO_ITEM[it.tipo] || it.tipo) + '</span><span class="nome">' + esc(it.titulo) + '</span>' + extra +
+    const d = previaDoItem(it);
+    return '<li class="item' + (atual ? ' atual' : '') + (d ? ' item-previa' + (ehPrevia(d) ? ' em-previa' : '') : '') + '"' + (d ? attrPrevia(d) : '') + '><span class="ord">' + (n + 1) + '</span>' +
+      '<span class="det" style="width:80px">' + (ROTULO_ITEM[it.tipo] || it.tipo) + '</span><span class="nome">' + esc(it.titulo) + '</span>' + extra + (d ? olho(d) : '') +
       (atual ? '<span class="marca-ar">ÚLTIMO</span>' : '') + botao(atual ? IC.inicio : IC.play, {tipo: 'lista_projetar', uid: it.uid}, 'peq bt-ic' + (atual ? '' : ' forte'), ic(atual ? 'De novo' : 'Projetar')) + '</li>';
   }).join('') + '</ul><p class="nota" style="margin-top:8px"><a href="/conteudo">Montar e reorganizar a lista →</a></p>';
 }
@@ -1553,7 +1795,7 @@ $('resultados').addEventListener('click', ev => {
 async function projetar(r, botao) {
   if (!r) return;
   let corpo;
-  if (r.tipo === 'versiculo') corpo = {tipo: 'versiculo', referencia: r.ref.referencia};
+  if (r.tipo === 'versiculo') { corpo = {tipo: 'versiculo', referencia: r.ref.referencia}; versaoNav = null; }
   else if (r.m.do_dia) corpo = {tipo: 'musica', do_dia: r.m.id};
   else if (r.m.holyrics_id) corpo = {tipo: 'musica', holyrics_id: r.m.holyrics_id, titulo: r.m.titulo};
   else return;

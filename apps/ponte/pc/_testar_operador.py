@@ -367,6 +367,45 @@ conferir("a versao padrao nao muda", not (ponte._conf_operador().get("versiculo"
 codigo, corpo = agir({"tipo": "versiculo", "referencia": "Jo 3:16", "versao": "xx_nao"})
 conferir("versao que nao esta no Holyrics: recusa", codigo == 400, corpo)
 
+print("\n== midia do Holyrics e previa (12/12/2026)")
+raiz_midia = os.path.join(tempfile.mkdtemp(), "media", "image")
+for pasta, nomes in {"Pregação": ["slide 10.jpg", "slide 2.jpg", "slide 1.jpg"], "Avisos": ["a.png"], "Vazia": [], "Ponte": []}.items():
+    os.makedirs(os.path.join(raiz_midia, pasta), exist_ok=True)
+    for n in nomes:
+        open(os.path.join(raiz_midia, pasta, n), "wb").write(b"\x89PNGx")
+open(os.path.join(raiz_midia, "fundo.jpg"), "wb").write(b"\xff\xd8\xffx")
+os.makedirs(os.path.join(raiz_midia, "..", "video", "Vinhetas"))
+open(os.path.join(raiz_midia, "..", "video", "Vinhetas", "abertura.mp4"), "wb").write(b"x")
+open(os.path.join(raiz_midia, "..", "segredo.txt"), "w").write("nao")
+ponte._pecas["pasta_imagens"] = lambda: raiz_midia
+holy.pasta_de_imagens = raiz_midia      # o Holyrics simulado so aceita o que existe nesta pasta
+m = cliente.get("/api/midia").get_json()
+conferir("lista todas as pastas com imagens (nao so Pregacao), sem a da Ponte e sem vazia",
+         sorted(x["nome"] for x in m["pastas"]) == ["Avisos", "Pregação"], m["pastas"])
+conferir("imagens soltas e videos", [x["ref"] for x in m["imagens"]] == ["fundo.jpg"] and [x["ref"] for x in m["videos"]] == ["Vinhetas/abertura.mp4"], m)
+p_ = cliente.get("/api/midia/pasta?nome=Pregação").get_json()
+conferir("pasta em ordem natural", p_["arquivos"] == ["Pregação/slide 1.jpg", "Pregação/slide 2.jpg", "Pregação/slide 10.jpg"], p_)
+conferir("pasta fora da raiz: 404", cliente.get("/api/midia/pasta?nome=..").status_code == 404)
+conferir("miniatura serve a imagem", cliente.get("/api/midia/arquivo?ref=Avisos/a.png").status_code == 200)
+conferir("miniatura nao sai da pasta", cliente.get("/api/midia/arquivo?ref=../segredo.txt").status_code == 404)
+conferir("miniatura so de imagem", cliente.get("/api/midia/arquivo?ref=../video/Vinhetas/abertura.mp4").status_code == 404)
+conferir("video pela pasta de videos", cliente.get("/api/midia/arquivo?de=video&ref=Vinhetas/abertura.mp4").status_code == 200)
+antes = len(holy.historico)
+conferir("so olhar a midia nao manda nada ao Holyrics", len(holy.historico) == antes)
+codigo, corpo = agir({"tipo": "midia_projetar", "qual": "pasta", "ref": "Avisos"})
+ida = [x[0] for x in holy.historico[antes:]]
+conferir("projetar pasta qualquer", codigo == 200 and "ShowImage" in ida, (corpo, ida))
+antes = len(holy.historico)
+codigo, corpo = agir({"tipo": "midia_projetar", "qual": "pasta", "ref": "Pregação", "slide": 2})
+ida = holy.historico[antes:]
+conferir("pasta a partir de um slide: abre e vai para ele", codigo == 200 and ida and ida[-1][1] == {"index": 2}, ida)
+codigo, corpo = agir({"tipo": "midia_projetar", "qual": "video", "ref": "Vinhetas/abertura.mp4"})
+conferir("projetar video", codigo == 200, corpo)
+codigo, corpo = agir({"tipo": "midia_projetar", "qual": "imagem", "ref": "../segredo.txt"})
+conferir("projetar fora da pasta: recusa", codigo == 404, corpo)
+codigo, corpo = agir({"tipo": "midia_projetar", "qual": "pasta", "ref": "Avisos"}, headers={})
+conferir("projetar sem a marca do painel: recusa", codigo == 403, corpo)
+
 print("\n" + "-" * 58)
 print("FALHAS: {}".format(len(FALHAS)))
 for f in FALHAS:

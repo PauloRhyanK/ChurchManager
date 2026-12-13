@@ -81,6 +81,79 @@ def pasta_de_videos(raiz_imagens):
     return irma if os.path.isdir(irma) else None
 
 
+def _ordem_natural(nome):
+    """"slide 2" antes de "slide 10", sem diferenca de maiuscula."""
+    return [int(p) if p.isdigit() else p.lower() for p in re.split(r"(\d+)", nome)]
+
+
+def imagens_da_pasta(raiz_imagens, pasta):
+    """Os arquivos de imagem de uma pasta das imagens do Holyrics, na ordem
+    natural do nome, relativos a raiz ("Avisos/01.jpg"). None se a pasta nao
+    existe ou fica fora da raiz."""
+    if not raiz_imagens or not pasta:
+        return None
+    raiz = os.path.realpath(raiz_imagens)
+    caminho = os.path.realpath(os.path.join(raiz, pasta))
+    if os.path.dirname(caminho) != raiz or not os.path.isdir(caminho):
+        return None
+    nomes = [f for f in os.listdir(caminho) if f.lower().endswith(EXT_IMAGENS) and not f.startswith(".")]
+    return [pasta + "/" + f for f in sorted(nomes, key=_ordem_natural)]
+
+
+EXT_IMAGENS = (".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp")
+
+
+def acervo_do_holyrics(raiz_imagens):
+    """Tudo o que a equipe pos na pasta de midia do Holyrics (12/12/2026):
+    as pastas de imagens (menos a da Ponte, que e a biblioteca), as imagens
+    soltas na raiz e os videos. A mexida por ultimo primeiro."""
+    pastas, soltas, videos = [], [], []
+    if raiz_imagens and os.path.isdir(raiz_imagens):
+        for nome in os.listdir(raiz_imagens):
+            if nome.startswith(".") or nome == SUBPASTA:
+                continue
+            caminho = os.path.join(raiz_imagens, nome)
+            try:
+                if os.path.isdir(caminho):
+                    arquivos = [f for f in os.listdir(caminho) if f.lower().endswith(EXT_IMAGENS) and not f.startswith(".")]
+                    if arquivos:
+                        mudou = max(os.path.getmtime(os.path.join(caminho, f)) for f in arquivos)
+                        pastas.append({"nome": nome, "imagens": len(arquivos), "mudou": int(mudou)})
+                elif nome.lower().endswith(EXT_IMAGENS):
+                    soltas.append({"nome": nome, "ref": nome, "mudou": int(os.path.getmtime(caminho))})
+            except OSError:
+                continue
+    raiz_videos = pasta_de_videos(raiz_imagens)
+    if raiz_videos:
+        for pasta_atual, subpastas, arquivos in os.walk(raiz_videos):
+            fundo = os.path.relpath(pasta_atual, raiz_videos).count(os.sep) + (0 if pasta_atual == raiz_videos else 1)
+            subpastas[:] = [d for d in subpastas if not d.startswith(".")] if fundo < 2 else []
+            for f in arquivos:
+                if f.startswith(".") or not f.lower().endswith(VIDEOS):
+                    continue
+                relativo = os.path.relpath(os.path.join(pasta_atual, f), raiz_videos).replace(os.sep, "/")
+                try:
+                    mudou = int(os.path.getmtime(os.path.join(pasta_atual, f)))
+                except OSError:
+                    continue
+                videos.append({"nome": f, "ref": relativo, "mudou": mudou})
+    for lista in (pastas, soltas, videos):
+        lista.sort(key=lambda x: -x["mudou"])
+    return {"pastas": pastas, "imagens": soltas, "videos": videos}
+
+
+def arquivo_de_midia(raiz, relativo, extensoes):
+    """O caminho no disco de `relativo` dentro de `raiz`, so se existir, ficar
+    dentro dela e tiver uma das extensoes. Para as miniaturas da previa."""
+    if not raiz or not relativo:
+        return None
+    base = os.path.realpath(raiz)
+    caminho = os.path.realpath(os.path.join(base, str(relativo)))
+    if not caminho.startswith(base + os.sep) or not caminho.lower().endswith(extensoes) or not os.path.isfile(caminho):
+        return None
+    return caminho
+
+
 def importar_video(dados, nome, raiz_videos, hoje=None):
     if not raiz_videos or not os.path.isdir(raiz_videos):
         raise ErroMidia("não achei a pasta de vídeos do Holyrics (files/media/video)")
