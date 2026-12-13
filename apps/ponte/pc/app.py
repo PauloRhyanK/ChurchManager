@@ -2225,34 +2225,14 @@ _som_web = {"em": 0, "dados": None}
 
 
 def _som_dono_e_chave():
-    conf = _config.get("som") or {}
-    dono = str(conf.get("dono") or "").strip().rstrip("/") or None
-    chave = str(conf.get("chave_repasse") or "").strip() or None
-    return dono, chave
+    return _som_dono(), _som_chave()
 
 
 def _som_ao_dono(metodo, caminho, corpo=None, timeout=5.0):
-    """Pede ao PC do som com a chave. -> (corpo, codigo)."""
-    import urllib.error
-    import urllib.request
-    from ponte.som import rotas as som_rotas
-    dono, chave = _som_dono_e_chave()
-    if not dono or not chave:
+    """Pede ao PC do som com a chave (o mesmo repasse de _som_pedir). -> (corpo, codigo)."""
+    if not all(_som_dono_e_chave()):
         return {"erro": "sem PC do som com chave de repasse"}, 503
-    dados = json.dumps(corpo or {}).encode("utf-8") if metodo == "POST" else None
-    pedido = urllib.request.Request(dono + caminho, data=dados, method=metodo, headers={
-        "Content-Type": "application/json", "X-Ponte-Operador": "1", som_rotas.CAB_CHAVE: chave,
-        som_rotas.CAB_AUTOR: "pedido%20de%20longe"})
-    try:
-        with urllib.request.urlopen(pedido, timeout=timeout) as resposta:
-            return json.loads(resposta.read().decode("utf-8")), resposta.status
-    except urllib.error.HTTPError as erro:
-        try:
-            return json.loads(erro.read().decode("utf-8")), erro.code
-        except Exception:
-            return {"erro": "o PC do som respondeu {}".format(erro.code)}, erro.code
-    except Exception as erro:
-        return {"erro": "o PC do som não respondeu ({})".format(str(erro)[:60])}, 502
+    return _som_pedir(metodo, caminho.replace("/api/som/", "", 1), corpo, autor="pedido de longe", timeout=timeout)
 
 
 def _som_remoto_pedir(corpo):
