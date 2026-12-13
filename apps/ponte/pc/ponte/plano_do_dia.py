@@ -92,18 +92,18 @@ class PlanoDoDia:
             with open(temp, "w", encoding="utf-8") as arq:
                 json.dump(self._dados, arq, ensure_ascii=False)
             os.replace(temp, self._caminho)
-        except OSError:
-            pass
+        except OSError as erro:
+            print("  [plano] não consegui gravar o plano do dia: {}".format(str(erro)[:80]))
 
     def _em_dia(self):
-        """Vira o dia: vagas do dia, conferidos e titulo zeram; semanais ficam."""
+        """Vira o dia: vagas do dia, hora, conferidos e titulo zeram; semanais e ordem ficam."""
         hoje = self._hoje()
         if self._dados.get("dia") == hoje:
             return
         for v in self._vagas:
             if not v.get("semanal"):
                 self._dados["vagas"][v["id"]] = None
-        self._dados.update(dia=hoje, conferidos={}, titulo_youtube="")
+        self._dados.update(dia=hoje, hora="", conferidos={}, titulo_youtube="")
         self._gravar()
 
     def _exigir(self, vaga_id):
@@ -153,7 +153,7 @@ class PlanoDoDia:
     def marcar_conferido(self, vaga_id, conferido=True):
         with self._tranca:
             self._em_dia()
-            self._exigir(vaga_id)
+            # aceita ids que nao sao vagas (conferencia manual do config)
             if conferido:
                 self._dados["conferidos"][vaga_id] = True
             else:
