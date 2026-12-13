@@ -219,6 +219,9 @@
       S.modo = c.modo; log('sistema.mode.changed', 'som', { new: c.modo }); return { ok: true };
     },
     'presets': function (c) { var p = S.presets.filter(function (x) { return x.nome === c.nome; })[0]; if (p) { p.versao += 1; p.em = iso(agora()); } else S.presets.unshift({ nome: c.nome, versao: 1, contexto: c.contexto || 'louvor', autor: 'PC do som', em: iso(agora()) }); log('mixer.preset.saved', 'digital/presets/' + c.nome); return { ok: true }; },
+    'remoto/codigo': function (c) { if (!String(c.nome || '').trim()) return { ok: false, erro: 'Dê um nome ao aparelho.' }; return { ok: true, codigo: 'K7P4QZ2M', nome: c.nome, perfil: c.perfil, expira_em: Date.now() / 1000 + 600 }; },
+    'remoto/esquecer': function () { return { ok: true, nota: 'Aparelho esquecido (protótipo).' }; },
+    'remoto/intervencao': function () { return { ok: true, nota: 'Intervenção (protótipo).' }; },
     'presets/comparar': function (c) { return { ok: true, diferencas: [{ alvo: 'canal:18', parametro: 'comp_on', a: false, b: true }, { alvo: 'canal:18', parametro: 'eq3_ganho', a: 2, b: 4 }] }; },
     'presets/restaurar': function (c) { log('mixer.preset.restored', 'digital/presets/' + c.nome, { payload: { versao: c.versao } }); return { ok: true, nota: 'Preset digital aplicado. Nenhuma cena da X32 foi tocada.' }; },
     'x32/comando': function (c) {

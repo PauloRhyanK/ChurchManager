@@ -42,6 +42,9 @@
     acoes: function () {
       return fetch('/api/som/acoes', { cache: 'no-store' }).then(function (r) { return r.json(); });
     },
+    remoto: function () {
+      return fetch('/api/som/remoto', { cache: 'no-store' }).then(function (r) { return r.json(); });
+    },
     ouvirMedidores: function (cb) {
       if (!window.EventSource) return;
       var es = new EventSource('/api/som/fluxo');
@@ -54,6 +57,11 @@
     acao: function (r, c) { return window.SomPrototipo.acao(r, c); },
     historico: function (f) { return window.SomPrototipo.historico(f); },
     acoes: function () { return window.SomPrototipo.acoes(); },
+    remoto: function () {
+      return Promise.resolve({ ativo: !!(window.SomPrototipo.estadoBruto && window.SomPrototipo.estadoBruto().flags.controle_longe),
+        aparelhos: [{ id: 'a1', nome: 'Celular do Paulo', perfil: 'operador', criado_em: Date.now() / 1000 - 86400 }],
+        codigos: [], intervencao_ate: null, perfis: ['operador', 'supervisor', 'acompanhar'] });
+    },
     diff: function () { return Promise.resolve({ ok: true, diferencas: [{ caminho: 'ch/17/mix/fader', antes: -4.0, depois: -0.5 }, { caminho: 'ch/18/mix/on', antes: 1, depois: 0 }] }); },
     ouvirMedidores: function (cb) { setInterval(function () { cb(window.SomPrototipo.medidores()); }, 80); }
   } : null;
@@ -996,8 +1004,50 @@
             var on = !!S.flags[f[0]];
             return h('tr', {}, h('td', { text: f[1] }), h('td', { class: 'num', text: f[2] }), h('td', {}, h('span', { class: 'pilula ' + (on ? 'ok' : ''), text: on ? 'ligada' : 'desligada' })),
               h('td', {}, h('button', { class: 'bt peq', type: 'button', text: on ? 'Desligar' : 'Ligar', onclick: function () { agir('config/flag', { flag: f[0], valor: !on }); } })));
-          }))))];
+          })))),
+      painelLonge()];
   };
+
+  // -- aparelhos de longe (CONTRATOS.md §10): pareamento com código gerado aqui --------
+  var LONGE = { r: null, em: 0 };
+  function painelLonge() {
+    var cont = h('div', { class: 'painel' }, h('h2', { text: 'Aparelhos de longe' }));
+    var PERFIL = { operador: 'comanda', supervisor: 'comanda quando liberado', acompanhar: 'só olha' };
+    function novo() {
+      var nome = h('input', { type: 'text', maxlength: 40, placeholder: 'Celular do Paulo', 'aria-label': 'Nome do aparelho' });
+      var perfil = h('select', { 'aria-label': 'Perfil' }, ['operador', 'supervisor', 'acompanhar'].map(function (p) { return h('option', { value: p, text: p + ' · ' + PERFIL[p] }); }));
+      modal({ titulo: 'Parear aparelho de longe', corpo: [nome, perfil, info('No celular: ponte.igrejaparaiso.com.br/som, com a senha da equipe, e digite o código. Vale 10 min, uma vez.')],
+        confirmar: 'Gerar código', aoConfirmar: function () {
+          Fonte.acao('remoto/codigo', { nome: nome.value, perfil: perfil.value }).then(function (r) {
+            if (!r || r.ok === false || !r.codigo) { toast((r && r.erro) || 'Não gerou.', true); return; }
+            modal({ titulo: r.nome + ' · ' + r.perfil, corpo: [h('p', { class: 'num', style: 'font-size:40px;letter-spacing:.2em;text-align:center;margin:12px 0', text: r.codigo }),
+              info('Digite em ponte.igrejaparaiso.com.br/som. Vale 10 minutos, um uso.')], cancelar: 'Fechar' });
+            LONGE.em = 0;
+          });
+        } });
+    }
+    function desenhar(buscar) {
+      // a tela redesenha a cada segundo: desenha da ultima lista e so busca de novo a cada 5 s
+      var p = (buscar === false || (LONGE.r && Date.now() - LONGE.em < 5000 && buscar !== true)) ? Promise.resolve(LONGE.r)
+        : (Fonte.remoto ? Fonte.remoto() : Promise.resolve(null)).then(function (r) { LONGE.r = r; LONGE.em = Date.now(); return r; });
+      p.then(function (r) {
+        while (cont.childNodes.length > 1) cont.removeChild(cont.lastChild);
+        if (!r || r.indisponivel || !r.aparelhos) { cont.appendChild(h('p', { class: 'vazio', text: (r && (r.indisponivel || r.erro)) || 'Indisponível.' })); return; }
+        cont.appendChild(h('div', { class: 'ciclo' },
+          h('span', { class: 'pilula ' + (r.ativo ? 'ok' : ''), tabindex: '0', 'data-dica': 'Liga e desliga na tabela acima (Controle de longe). Só neste PC.', text: r.ativo ? 'controle de longe ligado' : 'controle de longe desligado' }),
+          btIc('mais', 'Parear aparelho novo (gera código)', novo),
+          h('button', { class: 'bt peq', type: 'button', 'data-dica': 'Supervisor comanda por 30 min', text: r.intervencao_ate ? 'Intervenção liberada' : 'Liberar supervisor 30 min',
+            onclick: function () { agir('remoto/intervencao', { minutos: r.intervencao_ate ? 0 : 30 }).then(function () { desenhar(true); }); } })));
+        if (r.codigos && r.codigos.length) cont.appendChild(h('p', { class: 'nota', text: r.codigos.length + ' código(s) esperando: ' + r.codigos.map(function (c) { return c.nome; }).join(', ') }));
+        cont.appendChild(r.aparelhos.length ? h('table', { class: 'tab' }, h('tbody', {}, r.aparelhos.map(function (a) {
+          return h('tr', {}, h('td', { text: a.nome }), h('td', { text: a.perfil, 'data-dica': PERFIL[a.perfil] || '' }),
+            h('td', {}, btIc('lixo', 'Esquecer ' + a.nome + ' (não comanda mais)', function () { agir('remoto/esquecer', { id: a.id }).then(function () { desenhar(true); }); })));
+        }))) : h('p', { class: 'vazio', text: 'Nenhum aparelho pareado.' }));
+      });
+    }
+    desenhar();
+    return cont;
+  }
 
   // -- ações de mesa (CONTRATOS.md §9): botões nomeados, prévia, executar, desfazer --------
   var ACS = null;   // última resposta de GET /api/som/acoes
