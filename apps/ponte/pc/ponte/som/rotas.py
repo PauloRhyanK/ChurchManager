@@ -8,13 +8,23 @@ o envelope do contrato. Autenticacao e a da Ponte (ganchos do app.py):
   * governanca (modo, flags, gates, exclusao): SO no proprio PC.
 Num PC que nao e o dono do estudio (config som.dono), as rotas repassam ao
 dono; o dono decide e registra.
+
+Repasse entre PCs da igreja (CONTRATOS.md secao 9.4): com `chave_repasse`
+(config som.chave_repasse, a MESMA nos dois PCs) o PC que repassa manda o
+cabecalho X-Ponte-Chave-Som e o autor original em X-Ponte-Autor-Som. O dono
+aceita o pedido com a chave certa sem depender do pareamento
+(operador.permitir) e grava o autor original no RT01. Chave errada => 403,
+sem cair para outra autenticacao. Governanca (SO_LOCAL) continua so no PC.
 """
+
+import hmac
 
 import json
 import re
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -23,16 +33,50 @@ from flask import Blueprint, Response, jsonify, request, send_from_directory, st
 from ponte.som import CONTRATO_API
 from ponte.som.tempo import iso_utc
 
+CAB_CHAVE = "X-Ponte-Chave-Som"
+CAB_AUTOR = "X-Ponte-Autor-Som"
 SO_LOCAL = ("modo", "config/flag", "homologacao", "gravacoes/apagar", "historico/apagar", "historico/retencao",
             "historico/preservar", "x32/allowlist", "automacoes/homologar")
+# So no proprio PC OU por repasse de outro PC da igreja com a chave (o PC que
+# repassa ja conferiu que a pessoa estava nele): pareamento do controle de longe
+# e o pedido da web trazido pela principal.
+LOCAL_OU_PC = ("remoto/codigo", "remoto/esquecer", "remoto/intervencao", "remoto/pedido", "remoto/web")
 MAX_SSE = 6
 
 
-def criar(estudio_fn, raiz, autorizar, so_local, autor, dono=None):
+def criar(estudio_fn, raiz, autorizar, so_local, autor, dono=None, chave_repasse=None):
     """estudio_fn() -> Estudio ou None (com motivo em estudio_fn.motivo).
     autorizar(escrita) / so_local() -> None ou resposta de recusa (do app.py).
-    autor() -> quem pediu (para o RT01)."""
+    autor() -> quem pediu (para o RT01).
+    chave_repasse: segredo comum aos PCs da igreja (ver docstring do modulo)."""
     bp = Blueprint("som", __name__)
+    chave = str(chave_repasse or "").strip() or None
+    _autorizar_ponte, _autor_ponte = autorizar, autor
+
+    def repasse_valido():
+        """None: nao e repasse. True: chave certa. False: chave errada/ausente."""
+        recebida = request.headers.get(CAB_CHAVE)
+        if recebida is None:
+            return None
+        return bool(chave) and hmac.compare_digest(str(recebida).encode("utf-8"), chave.encode("utf-8"))
+
+    def recusa_repasse():
+        return jsonify({"ok": False, "erro": "Repasse entre PCs recusado: chave do som ausente ou errada "
+                                             "(som.chave_repasse precisa ser igual nos dois PCs)."}), 403
+
+    def autorizar(nivel):
+        v = repasse_valido()
+        if v is True:
+            return None
+        if v is False:
+            return recusa_repasse()
+        return _autorizar_ponte(nivel)
+
+    def autor():
+        if repasse_valido() is True:
+            original = re.sub(r"[\x00-\x1f]", "", urllib.parse.unquote(request.headers.get(CAB_AUTOR) or ""))[:60].strip()
+            return "{} (pelo PC {})".format(original or "outro PC", request.remote_addr or "?")
+        return _autor_ponte()
     sse = {"n": 0}
     sse_trava = threading.Lock()
 
@@ -50,6 +94,12 @@ def criar(estudio_fn, raiz, autorizar, so_local, autor, dono=None):
         url = dono.rstrip("/") + request.full_path.rstrip("?")
         dados = request.get_data() if request.method == "POST" else None
         cab = {"Content-Type": "application/json", "X-Ponte-Operador": "1"}
+        if chave:
+            cab[CAB_CHAVE] = chave
+            try:
+                cab[CAB_AUTOR] = urllib.parse.quote(str(autor() or "")[:60])
+            except Exception:
+                pass
         try:
             with urllib.request.urlopen(urllib.request.Request(url, data=dados, method=request.method, headers=cab),
                                         timeout=4) as r:
@@ -131,6 +181,47 @@ def criar(estudio_fn, raiz, autorizar, so_local, autor, dono=None):
         nome = "som-eventos-{}.{}".format(time.strftime("%Y%m%d-%H%M%S"), "csv" if formato == "csv" else "ndjson")
         return Response(texto, mimetype="text/csv" if formato == "csv" else "application/x-ndjson",
                         headers={"Content-Disposition": "attachment; filename=" + nome, "X-Som-Eventos": str(n)})
+
+    @bp.get("/api/som/acoes")
+    def acoes():
+        recusa = autorizar(False)
+        if recusa is not None:
+            return recusa
+        if dono:
+            return repassar()
+        est = estudio_fn()
+        if est is None:
+            return indisponivel()
+        return envelope(dict(est.acoes_tela(), _namespace="acoes"), est=est)
+
+    def local_ou_pc():
+        if repasse_valido() is True:
+            return None
+        return so_local()
+
+    @bp.get("/api/som/remoto")
+    def remoto_tela():
+        recusa = autorizar(False)
+        if recusa is not None:
+            return recusa
+        if dono:
+            return repassar()
+        est = estudio_fn()
+        if est is None:
+            return indisponivel()
+        return envelope(dict(est.remoto_tela(), _namespace="remoto"), est=est)
+
+    @bp.get("/api/som/remoto/web")
+    def remoto_web():
+        recusa = local_ou_pc()
+        if recusa is not None:
+            return recusa
+        if dono:
+            return repassar()
+        est = estudio_fn()
+        if est is None:
+            return indisponivel()
+        return envelope(dict(est.remoto_web(), _namespace="remoto"), est=est)
 
     @bp.get("/api/som/x32/estado")
     def x32_estado():
@@ -236,6 +327,10 @@ def criar(estudio_fn, raiz, autorizar, so_local, autor, dono=None):
             return envelope({"ok": False, "erro": "ação desconhecida"}, 404)
         if any(rota == r or rota.startswith(r + "/") for r in SO_LOCAL):
             recusa = so_local()
+            if recusa is not None:
+                return recusa
+        if rota in LOCAL_OU_PC:
+            recusa = local_ou_pc()
             if recusa is not None:
                 return recusa
         if dono:

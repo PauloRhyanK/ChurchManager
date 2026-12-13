@@ -92,7 +92,9 @@ def _tipos_dos_momentos(valor):
     return saida
 
 
-TIPOS_DE_PASSO = ("camera", "luz", "telao", "letras", "agenda", "abrir", "cronometro", "pix")
+TIPOS_DE_PASSO = ("camera", "luz", "telao", "letras", "agenda", "abrir", "cronometro", "pix", "som")
+# "som": acao de mesa do estudio pelo id (ponte/som/acoes.py: [a-z0-9]{1,32}).
+_ACAO_SOM = re.compile(r"^[a-z0-9]{1,32}$")
 # "abrir no PC": so enderecos de musica e paginas (Spotify, YouTube, sites).
 _ABRIR = re.compile(r"^(spotify:[A-Za-z0-9:]{1,120}|https://[^\s\"'<>]{1,300})$")
 
@@ -113,6 +115,7 @@ def _acoes_dos_momentos(valor):
       {"tipo": "luz", "cena": "louvor"}
       {"tipo": "telao", "estado": "visivel"|"preto"|"fechar"}
       {"tipo": "letras", "cena": "2. Louvor", "fonte": "Letras - Holyrics", "visivel": true}
+      {"tipo": "som", "acao": "micpastor"}   (acao de mesa do estudio de som)
     Estrobo, transmitir e gravar NAO entram por aqui (sao botoes proprios)."""
     if not isinstance(valor, dict):
         raise ValueError("esperava momento: [ações]")
@@ -165,6 +168,11 @@ def _acoes_dos_momentos(valor):
                 limpos.append({"tipo": "cronometro", "ate": ate})
             elif p["tipo"] == "pix":
                 limpos.append({"tipo": "pix", "ligar": p.get("ligar", True) is not False})
+            elif p["tipo"] == "som":
+                ident = str(p.get("acao") or "").strip()
+                if not _ACAO_SOM.match(ident):
+                    raise ValueError("som: escolha a ação de mesa")
+                limpos.append({"tipo": "som", "acao": ident})
             else:
                 if not str(p.get("cena") or "").strip() or not str(p.get("fonte") or "").strip():
                     raise ValueError("letras na transmissão: cena e fonte do OBS")
@@ -232,6 +240,8 @@ def tela_da_cue(passos):
             tela.append({"tipo": "agenda", "estado": "fechar" if str(dados) == "fechar" else "abrir"})
         elif tipo == "abrir" and isinstance(dados, dict):
             tela.append({"tipo": "abrir", "endereco": str(dados.get("endereco") or ""), "tocar": bool(dados.get("tocar"))})
+        elif tipo == "som" and _ACAO_SOM.match(str((dados.get("acao") if isinstance(dados, dict) else dados) or "")):
+            tela.append({"tipo": "som", "acao": str(dados.get("acao") if isinstance(dados, dict) else dados)})
         elif tipo == "holyrics" and isinstance(dados, dict):
             acao, carga = dados.get("action"), dados.get("payload") or {}
             if acao == "CloseCurrentPresentation":
@@ -274,6 +284,8 @@ def passos_da_cue(passos):
             saida.append({"holyrics": {"action": "ShowCountdown", "payload": {"time": p["ate"], "exact_time": True}}})
         elif p["tipo"] == "pix":
             saida.append({"holyrics": {"action": "SetAlert", "payload": {"show": bool(p.get("ligar", True))}}})
+        elif p["tipo"] == "som":
+            saida.append({"som": {"acao": p["acao"]}})
         else:
             saida.append({"obs_fonte": {"cena": p["cena"], "fonte": p["fonte"], "visivel": p["visivel"]}})
     return saida
@@ -360,7 +372,7 @@ CAMPOS = {
     "spotify.playlist": ("Playlist do Spotify", "Encerramento", _texto(200, r"^(https://open\.spotify\.com/|spotify:)"),
                          "Link da playlist (https://open.spotify.com/playlist/…).", False),
     "operador.acoes_dos_momentos": ("Ações de cada momento", "Culto", _acoes_dos_momentos,
-                                    "Câmera, luz, telão e letras que \"Ações do momento\" aplica. Mudar de momento não aciona nada.", False),
+                                    "Câmera, luz, telão, letras e som (ações de mesa) que \"Ações do momento\" aplica. Mudar de momento não aciona nada.", False),
     "operador.reativar_sozinho": ("Reativar câmeras e áudio sozinho", "Culto", _booleano,
                                   "Câmera parada 15 s ou áudio em silêncio absoluto 10 s: a Ponte reativa a fonte (até 3 vezes), inclusive com a live no ar.", False),
     "operador.chave_automatica": ("Corrigir a chave do YouTube sozinho", "Culto", _booleano,
