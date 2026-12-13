@@ -8726,8 +8726,10 @@ def _apres_bloqueio_modo(pid, modo, dados):
         return None
     if SIMULAR or _config.get("_isolado"):
         return "esta Ponte está em simulação/treino: só o ensaio sem equipamento"
-    if not _e_local():
-        return "ensaio técnico e ao vivo só se abrem no PC da projeção"
+    # O ensaio de verdade abre de um aparelho PAREADO (a rota ja exige), com as
+    # tres confirmacoes. O ao vivo continua so no PC da projecao (13/12/2026).
+    if modo == "ao_vivo" and not _e_local():
+        return "o ao vivo só se abre no PC da projeção"
     if _sessao_calibracao().ativa():
         return "a calibração está aberta: um emissor por vez"
     if modo == "ensaio_tecnico":
@@ -8752,6 +8754,85 @@ def _apres_bloqueio_modo(pid, modo, dados):
             return "há {} pendências que pedem decisão da equipe técnica antes do ao vivo".format(len(bloqueios))
         return None
     return "modo inválido"
+
+
+def _apres_pronto(pid):
+    """O quadro "Pronto?" da entrada do teatro: o que vai e o que nao vai
+    funcionar no ensaio de verdade, uma linha por area, com o que fazer."""
+    projeto = _apres["repo"].carregar(pid)
+    linhas = []
+
+    def linha(area, estado, texto, acao=None):
+        linhas.append({"area": area, "estado": estado, "texto": texto, "acao": acao})
+
+    treino = bool(SIMULAR or _config.get("_isolado"))
+    # luz
+    cliente = _contexto.get("luzes")
+    if treino:
+        linha("luz", "aviso", "esta Ponte é de treino: a luz da igreja não sai daqui")
+    elif cliente is None:
+        linha("luz", "erro", "luz desligada neste PC (luzes.driver: nenhum)")
+    else:
+        grupos = _config.get("grupos_de_luz") or {}
+        primeira = projeto["cues"][0] if projeto.get("cues") else None
+        n = 0
+        if primeira:
+            n = len(mod_apres_luz.plano(projeto["looks"][primeira["look"]], grupos, projeto.get("mapeamento"),
+                                        None, projeto.get("patch"))["canais"])
+        som = next((m for m in _maquinas_do_painel() if m["papel"] == "som" and not m["esta"] and m["viva"]), None)
+        at = _atualizacao
+        visto = _luz_vista.get("em")
+        if hasattr(cliente, "retrato") and not (visto and time.time() - visto < 12):
+            linha("luz", "erro", "o PC do som não está buscando a luz: ligue a Ponte lá")
+        elif som and som.get("versao") and at.get("la") and at.get("aqui") == at.get("la") and som["versao"] != at["la"]:
+            linha("luz", "aviso", "PC do som desatualizado: atualize a Ponte lá (a troca de cena pode piscar)")
+        elif not n:
+            linha("luz", "erro", "nenhum canal de luz confirmado para as cenas", "tecnica")
+        else:
+            linha("luz", "ok", "{} canais por cena (barras e cortina)".format(n))
+    # telao
+    usados = {}
+    for c in projeto.get("cues") or []:
+        if c.get("projecao") and c["projecao"] != "manter":
+            usados.setdefault(c["projecao"], []).append(c["id"])
+    mapa = (projeto.get("mapeamento") or {}).get("projecao") or {}
+    faltam = ["{} (cena {})".format(n, ", ".join(cs[:3])) for n, cs in sorted(usados.items()) if not mapa.get(n)]
+    if not usados:
+        linha("telao", "ok", "o roteiro não troca o telão")
+    elif _contexto.get("holyrics") is None and not treino:
+        linha("telao", "erro", "Holyrics desligado neste PC: o telão troca à mão")
+    elif faltam:
+        linha("telao", "aviso", "troca à mão: " + "; ".join(faltam[:3]), "tecnica")
+    else:
+        linha("telao", "ok", "{} telas escolhidas".format(len(usados)))
+    # som
+    usados_audio = {(c.get("audio") or {}).get("asset") for c in projeto.get("cues") or []} - {None}
+    faltando = [a for a in sorted(usados_audio) if (projeto["assets"].get(a) or {}).get("estado") != "presente"]
+    sessao = _apres_sessao(pid)
+    online = bool(sessao.estado and sessao.tocador_online())
+    if not online:
+        linha("som", "aviso", "abra o tocador no PC do som e toque em Ligar o tocador", "tocador")
+    elif faltando:
+        linha("som", "aviso", "{} áudio(s) do roteiro faltando: essas cenas seguem sem som".format(len(faltando)), "tecnica")
+    else:
+        linha("som", "ok", "tocador ligado")
+    if faltando and not online:
+        linhas[-1]["texto"] += " · {} áudio(s) faltando".format(len(faltando))
+    todas = {"equipe_tecnica": True, "salao_em_ensaio": True, "emissor_unico": True}
+    return {"linhas": linhas, "treino": treino,
+            "ensaio": _apres_bloqueio_modo(pid, "ensaio_tecnico", {"confirmacoes": todas}),
+            "ao_vivo": _apres_bloqueio_modo(pid, "ao_vivo", {})}
+
+
+@app.get("/api/apresentacao/<pid>/pronto")
+def api_apresentacao_pronto(pid):
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    try:
+        return jsonify(_apres_pronto(pid))
+    except mod_apresentacao.ErroApresentacao as erro:
+        return _apres_erro(erro)
 
 
 def _apres_operador(dados):

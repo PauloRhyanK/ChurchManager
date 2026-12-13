@@ -184,18 +184,14 @@ sessao.audio("retomar", OP, "t")
 conferir("retomar", sessao.estado["playback"]["comando"]["acao"] == "retomar")
 tocador("tocando", "a01", 4.0)
 
-e = erro_de(sessao.go, "g2", "02", OP, "t")
-conferir("cue com confirmação pede antes (428)", e is not None and e.codigo == 428 and "confirmacoes" in e.extra["requisitos"])
-conferir("e nada mudou", sessao.retrato()["atual_id"] == "01.1")
-sessao.go("g2", "02", OP, "t", {"confirmado": True})
+sessao.go("g2", "02", OP, "t")
+conferir("lembrete do roteiro não trava o GO", sessao.retrato()["atual_id"] == "02")
 conferir("fade_stop manda parar com fade", sessao.estado["playback"]["comando"]["acao"] == "fade_parar")
 tocador("parado", None, None)
 
 n2 = sessao.estado["playback"]["n"]
-e = erro_de(sessao.go, "g3", "03", OP, "t")
-conferir("mídia ausente pede decisão (428)", e is not None and e.codigo == 428 and "midia_indisponivel" in e.extra["requisitos"])
-r = sessao.go("g3", "03", OP, "t", {"sem_audio": True})
-conferir("sem áudio por decisão: nada toca no lugar", r["resultados"]["audio"]["estado"] == "pulado"
+r = sessao.go("g3", "03", OP, "t")
+conferir("mídia ausente não trava o GO: segue sem áudio, nada toca no lugar", r["resultados"]["audio"]["estado"] == "pulado"
          and sessao.estado["playback"]["n"] == n2)
 
 # salto com audio tocando
@@ -406,6 +402,28 @@ try:
              motor_falso.modo)
 finally:
     ponte._contexto["movimento"] = motor_antes
+
+print("\n== entrada simplificada")
+r = cli.get("/api/apresentacao/peca-de-teste/pronto")
+pr = r.get_json() or {}
+conferir("pronto responde luz, telão e som", r.status_code == 200 and [l["area"] for l in pr.get("linhas", [])] == ["luz", "telao", "som"], pr)
+conferir("pronto: Ponte de treino avisa que a luz não sai", pr.get("treino") and pr["linhas"][0]["estado"] == "aviso")
+conferir("pronto: ensaio bloqueado numa Ponte de treino", "simulação" in str(pr.get("ensaio")))
+sim_antes, local_antes, iso_antes = ponte.SIMULAR, ponte._e_local, ponte._config.get("_isolado")
+try:
+    ponte.SIMULAR = False; ponte._config["_isolado"] = False; ponte._e_local = lambda: False
+    todas = {"equipe_tecnica": True, "salao_em_ensaio": True, "emissor_unico": True}
+    with ponte.app.test_request_context("/"):
+        m_ens = ponte._apres_bloqueio_modo("peca-de-teste", "ensaio_tecnico", {"confirmacoes": todas})
+        m_sem = ponte._apres_bloqueio_modo("peca-de-teste", "ensaio_tecnico", {"confirmacoes": {}})
+        m_viv = ponte._apres_bloqueio_modo("peca-de-teste", "ao_vivo", {})
+    conferir("celular pareado abre o ensaio de verdade com as 3 confirmações", not m_ens or "luz" in m_ens, m_ens)
+    conferir("sem as confirmações o ensaio não abre", "confirme" in str(m_sem) or "luz" in str(m_sem), m_sem)
+    conferir("ao vivo continua só no PC da projeção", "PC da projeção" in str(m_viv), m_viv)
+finally:
+    ponte.SIMULAR, ponte._e_local = sim_antes, local_antes
+    ponte._config["_isolado"] = iso_antes
+conferir("nome do modo de treino", ap.NOMES_MODOS["simulacao"] == "Treino" and ap.NOMES_MODOS["ensaio_tecnico"] == "Ensaio de verdade")
 
 real = os.environ.get("PONTE_PACOTE_REAL")
 if real and os.path.exists(real):
