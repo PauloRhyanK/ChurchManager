@@ -1330,6 +1330,14 @@ erros:
 #     escrita: []                # allowlist; vazia = nada é escrito. Exemplo (só ensaio):
 #     # - { caminho: "auxin/01/mix/on", modos: [ensaio] }
 #     # - { caminho: "auxin/0[12]/mix/fader", min: 0.0, max: 0.75, passo_max: 0.1, modos: [ensaio] }
+#     # Pronta para o dia com o técnico (cobre as ações sugeridas; confira os canais
+#     # na mesa antes e tire o que não for usar):
+#     # - { caminho: "ch/1[7-9]/mix/on", modos: [ensaio] }
+#     # - { caminho: "ch/2[0-2]/mix/on", modos: [ensaio] }
+#     # - { caminho: "ch/1[7-9]/mix/fader", min: 0.0, max: 0.75, passo_max: 0.15, modos: [ensaio] }
+#     # - { caminho: "ch/2[0-2]/mix/fader", min: 0.0, max: 0.75, passo_max: 0.15, modos: [ensaio] }
+#     # - { caminho: "auxin/0[1-4]/mix/on", modos: [ensaio] }
+#     # - { caminho: "auxin/0[1-4]/mix/fader", min: 0.0, max: 0.75, passo_max: 0.15, modos: [ensaio] }
 #   srt:
 #     destino: "192.168.0.60"    # notebook da transmissão (LAN). O OBS escuta srt://0.0.0.0:9000?mode=listener
 #     porta: 9000

@@ -9,6 +9,10 @@ import time
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, AQUI)
+if not os.path.exists(os.path.join(AQUI, "..", "web", "app.py")):
+    # nos PCs da igreja so vem a pasta pc/: a versao web fica na VPS
+    print("PULADO: sem ../web/app.py nesta instalacao (so existe no repositorio)")
+    sys.exit(0)
 PASTA = tempfile.mkdtemp(prefix="som-seg-")
 os.environ["PONTE_SIMULAR"] = "1"
 os.environ["PONTE_SENHA"] = "senha-de-teste"
