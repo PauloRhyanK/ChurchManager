@@ -108,8 +108,9 @@ srv = make_server("127.0.0.1", 0, dono_app, threaded=True)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 URL = "http://127.0.0.1:{}".format(srv.server_port)
 
+OA = ["naoexiste", "micpastor", "micpastoroff", "sompc"]   # som.operador_acoes do teste
 print("\n3. Principal (Holyrics) repassa ao PC do som com a chave")
-ponte._config = dict(ponte.carregar_config(), som={"dono": URL, "chave_repasse": CHAVE})
+ponte._config = dict(ponte.carregar_config(), som={"dono": URL, "chave_repasse": CHAVE, "operador_acoes": OA})
 ponte._contexto = ponte.montar_contexto(ponte._config)
 ponte._cues_por_id = ponte.indexar_cues(ponte._config)
 ponte._som_registrar_rotas()
@@ -142,17 +143,17 @@ conferir("RT01 com o momento e o PC", any(a.startswith("momento Pregação (pelo
 conferir("repasse sem operador.permitir", recusas["n"] == 0, recusas)
 
 print("\n4. Sem a chave na principal: recusado, e a cue segue")
-ponte._config = dict(ponte._config, som={"dono": URL})
+ponte._config = dict(ponte._config, som={"dono": URL, "operador_acoes": OA})
 res = mod_cues.executar({"nome": "Louvor", "passos": [{"som": "micpastoroff"}, {"esperar": 0}]}, ponte._contexto)
 conferir("sem chave cai no pareamento e é recusado", res[0]["estado"] == "erro" and recusas["n"] == 1, res[0])
 conferir("canal continua ligado", x32("ch/17/mix/on") == 1)
 conferir("os outros passos não caem", res[1]["estado"] == "ok", res[1])
-ponte._config = dict(ponte._config, som={"dono": URL, "chave_repasse": "outra-chave"})
+ponte._config = dict(ponte._config, som={"dono": URL, "chave_repasse": "outra-chave", "operador_acoes": OA})
 res = mod_cues.executar({"nome": "Louvor", "passos": [{"som": "micpastoroff"}]}, ponte._contexto)
 conferir("chave errada recusada", res[0]["estado"] == "erro" and "chave" in res[0]["detalhe"], res[0])
 
 print("\n5. PC do som fora do ar")
-ponte._config = dict(ponte._config, som={"dono": "http://127.0.0.1:9", "chave_repasse": CHAVE})
+ponte._config = dict(ponte._config, som={"dono": "http://127.0.0.1:9", "chave_repasse": CHAVE, "operador_acoes": OA})
 r = cli.get("/api/operador/som")
 j = r.get_json()
 conferir("faixa: 200 com motivo, sem erro", r.status_code == 200 and j["disponivel"] is False
@@ -163,6 +164,11 @@ conferir("passo som erro, cue segue", res[0]["estado"] == "erro" and res[1]["est
 print("\n6. No próprio PC do som: chama o estúdio direto")
 ponte._config = dict(ponte._config, som={"ativo": True})
 ponte._som["estudio"] = est
+j = cli.get("/api/operador/som").get_json()
+conferir("padrão: no /operador só o Som do PC", [a["id"] for a in j["acoes"]] == ["sompc"], [a["id"] for a in j["acoes"]])
+res = mod_cues.executar({"nome": "Louvor", "passos": [{"som": "micpastoroff"}]}, ponte._contexto)
+conferir("padrão: momento com outra ação é pulado, sem mexer", res[0]["estado"] == "pulado" and x32("ch/17/mix/on") == 1, res[0])
+ponte._config = dict(ponte._config, som={"ativo": True, "operador_acoes": OA})
 r = cli.get("/api/operador/som")
 conferir("faixa lê o estúdio local", r.get_json()["disponivel"] and not r.get_json()["pelo_pc_do_som"], r.get_json())
 res = mod_cues.executar({"nome": "Louvor", "passos": [{"som": "micpastoroff"}]}, ponte._contexto)
