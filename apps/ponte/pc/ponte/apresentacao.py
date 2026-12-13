@@ -40,7 +40,7 @@ from ponte import apresentacao_luz as luz
 
 FORMATO = "ponte-apresentacao/1"
 MODOS = ("simulacao", "ensaio_tecnico", "ao_vivo")
-NOMES_MODOS = {"simulacao": "Ensaio (simulação)", "ensaio_tecnico": "Ensaio técnico", "ao_vivo": "Ao vivo"}
+NOMES_MODOS = {"simulacao": "Treino", "ensaio_tecnico": "Ensaio de verdade", "ao_vivo": "Ao vivo"}
 ACOES_AUDIO = ("manter", "start", "stop", "fade_stop", "hold_end")
 FADE_PARADA_S = 3.0
 TOCADOR_SEM_SINAL_S = 4.0

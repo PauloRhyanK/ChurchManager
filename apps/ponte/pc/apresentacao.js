@@ -53,6 +53,7 @@
       mostrarInicio('A Ponte não respondeu: ' + e.message); return;
     }
     const itens = lista.apresentacoes || [];
+    ponteDeTreino = !!lista.simulacao;
     if (!pid || !itens.some((i) => i.id === pid)) {
       const aberta = itens.find((i) => i.sessao_aberta);
       pid = aberta ? aberta.id : (itens.length === 1 ? itens[0].id : '');
@@ -75,29 +76,123 @@
     if (window.Editor && Editor.ativo()) Editor.desenhar();
   }
 
+  // -- entrada: Treinar / Ensaiar de verdade / Ao vivo ----------------------
+  const ICONE_AREA = {luz: 'luz', telao: 'tela', som: 'som'};
+  const NOME_AREA = {luz: 'Luz', telao: 'Telão', som: 'Som'};
+  let assinaturaInicio = '';
+  let ponteDeTreino = false;   // Ponte de simulacao: o ensaio de verdade nem aparece
+
+  async function abrirSessao(id, modo, extra) {
+    pid = id; localStorage.setItem('apresentacao.p', pid);
+    await api('/api/apresentacao/' + encodeURIComponent(pid) + '/abrir', Object.assign({modo}, extra || {}));
+    await carregarProjeto(); agendar(0);
+  }
+
+  // As tres confirmacoes do ensaio de verdade. `aoConfirmar` recebe o mapa.
+  function pedirConfirmacoes(aoConfirmar) {
+    const m = $('modal-ensaio'), ok = $('ensaio-ok');
+    const caixas = [...m.querySelectorAll('[data-conf]')];
+    for (const c of caixas) c.checked = false;
+    ok.disabled = true;
+    const conferir = () => { ok.disabled = !caixas.every((c) => c.checked); };
+    for (const c of caixas) c.onchange = conferir;
+    $('ensaio-cancelar').onclick = () => { m.hidden = true; };
+    ok.onclick = async () => {
+      const conf = {}; for (const c of caixas) conf[c.dataset.conf] = c.checked;
+      ok.disabled = true;
+      try { await aoConfirmar(conf); m.hidden = true; } catch (e) { aviso(e.message, true); conferir(); }
+    };
+    m.hidden = false;
+  }
+
+  function escolha(tipo, titulo, texto, ic, acao) {
+    const b = el('button', {class: 'escolha ' + tipo, type: 'button'},
+      el('span', {class: 'escolha-ic'}, icone(ic)), el('span', {class: 'escolha-txt'}, el('b', {text: titulo}), el('small', {text: texto})));
+    b.addEventListener('click', async () => {
+      if (b.disabled) return;
+      try { await acao(); } catch (e) { aviso(e.message, true); }
+    });
+    return b;
+  }
+
+  function desenharPronto(caixa, p) {
+    caixa.textContent = '';
+    for (const l of p.linhas) {
+      let fazer = null;
+      if (l.acao === 'tecnica') fazer = el('a', {href: '/apresentacao/tecnica', text: 'Resolver'});
+      if (l.acao === 'tocador') fazer = el('a', {href: '/apresentacao/tocador', target: '_blank', text: 'Abrir tocador'});
+      caixa.append(el('div', {class: 'linha-pronto ' + l.estado, title: NOME_AREA[l.area] || l.area},
+        icone(ICONE_AREA[l.area] || 'alerta'), el('span', {}, el('b', {text: NOME_AREA[l.area] + ' '}), l.texto), fazer));
+    }
+  }
+
+  function cartaoDaPeca(i) {
+    const pronto = el('div', {class: 'pronto'}, el('div', {class: 'suave pequeno', text: 'Conferindo luz, telão e som…'}));
+    const cartao = el('div', {class: 'peca'},
+      el('div', {class: 'peca-topo'}, el('strong', {text: i.nome}),
+        el('span', {class: 'suave pequeno', text: 'Versão ' + i.atual + (i.aprovada ? ' · aprovada v' + i.aprovada : '')})));
+    if (i.sessao_aberta) {
+      cartao.append(escolha('continuar', 'Continuar', 'A sessão já está aberta: volta para o GO.', 'play', async () => {
+        pid = i.id; localStorage.setItem('apresentacao.p', pid); await carregarProjeto(); agendar(0);
+      }));
+      return cartao;
+    }
+    const treinar = escolha('treino', 'Treinar', 'Nada acende nem toca na igreja. Para decorar o roteiro.', 'lista',
+      () => abrirSessao(i.id, 'simulacao'));
+    const ensaiar = escolha('ensaio', 'Ensaiar de verdade', 'Luz, telão e som da igreja obedecem ao GO.', 'luz',
+      () => pedirConfirmacoes((conf) => abrirSessao(i.id, 'ensaio_tecnico', {confirmacoes: conf})));
+    const aoVivo = escolha('aovivo', 'Ao vivo', 'Com público. Abre no PC da projeção, na Área técnica.', 'escudo',
+      () => { location.href = '/apresentacao/tecnica'; });
+    const editar = el('button', {class: 'btn mais-editar', type: 'button'}, icone('lapis'), 'Editar cenas');
+    editar.addEventListener('click', async () => {
+      try { sessionStorage.setItem('apresentacao.editar', '1'); await abrirSessao(i.id, 'simulacao'); } catch (e) { aviso(e.message, true); }
+    });
+    cartao.append(el('div', {class: 'rotulo', text: 'Pronto?'}), pronto,
+      el('div', {class: 'escolhas'}, treinar, ensaiar, aoVivo), editar);
+    api('/api/apresentacao/' + encodeURIComponent(i.id) + '/pronto').then((p) => {
+      desenharPronto(pronto, p);
+      for (const [b, motivo] of [[ensaiar, p.ensaio], [aoVivo, p.ao_vivo]]) {
+        if (!motivo) continue;
+        b.disabled = true; b.title = motivo;
+        b.querySelector('small').textContent = motivo.charAt(0).toUpperCase() + motivo.slice(1) + '.';
+      }
+    }).catch((e) => { pronto.textContent = 'Não consegui conferir: ' + e.message; });
+    return cartao;
+  }
+
   function mostrarInicio(texto, itens) {
     $('tela-go').hidden = true; $('tela-inicio').hidden = false; $('abrir-roteiro').hidden = true; $('selo-modo').textContent = 'sem sessão';
-    $('inicio-texto').textContent = texto;
+    $('faixa-modo').hidden = true; assinaturaFaixa = '';
+    $('nome-espetaculo').textContent = 'Teatro'; $('selo-modo').hidden = true;
+    // o ciclo redesenha a cada 0,7 s: so refaz a entrada quando ela muda
+    const assinatura = JSON.stringify([texto, (itens || []).map((i) => [i.id, i.atual, i.aprovada, i.sessao_aberta])]);
+    if (assinatura === assinaturaInicio) return;
+    assinaturaInicio = assinatura;
+    $('inicio-texto').textContent = texto || '';
     const caixa = $('inicio-lista'); caixa.textContent = '';
-    for (const i of (itens || [])) {
-      const b = el('button', {class: 'btn primario', text: i.sessao_aberta ? 'Entrar' : 'Abrir ensaio (simulação)'});
-      b.addEventListener('click', async () => {
-        pid = i.id; localStorage.setItem('apresentacao.p', pid);
-        try {
-          if (!i.sessao_aberta) await api('/api/apresentacao/' + encodeURIComponent(pid) + '/abrir', {modo: 'simulacao'});
-          await carregarProjeto(); agendar(0);
-        } catch (e) { aviso(e.message, true); }
-      });
-      const planejar = el('button', {class: 'btn', text: 'Planejar (editar cenas)'});
-      planejar.addEventListener('click', async () => {
-        pid = i.id; localStorage.setItem('apresentacao.p', pid);
-        try {
-          if (!i.sessao_aberta) await api('/api/apresentacao/' + encodeURIComponent(pid) + '/abrir', {modo: 'simulacao'});
-          sessionStorage.setItem('apresentacao.editar', '1');
-          await carregarProjeto(); agendar(0);
-        } catch (e) { aviso(e.message, true); }
-      });
-      caixa.append(el('div', {class: 'item'}, el('strong', {text: i.nome}), el('span', {class: 'suave pequeno', text: 'Versão ' + i.atual + (i.aprovada ? ' · aprovada v' + i.aprovada : ' · sem versão aprovada')}), b, planejar));
+    for (const i of (itens || [])) caixa.append(cartaoDaPeca(i));
+  }
+
+  // Faixa grossa do modo no topo do GO: quem olha sabe se a igreja obedece.
+  let assinaturaFaixa = '';
+  function desenharFaixaModo() {
+    const f = $('faixa-modo');
+    const chave = estado.modo + '|' + !!estado.sou_operador;
+    f.hidden = false;
+    if (chave === assinaturaFaixa) return;
+    assinaturaFaixa = chave;
+    f.className = 'faixa-modo ' + estado.modo; f.textContent = '';
+    const textos = {simulacao: ['TREINO', 'nada vai para a igreja'], ensaio_tecnico: ['ENSAIO DE VERDADE', 'luz, telão e som da igreja'],
+                    ao_vivo: ['AO VIVO', 'com público']};
+    const [t, sub] = textos[estado.modo] || [estado.nome_modo, ''];
+    f.append(el('span', {}, el('b', {text: t}), ' · ' + sub));
+    if (estado.modo === 'simulacao' && estado.sou_operador && !ponteDeTreino) {
+      const b = el('button', {class: 'btn aviso', type: 'button', text: 'Passar para ensaio de verdade'});
+      b.addEventListener('click', () => pedirConfirmacoes(async (conf) => {
+        await api(base() + '/modo', {modo: 'ensaio_tecnico', confirmacoes: conf});
+        aviso('Ensaio de verdade: a igreja obedece ao GO.'); agendar(0);
+      }));
+      f.append(b);
     }
   }
 
@@ -122,11 +217,15 @@
   // -- desenho ----------------------------------------------------------------
   function desenhar() {
     if (!estado.aberta) {
-      api('/api/apresentacao').then((l) => mostrarInicio('Nenhuma sessão aberta para ' + (projeto ? projeto.nome : 'a apresentação') + '.', l.apresentacoes)).catch(() => {});
+      api('/api/apresentacao').then((l) => mostrarInicio('', l.apresentacoes)).catch(() => {});
       return;
     }
     $('tela-inicio').hidden = true; $('tela-go').hidden = false; $('abrir-roteiro').hidden = false;
+    assinaturaInicio = '';
+    if (projeto) $('nome-espetaculo').textContent = projeto.nome;
+    desenharFaixaModo();
     const selo = $('selo-modo'); selo.textContent = estado.nome_modo; selo.className = 'selo ' + estado.modo;
+    selo.hidden = true;   // a faixa grossa do modo ja diz isso
 
     // operador
     const chip = $('chip-operador'); chip.hidden = false;
