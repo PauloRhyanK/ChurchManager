@@ -44,6 +44,7 @@
   <a class="ico" id="link-pdf" href="#" target="_blank" data-dica="Roteiro original (PDF)" aria-label="Roteiro original em PDF" hidden><svg><use href="#i-pdf"/></svg></a>
 </header>
 
+<div class="faixa-modo" id="faixa-modo" hidden></div>
 <div class="faixa" id="faixa" hidden></div>
 <div class="faixa-editar" id="faixa-editar" hidden>
   <span><b>Editando</b> · o GO está desligado · vale do próximo GO</span>
@@ -52,11 +53,9 @@
 
 <!-- sem sessao aberta -->
 <section class="inicio" id="tela-inicio" hidden>
-  <h2>Modo Apresentação</h2>
-  <p class="suave" id="inicio-texto">Nenhuma sessão aberta.</p>
+  <p class="suave" id="inicio-texto"></p>
   <div id="inicio-lista"></div>
-  <p class="suave pequeno">Importar o pacote, ensaio técnico e ao vivo: no PC da projeção, em <a href="/apresentacao/tecnica">Área técnica</a>.</p>
-  <p class="suave pequeno"><a href="/">← Voltar ao painel do culto</a></p>
+  <p class="rodape-inicio"><a href="/">← Painel do culto</a><a href="/apresentacao/tecnica" title="Área técnica: importar o pacote, ligar luz, telão e microfones">⚙ Área técnica</a></p>
 </section>
 
 <div class="layout" id="tela-go" hidden>
@@ -134,6 +133,21 @@
     <div class="modal-botoes">
       <button class="btn" id="modal-cancelar">Cancelar</button>
       <button class="btn primario" id="modal-ok">GO</button>
+    </div>
+  </div>
+</div>
+
+<!-- antes do ensaio de verdade -->
+<div class="fundo-modal" id="modal-ensaio" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ensaio-titulo">
+    <h3 id="ensaio-titulo">Ensaiar de verdade</h3>
+    <p class="suave">A luz, o telão e o som da igreja vão obedecer ao GO.</p>
+    <label class="caixa"><input type="checkbox" data-conf="equipe_tecnica"> A equipe técnica está aqui</label>
+    <label class="caixa"><input type="checkbox" data-conf="salao_em_ensaio"> O salão está livre (sem público)</label>
+    <label class="caixa"><input type="checkbox" data-conf="emissor_unico"> Ninguém mais mexe na luz (mesa, QLC+)</label>
+    <div class="modal-botoes">
+      <button class="btn" id="ensaio-cancelar">Cancelar</button>
+      <button class="btn aviso" id="ensaio-ok" disabled>Começar</button>
     </div>
   </div>
 </div>
