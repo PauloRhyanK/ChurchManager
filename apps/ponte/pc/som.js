@@ -950,7 +950,7 @@
 
   V.config = function () {
     var F = [['captura', 'Captura de áudio', 'G1'], ['x32_leitura', 'Leitura da X32', 'G1'], ['x32_escrita', 'Escrita na X32 (allowlist)', 'G3'], ['srt', 'Envio SRT ao OBS', 'G2'], ['monitor', 'Monitor na LAN', 'G2'],
-      ['gravacao', 'Gravação', 'G5'], ['automacoes', 'Automações', 'G3'], ['luz_musical', 'Luz musical', 'G4'], ['ia', 'Assistente (sugestões)', 'G6'], ['ia_autonomo', 'Assistente autônomo', 'G6']];
+      ['gravacao', 'Gravação', 'G5'], ['automacoes', 'Automações', 'G3'], ['luz_musical', 'Luz musical', 'G4'], ['ia', 'Assistente (sugestões)', 'G6'], ['ia_autonomo', 'Assistente autônomo', 'G6'], ['controle_longe', 'Controle de longe (URL oficial)', 'G3']];
     return [cabecalho('Segurança e flags', 'C17'), alertas(),
       h('div', { class: 'grade' },
         h('div', { class: 'painel' }, h('h2', { text: 'Modo' }),

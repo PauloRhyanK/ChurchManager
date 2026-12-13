@@ -101,7 +101,7 @@
     maquina: { papel: 'som', nome: 'PC do som', e_dono: true },
     contexto: { culto: 'Culto de celebração (sintético)', momento: 'Louvor', musica: MUSICAS[0].titulo, parte: 'Verso 1', slide: '2/14',
       bpm: 128, bpm_confianca: 0.86, click: true, context_version: 7, musicas: MUSICAS },
-    flags: { captura: true, x32_leitura: true, x32_escrita: false, srt: true, monitor: true, gravacao: false, automacoes: true, luz_musical: false, ia: true, ia_autonomo: false },
+    flags: { captura: true, x32_leitura: true, x32_escrita: false, srt: true, monitor: true, gravacao: false, automacoes: true, luz_musical: false, ia: true, ia_autonomo: false, controle_longe: false },
     homologacao: { G0: 'pendente', G1: 'pendente', G2: 'pendente', G3: 'pendente', G4: 'pendente', G5: 'pendente', G6: 'pendente', G7: 'pendente' },
     captura: { estado: 'capturando', dispositivo: 'X-USB (sintético)', api: 'simulada', taxa: 48000, canais: 32, bloco: 480, idade_ms: 12, overflows: 0, perdidos: 0, stream: 1,
       reaper: { aberto: true, conflito: false }, cpu: 18, buffers: '3/64', latencia_ms: 21 },

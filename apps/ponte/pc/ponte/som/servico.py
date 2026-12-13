@@ -32,9 +32,12 @@ from ponte.som.x32 import observador as mod_observador
 from ponte.som.x32 import simulador as mod_simulador
 
 FLAGS = ("captura", "x32_leitura", "x32_escrita", "srt", "monitor", "gravacao", "automacoes", "luz_musical", "ia",
-         "ia_autonomo")
+         "ia_autonomo", "controle_longe")
+# controle_longe: acoes de mesa pedidas pela URL oficial (remoto.py). Desligada de
+# fabrica; como toda flag, so muda no proprio PC do som (rota config/flag e SO_LOCAL).
 GATE_DA_FLAG = {"captura": "G1", "x32_leitura": "G1", "x32_escrita": "G3", "srt": "G2", "monitor": "G2",
-                "gravacao": "G5", "automacoes": "G3", "luz_musical": "G4", "ia": "G6", "ia_autonomo": "G6"}
+                "gravacao": "G5", "automacoes": "G3", "luz_musical": "G4", "ia": "G6", "ia_autonomo": "G6",
+                "controle_longe": "G3"}
 GATES = ("G0", "G1", "G2", "G3", "G4", "G5", "G6", "G7")
 ALLOWLIST_SIMULACAO = [
     {"caminho": "auxin/0[12]/mix/on", "modos": ["ensaio"]},
