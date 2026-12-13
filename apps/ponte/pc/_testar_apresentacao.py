@@ -301,6 +301,25 @@ conferir("ao vivo recusa prévia", getattr(erro_de(s4.previa_luz, "02", {}, OP, 
 s4.trocar_modo("simulacao", "t")
 s4.encerrar("t")
 repo.descartar_rascunho(pid)
+# o teatro nunca herda movimento do culto (pode ser o estrobo): todo GO sem
+# movimento liberado manda parar o que estiver andando, mesmo sem "anterior"
+class Espiao:
+    def __init__(self, base):
+        self.base, self.parados = base, 0
+    def parar_movimento(self, ctx):
+        self.parados += 1
+        return self.base.parar_movimento(ctx)
+    def __getattr__(self, nome):
+        return getattr(self.base, nome)
+espiao = Espiao(sim)
+s5 = ap.Sessao(repo, pid, lambda modo: espiao, lambda: GRUPOS, relogio=lambda: relogio["t"])
+s5.abrir(modo="simulacao")
+s5.assumir(OP, "Tablet")
+s5.comando_do_tocador("toc", "PC")
+s5.relato_do_tocador("toc", {"estado": "parado", "prontos": ["a01"]})
+s5.go("m0", "00", OP, "t")
+conferir("GO sem movimento para o movimento do culto", espiao.parados >= 1, espiao.parados)
+s5.encerrar("t")
 
 print("\n== servidor (Flask)")
 import app as ponte   # noqa: E402
@@ -374,6 +393,19 @@ try:
     conferir("real: sem mapa = à mão", reais.projecao("vinheta", None, {})["estado"] == "manual")
 finally:
     ponte._pasta_imagens, ponte._projecao.mostrar = pasta_antes, mostrar_antes
+
+class MotorFalso:
+    def __init__(self): self.modo, self.estudio = "estrobo", "x"
+    def escolher(self, nome): self.modo = nome
+    def definir_estudio(self, e): self.estudio = e
+motor_antes = ponte._contexto.get("movimento")
+ponte._contexto["movimento"] = motor_falso = MotorFalso()
+try:
+    ponte._AdaptadoresReais().parar_movimento({})
+    conferir("real: GO do teatro para o movimento do culto (até o estrobo)", motor_falso.modo is None and motor_falso.estudio is None,
+             motor_falso.modo)
+finally:
+    ponte._contexto["movimento"] = motor_antes
 
 real = os.environ.get("PONTE_PACOTE_REAL")
 if real and os.path.exists(real):
