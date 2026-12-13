@@ -142,7 +142,7 @@ conferir("sem previa nao restaura previa", not any(_p.get("obs", {}).get("reques
 f = {"obs_programa": "2. Louvor", "obs_previa": "3. Pregação", "fontes": {("2. Louvor", "Letras - Holyrics"): True},
      "telao": {"preto": False, "apresentacao": False}, "luz": "culto", "momento": "louvor"}
 passos, avisos = momentos.passos_de_desfazer(f)
-esperado = [obs("SetCurrentPreviewScene", sceneName="3. Pregação"), obs("SetCurrentProgramScene", sceneName="2. Louvor"),
+esperado = [obs("SetCurrentProgramScene", sceneName="2. Louvor"), obs("SetCurrentPreviewScene", sceneName="3. Pregação"),
             {"obs_fonte": {"cena": "2. Louvor", "fonte": "Letras - Holyrics", "visivel": True}},
             {"holyrics": {"action": "SetF10", "payload": {"enable": False}}},
             {"holyrics": {"action": "CloseCurrentPresentation"}}, {"luzes": "culto"}]
@@ -152,6 +152,147 @@ f["telao"] = {"preto": True, "apresentacao": True}
 passos, avisos = momentos.passos_de_desfazer(f)
 conferir("telao com apresentacao avisa", avisos == ["não voltou: o que estava no telão"] and {"holyrics": {"action": "CloseCurrentPresentation"}} not in passos, (avisos, passos))
 conferir("preto restaura SetF10 True", {"holyrics": {"action": "SetF10", "payload": {"enable": True}}} in passos)
+
+print("== servidor")
+import tempfile   # noqa: E402
+
+os.environ["PONTE_SIMULAR"] = "1"
+os.environ["PONTE_CONFIG"] = os.path.join(AQUI, "config.exemplo.yaml")
+os.environ["PONTE_ESTADO"] = PASTA = tempfile.mkdtemp()
+
+import app as ponte   # noqa: E402
+from ponte import operador as op, plano_do_dia, simulados   # noqa: E402
+
+ponte.CAMINHO_PONTEIRO = os.path.join(PASTA, "_ordem_atual.json")
+ponte.CAMINHO_LOUVOR = os.path.join(PASTA, "_louvor_atual.json")
+ponte._estado_do_culto = op.EstadoDoCulto(os.path.join(PASTA, "_operador.json"))
+ponte._config = ponte.carregar_config()
+ponte._contexto = ponte.montar_contexto(ponte._config)
+OBS = ponte._contexto["obs"] = ponte._contexto["obs_saude"] = simulados.ObsSimulado()
+HOLY = ponte._contexto["holyrics"] = ponte._contexto["holyrics_saude"] = simulados.HolyricsSimulado()
+
+
+class LuzFalsa:
+    def __init__(self):
+        self.aplicadas = []
+
+    def aplicar(self, canais):
+        self.aplicadas.append(dict(canais))
+
+
+LUZ = ponte._contexto["luzes"] = LuzFalsa()
+LOOKS = ponte._contexto["looks"]
+ponte._cues_por_id = ponte.indexar_cues(ponte._config)
+ponte._ordens_por_id = ponte.indexar_ordens(ponte._config)
+ponte._retomar_ordem(ponte._config)
+ponte._plano = plano_do_dia.PlanoDoDia(os.path.join(PASTA, "_plano_do_dia.json"), plano_do_dia.vagas_do_config({}))
+ponte._pedir_estado_ja = lambda: None
+pasta_midia = os.path.join(PASTA, "media", "image")
+os.makedirs(pasta_midia)
+ponte._pecas["pasta_imagens"] = lambda: pasta_midia
+RELOGIO = {"t": 1000.0}
+ponte._agora = lambda: RELOGIO["t"]
+cliente = ponte.app.test_client()
+H = {"X-Ponte-Operador": "1"}
+
+
+def agir(corpo):
+    r = cliente.post("/api/operador/acao", json=corpo, headers=H)
+    return r.status_code, r.get_json()
+
+
+def pedidos_obs(desde):
+    return [p for p in OBS.pedidos[desde:] if not str(p[0]).startswith("Get")]
+
+
+def tocar(momento):
+    return agir({"tipo": "momento", "momento": momento})
+
+
+conferir("luz fixa ligada por padrao", ponte._luz_fixa() is True)
+n = len(OBS.pedidos)
+luzes_antes = len(LUZ.aplicadas)
+codigo, corpo = tocar("louvor")
+conferir("tocar louvor executa", codigo == 200 and ("SetCurrentPreviewScene", {"sceneName": "2. Louvor"}) in OBS.pedidos[n:], (codigo, corpo))
+conferir("louvor: desfazer_ate e sem pergunta", corpo.get("desfazer_ate") == RELOGIO["t"] + momentos.JANELA_DESFAZER_S and corpo.get("pergunta") is None, corpo)
+conferir("louvor: pede o painel de movimento", corpo.get("paineis") == ["movimento"], corpo.get("paineis"))
+conferir("louvor com luz fixa nao manda luz", len(LUZ.aplicadas) == luzes_antes, LUZ.aplicadas[luzes_antes:])
+conferir("o ponteiro andou", ponte._ordem_agora().get("atual_id") == "louvor")
+r = cliente.get("/api/operador").get_json()["operador"]
+conferir("retrato traz momento_executa e pendente", r.get("momento_executa") is True and (r.get("pendente") or {}).get("momento") == "louvor", r.get("pendente"))
+
+ponte._plano.definir_vaga("luz_oracao", "pregacao")
+n = len(OBS.pedidos)
+codigo, corpo = tocar("pre_culto")
+tipos = [p[0] for p in pedidos_obs(n)]
+conferir("pre_culto pergunta", codigo == 200 and corpo.get("pergunta") == "Começar transmissão e gravação?", corpo)
+conferir("pre_culto nao comeca transmissao nem gravacao", "StartStream" not in tipos and "StartRecord" not in tipos, tipos)
+conferir("pre_culto (luz_do_momento) manda a luz da vaga mesmo com luz fixa", LUZ.aplicadas and LUZ.aplicadas[-1] == LOOKS["pregacao"], LUZ.aplicadas[-1:])
+conferir("escolhida vira a luz da vaga", ponte._luz_escolhida.get("cena") == "pregacao", ponte._luz_escolhida)
+codigo, corpo = agir({"tipo": "momento_criticos", "momento": "pre_culto"})
+conferir("criticos sem confirmado: 409", codigo == 409 and corpo.get("confirmar"), (codigo, corpo))
+conferir("criticos sem confirmado nao envia", "StartStream" not in [p[0] for p in pedidos_obs(n)])
+codigo, corpo = agir({"tipo": "momento_criticos", "momento": "pre_culto", "confirmado": True})
+tipos = [p[0] for p in pedidos_obs(n)]
+conferir("criticos confirmados: transmissao e gravacao", codigo == 200 and "StartStream" in tipos and "StartRecord" in tipos, (codigo, corpo, tipos))
+r = cliente.get("/api/operador").get_json()["operador"]
+conferir("pergunta some depois do sim", (r.get("pendente") or {}).get("pergunta") is None, r.get("pendente"))
+OBS.pedir("StopStream"); OBS.pedir("StopRecord")
+
+tocar("pre_culto")
+tocar("abertura")
+n = len(OBS.pedidos)
+codigo, corpo = agir({"tipo": "momento_criticos", "momento": "pre_culto", "confirmado": True})
+conferir("criticos de outro momento: 409", codigo == 409 and "mudou" in corpo.get("erro", ""), (codigo, corpo))
+conferir("criticos de outro momento: nada enviado", pedidos_obs(n) == [], pedidos_obs(n))
+
+OBS.pedir("SetCurrentPreviewScene", {"sceneName": "3. Pregação"})
+antes_momento = ponte._ordem_agora().get("atual_id")
+codigo, corpo = tocar("louvor")
+conferir("previa foi para o louvor", OBS.preview == "2. Louvor", OBS.preview)
+codigo, corpo = agir({"tipo": "momento_desfazer", "momento": "louvor"})
+conferir("desfazer responde", codigo == 200, (codigo, corpo))
+conferir("desfazer volta a previa de antes", OBS.preview == "3. Pregação", OBS.preview)
+conferir("desfazer volta o ponteiro", ponte._ordem_agora().get("atual_id") == antes_momento, ponte._ordem_agora().get("atual_id"))
+conferir("desfazer avisa o que nao voltou", "não voltou: a fonte Letras - Holyrics em 2. Louvor" in corpo.get("detalhe", ""), corpo.get("detalhe"))
+codigo, corpo = agir({"tipo": "momento_desfazer", "momento": "louvor"})
+conferir("um nivel so de desfazer", codigo == 409, (codigo, corpo))
+
+tocar("louvor")
+RELOGIO["t"] += 9
+n = len(OBS.pedidos)
+codigo, corpo = agir({"tipo": "momento_desfazer", "momento": "louvor"})
+conferir("desfazer 9 s depois: 409", codigo == 409 and corpo.get("erro") == "o tempo para desfazer passou", (codigo, corpo))
+conferir("desfazer fora do tempo nao envia", pedidos_obs(n) == [], pedidos_obs(n))
+
+OBS.pedir("SetCurrentPreviewScene", {"sceneName": "1. Abertura"})
+tocar("louvor")
+tocar("ofertorio")
+conferir("previa no ofertorio", OBS.preview == "4. Ofertório", OBS.preview)
+codigo, corpo = agir({"tipo": "momento_desfazer", "momento": "ofertorio"})
+conferir("desfazer do ofertorio volta ao estado depois do louvor", codigo == 200 and OBS.preview == "2. Louvor", (OBS.preview, corpo))
+conferir("ponteiro volta ao louvor", ponte._ordem_agora().get("atual_id") == "louvor")
+
+ponte._plano.definir_vaga("imagem_ofertorio", "imagem:nao/existe.png")
+codigo, corpo = tocar("ofertorio")
+midia = [p for p in corpo.get("passos", []) if p.get("sistema") == "Telão (mídia)"]
+obs_ok = [p for p in corpo.get("passos", []) if p.get("sistema") == "OBS" and "4. Ofertório" in p.get("detalhe", "")]
+conferir("imagem que nao existe: passo midia com erro", midia and midia[0]["estado"] == "erro", midia)
+conferir("imagem que nao existe: OBS do ofertorio ok", obs_ok and obs_ok[0]["estado"] == "ok", obs_ok)
+open(os.path.join(pasta_midia, "pix.png"), "wb").write(b"\x89PNGx")
+ponte._plano.definir_vaga("imagem_ofertorio", "imagem:pix.png")
+n_holy = len(HOLY.historico)
+codigo, corpo = tocar("ofertorio")
+conferir("imagem do ofertorio vai ao telao", ("ShowImage", {"file": "pix.png"}) in HOLY.historico[n_holy:], HOLY.historico[n_holy:])
+
+ponte._config.setdefault("operador", {})["momento_executa"] = False
+n, n_holy = len(OBS.pedidos), len(HOLY.historico)
+codigo, corpo = tocar("louvor")
+conferir("momento_executa false: so marca", codigo == 200 and corpo.get("detalhe") == "nenhum equipamento foi acionado", corpo)
+conferir("momento_executa false: nada ao OBS", pedidos_obs(n) == [], pedidos_obs(n))
+conferir("momento_executa false: nada ao Holyrics", [a for a, _ in HOLY.historico[n_holy:] if not a.startswith("Get")] == [])
+conferir("retrato diz momento_executa false", cliente.get("/api/operador").get_json()["operador"]["momento_executa"] is False)
+ponte._config["operador"]["momento_executa"] = True
 
 print()
 if FALHAS:
