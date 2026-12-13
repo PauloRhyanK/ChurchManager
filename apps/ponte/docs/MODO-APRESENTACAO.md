@@ -19,6 +19,30 @@ Abrir no celular: parear o aparelho em `http://<PC>:8700/parear`, depois abrir
 operador; outro só toma o controle confirmando, ou quando o primeiro some por
 90 s.
 
+## Editar as cenas (na própria tela do GO)
+
+Lápis no topo (ou **Acertar esta cena**, no cartão *No ar*) liga o modo Editar.
+Só o operador edita, e só em simulação ou ensaio; ao vivo o botão some e o
+servidor recusa.
+
+- O GO fica desligado enquanto edita. Cada mudança vai na hora para o rascunho
+  e vale do **próximo GO**; nada é disparado sozinho.
+- Cartão da cena: nome, *Quando*, e quatro blocos (Luz, Som, Microfones,
+  Telão). Botões: nova cena depois desta, duplicar, subir/descer, apagar. No
+  roteiro, arrastar **≡** muda a ordem.
+- **Luz**: o palco mostra cada mudança (prévia; em simulação, o quadro
+  virtual) e só grava em **Guardar nesta cena**. Ao guardar, a cena ganha uma
+  luz só dela (`<cena>-luz`); as outras cenas não mudam. Cancelar devolve a
+  luz da cena no ar. Áreas sem aparelho mapeado aparecem em cinza e não
+  acendem.
+- **Som**: continuar, tocar um áudio (só os presentes; *Ouvir aqui* toca no
+  aparelho, não na igreja), parar devagar ou na hora, e volume da cena
+  (−12 a +6 dB).
+- Apagar uma cena com partes (08 → 08.1…) exige apagar as partes antes; a cena
+  no ar não pode ser apagada.
+- **Salvar versão** grava uma versão nova com nota automática (se algo mudou).
+  **Voltar ao GO** sai do modo Editar; o rascunho continua valendo.
+
 ## Modos
 
 - **Simulação** — sem equipamento. A luz vai para um quadro virtual, mutes e

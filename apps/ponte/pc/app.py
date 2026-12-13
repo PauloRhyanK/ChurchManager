@@ -2236,6 +2236,11 @@ def pagina_aqui():
     return send_from_directory(RAIZ, "aqui.html")
 
 
+@app.get("/luz-paleta.js")
+def luz_paleta_js():
+    return send_from_directory(RAIZ, "luz-paleta.js")
+
+
 @app.get("/guia.js")
 def guia_js():
     return send_from_directory(RAIZ, "guia.js")
@@ -8428,7 +8433,7 @@ def pagina_apresentacao_tecnica():
 @app.get("/apresentacao-<parte>.<ext>")
 @app.get("/apresentacao.<ext>")
 def apresentacao_estatico(ext, parte=None):
-    if ext not in ("css", "js") or (parte is not None and parte not in ("tocador", "tecnica")):
+    if ext not in ("css", "js") or (parte is not None and parte not in ("tocador", "tecnica", "editar")):
         return jsonify({"erro": "não encontrado"}), 404
     nome = "apresentacao{}.{}".format("-" + parte if parte else "", ext)
     resposta = send_from_directory(RAIZ, nome)
@@ -8577,6 +8582,10 @@ def api_apresentacao_acao(pid, acao):
             corpo = sessao.abrir(dados.get("versao"), modo, autor)
             if op:
                 corpo = sessao.assumir(op, autor)
+                # simulacao e ensaio retomam o que estava sendo editado
+                if modo != "ao_vivo" and not dados.get("versao") and \
+                        os.path.exists(os.path.join(_apres["repo"].pasta(pid), "rascunho.json")):
+                    corpo = sessao.usar_projeto(_apres["repo"].rascunho(pid), op, autor, {"op": "abrir_com_rascunho"})
             _anotar("Apresentação aberta", True, "{} — {}".format(mod_apresentacao.NOMES_MODOS[modo], pid), "apresentacao")
             return jsonify(corpo)
         if acao == "modo":
@@ -8621,6 +8630,36 @@ def api_apresentacao_acao(pid, acao):
             return jsonify(sessao.capturar(op, autor))
         if acao == "tocador":
             return jsonify(sessao.relato_do_tocador(str(dados.get("id") or "")[:64], dados))
+        if acao == "editar":
+            # Modo Editar da tela do GO: so o operador, nunca ao vivo; grava no
+            # rascunho e a sessao passa a seguir o rascunho (vale do proximo GO).
+            repo = _apres["repo"]
+            sessao.exigir_edicao(op)
+            projeto, foco = mod_apresentacao.aplicar_edicao(repo.rascunho(pid), str(dados.get("op") or ""), dados)
+            repo.salvar_rascunho(pid, projeto)
+            retrato = sessao.usar_projeto(projeto, op, autor, {"op": dados.get("op"), "cue": dados.get("cue"),
+                                                                "foco": foco})
+            return jsonify({"foco": foco, "estado_sessao": retrato})
+        if acao == "previa-luz":
+            return jsonify(sessao.previa_luz(str(dados.get("cue") or ""), dados.get("luz") or {}, op, autor))
+        if acao == "concluir":
+            repo = _apres["repo"]
+            sessao.exigir_edicao(op)
+            rascunho = repo.rascunho(pid)
+            base = repo.carregar(pid)
+            dif = mod_apresentacao.comparar(base, rascunho)
+            if not dif:
+                return jsonify({"versao": None, "mudancas": 0})
+            cenas = sorted({d["cue"] for d in dif if d.get("cue")})
+            nota = "modo Editar: " + (("cenas " + ", ".join(cenas[:12])) if cenas else "ordem e luz")
+            n = repo.salvar_versao(pid, rascunho, autor, nota)
+            sessao.usar_projeto(repo.carregar(pid, n), op, autor, {"op": "concluir", "versao": n})
+            with sessao._tranca:
+                sessao.estado["versao"] = n
+                sessao.projeto["versao"] = n
+                sessao.estado["segue_rascunho"] = False
+                sessao._salvar()
+            return jsonify({"versao": n, "mudancas": len(dif), "nota": nota})
         if acao == "rascunho":
             return jsonify(_apres_editar(pid, dados, autor))
         if acao == "versao":
