@@ -8337,9 +8337,20 @@ def _som_pedir(metodo, caminho, corpo=None, autor="operador", timeout=4.0):
         return {"ok": False, "erro": "O estúdio de som falhou: {}".format(str(erro)[:120])}, 500
 
 
+def _som_acoes_do_operador():
+    """Acoes de mesa que aparecem no /operador e podem ir nos momentos do culto
+    (config som.operador_acoes). Padrao: so "Som do PC". O /som tem todas."""
+    lista = (_config.get("som") or {}).get("operador_acoes")
+    if not isinstance(lista, list):
+        return ["sompc"]
+    return [str(x).strip() for x in lista if str(x).strip()]
+
+
 def _som_executar_acao(ident, autor):
     """Passo "som" das acoes dos momentos (ponte/cues.py): executa uma acao de
     mesa pelo id. -> (estado, detalhe) com estado ok | erro | pulado."""
+    if ident not in _som_acoes_do_operador():
+        return "pulado", "ação de mesa {} não está liberada para os momentos (som.operador_acoes)".format(ident)
     if not _som_dono() and _som["estudio"] is None and not (_config.get("som") or {}).get("ativo"):
         return "pulado", "sem estúdio de som neste PC (som.ativo ou som.dono)"
     corpo, codigo = _som_pedir("POST", "acoes/{}/executar".format(ident),
@@ -8367,9 +8378,13 @@ def operador_som():
     if codigo != 200 or not isinstance(corpo, dict) or corpo.get("ok") is False:
         motivo = (corpo or {}).get("indisponivel") or (corpo or {}).get("erro") or "o estúdio de som respondeu {}".format(codigo)
         return jsonify({"ok": True, "disponivel": False, "motivo": str(motivo)[:200], "acoes": []})
-    acoes = [{"id": a.get("id"), "nome": a.get("nome"), "icone": a.get("icone"), "favorita": bool(a.get("favorita")),
+    # So as acoes liberadas para o operador e os momentos (som.operador_acoes);
+    # o /som continua com todas.
+    liberadas = _som_acoes_do_operador()
+    acoes = [{"id": a.get("id"), "nome": a.get("nome"), "icone": a.get("icone"), "favorita": True,
               "confirmar": bool(a.get("confirmar")), "resumo": a.get("resumo") or [], "ultima": a.get("ultima")}
-             for a in corpo.get("acoes") or [] if isinstance(a, dict)]
+             for a in corpo.get("acoes") or [] if isinstance(a, dict) and a.get("id") in liberadas]
+    acoes.sort(key=lambda a: liberadas.index(a["id"]))
     return jsonify({"ok": True, "disponivel": True, "escrita_x32": bool(corpo.get("escrita_x32")),
                     "pelo_pc_do_som": bool(_som_dono()), "acoes": acoes})
 
