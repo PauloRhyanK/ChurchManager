@@ -19,6 +19,10 @@ const PENDING_LABEL: Record<Pending, string> = {
 const plain = (text: string) =>
   text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
+/** Para achar trecho de letra: sem acento, sem pontuação e com quebras de linha viradas em espaço. */
+export const plainText = (text: string) =>
+  plain(text).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
 const rowsOf = (song: Pick<WorshipSong, 'rows'>): WorshipRow[] =>
   Array.isArray(song.rows) ? (song.rows as unknown as WorshipRow[]) : [];
 
@@ -128,11 +132,31 @@ export class WorshipSongsService {
     const all = songs.map(toSongSummary);
     const ready = all.filter((s) => s.status === 'READY').length;
     const q = plain(query.q ?? '');
-    const items = all.filter(
-      (s) =>
-        (!q || plain(s.title).includes(q)) &&
-        (!query.status || (query.status === 'READY') === (s.status === 'READY')),
-    );
+    const statusOk = (s: { status: string }) =>
+      !query.status || (query.status === 'READY') === (s.status === 'READY');
+    let items: Array<(typeof all)[number] & { matchedBy?: 'title' | 'lyrics' }>;
+    if (!q) {
+      items = all.filter(statusOk);
+    } else {
+      const byTitle = all.filter((s) => statusOk(s) && plain(s.title).includes(q));
+      const titleIds = new Set(byTitle.map((s) => s.id));
+      // A letra é aditiva e vem depois: só lê o texto do que não casou pelo título.
+      const rest = all.filter((s) => statusOk(s) && !titleIds.has(s.id));
+      const needle = plainText(query.q ?? '');
+      let byLyrics: typeof rest = [];
+      if (needle && rest.length) {
+        const lyrics = (await this.prisma.worshipSong.findMany({
+          where: { tenantId, id: { in: rest.map((s) => s.id) } },
+          select: { id: true, rawLyrics: true },
+        })) as Array<{ id: string; rawLyrics: string }>;
+        const hit = new Set(lyrics.filter((l) => plainText(l.rawLyrics).includes(needle)).map((l) => l.id));
+        byLyrics = rest.filter((s) => hit.has(s.id));
+      }
+      items = [
+        ...byTitle.map((s) => ({ ...s, matchedBy: 'title' as const })),
+        ...byLyrics.map((s) => ({ ...s, matchedBy: 'lyrics' as const })),
+      ];
+    }
     return { items, counts: { all: all.length, ready, pending: all.length - ready } };
   }
 

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Music, Plus, Search } from "lucide-react";
+import { AlignLeft, ArrowLeft, Music, Plus, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { createSong, fetchSongs, uploadSongAudio } from "../../api/worship-api";
 import { createOrganizedSong, organizeSteps } from "../../lib/create-song";
 import { plain, readAudioDuration, songFicha } from "../../lib/format";
+import { useLyricsMatches } from "../../lib/use-lyrics-matches";
 import { NewSongForm, type NewSongDraft } from "../NewSongForm";
 import { OrganizingScreen } from "../OrganizingScreen";
 import { SituationBadge } from "../SituationBadge";
@@ -31,7 +32,7 @@ interface AddSongDialogProps {
 /** Adicionar música ao roteiro: procura no repertório ou cria ali mesmo. */
 export function AddSongDialog({ open, onOpenChange, onAdd, onOpenEditor }: AddSongDialogProps) {
   const queryClient = useQueryClient();
-  const songsQuery = useQuery({ queryKey: ["worship", "songs"], queryFn: fetchSongs, enabled: open });
+  const songsQuery = useQuery({ queryKey: ["worship", "songs"], queryFn: () => fetchSongs(), enabled: open });
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState<NewSongDraft | null>(null);
   const [step, setStep] = useState<number | null>(null);
@@ -47,7 +48,9 @@ export function AddSongDialog({ open, onOpenChange, onAdd, onOpenEditor }: AddSo
 
   const typed = search.trim();
   const q = plain(typed);
-  const found = q ? (songsQuery.data?.items ?? []).filter((s) => plain(s.title).includes(q)) : [];
+  const byTitle = q ? (songsQuery.data?.items ?? []).filter((s) => plain(s.title).includes(q)) : [];
+  const lyricsHits = useLyricsMatches(typed, open).filter((s) => !byTitle.some((t) => t.id === s.id));
+  const found = [...byTitle, ...lyricsHits.map((s) => ({ ...s, matchedBy: "lyrics" as const }))];
 
   async function add(songId: string) {
     setBusy(true);
@@ -186,7 +189,14 @@ export function AddSongDialog({ open, onOpenChange, onAdd, onOpenEditor }: AddSo
                           <Music className="h-4 w-4" aria-hidden="true" />
                         </span>
                         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                          <span className="truncate text-[15px] font-semibold">{song.title}</span>
+                          <span className="flex items-center gap-1.5">
+                            <span className="truncate text-[15px] font-semibold">{song.title}</span>
+                            {song.matchedBy === "lyrics" && (
+                              <span title="Achada na letra" aria-label="Achada na letra" className="flex-none">
+                                <AlignLeft className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                              </span>
+                            )}
+                          </span>
                           <span className="text-[13px] text-muted-foreground">{songFicha(song)}</span>
                         </span>
                         <SituationBadge status={song.status} pending={song.pending} />
