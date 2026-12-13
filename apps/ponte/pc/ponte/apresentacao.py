@@ -40,7 +40,7 @@ from ponte import apresentacao_luz as luz
 
 FORMATO = "ponte-apresentacao/1"
 MODOS = ("simulacao", "ensaio_tecnico", "ao_vivo")
-NOMES_MODOS = {"simulacao": "Ensaio (simulação)", "ensaio_tecnico": "Ensaio técnico", "ao_vivo": "Ao vivo"}
+NOMES_MODOS = {"simulacao": "Treino", "ensaio_tecnico": "Ensaio de verdade", "ao_vivo": "Ao vivo"}
 ACOES_AUDIO = ("manter", "start", "stop", "fade_stop", "hold_end")
 FADE_PARADA_S = 3.0
 TOCADOR_SEM_SINAL_S = 4.0
@@ -873,11 +873,12 @@ class Sessao:
                     raise ErroApresentacao("o próximo mudou para {}: confira e toque GO de novo".format(cue["id"]),
                                            409, alvo=cue["id"])
                 req = self.requisitos(idx)
+                # O GO muda a cena direto (13/12/2026): os lembretes do roteiro
+                # ("Microfone entregue") sao so texto no cartao, e o audio
+                # que nao esta pronto e pulado sem perguntar, sem nunca tocar
+                # outro arquivo no lugar. So pergunta o que nao tem resposta
+                # certa: num salto com audio tocando, manter ou parar.
                 faltam = {}
-                if req["confirmacoes"] and not decisoes.get("confirmado"):
-                    faltam["confirmacoes"] = req["confirmacoes"]
-                if req["midia_indisponivel"] and not decisoes.get("sem_audio"):
-                    faltam["midia_indisponivel"] = req["midia_indisponivel"]
                 if req["decidir_audio_ativo"] and decisoes.get("audio_ativo") not in ("manter", "parar"):
                     faltam["decidir_audio_ativo"] = True
                 if faltam:
@@ -1026,10 +1027,10 @@ class Sessao:
             return {"estado": "enviado", "detalhe": "parar com fade"}
         pronta, motivo = self.midia_pronta(a["asset"])
         if not pronta:
-            # Nunca toca outro arquivo no lugar: so segue sem audio, por decisao explicita.
+            # Nunca toca outro arquivo no lugar: a cena segue sem audio.
             if self._tocando():
                 self._comandar("fade_parar", autor, fade_s=FADE_PARADA_S)
-            return {"estado": "pulado", "detalhe": "sem áudio por decisão do operador: " + str(motivo)}
+            return {"estado": "pulado", "detalhe": "sem áudio: " + str(motivo)}
         self._comandar("tocar", autor, asset=a["asset"], pos=0.0, ganho_db=float(a.get("ganho_db") or 0.0))
         return {"estado": "enviado", "detalhe": "tocar {} do início".format(a["asset"]),
                 "antes": pb["relato"].get("asset"), "depois": a["asset"]}
