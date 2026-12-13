@@ -935,12 +935,16 @@ class Sessao:
         anterior = self.estado.get("movimento")
 
         def fazer_movimento():
-            if anterior and (mov is None or anterior.get("id") != mov["id"]):
+            sit = self._situacao_movimento(mov) if mov is not None else None
+            # Sem movimento liberado nesta cena, PARA o que estiver andando,
+            # mesmo sem "anterior" do teatro: um movimento do culto deixado
+            # ligado (batida, onda, ate o estrobo) pulsaria as barras e a
+            # cortina por cima das cenas e a luz "piscaria" (13/12/2026).
+            if mov is None or not sit["liberado"] or (anterior and anterior.get("id") != mov["id"]):
                 ad.parar_movimento(ctx)
             if mov is None:
                 self.estado["movimento"] = None
-                return {"estado": "ok", "detalhe": "sem movimento" + (" (anterior parado)" if anterior else "")}
-            sit = self._situacao_movimento(mov)
+                return {"estado": "ok", "detalhe": "sem movimento (o do culto fica parado)"}
             if not sit["liberado"]:
                 self.estado["movimento"] = None
                 return {"estado": "bloqueado", "detalhe": "{}: {}. Fallback: {}".format(
