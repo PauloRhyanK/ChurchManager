@@ -738,3 +738,41 @@ body.foco-prep .checa .ic { width: 22px; height: 22px; font-size: 13px; }
 .chip-versao { height: 26px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--borda-forte); background: var(--area-2); color: var(--suave); font-size: 12px; font-weight: 800; }
 .chip-versao:hover { color: var(--texto); border-color: var(--azul); }
 .chip-versao.ativa { background: var(--azul); border-color: var(--azul); color: #fff; }
+
+/* versoes numa linha so (12/12/2026): o resto fica no "+N" */
+.versoes-verso { flex-wrap: nowrap; overflow: hidden; }
+.versoes-verso.abertas { flex-wrap: wrap; }
+.chip-versao { flex: 0 0 auto; }
+.chip-versao.mais { color: var(--azul); border-style: dashed; }
+
+/* grade de capitulo e versiculo por cima do versiculo no ar (12/12/2026) */
+.grade-biblia { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; }
+.gb-rot { font-size: 11px; color: var(--fraco); letter-spacing: .04em; }
+.gb-nums { display: flex; flex-wrap: wrap; gap: 3px; max-height: 84px; overflow-y: auto; scrollbar-width: thin; }
+.gb-n { flex: 0 0 26px; height: 24px; padding: 0; border-radius: 5px; border: 1px solid var(--borda-forte); background: var(--area-2);
+  color: var(--suave); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; }
+.gb-n:hover { color: var(--texto); border-color: var(--azul); }
+.gb-n.sel { border-color: var(--azul); color: var(--texto); box-shadow: inset 0 0 0 1px var(--azul); }
+.gb-n.no-ar { background: var(--verde); border-color: var(--verde); color: #05210F; }
+
+/* previa: olhar antes de exibir (12/12/2026). Azul = previa; verde = no telao. */
+.previa-cab { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.marca-previa { flex: 0 0 auto; font-size: 10px; font-weight: 800; letter-spacing: .08em; color: var(--azul); border: 1px solid var(--azul);
+  border-radius: 5px; padding: 2px 6px; background: var(--azul-fundo); }
+.previa-nome { flex: 1; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bt-projetar-previa { display: inline-flex; align-items: center; gap: 5px; }
+.bt-projetar-previa svg { width: 14px; height: 14px; fill: currentColor; }
+.col-previa { border: 1px dashed var(--azul); border-radius: var(--raio); padding: 8px; }
+.col-previa .ll.sel { background: var(--azul-fundo); color: var(--texto); box-shadow: inset 3px 0 0 var(--azul); }
+.previa-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; max-height: 46vh; overflow-y: auto; scrollbar-width: thin; }
+.previa-grade .mini { flex: none; width: 100%; height: 70px; padding: 2px; cursor: pointer; }
+.previa-grade .mini.sel { border-color: var(--azul); box-shadow: 0 0 0 1px var(--azul); }
+.previa-uma { width: 100%; max-height: 40vh; object-fit: contain; border-radius: 8px; background: #05070B; }
+.previa-dica { margin: 0; }
+.item-previa { cursor: pointer; }
+.item-previa:hover { border-color: var(--borda-forte); }
+.item.em-previa { border-color: var(--azul); box-shadow: inset 3px 0 0 var(--azul); }
+.bt-olho.ativo { color: var(--azul); border-color: var(--azul); }
+.ic-tipo { display: inline-flex; color: var(--suave); }
+.ic-tipo svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.chip-versao[hidden] { display: none; }
