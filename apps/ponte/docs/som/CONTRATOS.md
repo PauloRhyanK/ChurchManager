@@ -218,9 +218,20 @@ Cada passo físico tem também o ciclo `comando.*` da guarda (seção 2).
 O PC que não fala com a mesa (a principal) repassa `/api/som/*` ao PC do som
 (`som.dono`). Com a chave:
 
-- **Chave**: `som.chave_repasse` no `config.yaml`, **igual nos dois PCs**
-  (texto longo, aleatório). Sem chave, vale o comportamento antigo (o dono
-  autentica o pedido como aparelho e depende de `operador.permitir`).
+- **Chave automática** (padrão, ninguém copia nada): o PC do som (estúdio
+  ligado e com `principal` no `maquina.yaml`) sorteia uma chave
+  (`secrets.token_urlsafe(32)`) uma vez, guarda em `DADOS/som_pareamento.json`
+  e a cada 60 s faz `POST /api/som/anunciar {porta, chave}` na principal. A
+  principal só aceita de IP privado ou local, sem `X-Forwarded-For`; o
+  endereço do dono vem do IP da conexão, nunca do corpo. Ela guarda a
+  **primeira** chave e depois aceita só a mesma (o endereço pode mudar). Uma
+  chave nova só é aceita do mesmo IP (PC reinstalado) ou quando o PC do som
+  antigo não responde mais `/api/som/estado`; senão **409**, com aviso no
+  painel. Nenhuma rota devolve a chave.
+- **Chave à mão** (opcional): `som.dono` e `som.chave_repasse` no
+  `config.yaml` valem primeiro e desligam o anúncio. Sem chave nenhuma, vale o
+  comportamento antigo (o dono autentica o pedido como aparelho e depende de
+  `operador.permitir`).
 - **Cabeçalhos** enviados pelo PC que repassa: `X-Ponte-Chave-Som: <chave>` e
   `X-Ponte-Autor-Som: <autor original, URL-encoded, até 60>`.
 - **No dono**: chave certa ⇒ o pedido é aceito sem pareamento e o RT01 grava
