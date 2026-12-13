@@ -42,11 +42,17 @@ function build(
     updatedAt: new Date('2026-11-20T10:00:00Z'),
     ...overrides,
   };
+  const songList: WorshipSong[] = [];
+  const lyricsById: Record<string, string> = {};
   const writes: Array<{ op: string; data?: Record<string, unknown> }> = [];
   const deleted: Array<string | null> = [];
   const settingsReads: unknown[] = [];
   const prisma = {
     worshipSong: {
+      findMany: async (args: { select?: unknown; where?: { id?: { in: string[] } } }) =>
+        args.select
+          ? (args.where?.id?.in ?? []).map((id) => ({ id, rawLyrics: lyricsById[id] ?? '' }))
+          : songList,
       findFirst: async ({ where }: { where: { id: string; tenantId: string } }) =>
         where.id === row.id && where.tenantId === row.tenantId ? { ...row } : null,
       update: async ({ data }: { data: Record<string, unknown> }) => {
@@ -95,6 +101,9 @@ function build(
   };
   return {
     svc: new WorshipSongsService(prisma as never, storage as never, youtube as never, sync as never),
+    songList,
+    lyricsById,
+    row,
     writes,
     deleted,
     settingsReads,
@@ -471,3 +480,28 @@ for (const [name, run] of [
     assert.equal(failing.syncRequests.length, 1);
   });
 }
+
+test('busca: título primeiro; trecho da letra entra depois, sem pontuação nem acento', async () => {
+  const { svc, songList, lyricsById, row } = build();
+  const mk = (id: string, title: string, lyrics: string) => {
+    lyricsById[id] = lyrics;
+    return { ...row, id, title, tenantId: TENANT_A, rawLyrics: '' };
+  };
+  songList.push(
+    mk('s1', 'Aleluia', 'Santo, Santo é o Senhor\nque a casa encha'),
+    mk('s2', 'Casa de Oração', 'Entra na sala'),
+    mk('s3', 'Zeta', 'Dentro da CASA\nde Deus'),
+    mk('s4', 'Outra', 'Nada a ver'),
+  );
+  const found = await svc.list(TENANT_A, { q: 'casa' });
+  assert.deepEqual(found.items.map((s) => [s.id, (s as { matchedBy?: string }).matchedBy]), [
+    ['s2', 'title'],
+    ['s1', 'lyrics'],
+    ['s3', 'lyrics'],
+  ]);
+  const phrase = await svc.list(TENANT_A, { q: 'é o senhor que a CASA' });
+  assert.deepEqual(phrase.items.map((s) => s.id), ['s1']);
+  const all = await svc.list(TENANT_A, {});
+  assert.equal(all.items.length, 4);
+  assert.equal((all.items[0] as { matchedBy?: string }).matchedBy, undefined);
+});

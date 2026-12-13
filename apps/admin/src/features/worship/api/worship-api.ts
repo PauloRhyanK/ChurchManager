@@ -38,6 +38,8 @@ export interface SongSummary {
   audio: SongAudio | null;
   readyAt: string | null;
   updatedAt: string;
+  /** Só em busca: onde o termo foi achado. A letra vem depois do título. */
+  matchedBy?: "title" | "lyrics";
 }
 
 export interface Song extends SongSummary {
@@ -57,8 +59,8 @@ const SONGS = "/admin/tenants/me/worship/songs";
 const SERVICES = "/admin/tenants/me/worship/services";
 const TEMPLATES = "/admin/tenants/me/worship/service-templates";
 
-export async function fetchSongs(): Promise<SongsList> {
-  return (await api.get<SongsList>(SONGS)).data;
+export async function fetchSongs(params?: { q?: string }): Promise<SongsList> {
+  return (await api.get<SongsList>(SONGS, params?.q ? { params } : undefined)).data;
 }
 
 export async function fetchSong(id: string): Promise<Song> {
