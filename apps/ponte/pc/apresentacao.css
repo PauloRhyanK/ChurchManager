@@ -183,7 +183,11 @@ input[type=range] { width: 100%; min-height: 36px; accent-color: var(--azul); }
   .roteiro:not(.aberto) { display: none; }
 }
 @media (min-width: 900px) {
-  .palco { max-width: 760px; }
+  /* tablet: a tela nao rola inteira; o roteiro rola sozinho e o GO fica sempre a vista */
+  body { height: 100vh; height: 100dvh; overflow: hidden; }
+  .layout { overflow: hidden; }
+  .palco { overflow-y: auto; }
+  .roteiro { width: clamp(340px, 36vw, 460px); }
   .go { min-height: 128px; }
 }
 @media (max-height: 700px) and (max-width: 899px) {
