@@ -184,18 +184,14 @@ sessao.audio("retomar", OP, "t")
 conferir("retomar", sessao.estado["playback"]["comando"]["acao"] == "retomar")
 tocador("tocando", "a01", 4.0)
 
-e = erro_de(sessao.go, "g2", "02", OP, "t")
-conferir("cue com confirmação pede antes (428)", e is not None and e.codigo == 428 and "confirmacoes" in e.extra["requisitos"])
-conferir("e nada mudou", sessao.retrato()["atual_id"] == "01.1")
-sessao.go("g2", "02", OP, "t", {"confirmado": True})
+sessao.go("g2", "02", OP, "t")
+conferir("lembrete do roteiro não trava o GO", sessao.retrato()["atual_id"] == "02")
 conferir("fade_stop manda parar com fade", sessao.estado["playback"]["comando"]["acao"] == "fade_parar")
 tocador("parado", None, None)
 
 n2 = sessao.estado["playback"]["n"]
-e = erro_de(sessao.go, "g3", "03", OP, "t")
-conferir("mídia ausente pede decisão (428)", e is not None and e.codigo == 428 and "midia_indisponivel" in e.extra["requisitos"])
-r = sessao.go("g3", "03", OP, "t", {"sem_audio": True})
-conferir("sem áudio por decisão: nada toca no lugar", r["resultados"]["audio"]["estado"] == "pulado"
+r = sessao.go("g3", "03", OP, "t")
+conferir("mídia ausente não trava o GO: segue sem áudio, nada toca no lugar", r["resultados"]["audio"]["estado"] == "pulado"
          and sessao.estado["playback"]["n"] == n2)
 
 # salto com audio tocando
