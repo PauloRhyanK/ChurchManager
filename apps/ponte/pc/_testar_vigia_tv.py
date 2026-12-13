@@ -223,6 +223,17 @@ try:
 finally:
     _os.path.getsize = _real
 
+# Ping Timeout sem DISCONNECTED (o que o Sunshine fez na igreja em 13/12/2026)
+m = Mundo()
+m.escrever("CLIENT CONNECTED")
+m.passar(10)
+m.escrever("192.168.1.186: Ping Timeout")
+m.passar(5)
+conferir("Ping Timeout encerra a sessao", m.vigia._leitor.sessao is False, m.vigia._leitor.sessao)
+m.escrever("CLIENT CONNECTED")
+m.passar(5)
+conferir("CONNECTED depois do Ping Timeout volta a sessao", m.vigia._leitor.sessao is True)
+
 print("\n" + "-" * 58)
 print("FALHAS: {}".format(len(FALHAS)))
 sys.exit(1 if FALHAS else 0)
