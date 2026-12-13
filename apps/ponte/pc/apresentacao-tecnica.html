@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apresentação — área técnica</title>
+<link rel="stylesheet" href="/apresentacao.css">
+<style>
+  .tec { padding: 14px; display: flex; flex-direction: column; gap: 14px; max-width: 1200px; }
+  .grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+  .tec h3 { font-size: 15px; margin-bottom: 8px; }
+  .tec table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .tec th, .tec td { text-align: left; padding: 6px; border-bottom: 1px solid var(--borda); vertical-align: top; }
+  .tec th { color: var(--suave); font-weight: 600; position: sticky; top: 0; background: var(--area); }
+  .tec input[type=text], .tec input[type=number], .tec select, .tec textarea { background: var(--area-2); border: 1px solid var(--borda); border-radius: 8px; padding: 6px 8px; min-height: 36px; width: 100%; }
+  .tec td input[type=text] { min-width: 120px; }
+  .pend { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--borda); font-size: 13px; }
+  .pend .nivel { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 6px; height: fit-content; white-space: nowrap; }
+  .nivel.bloqueia_ao_vivo { background: var(--vermelho-fundo); color: var(--vermelho); }
+  .nivel.aviso { background: var(--ambar-fundo); color: var(--ambar); }
+  .num { font-size: 26px; font-weight: 800; }
+  .numeros { display: flex; gap: 18px; flex-wrap: wrap; }
+  .numeros div { display: flex; flex-direction: column; }
+  .rolagem { max-height: 520px; overflow: auto; }
+  .mini { min-height: 36px; padding: 0 10px; font-size: 13px; }
+  .linha-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .dif { font-size: 12px; color: var(--ambar); }
+</style>
+</head>
+<body>
+<header class="topo">
+  <div class="titulo"><strong>Modo Apresentação · área técnica</strong><span class="selo" id="selo">—</span></div>
+  <a class="btn" href="/apresentacao">Abrir tela do GO</a>
+</header>
+<div class="faixa" id="faixa" hidden></div>
+<main class="tec">
+  <section class="cartao">
+    <h3>Importar pacote (ZIP)</h3>
+    <form id="form-importar" class="linha-form">
+      <input type="file" name="pacote" accept=".zip" required>
+      <button class="btn primario mini" type="submit">Importar</button>
+      <span class="suave pequeno">Aceita o pacote da direção (JSON proposto + áudios + PDF) ou um projeto exportado daqui. Reimportar vira versão nova e mantém o mapeamento.</span>
+    </form>
+    <div id="lista-apresentacoes" class="linha-form" style="margin-top:8px"></div>
+  </section>
+
+  <div id="conteudo" hidden>
+    <div class="grade">
+      <section class="cartao">
+        <h3 id="nome">—</h3>
+        <div class="numeros" id="numeros"></div>
+        <p class="suave pequeno" id="versoes"></p>
+        <div class="linha-form" style="margin-top:8px">
+          <a class="btn mini" id="exportar" href="#">Exportar projeto (ZIP)</a>
+          <a class="btn mini" id="log-csv" href="#">Log (CSV)</a>
+          <a class="btn mini" id="log-jsonl" href="#">Log (JSONL)</a>
+          <a class="btn mini" id="pdf" href="#" target="_blank">PDF do roteiro</a>
+        </div>
+      </section>
+      <section class="cartao">
+        <h3>Sessão</h3>
+        <p id="sessao-estado" class="suave"></p>
+        <div class="linha-form">
+          <button class="btn mini" data-abrir="simulacao">Abrir ensaio (simulação)</button>
+        </div>
+        <details style="margin-top:8px"><summary>Ensaio técnico (equipamento real)</summary>
+          <p class="suave pequeno">Só fora do culto, sem gravação nem transmissão. A luz sai só nos canais confirmados; mutes só nos microfones mapeados e liberados na allowlist da X32.</p>
+          <label class="caixa"><input type="checkbox" id="c1"> Equipe técnica presente</label>
+          <label class="caixa"><input type="checkbox" id="c2"> Salão em ensaio (sem público, áreas livres)</label>
+          <label class="caixa"><input type="checkbox" id="c3"> Um emissor de luz só (nenhuma mesa/QLC+ mandando junto)</label>
+          <button class="btn mini aviso" data-abrir="ensaio_tecnico">Abrir ensaio técnico</button>
+        </details>
+        <details style="margin-top:8px"><summary>Ao vivo</summary>
+          <p class="suave pequeno" id="ao-vivo-texto"></p>
+          <label class="caixa"><input type="checkbox" id="c4"> Li as pendências e a equipe técnica decidiu seguir</label>
+          <button class="btn mini perigo" data-abrir="ao_vivo">Abrir ao vivo</button>
+        </details>
+      </section>
+    </div>
+
+    <section class="cartao">
+      <h3>Pendências (bloqueios objetivos)</h3>
+      <div id="pendencias"></div>
+    </section>
+
+    <div class="grade">
+      <section class="cartao">
+        <h3>Microfones do teatro → canal da X32</h3>
+        <p class="suave pequeno">Os números do roteiro são etiquetas lógicas. Preencha o canal real e marque "confirmado" só depois de testar com a equipe de som. Sem isso, os mutes são só orientação.</p>
+        <table><thead><tr><th>MIC</th><th>Quem usa</th><th>Canal</th><th>Confirmado</th></tr></thead><tbody id="mapa-mics"></tbody></table>
+      </section>
+      <section class="cartao">
+        <h3>Zonas → canais DMX</h3>
+        <p class="suave pequeno">Só canais conferidos um a um em /luzes. Sem confirmação, a zona não sai. Hoje saem as barras RGBW e o brilho da cortina.</p>
+        <table><thead><tr><th>Zona</th><th>Canais (vírgula)</th><th>Confirmado</th></tr></thead><tbody id="mapa-zonas"></tbody></table>
+      </section>
+      <section class="cartao">
+        <h3>Segurança e áudio</h3>
+        <label>Cena segura (circulação + serviço)<select id="cena-segura"></select></label>
+        <label class="caixa"><input type="checkbox" id="servico"> Luz de circulação/serviço é independente da cena (conferido no templo)</label>
+        <label>Nível de ensaio da reprodução (dB)<input type="number" id="nivel" min="-40" max="0" step="1"></label>
+        <button class="btn mini primario" id="salvar-mapa">Salvar no rascunho</button>
+      </section>
+    </div>
+
+    <section class="cartao">
+      <h3>Movimentos</h3>
+      <p class="suave pequeno">M01–M09 são intenção artística. Só andam com um modo da Ponte escolhido, aprovação técnica e (se pedirem) calibração validada; fora do ensaio sem equipamento.</p>
+      <table><thead><tr><th>ID</th><th>Nome</th><th>Tipo</th><th>Direção</th><th>Modo da Ponte</th><th>Aprovado</th></tr></thead><tbody id="movimentos"></tbody></table>
+    </section>
+
+    <section class="cartao">
+      <h3>Divergências com o roteiro (PDF)</h3>
+      <div id="divergencias"></div>
+      <div class="linha-form" style="margin-top:8px"><input type="text" id="nova-div" placeholder="Nova divergência…" style="flex:1"><input type="text" id="nova-div-cues" placeholder="cues (ex.: 12, 14)" style="width:160px"><button class="btn mini" id="add-div">Anotar</button></div>
+    </section>
+
+    <section class="cartao">
+      <h3>Roteiro (rascunho editável)</h3>
+      <p class="dif" id="diferencas"></p>
+      <div class="linha-form" style="margin:6px 0">
+        <input type="text" id="nota-versao" placeholder="Nota da versão (o que mudou)" style="flex:1">
+        <button class="btn mini primario" id="salvar-versao">Salvar versão</button>
+        <button class="btn mini" id="descartar">Descartar rascunho</button>
+        <select id="aprovar-versao" style="width:auto"></select>
+        <button class="btn mini aviso" id="aprovar">Aprovar versão</button>
+      </div>
+      <div class="rolagem"><table><thead><tr><th></th><th>Cue</th><th>Nome</th><th>Gatilho</th><th>Look</th><th>Mov.</th><th>Áudio</th><th>MICs</th><th>Confirmar</th><th>Fade</th></tr></thead><tbody id="cues"></tbody></table></div>
+    </section>
+  </div>
+</main>
+<div class="aviso-flutuante" id="toast" hidden></div>
+<script src="/apresentacao-tecnica.js"></script>
+</body>
+</html>
