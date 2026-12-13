@@ -787,3 +787,6 @@ body.foco-prep .checa .ic { width: 22px; height: 22px; font-size: 13px; }
 .bt-som svg { width: 20px; height: 20px; }
 .bt-som.feito { border-color: var(--verde); }
 .bt-som.falhou { border: 1px dashed var(--vermelho); }
+/* Teatro: link para o modo Apresentacao, com cara de botao do topo */
+a.bt-acoes { text-decoration: none; }
+@media (max-width: 1800px) { #bt-teatro .rot-bt { display: none; } #bt-teatro { padding: 0 9px; } }
