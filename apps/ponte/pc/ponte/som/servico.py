@@ -82,7 +82,13 @@ class Estudio:
         self.relogio = tempo.Relogio()
         self._estado_path = os.path.join(pasta, "estado.json")
         self._persistido = self._ler_estado()
-        self.modo = self._persistido.get("modo") or self.conf.get("modo") or "simulacao"
+        # O modo trocado no /som fica em estado.json e vale nos proximos boots. Se
+        # alguem mudar som.modo em Configuracoes depois disso, o config passa a valer.
+        modo_conf = self.conf.get("modo")
+        salvo = self._persistido.get("modo")
+        if "modo_config" in self._persistido and modo_conf and modo_conf != self._persistido.get("modo_config"):
+            salvo = None
+        self.modo = salvo or modo_conf or "simulacao"
         if self.modo == "ao_vivo" and not self._gate_ok("G7"):
             self.modo = "ensaio"
         if self.conf.get("forcar_simulacao"):
@@ -154,7 +160,9 @@ class Estudio:
             return {}
 
     def _gravar_estado(self):
-        dados = dict(self._persistido, modo=getattr(self, "modo", None), flags=getattr(self, "flags", {}))
+        dados = dict(self._persistido, modo=getattr(self, "modo", None), flags=getattr(self, "flags", {}),
+                     modo_config=self.conf.get("modo"))
+        self._persistido["modo_config"] = self.conf.get("modo")
         temp = self._estado_path + ".tmp"
         with open(temp, "w", encoding="utf-8") as arq:
             json.dump(dados, arq, ensure_ascii=False, indent=1)
@@ -294,10 +302,17 @@ class Estudio:
             self.x32.ouvir(self._ao_mudar_x32)
             self.x32.comecar()
             regras = ALLOWLIST_SIMULACAO if sim else list(xconf.get("escrita") or [])
-            self.guarda = mod_escrita.GuardaDeEscrita(self.x32, self.catalogo, self.registro, allowlist=regras,
+            self.guarda = mod_escrita.GuardaDeEscrita(self.x32, self.catalogo, self.registro, allowlist=[],
                                                       modo=self._modo_guarda, autorizado=self._escrita_autorizada,
                                                       relogio=self.relogio,
                                                       device_id="x32-simulada" if sim else "x32-local")
+            try:
+                self.guarda.definir_allowlist(regras)
+            except Exception as erro:
+                # allowlist mal escrita nao derruba o estudio: fica sem escrita e avisa
+                self.guarda.definir_allowlist([])
+                self._alertar("critico", "Lista do que a Ponte pode mexer na X32 (som.x32.escrita) "
+                                         "inválida, escrita desligada: {}".format(erro))
         # SRT: nunca na simulacao
         sconf = self.conf.get("srt") or {}
         if not sim and self.flags["srt"] and sconf.get("destino"):

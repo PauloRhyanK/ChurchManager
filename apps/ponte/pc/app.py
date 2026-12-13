@@ -2241,7 +2241,7 @@ def _som_remoto_pedir(corpo):
     est = _som["estudio"]
     if est is not None:
         return est.remoto.pedido(est, corpo)
-    resposta, codigo = _som_ao_dono("POST", "/api/som/remoto/pedido", corpo)
+    resposta, codigo = _som_ao_dono("POST", "/api/som/remoto/pedido", corpo, timeout=60.0)
     if codigo != 200:
         return {"ok": False, "titulo": "Recusado", "detalhe": resposta.get("erro") or "o PC do som recusou"}
     return {"ok": bool(resposta.get("resultado_ok")), "titulo": resposta.get("titulo") or "",
