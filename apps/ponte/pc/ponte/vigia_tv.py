@@ -168,6 +168,11 @@ class LeitorDoSunshine:
         minusculo = inteiro.lower()
         entrou = minusculo.rfind(b"client connected")
         saiu = minusculo.rfind(b"client disconnected")
+        # Quando a TV some sem se despedir (Moonlight fechado, Wi-Fi, o webOS
+        # matando o app), o Sunshine escreve "<ip>: Ping Timeout" e NUNCA o
+        # DISCONNECTED (visto em 13/12/2026: painel "no ar" por 12 min com a TV
+        # na lista de hosts). Isso tambem encerra a sessao.
+        saiu = max(saiu, minusculo.rfind(b": ping timeout"))
         if entrou >= 0 or saiu >= 0:
             self.sessao = entrou > saiu
         elif self.sessao is None:
