@@ -70,7 +70,11 @@ conferir("louvor e palavra ligados as cues locais", [i["cue"] for i in prog["ite
 antes_holy, antes_obs = len(holy.historico), (obs.pedidos[:] if hasattr(obs, "pedidos") else None)
 r = cli.post("/api/operador/acao", json={"tipo": "momento", "item": "i-louvor"}, headers=H)
 conferir("marcar pelo item do roteiro", r.status_code == 200, r.get_json())
-conferir("nao manda comando ao Holyrics", all(a.startswith("Get") for a, _ in holy.historico[antes_holy:]))
+# Desde os momentos automaticos (13/12/2026): item do roteiro ligado a uma
+# cue executa o momento (sem passos criticos), como tocar no momento.
+conferir("item ligado a cue executa o momento", (r.get_json() or {}).get("momento") == "louvor", r.get_json())
+conferir("sem transmitir/gravar sozinho", not [p for p in (obs.pedidos[len(antes_obs):] if antes_obs is not None else [])
+                                                if str(p[0]) in ("StartStream", "StartRecord", "StopStream", "StopRecord")])
 op = cli.get("/api/operador").get_json()["operador"]
 conferir("o contexto vira louvor", op["contexto"] == "louvor" and op["programacao"]["atual"] == 1)
 conferir("a ordem local acompanha (paineis antigos)", ponte._ordem_agora().get("atual_id") == "louvor")

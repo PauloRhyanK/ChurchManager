@@ -382,7 +382,7 @@ class EstadoDoCulto:
 
 # Acoes proprias do painel do operador (moram no app.py, _acao_do_operador).
 ACOES = (
-    "momento", "momento_aplicar", "estado", "culto_novo", "hora_culto", "automatico_cancelar",
+    "momento", "momento_aplicar", "momento_criticos", "momento_desfazer", "estado", "culto_novo", "hora_culto", "automatico_cancelar",
     "transmissao_dispensar", "live_dispensar", "live_dados",
     "obs_cena", "obs_cortar", "obs_reativar", "consertar", "agenda_projetor", "gravar", "transmitir", "encerrar_culto",
     "musica", "versiculo", "telao_preta",
@@ -391,6 +391,7 @@ ACOES = (
     "voltar_anterior", "encerramento_passo", "remoto", "cancelar_desligamento", "musica_ambiente", "luz_ajustar", "luz_desfazer", "luz_salvar_cena",
     "lista_adicionar", "lista_remover", "lista_mover", "lista_projetar", "lista_limpar",
     "aviso", "aviso_salvar", "aviso_apagar", "aviso_limpar_palco", "aviso_tirar_telao", "pasta_palavra", "midia_projetar", "luz_fixa", "biblia_versao",
+    "plano_vaga", "plano_hora", "plano_ordem", "plano_titulo", "plano_titulo_aplicar", "plano_conferido",
 )
 
 # Acoes que ja existiam no painel ao vivo e que o operador reaproveita como

@@ -507,24 +507,46 @@ looks:
 # REGRA DOS MOMENTOS: cada um declara o estado completo do que lhe interessa,
 # NUNCA um delta. É o que faz "pular direto para a Palavra" funcionar sem
 # deixar o ofertório pendurado no ar.
+#
+# MOMENTOS AUTOMÁTICOS: no /operador, tocar num momento roda os passos dele.
+# Os passos críticos (começar/parar transmissão e gravação, apagar a luz)
+# esperam o "Sim" do operador. "@vaga" e `vaga:` leem o Plano do dia.
+# `luz_do_momento: true` faz a cue trocar a luz mesmo com a luz fixa ligada.
 cues:
+  - id: plano_do_dia
+    nome: Plano do dia
+    cor: "#475569"
+    tipo: preparacao
+    passos:
+      # Só abre a tela do Plano. Não aciona equipamento.
+      - abrir_painel: plano
+
   - id: pre_culto
     nome: Pré-culto
     cor: "#334155"
+    luz_do_momento: true
     passos:
-      - luzes: abertura
+      - luzes: "@luz_oracao"
       - obs: { requestType: SetCurrentPreviewScene, requestData: { sceneName: "1. Abertura" } }
       # Telão no ar: se alguém deixou preto no culto passado, volta sozinho.
       - holyrics: { action: SetF10, payload: { enable: false } }
+      - midia: { vaga: video_pre_culto, loop: true, contagem: culto }
+      - musica: { vaga: playlist_pre_culto, acao: tocar }
+      - obs: { requestType: StartStream }
+      - obs: { requestType: StartRecord }
 
   - id: abertura
     nome: Abertura
     cor: "#1d4ed8"
+    luz_do_momento: true
     passos:
-      - luzes: abertura
+      - luzes: "@luz_do_culto"
       - obs: { requestType: SetCurrentPreviewScene, requestData: { sceneName: "2. Louvor" } }
       - obs_fonte: { cena: "2. Louvor", fonte: "Letras - Holyrics", visivel: false }
       - holyrics: { action: SetF10, payload: { enable: false } }
+      # Tira o vídeo e a contagem do pré-culto.
+      - holyrics: { action: CloseCurrentPresentation }
+      - musica: { vaga: playlist_pre_culto, acao: pausar }
 
   - id: louvor
     nome: Louvor
@@ -536,6 +558,7 @@ cues:
       - holyrics: { action: SetF10, payload: { enable: false } }
       # De propósito não escolhe música: quem opera o Holyrics escolhe, e a
       # cue só prepara o ambiente pra ela aparecer.
+      - abrir_painel: movimento
 
   - id: avisos
     nome: Avisos
@@ -553,6 +576,7 @@ cues:
       - luzes: pregacao
       - obs: { requestType: SetCurrentPreviewScene, requestData: { sceneName: "4. Ofertório" } }
       - obs_fonte: { cena: "2. Louvor", fonte: "Letras - Holyrics", visivel: false }
+      - midia: imagem_ofertorio
 
   - id: pregacao
     nome: Pregação
@@ -564,6 +588,23 @@ cues:
       # dois cliques em dois programas diferentes, e é onde mais se esquece.
       - obs_fonte: { cena: "2. Louvor", fonte: "Letras - Holyrics", visivel: false }
       - holyrics: { action: CloseCurrentPresentation }
+      # Não projeta slide: os slides da Palavra ficam à mão no painel.
+      - abrir_painel: palavra
+
+  - id: pos_culto
+    nome: Pós-culto
+    cor: "#64748b"
+    tipo: encerramento
+    # Pergunta antes (para a transmissão e a gravação). No /operador, tudo do
+    # primeiro passo crítico em diante espera o "Sim": por isso a imagem e a
+    # playlist vêm ANTES de parar, e rodam já no toque.
+    confirmar: true
+    passos:
+      # Não apaga a luz nem desliga nada: isso é o Encerrar.
+      - midia: { vaga: imagem_pos_culto, senao: tela_preta }
+      - musica: { vaga: playlist_pos_culto, acao: tocar }
+      - obs: { requestType: StopStream }
+      - obs: { requestType: StopRecord }
 
   # --- recados para o palco ------------------------------------------------
   # SetTextCommunicationPanel escreve na tela de retorno que a equipe no palco
@@ -656,7 +697,8 @@ cues:
   - id: encerrar
     nome: Encerrar
     cor: "#b91c1c"
-    # confirmar: true faz o painel perguntar antes de rodar.
+    # confirmar: true faz o painel perguntar antes de rodar. No /operador,
+    # tocar no Encerrar não manda nada: tudo espera o "Sim" e roda nesta ordem.
     confirmar: true
     passos:
       # AS SAÍDAS PRIMEIRO, de propósito. Tudo que vem depois é desmontagem:
@@ -687,11 +729,11 @@ cues:
 ordens:
   - id: domingo_manha
     nome: Domingo de manhã
-    momentos: [pre_culto, abertura, louvor, avisos, ofertorio, pregacao, encerrar]
+    momentos: [plano_do_dia, pre_culto, abertura, louvor, avisos, ofertorio, pregacao, pos_culto, encerrar]
 
   - id: quinta
     nome: Quinta
-    momentos: [pre_culto, abertura, louvor, pregacao, encerrar]
+    momentos: [plano_do_dia, pre_culto, abertura, louvor, pregacao, pos_culto, encerrar]
 
 # Qual ordem já vem carregada quando a ponte sobe. Trocar durante o dia é um
 # toque no painel — não precisa reiniciar nada.
@@ -1293,6 +1335,18 @@ erros:
 #   # "Jo 3:16" não abrir, teste formato: texto ("João 3:16") ou
 #   # campo: ids + formato: ids ("43003016").
 #   versiculo: { acao: ShowVerse, campo: references, formato: referencia }
+#   # Tocar num momento roda os passos dele (padrão). false = só muda o
+#   # contexto da tela, sem acionar nada (comportamento antigo).
+#   momento_executa: true
+# plano:
+#   # Vagas do Plano do dia (id, rotulo, tipo, momento, obrigatoria, semanal).
+#   # Sem isto vale o padrão do código. Os passos usam "@id" (luzes) ou
+#   # `vaga: id` (midia, musica): "@luz_oracao", "@luz_do_culto" = nome da
+#   # cena de luz escolhida no Plano.
+#   vagas: []
+#   # Itens que se marcam com um toque na conferência (ex.: microfones).
+#   conferencia_manual:
+#     - { id: microfones, rotulo: Microfones }
 
 # --- etapa 2 do redesenho (tudo opcional; também dá para mudar em /configuracoes) ---
 # conteudo:
