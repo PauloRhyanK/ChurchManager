@@ -187,6 +187,56 @@ c, j = agir({"tipo": "plano_ordem", "ordem": outra})
 conferir("plano_ordem troca a ordem", c == 200 and ponte._ordem["id"] == outra and ponte._plano.retrato()["ordem"] == outra, (c, j))
 conferir("plano_ordem desconhecida = 400", agir({"tipo": "plano_ordem", "ordem": "nao_existe"})[0] == 400)
 
+print("ordem: so antes de o culto andar")
+inicial = ponte._ordem["id"]
+with ponte._tranca_ordem:
+    ponte._ordem["atual"] = ponte._ordem["momentos"].index("plano_do_dia")
+c, j = agir({"tipo": "plano_ordem", "ordem": "domingo_manha" if inicial != "domingo_manha" else "quinta"})
+with ponte._tranca_ordem:
+    atual_id = ponte._retrato_da_ordem()["atual_id"]
+conferir("no Plano do dia a ordem troca", c == 200 and ponte._ordem["id"] != inicial, (c, j))
+conferir("ponteiro volta ao plano_do_dia na ordem nova", atual_id == "plano_do_dia", atual_id)
+with ponte._tranca_ordem:
+    ponte._ordem["atual"] = ponte._ordem["momentos"].index("pre_culto")
+    antes = ponte._ordem["id"]
+c, j = agir({"tipo": "plano_ordem", "ordem": inicial})
+conferir("ponteiro depois do Plano = 409", c == 409 and j.get("erro") == "o culto já começou: troque a ordem antes do pré-culto", (c, j))
+conferir("409 nao troca a ordem", ponte._ordem["id"] == antes and ponte._retrato_da_ordem()["atual_id"] == "pre_culto")
+with ponte._tranca_ordem:
+    ponte._ordem["atual"] = None
+ponte._estado_do_culto.ir("culto")
+c, j = agir({"tipo": "plano_ordem", "ordem": inicial})
+conferir("culto em andamento = 409", c == 409, (c, j))
+ponte._estado_do_culto.ir("preparacao")
+
+print("hora do painel, tamanho das vagas, aplicar com falha")
+c, j = agir({"tipo": "hora_culto", "hora": "7:30"})
+conferir("hora_culto tambem grava no plano", c == 200 and ponte._plano.retrato()["hora"] == "07:30", (c, ponte._plano.retrato()["hora"]))
+conferir("plano mostra a hora do culto", cliente.get("/api/operador/plano").get_json()["hora_do_culto"] == "07:30")
+looks = ponte._contexto.get("looks")
+ponte._contexto["looks"] = {}
+c, j = agir({"tipo": "plano_vaga", "vaga": "luz_oracao", "ref": "x" * 201})
+conferir("luz sem looks tambem tem limite", c == 400 and ponte._plano.vaga("luz_oracao") != "x" * 201, (c, j))
+ponte._contexto["looks"] = looks
+conferir("versiculos longos = 400", agir({"tipo": "plano_vaga", "vaga": "versiculos_pregacao", "ref": "y" * 201})[0] == 400)
+
+
+class _Autorizado:
+    def autorizado(self):
+        return True
+
+
+ponte._contexto["youtube"] = {"igreja": {"cliente": _Autorizado()}}
+original = ponte._configurar_live
+ponte._configurar_live = lambda t: {"ok": False, "titulo": "Live configurada sem imagem", "detalhe": "não há imagem padrão"}
+c, j = agir({"tipo": "plano_titulo_aplicar", "titulo": "Culto"})
+conferir("aplicar com falha volta como erro", c == 502 and "sem imagem" in (j or {}).get("erro", ""), (c, j))
+ponte._configurar_live = lambda t: {"ok": True, "titulo": "Live configurada", "detalhe": "ok"}
+c, j = agir({"tipo": "plano_titulo_aplicar", "titulo": "Culto"})
+conferir("aplicar com sucesso = 200", c == 200 and j.get("ok"), (c, j))
+ponte._configurar_live = original
+ponte._contexto["youtube"] = {}
+
 print()
 if FALHAS:
     print("{} falha(s): {}".format(len(FALHAS), ", ".join(FALHAS)))

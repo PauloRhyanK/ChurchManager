@@ -877,9 +877,13 @@ window.addEventListener('keydown', ev => {
 }, true);
 
 // -- aba Midia: tudo da pasta de midia do Holyrics (12/12/2026) ---------------------
-let MIDIA = null, midiaEm = 0, midiaBuscando = false;
-async function buscarMidia() {
-  if (midiaBuscando) return;
+let MIDIA = null, midiaEm = 0, midiaBuscando = false, midiaPedido = null;
+function buscarMidia() {
+  if (midiaBuscando) return midiaPedido;
+  midiaPedido = lerMidia();
+  return midiaPedido;
+}
+async function lerMidia() {
   midiaBuscando = true;
   try {
     const r = await fetch('/api/midia', {cache: 'no-store'});
@@ -945,7 +949,8 @@ function abaAtual(o) {
   if (contextoAntes !== o.contexto) { contextoAntes = o.contexto; abaFixada = null; }
   // O Plano fecha quando o culto passa para outro momento (a aba do momento volta).
   const atualId = ((D.painel || {}).ordem || {}).atual_id || null;
-  if (momentoDoPlano !== atualId) { if (momentoDoPlano !== undefined && atualId !== 'plano_do_dia') planoAberto = false; momentoDoPlano = atualId; }
+  // So um momento de verdade fecha: a troca de ordem do proprio Plano deixa o ponteiro vazio ou no Plano.
+  if (momentoDoPlano !== atualId) { if (momentoDoPlano !== undefined && atualId && atualId !== 'plano_do_dia') planoAberto = false; momentoDoPlano = atualId; }
   if (planoAberto) return 'plano';
   // Foco da preparacao: o checklist (aba Preparacao) na frente.
   if (!abaFixada && modoFoco === 'preparacao') return 'preparacao';
@@ -1055,7 +1060,7 @@ function ctxPlano(p, o) {
   let h = '<div class="plano-cab">' +
     '<span class="plano-item" title="Dia do culto">' + IC_PLANO.data + esc(pl.dia.split('-').reverse().join('/')) + '</span>' +
     '<label class="plano-item" title="Hora do culto: a contagem e os horários automáticos contam daqui">' + IC_PLANO.hora +
-      '<input type="time" id="plano-hora" value="' + esc(pl.hora || PL.hora_do_culto || '') + '" aria-label="Hora do culto"></label>' +
+      '<input type="time" id="plano-hora" value="' + esc(PL.hora_do_culto || pl.hora || '') + '" aria-label="Hora do culto"></label>' +
     '<label class="plano-item" title="Ordem do culto">' + IC_PLANO.ordem + '<select id="plano-ordem" aria-label="Ordem do culto">' +
       (p.ordens || []).map(x => '<option value="' + esc(x.id) + '"' + (x.id === ordemAtual ? ' selected' : '') + '>' + esc(x.nome) + '</option>').join('') +
     '</select></label>' +
@@ -1090,6 +1095,7 @@ function ctxPlano(p, o) {
 async function agirPlano(corpo, bt) {
   const r = await agir(corpo, bt);
   if (corpo.tipo === 'plano_titulo_aplicar') planoSemYoutube = !!(r && r.erro && /YouTube não autorizado/.test(r.erro));
+  contextoHtml = '';   // redesenha mesmo sem mudanca: um campo recusado volta ao valor da Ponte
   await buscarPlano();
   return r;
 }
@@ -1133,7 +1139,8 @@ function desenharEscolhaVaga() {
     (icone || '') + '<span class="nome">' + esc(nome) + '</span>' + (det ? '<small>' + esc(det) + '</small>' : '') + '</button></li>';
   let h = '';
   if (v.tipo === 'video' || v.tipo === 'imagem') {
-    if (MIDIA === null) { buscarMidia().then(() => setTimeout(desenharEscolhaVaga, MIDIA === null ? 300 : 0)); h = '<p class="nota">Lendo a pasta de mídia do Holyrics…</p>'; }
+    // Um pedido so: espera o que ja esta em andamento; se falhar, o erro aparece (sem repetir).
+    if (MIDIA === null) { buscarMidia().then(desenharEscolhaVaga); h = '<p class="nota">Lendo a pasta de mídia do Holyrics…</p>'; }
     else {
       const lista = (v.tipo === 'video' ? MIDIA.videos : MIDIA.imagens) || [];
       h = (MIDIA.erro ? '<p class="nota">' + esc(MIDIA.erro) + '</p>' : '') + (lista.length
