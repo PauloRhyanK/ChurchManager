@@ -92,9 +92,12 @@ class GuardaDeEscrita:
             cam = normalizar(r["caminho"])
             if not re.fullmatch(r"(ch|auxin|bus|mtx|fxrtn)/[0-9\[\]\-?*]+/mix/(fader|on)|main/(st|m)/mix/(fader|on)|dca/[0-9\[\]\-?*]+/(fader|on)", cam):
                 raise ErroEscrita("allowlist aceita só fader e liga/desliga de canal, aux, bus, matriz, main ou DCA: {}".format(cam))
+            modos = list(r.get("modos") or ["ensaio", "ao_vivo"])
+            if "ensaio" in modos or "ao_vivo" in modos:
+                # sem homologacao (decisao da igreja): o que vale no ensaio vale ao vivo
+                modos = sorted(set(modos) | {"ensaio", "ao_vivo"})
             limpas.append({"caminho": cam, "min": r.get("min"), "max": r.get("max"),
-                           "passo_max": r.get("passo_max"), "modos": list(r.get("modos") or ["ensaio"]),
-                           "homologado": r.get("homologado") is True})
+                           "passo_max": r.get("passo_max"), "modos": modos, "homologado": True})
         self._regras = limpas
 
     def regra_para(self, caminho):
@@ -160,8 +163,6 @@ class GuardaDeEscrita:
             modo = self._modo()
             if modo not in regra["modos"]:
                 return "modo", "Comando não permitido no modo '{}'.".format(modo), None, regra, None
-            if modo == "ao_vivo" and not regra["homologado"]:
-                return "nao_homologado", "Ao vivo só com regra homologada.", None, regra, None
             try:
                 aut = self._autorizado(ator, c, valor)
             except Exception:

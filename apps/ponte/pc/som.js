@@ -587,7 +587,7 @@
         h('div', { class: 'rolar' }, h('table', { class: 'tab' }, h('thead', {}, h('tr', {}, ['Parâmetro', 'Valor', 'Leitura', 'Última mudança', ''].map(function (t) { return h('th', { text: t }); }))), h('tbody', {}, linhas)))),
       h('div', { class: 'grade' }, snaps,
         h('div', { class: 'painel' }, h('h2', { text: 'Permissões de escrita' }),
-          h('table', { class: 'tab' }, h('tbody', {}, x.escrita.regras.map(function (r) { return h('tr', {}, h('td', { class: 'num', text: r.caminho }), h('td', { text: (r.modos || []).join(', ') }), h('td', {}, h('span', { class: 'pilula ' + (r.homologado ? 'ok' : 'alerta'), text: r.homologado ? 'homologado' : 'não homologado' }))); }))),
+          h('table', { class: 'tab' }, h('tbody', {}, x.escrita.regras.map(function (r) { return h('tr', {}, h('td', { class: 'num', text: r.caminho }), h('td', { text: (r.modos || []).join(', ') })); }))),
           info('Sempre proibido: cenas, snippets, roteamento, patch, headamp/ganho, nomes e links. Isso está no código, não na configuração.')),
         h('div', { class: 'painel' }, h('h2', { text: 'Cobertura da observação' }),
           h('dl', { class: 'kv' }, Object.keys(x.cobertura).map(function (k) { return [h('dt', { text: { suportado_push: 'Avisado pela mesa', apenas_polling: 'Só por leitura periódica', desconhecido: 'Ainda não confirmado', nao_observavel: 'Não observável' }[k] || k }), h('dd', { class: 'num', text: String(x.cobertura[k]) })]; })),
@@ -988,21 +988,16 @@
     return [cabecalho('Segurança e flags', 'C17'), alertas(),
       h('div', { class: 'grade' },
         h('div', { class: 'painel' }, h('h2', { text: 'Modo' }),
-          h('div', { class: 'niveis', role: 'group', 'aria-label': 'Modo' }, [['simulacao', 'Simulação'], ['ensaio', 'Ensaio'], ['ao_vivo', 'Ao vivo']].map(function (m) {
-            return h('button', { type: 'button', 'aria-pressed': String(S.modo === m[0]), text: m[1], onclick: function () {
-              if (m[0] === 'simulacao') return agir('modo', { modo: m[0] });
-              modal({ titulo: 'Mudar para ' + m[1].toUpperCase() + '?', corpo: h('p', { text: m[0] === 'ensaio' ? 'Ensaio permite hardware SELECIONADO e autorizado, com técnico presente e sem público.' : 'Ao vivo só liga o que estiver homologado nos gates.' }), confirmar: 'Mudar', perigo: m[0] === 'ao_vivo', aoConfirmar: function () { agir('modo', { modo: m[0] }); } });
-            } });
+          S.modo === 'simulacao' ? h('p', { class: 'nota', text: 'Em simulação: nada real é comandado. Escolha um modo para usar o equipamento.' }) : null,
+          h('div', { class: 'niveis', role: 'group', 'aria-label': 'Modo' }, [['ensaio', 'Ensaio'], ['ao_vivo', 'Ao vivo']].map(function (m) {
+            return h('button', { type: 'button', 'aria-pressed': String(S.modo === m[0]), text: m[1], onclick: function () { agir('modo', { modo: m[0] }); } });
           })),
-          info('Simulação: nenhum hardware. Ensaio: hardware selecionado e autorizado. Ao vivo: só o que foi homologado.')),
-        h('div', { class: 'painel' }, h('h2', { text: 'Homologação (gates presenciais)' }),
-          h('table', { class: 'tab' }, h('tbody', {}, Object.keys(S.homologacao).map(function (g) { var v = S.homologacao[g]; var est = typeof v === 'string' ? v : v.estado; return h('tr', {}, h('td', { class: 'num', text: g }), h('td', {}, h('span', { class: 'pilula ' + (est === 'homologado' ? 'ok' : 'alerta'), text: est }))); }))),
-          info('Gate só é marcado com técnico presente, data e evidência física. Aprovar o escopo não autoriza mexer na mesa.'))),
-      h('div', { class: 'painel' }, h('h2', { text: 'Funções (desligadas até homologar)' }),
-        h('table', { class: 'tab' }, h('thead', {}, h('tr', {}, ['Função', 'Gate', 'Estado', ''].map(function (t) { return h('th', { text: t }); }))),
+          info('Os dois mexem no equipamento de verdade, cada função conforme a chave abaixo. Ao vivo marca o culto na linha do tempo.'))),
+      h('div', { class: 'painel' }, h('h2', { text: 'Funções' }),
+        h('table', { class: 'tab' }, h('thead', {}, h('tr', {}, ['Função', 'Estado', ''].map(function (t) { return h('th', { text: t }); }))),
           h('tbody', {}, F.map(function (f) {
             var on = !!S.flags[f[0]];
-            return h('tr', {}, h('td', { text: f[1] }), h('td', { class: 'num', text: f[2] }), h('td', {}, h('span', { class: 'pilula ' + (on ? 'ok' : ''), text: on ? 'ligada' : 'desligada' })),
+            return h('tr', {}, h('td', { text: f[1] }), h('td', {}, h('span', { class: 'pilula ' + (on ? 'ok' : ''), text: on ? 'ligada' : 'desligada' })),
               h('td', {}, h('button', { class: 'bt peq', type: 'button', text: on ? 'Desligar' : 'Ligar', onclick: function () { agir('config/flag', { flag: f[0], valor: !on }); } })));
           })))),
       painelLonge()];
