@@ -12,8 +12,8 @@ O motor:
     renova o prazo, sem novo snapshot;
   * timeout de cada execucao; fim por evento; kill switch que encerra tudo
     com restauracao condicional;
-  * regra so roda no modo permitido (simulacao < ensaio < ao_vivo) e
-    ao_vivo exige a regra homologada;
+  * regra so roda no modo permitido (simulacao < ensaio < ao_vivo); sem
+    homologacao (decisao da igreja, 13/12/2026);
   * todo passo vai para o RT01 (automacao.* com correlation_id da execucao).
 
 Quem faz a acao de verdade sao EXECUTORES injetados (X32, mixer, luz,
@@ -412,9 +412,6 @@ class Motor:
         modo = self._modo()
         if NIVEL_MODO.get(modo, 0) < NIVEL_MODO.get(regra["modo"], 0):
             self._emitir("automacao.rule.skipped", rid, causa=ev, payload={"motivo": "modo atual {} abaixo do da regra {}".format(modo, regra["modo"])})
-            return
-        if modo == "ao_vivo" and not regra.get("homologado"):
-            self._emitir("automacao.rule.skipped", rid, causa=ev, payload={"motivo": "regra não homologada para ao vivo"})
             return
         falha = self._condicoes(regra)
         if falha:

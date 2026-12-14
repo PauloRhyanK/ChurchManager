@@ -335,6 +335,7 @@ guarda.definir_allowlist([
     {"caminho": "ch/0[1-8]/mix/fader", "min": 0.0, "max": 0.9, "passo_max": 0.1},
     {"caminho": "auxin/05/mix/on", "modos": ["ensaio", "ao_vivo"]},
     {"caminho": "auxin/06/mix/on", "modos": ["ensaio", "ao_vivo"], "homologado": True},
+    {"caminho": "auxin/07/mix/on", "modos": ["manutencao"]},
 ])
 for c, v in (("-show/prepos/current", 1), ("config/routing/CARD/1-8", 0), ("headamp/000/gain", 0.5),
              ("ch/01/preamp/trim", 0.5), ("ch/01/config/name", "X"), ("/load", 1)):
@@ -353,14 +354,15 @@ conferir("tipo errado negado", r["status"] == "negado" and r["codigo"] == "valor
 r = guarda.comandar("auxin/01/mix/on", 1, "operador", "teste", None)
 conferir("sem idempotency_key negado", r["status"] == "negado")
 modo_atual[0] = "ao_vivo"
+# sem homologacao (decisao da igreja, 13/12/2026): ao vivo vale o mesmo que o ensaio
 r = guarda.comandar("auxin/05/mix/on", 1, "operador", "teste", chave())
-conferir("ao_vivo sem homologado negado", r["status"] == "negado" and r["codigo"] == "nao_homologado", r)
-r = guarda.comandar("auxin/01/mix/on", 1, "operador", "teste", chave())
+conferir("ao_vivo sem homologado confirma", r["status"] == "confirmado", r)
+r = guarda.comandar("auxin/07/mix/on", 1, "operador", "teste", chave())
 conferir("ao_vivo fora dos modos da regra negado", r["status"] == "negado" and r["codigo"] == "modo", r)
 r = guarda.comandar("auxin/06/mix/on", 1, "operador", "teste", chave())
-conferir("ao_vivo com regra homologada confirma", r["status"] == "confirmado", r)
+conferir("ao_vivo com regra so de ensaio tambem confirma", r["status"] == "confirmado", r)
 modo_atual[0] = "ensaio"
-conferir("nenhum negado chegou a mesa", [w["caminho"] for w in escritas()] == ["auxin/06/mix/on"],
+conferir("nenhum negado chegou a mesa", [w["caminho"] for w in escritas()] == ["auxin/05/mix/on", "auxin/06/mix/on"],
          [w["caminho"] for w in escritas()])
 
 # ok com readback

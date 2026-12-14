@@ -201,7 +201,7 @@ modo = est.guarda._modo
 est.guarda._modo = lambda: "ao_vivo"
 c, r = post("acoes/micpastor/executar", {"idempotency_key": "k8", "confirmado": True})
 est.guarda._modo = modo
-conferir("ao vivo sem regra homologada nega", r["status"] == "negado" and "modo" in r["erro"], r)
+conferir("ao vivo sem homologação executa (decisão da igreja)", r["status"] in ("confirmado", "sem_mudanca") or r.get("erro") is None, r)
 c, r = post("acoes", {"acao": {"id": "cena", "nome": "Cena", "passos": [{"tipo": "cena", "numero": 2}]}})
 conferir("salvar ação com cena recusa", c == 400 and "cena" in r["erro"], r)
 c, r = post("acoes/naoexiste/executar", {"idempotency_key": "k9", "confirmado": True})
