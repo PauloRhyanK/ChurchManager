@@ -101,8 +101,6 @@ class Executor:
         modo = g._modo()
         if modo not in regra["modos"]:
             return "{}: não permitido no modo '{}'.".format(c, modo)
-        if modo == "ao_vivo" and not regra["homologado"]:
-            return "{}: ao vivo só com regra homologada.".format(c)
         if not g._pode_escrever_agora(ator, c, alvo):
             return "Escrita na X32 desligada (Segurança e flags › Escrita na X32)."
         if c.endswith("fader"):
