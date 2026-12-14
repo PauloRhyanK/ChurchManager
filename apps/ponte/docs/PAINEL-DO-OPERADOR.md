@@ -67,15 +67,20 @@ preenchido ou entrega o texto pronto para colar. Também abre pela busca.
 
 | Momento | OBS | Telão | Luz | Outros |
 |---|---|---|---|---|
-| Plano do dia | — | — | — | Só abre a tela do Plano |
-| Pré-culto | cena "Abertura" | vídeo em loop + contagem até o culto | Oração | playlist do pré-culto; pergunta "Começar transmissão e gravação?" |
-| Abertura | cena da abertura | tira vídeo e contagem | luz do culto | pausa a música ambiente |
-| Louvor | "Louvor" + letra visível | letra (o operador escolhe) | sem troca | abre o painel de movimento |
-| Ofertório | "Ofertório" | imagem do Pix | sem troca | — |
-| Pregação | "Pregação", letra oculta | fecha a apresentação | sem troca | abre a Palavra |
-| Pós-culto | — | despedida ou tela preta | sem troca | pergunta "Parar transmissão e gravação?"; playlist do pós-culto. Não apaga a luz |
+| Plano do dia | — | — | — | Só abre a tela do Plano. Com o culto andando, abre a tela sem mudar o momento |
+| Pré-culto | prévia "1. Abertura" | vídeo em loop + contagem até o culto | Oração | playlist do pré-culto (tocar de novo não pausa); pergunta "Começar transmissão e gravação?" |
+| Abertura | prévia "2. Louvor", letra oculta | tira vídeo e contagem | luz do culto | pausa a música ambiente (só se a Ponte abriu) |
+| Louvor | "Louvor" + letra visível | letra (o operador escolhe) | sem troca (luz fixa) | abre o painel de movimento |
+| Ofertório | "Ofertório" | imagem do Pix | sem troca (luz fixa) | — |
+| Pregação | "Pregação", letra oculta | fecha a apresentação | sem troca (luz fixa) | abre a Palavra |
+| Pós-culto | para transmissão e gravação (com Sim) | despedida ou tela preta | sem troca | despedida e playlist do pós-culto já no toque; pergunta "Parar transmissão e gravação?". Não apaga a luz |
 
-"Encerrar" continua separado, depois do Pós-culto. Os nomes reais das cenas
+"Encerrar" continua separado, depois do Pós-culto, e agora **espera o Sim antes
+de fazer qualquer coisa**: tocar nele só pergunta; o Sim para transmissão e
+gravação, fecha o telão e apaga a luz, nessa ordem. Numa cue com
+`confirmar: true`, tudo do primeiro passo crítico em diante espera o Sim. O Sim
+de começar a transmissão confere a chave do canal como o botão Transmitir.
+Desfazer volta só o que o momento mexeu (OBS, telão, luz). Os nomes reais das cenas
 ficam no `config.yaml` de cada PC; `config.exemplo.yaml` traz o modelo.
 
 **Plano do dia** (`/operador#plano`, primeiro momento): data e hora do culto,
