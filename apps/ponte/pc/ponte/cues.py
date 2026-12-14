@@ -253,7 +253,7 @@ def _passo_midia(numero, rotulo, dados, contexto):
             "a vaga '{}' está num formato desconhecido".format(nome_da_vaga),
         )
     detalhe = projetar(
-        tipo, caminho, bool(dados.get("loop")), dados.get("contagem") == "culto"
+        tipo, caminho, dados.get("loop") is True, dados.get("contagem") == "culto"
     )
     return _resultado(numero, rotulo, "ok", detalhe or caminho)
 
@@ -268,19 +268,30 @@ def _passo_abrir_painel(numero, rotulo, dados):
 
 
 def _passo_musica(numero, rotulo, dados, contexto):
-    """Musica ambiente: `tocar` abre a playlist da vaga e da play;
-    `pausar` aperta a tecla play/pause do PC."""
+    """Musica ambiente: `tocar` abre a playlist da vaga e da play; `pausar`
+    aperta a tecla play/pause do PC. A tecla e um ALTERNAR: so e enviada se foi
+    a Ponte que abriu a musica (`musica_ambiente["tocando"]`), senao pausar
+    poderia dar play e tocar de novo poderia pausar."""
     if not isinstance(dados, dict):
         return _resultado(numero, rotulo, "erro", "passo musica mal escrito")
     acao = str(dados.get("acao") or "").strip()
+    estado = contexto.get("musica_ambiente")
+    if not isinstance(estado, dict):
+        estado = {}
     if acao == "pausar":
+        if not estado.get("tocando"):
+            return _resultado(numero, rotulo, "pulado", "a música não foi aberta pela Ponte")
         tecla = contexto.get("tecla_play_pause")
         if tecla is None:
             return _resultado(numero, rotulo, "pulado", "simulação: nada foi pausado")
-        tecla()
-        return _resultado(numero, rotulo, "ok", "play/pause enviado")
+        ok, texto = tecla()
+        if ok:
+            estado["tocando"] = False
+        return _resultado(numero, rotulo, "ok" if ok else "erro", texto)
     if acao != "tocar":
         return _resultado(numero, rotulo, "erro", "ação de música desconhecida: {}".format(acao))
+    if estado.get("tocando"):
+        return _resultado(numero, rotulo, "pulado", "a música já está tocando")
     vaga = contexto.get("vaga")
     abrir = contexto.get("abrir_no_pc")
     if vaga is None or abrir is None:
@@ -289,6 +300,8 @@ def _passo_musica(numero, rotulo, dados, contexto):
     if not endereco:
         return _resultado(numero, rotulo, "pulado", "nada escolhido no Plano do dia")
     ok, texto = abrir(str(endereco), True)
+    if ok:
+        estado["tocando"] = True
     return _resultado(numero, rotulo, "ok" if ok else "erro", texto)
 
 

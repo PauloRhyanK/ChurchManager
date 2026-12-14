@@ -32,6 +32,28 @@ conferir("padrao tem os 9 ids", sorted(ids) == sorted(esperados), ids)
 custom = pd.vagas_do_config({"plano": {"vagas": [{"id": "x", "tipo": "imagem", "momento": "m"}, {"rotulo": "sem id"}]}})
 conferir("config custom descarta vaga sem id", [v["id"] for v in custom] == ["x"], custom)
 
+print("vagas que as cues usam")
+pre = {"passos": [{"luzes": "@luz_oracao"}, {"midia": {"vaga": "video_pre_culto", "loop": True}},
+                  {"musica": {"vaga": "playlist_pre_culto", "acao": "tocar"}}, {"obs": {"requestType": "StartStream"}}]}
+conferir("vagas_usadas le midia, musica e @luz", pd.vagas_usadas(pre) == {"luz_oracao", "video_pre_culto", "playlist_pre_culto"}, pd.vagas_usadas(pre))
+conferir("vagas_usadas le midia em texto", pd.vagas_usadas({"passos": [{"midia": "imagem_ofertorio"}, {"luzes": "louvor"}]}) == {"imagem_ofertorio"})
+conferir("vagas_usadas de cue sem passos ou None", pd.vagas_usadas({}) == set() and pd.vagas_usadas(None) == set())
+VELHAS = {  # cues de um config.yaml de antes dos momentos automaticos: nenhum passo de vaga
+    "pre_culto": {"passos": [{"obs": {"requestType": "SetCurrentPreviewScene"}}, {"holyrics": {"action": "SetF10"}}]},
+    "abertura": {"passos": [{"luzes": "culto"}]},
+    "ofertorio": {"passos": [{"obs": {"requestType": "SetCurrentPreviewScene"}}]},
+    "pregacao": {"passos": []},
+}
+velhas = [v["id"] for v in pd.vagas_do_plano({}, VELHAS)]
+conferir("config velho: so slides e versiculos", velhas == ["slides_pregacao", "versiculos_pregacao"], velhas)
+import yaml   # noqa: E402
+with open(os.path.join(AQUI, "config.exemplo.yaml"), encoding="utf-8") as arq:
+    exemplo = yaml.safe_load(arq)
+cues_exemplo = {c["id"]: c for c in exemplo["cues"]}
+conferir("config de exemplo: as 9 vagas", len(pd.vagas_do_plano(exemplo, cues_exemplo)) == 9, [v["id"] for v in pd.vagas_do_plano(exemplo, cues_exemplo)])
+declaradas = {"plano": {"vagas": [{"id": "x", "tipo": "imagem", "momento": "m"}]}}
+conferir("vagas declaradas no config valem todas", [v["id"] for v in pd.vagas_do_plano(declaradas, {})] == ["x"])
+
 print("plano novo")
 dia = {"v": "2026-12-13"}
 plano = pd.PlanoDoDia(caminho, pd.vagas_do_config({}), hoje=lambda: dia["v"])
@@ -44,6 +66,7 @@ plano.definir_vaga("playlist_pre_culto", "https://open.spotify.com/playlist/1")
 plano.definir_vaga("luz_oracao", "Oracao")
 conferir("pre_culto pronto", plano.prontos(["pre_culto"])["prontos"] == 1)
 conferir("pregacao sem slides conta como pronto", plano.prontos(["pregacao"])["prontos"] == 1)
+conferir("prontos so conta as vagas passadas", plano.prontos(["abertura"], pd.vagas_do_plano({}, VELHAS))["faltam"] == {})
 conferir("faltam lista vagas obrigatorias", plano.prontos(["abertura"])["faltam"] == {"abertura": ["luz_do_culto"]})
 conferir("vaga() le", plano.vaga("luz_oracao") == "Oracao")
 
@@ -131,6 +154,18 @@ with ponte._tranca_ordem:
 conferir("prontos.total = momentos da ordem sem plano_do_dia",
          (corpo.get("prontos") or {}).get("total") == len(da_ordem), (corpo.get("prontos"), da_ordem))
 conferir("momentos sem plano_do_dia", [m["id"] for m in corpo.get("momentos") or []] == da_ordem)
+_cues = ponte._cues_por_id
+ponte._cues_por_id = dict(_cues, **VELHAS)
+try:
+    velho = cliente.get("/api/operador/plano").get_json()
+finally:
+    ponte._cues_por_id = _cues
+estados = {m["id"]: m["estado"] for m in velho["momentos"]}
+conferir("config velho: pre_culto, abertura e ofertorio nao faltam",
+         all(estados.get(m) != "falta" for m in ("pre_culto", "abertura", "ofertorio")), estados)
+conferir("config velho: prontos sem falta deles", not set(velho["prontos"]["faltam"]) & {"pre_culto", "abertura", "ofertorio"}, velho["prontos"])
+conferir("config velho: so as vagas que as cues usam", [v["id"] for v in velho["vagas"]] == [v["id"] for v in pd.vagas_do_plano({}, dict(_cues, **VELHAS))],
+         [v["id"] for v in velho["vagas"]])
 conferir("conferencia tem microfones manual",
          any(c["id"] == "microfones" and c["manual"] and c["estado"] == "manual" for c in corpo.get("conferencia") or []),
          corpo.get("conferencia"))
