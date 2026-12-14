@@ -794,3 +794,69 @@ body.foco-prep .checa .ic { width: 22px; height: 22px; font-size: 13px; }
 /* Teatro: link para o modo Apresentacao, com cara de botao do topo */
 a.bt-acoes { text-decoration: none; }
 @media (max-width: 1800px) { #bt-teatro .rot-bt { display: none; } #bt-teatro { padding: 0 9px; } }
+
+/* -- Plano do dia (13/12/2026): cabecalho, titulo da live, conferencia e uma
+   linha por momento com as vagas. Estado sempre com icone/forma, nao so cor. */
+.plano-cab { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.plano-item { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 999px;
+  border: 1px solid var(--borda-forte); background: var(--area-2); font-weight: 600; font-size: 13px; color: var(--texto); }
+.plano-item svg { color: var(--suave); flex: none; }
+.plano-item input, .plano-item select { background: transparent; border: 0; color: inherit; font: inherit; padding: 0; min-width: 0; }
+.plano-item input:focus, .plano-item select:focus { outline: none; }
+.plano-item select option { background: #131A27; }
+.plano-selo { margin-left: auto; height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 999px;
+  font-weight: 800; font-size: 13px; background: var(--ambar-fundo); color: var(--ambar); border: 1px solid #5a4410; }
+.plano-selo.ok { background: var(--verde-fundo); color: var(--verde); border-color: #17603b; }
+.plano-titulo { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.plano-titulo input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--borda-forte); background: var(--area-2); }
+.plano-titulo input:focus { outline: none; border-color: var(--azul); }
+.plano-mini { display: inline-grid; place-items: center; width: 30px; height: 30px; color: var(--suave); }
+.plano-aviso { color: var(--ambar); font-size: 12px; margin: -2px 0 8px; }
+.plano-conf { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 8px 10px; border-radius: 8px; background: var(--area-2); margin-bottom: 10px; }
+.ponto { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--suave); background: none; border: 0; padding: 2px 0; }
+.ponto i { width: 10px; height: 10px; border-radius: 50%; background: var(--fraco); flex: none; }
+.ponto.ok i { background: var(--verde); }
+.ponto.atencao i { background: var(--ambar); border-radius: 2px; }
+.ponto.erro i { background: var(--vermelho); border-radius: 2px; transform: rotate(45deg); }
+.ponto.manual i { background: transparent; border: 2px dashed var(--suave); }
+button.ponto { cursor: pointer; border-bottom: 1px dashed var(--borda-forte); }
+.ponto.ok { color: var(--texto); }
+.plano-momentos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.plano-m { display: grid; grid-template-columns: 22px minmax(90px, 150px) 1fr 22px; gap: 10px; align-items: center;
+  padding: 8px 10px; border-radius: 8px; background: var(--area-2); border-left: 3px solid transparent; }
+.plano-m.falta { border-left-color: var(--ambar); }
+.plano-m.pronto { border-left-color: var(--verde); }
+.plano-ic { color: var(--suave); display: grid; place-items: center; }
+.plano-nome { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plano-nome small { color: var(--suave); font-weight: 400; margin-left: 6px; font-variant-numeric: tabular-nums; }
+.plano-vagas { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.plano-estado { display: grid; place-items: center; }
+.plano-m.pronto .plano-estado { color: var(--verde); }
+.plano-m.falta .plano-estado { color: var(--ambar); }
+.plano-m.opcional .plano-estado { color: var(--fraco); }
+.chip-vaga, .chip-musica { display: inline-flex; align-items: center; gap: 5px; height: 26px; max-width: 220px; padding: 0 9px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; border: 1px solid var(--borda-forte); background: #1B2333; color: var(--texto); }
+.chip-vaga span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-vaga svg { width: 13px; height: 13px; color: var(--suave); flex: none; }
+.chip-vaga.vazia { background: transparent; border-style: dashed; color: var(--ambar); border-color: #6b5214; }
+.chip-vaga.vazia.opcional { color: var(--suave); border-color: var(--borda-forte); }
+.chip-musica { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; line-height: 24px; background: transparent; }
+button.chip-musica.falta { color: var(--ambar); border-color: var(--ambar); background: var(--ambar-fundo); }
+.lista-escolha { list-style: none; margin: 0; padding: 0; max-height: 50vh; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
+.escolha { width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; border: 1px solid transparent; background: var(--area-2); text-align: left; }
+.escolha .nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.escolha small { color: var(--suave); }
+.escolha.atual { border-color: var(--verde); background: var(--verde-fundo); }
+.vaga-texto { display: flex; gap: 8px; }
+.vaga-texto input { flex: 1; min-width: 0; height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--borda-forte); background: var(--area-2); }
+@media (max-width: 560px) {
+  .plano-m { grid-template-columns: 22px 1fr 22px; }
+  .plano-vagas { grid-column: 2 / 4; grid-row: 2; }
+  .plano-estado { grid-column: 3; grid-row: 1; }
+  .plano-selo { margin-left: 0; }
+}
+html[data-tema="claro"] .chip-vaga, html[data-tema="claro"] .plano-titulo input, html[data-tema="claro"] .vaga-texto input { background: #FFFFFF; }
+body.plano-aberto:not(.foco) #telao, body.plano-aberto.foco-prep #telao { display: none; }
+/* Telas estreitas: o foco tambem vira uma coluna (as regras do foco, mais
+   abaixo no arquivo, prendiam duas colunas e a projecao sumia a 375 px). */
+@media (max-width: 1100px) { body.foco .grade, body.foco-prep .grade { grid-template-columns: 1fr; } }
