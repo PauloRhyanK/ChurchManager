@@ -6093,9 +6093,10 @@ def _programacao():
 
 
 def _marcar_item_do_roteiro(item_id):
-    """Muda o momento pelo roteiro, SEM acionar equipamento: o ponteiro do
-    roteiro anda e, se o item casa com uma cue da ordem local, o ponteiro da
-    ordem tambem (os paineis antigos acompanham)."""
+    """Muda o momento pelo roteiro: o ponteiro do roteiro anda e, se o item
+    casa com uma cue da ordem local, o ponteiro da ordem tambem (os paineis
+    antigos acompanham). Com operador.momento_executa (padrao) a cue roda como
+    ao tocar no momento; sem ela, ou sem cue, nada e acionado."""
     prog = _programacao()
     if prog is None:
         return {"erro": "não há roteiro do ChurchManager"}, 409
@@ -6104,6 +6105,8 @@ def _marcar_item_do_roteiro(item_id):
         return {"erro": "esse item não está mais no roteiro"}, 404
     _pecas["roteiro"].ir(alvo["roteiro"])
     if alvo["cue"] and alvo["cue"] in _ordem["momentos"]:
+        if _conf_operador().get("momento_executa", True):
+            return _entrar_no_momento(alvo["cue"], None)    # tocar no momento executa (spec 4.1)
         corpo, codigo = _marcar_momento(alvo["cue"])
         if codigo != 200:
             return corpo, codigo
@@ -6453,7 +6456,7 @@ def _entrar_no_momento(momento_id, versao=None):
     finally:
         _tranca_de_cue.release()
     _pedir_estado_ja()
-    return {"ok": all(p["estado"] != "erro" for p in resultados), "titulo": "Momento: " + nome,
+    return {"ok": all(p["estado"] != "erro" for p in resultados), "momento": momento_id, "titulo": "Momento: " + nome,
             "detalhe": _o_que_falhou(resultados), "passos": resultados,
             "paineis": _paineis_de(resultados), "pergunta": pergunta, "desfazer_ate": desfazer_ate}, 200
 
