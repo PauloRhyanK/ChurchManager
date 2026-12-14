@@ -31,6 +31,15 @@ def separar(passos):
     return normais, criticos
 
 
+def segurar_do_primeiro_critico(passos):
+    """(antes, segurados): para cue com `confirmar: true`, tudo a partir do
+    primeiro passo critico espera o Sim e roda depois na ordem de quem escreveu."""
+    for i, p in enumerate(passos):
+        if critico(p):
+            return list(passos[:i]), list(passos[i:])
+    return list(passos), []
+
+
 def _rotulo(passo):
     if isinstance(passo, dict) and "luzes" in passo:
         return "Apagar a luz"
@@ -38,6 +47,7 @@ def _rotulo(passo):
 
 
 def pergunta(criticos):
+    criticos = [p for p in criticos if critico(p)]
     tipos = [_tipo_obs(p) for p in criticos]
     if tipos and all(t in ("StartStream", "StartRecord") for t in tipos):
         return "Começar transmissão e gravação?"
@@ -78,37 +88,46 @@ def foto(ler, passos):
     }
 
 
-def passos_de_desfazer(f):
-    """(passos no formato das cues, avisos). Nao desfaz transmissao, gravacao nem musica."""
+def _mexeu(passos, *tipos):
+    return passos is None or any(isinstance(p, dict) and any(t in p for t in tipos) for p in passos)
+
+
+def passos_de_desfazer(f, passos_do_momento=None):
+    """(passos no formato das cues, avisos). Nao desfaz transmissao, gravacao nem musica.
+    Com `passos_do_momento`, so volta o que o momento mexeu: OBS (obs, obs_fonte),
+    telao (holyrics, midia) e luz (luzes). Sem eles, volta tudo da foto."""
     passos, avisos = [], []
-    # O programa antes da previa: trocar o programa pode mexer na previa
-    # (OBS com "trocar cenas" ligado, e o OBS simulado); a previa por ultimo fica.
-    if f.get("obs_programa"):
-        passos.append({"obs": {"requestType": "SetCurrentProgramScene",
-                               "requestData": {"sceneName": f["obs_programa"]}}})
-    else:
-        avisos.append("não voltou: a cena no ar do OBS")
-    if f.get("obs_previa"):
-        passos.append({"obs": {"requestType": "SetCurrentPreviewScene",
-                               "requestData": {"sceneName": f["obs_previa"]}}})
-    else:
-        avisos.append("não voltou: a prévia do OBS")
+    if _mexeu(passos_do_momento, "obs", "obs_fonte"):
+        # O programa antes da previa: trocar o programa pode mexer na previa
+        # (OBS com "trocar cenas" ligado, e o OBS simulado); a previa por ultimo fica.
+        if f.get("obs_programa"):
+            passos.append({"obs": {"requestType": "SetCurrentProgramScene",
+                                   "requestData": {"sceneName": f["obs_programa"]}}})
+        else:
+            avisos.append("não voltou: a cena no ar do OBS")
+        if f.get("obs_previa"):
+            passos.append({"obs": {"requestType": "SetCurrentPreviewScene",
+                                   "requestData": {"sceneName": f["obs_previa"]}}})
+        else:
+            avisos.append("não voltou: a prévia do OBS")
     for (cena, fonte), visivel in (f.get("fontes") or {}).items():
         if visivel is None:
             avisos.append("não voltou: a fonte {} em {}".format(fonte, cena))
         else:
             passos.append({"obs_fonte": {"cena": cena, "fonte": fonte, "visivel": bool(visivel)}})
-    telao = f.get("telao")
-    if isinstance(telao, dict):
-        passos.append({"holyrics": {"action": "SetF10", "payload": {"enable": bool(telao.get("preto"))}}})
-        if telao.get("apresentacao"):
-            avisos.append("não voltou: o que estava no telão")
+    if _mexeu(passos_do_momento, "holyrics", "midia"):
+        telao = f.get("telao")
+        if isinstance(telao, dict):
+            passos.append({"holyrics": {"action": "SetF10", "payload": {"enable": bool(telao.get("preto"))}}})
+            if telao.get("apresentacao"):
+                avisos.append("não voltou: o que estava no telão")
+            else:
+                passos.append({"holyrics": {"action": "CloseCurrentPresentation"}})
         else:
-            passos.append({"holyrics": {"action": "CloseCurrentPresentation"}})
-    else:
-        avisos.append("não voltou: o telão")
-    if f.get("luz"):
-        passos.append({"luzes": f["luz"]})
-    else:
-        avisos.append("não voltou: a luz")
+            avisos.append("não voltou: o telão")
+    if _mexeu(passos_do_momento, "luzes"):
+        if f.get("luz"):
+            passos.append({"luzes": f["luz"]})
+        else:
+            avisos.append("não voltou: a luz")
     return passos, avisos

@@ -44,6 +44,42 @@ def vagas_do_config(config):
     return [dict(v) for v in lista if isinstance(v, dict) and v.get("id")]
 
 
+# Vagas que nenhum passo de cue le: slides e versiculos ficam a mao na Palavra.
+TIPOS_SEM_PASSO = ("slides", "versiculos")
+
+
+def vagas_usadas(cue):
+    """Ids de vaga que os passos da cue leem: `midia`/`musica` (vaga:) e `luzes: "@id"`."""
+    usadas = set()
+    passos = cue.get("passos") if isinstance(cue, dict) else None
+    for passo in passos or []:
+        if not isinstance(passo, dict):
+            continue
+        for tipo in ("midia", "musica"):
+            dados = passo.get(tipo)
+            if isinstance(dados, dict) and dados.get("vaga"):
+                usadas.add(str(dados["vaga"]).strip())
+            elif tipo == "midia" and isinstance(dados, str) and dados.strip():
+                usadas.add(dados.strip())
+        luz = passo.get("luzes")
+        if isinstance(luz, str) and luz.startswith("@") and len(luz) > 1:
+            usadas.add(luz[1:])
+    return usadas
+
+
+def vagas_do_plano(config, cues):
+    """As vagas que o Plano mostra. As declaradas em plano.vagas valem todas;
+    as do padrao, so as que a cue do proprio momento usa neste PC (um config
+    antigo, sem passos de vaga, nao fica "falta" no Plano). Slides e versiculos
+    nao sao lidos por passo e ficam. `cues`: {id: cue}."""
+    plano = (config or {}).get("plano")
+    if isinstance(plano, dict) and plano.get("vagas"):
+        return vagas_do_config(config)
+    cues = cues or {}
+    return [v for v in vagas_do_config(config)
+            if v.get("tipo") in TIPOS_SEM_PASSO or v["id"] in vagas_usadas(cues.get(v.get("momento")))]
+
+
 def titulo_sugerido(data_iso, nome_do_culto="Culto", igreja="Igreja Paraíso"):
     d = datetime.date.fromisoformat(data_iso)
     return "{} · {} · {}".format(nome_do_culto, d.strftime("%d/%m/%Y"), igreja)
@@ -160,12 +196,14 @@ class PlanoDoDia:
                 self._dados["conferidos"].pop(vaga_id, None)
             self._gravar()
 
-    def prontos(self, momentos):
+    def prontos(self, momentos, vagas=None):
+        """`vagas`: as que contam (padrao: todas as deste plano)."""
+        vagas = self._vagas if vagas is None else vagas
         with self._tranca:
             self._em_dia()
             faltam = {}
             for m in momentos:
-                ausentes = [v["id"] for v in self._vagas
+                ausentes = [v["id"] for v in vagas
                             if v.get("momento") == m and v.get("obrigatoria") and not self._dados["vagas"].get(v["id"])]
                 if ausentes:
                     faltam[m] = ausentes

@@ -203,6 +203,11 @@ def carregar_config():
         _morrer("Nao consegui ler o config.yaml ({})".format(erro))
 
 
+# Musica ambiente aberta pela Ponte (passo `musica`, ponte/cues.py). A tecla
+# do Windows e um ALTERNAR: pausar so manda a tecla se a Ponte abriu a musica.
+_musica_ambiente = {"tocando": False}
+
+
 def montar_contexto(config):
     """Cria os clientes. Secao desligada ou mal configurada vira None.
 
@@ -337,6 +342,7 @@ def montar_contexto(config):
     contexto["tela_preta"] = _tela_preta
     contexto["tecla_play_pause"] = None if SIMULAR else (
         lambda: mod_sistema.tecla_play_pause(bool(_config.get("_isolado"))))
+    contexto["musica_ambiente"] = _musica_ambiente
     return contexto
 
 
@@ -422,8 +428,16 @@ def rodar_cue(cue_id):
             "erro": "uma cue ja esta rodando",
             "ocupado": True,
         }), 409
+    # Os passos criticos (transmissao, gravacao, apagar a luz) so rodam em
+    # cue com `confirmar: true` E pedido com {"confirmado": true}. Nenhuma tela
+    # usa mais esta rota (o painel antigo vai por /api/painel/acao).
+    dados = request.get_json(silent=True)
+    confirmado = isinstance(dados, dict) and dados.get("confirmado") is True
     try:
-        resultados = executar(_sem_luz(cue), _contexto)
+        pronta, aviso = _sem_luz(cue), None
+        if not (confirmado and cue.get("confirmar") is True):
+            pronta, aviso = _sem_criticos(pronta)
+        resultados = executar(pronta, _contexto)
     finally:
         _tranca_de_cue.release()
 
@@ -433,6 +447,7 @@ def rodar_cue(cue_id):
             "nome": cue.get("nome", cue_id),
             "passos": resultados,
             "tudo_ok": all(p["estado"] != "erro" for p in resultados),
+            "aviso": aviso,
         }
     )
 
@@ -5836,7 +5851,8 @@ def _abrir_no_pc(endereco, tocar=False):
     except Exception as erro:
         return False, "não abriu: " + str(erro)[:100]
     if tocar:
-        threading.Timer(6.0, lambda: mod_sistema.tecla_play_pause(False)).start()
+        isolado = bool(_config.get("_isolado"))
+        threading.Timer(6.0, lambda: mod_sistema.tecla_play_pause(isolado)).start()
         return True, "aberto; a música começa em alguns segundos"
     return True, "aberto"
 
@@ -6290,6 +6306,41 @@ def _passos_de_obs(*tipos):
     return executar({"passos": [{"obs": {"requestType": t}} for t in tipos]}, _contexto)
 
 
+def _tipo_obs(passo):
+    if isinstance(passo, dict) and isinstance(passo.get("obs"), dict):
+        return passo["obs"].get("requestType")
+    return None
+
+
+def _rodar_com_salvaguardas(passos, nome, mesmo_assim=False):
+    """(resultados, recusa). Roda passos (os criticos inclusive) com as mesmas
+    salvaguardas dos botoes Transmitir e Encerrar do /operador:
+      * StartStream confere antes se a chave do OBS e do canal da igreja;
+        chave de outro canal recusa com 409 `canal_errado` (nada roda), a nao
+        ser com `mesmo_assim`;
+      * StopRecord guarda o arquivo da gravacao (_parar_gravacao_guardando_arquivo);
+      * depois de mexer no OBS, o painel do YouTube se atualiza.
+    Os outros passos rodam como numa cue, na ordem."""
+    tipos = [_tipo_obs(p) for p in passos]
+    if "StartStream" in tipos:
+        canal = _conferir_canal()
+        if canal.get("estado") == "outro" and not mesmo_assim:
+            return None, ({"erro": canal["texto"], "canal_errado": True}, 409)
+    resultados = []
+    for passo, tipo in zip(passos, tipos):
+        if tipo is not None and _contexto.get("obs") is None:
+            resultados.append({"sistema": "OBS", "estado": "erro", "detalhe": "a transmissão está desligada neste PC"})
+        elif tipo == "StopRecord":
+            resultados.append(dict(_parar_gravacao_guardando_arquivo(), sistema="OBS"))
+        else:
+            resultados += executar({"passos": [passo], "nome": nome}, _contexto)
+    for numero, r in enumerate(resultados, 1):
+        r["passo"] = numero
+    if any(tipos):
+        _yt_painel["pedir"] = True
+    return resultados, None
+
+
 def _resultado_de(passos, titulo):
     ok = all(p.get("estado") != "erro" for p in passos)
     return {"ok": ok, "titulo": titulo, "detalhe": _o_que_falhou(passos),
@@ -6455,8 +6506,13 @@ def _entrar_no_momento(momento_id, versao=None):
             return recusa
         cue = _cues_por_id.get(momento_id) or {}
         pronta = _sem_luz(cue)
-        normais, criticos = mod_momentos.separar(
-            [p for p in (pronta.get("passos") or []) if isinstance(p, dict)])
+        passos = [p for p in (pronta.get("passos") or []) if isinstance(p, dict)]
+        if cue.get("confirmar") is True:
+            # Cue que pede confirmacao (Pos-culto, Encerrar): do primeiro passo
+            # critico em diante tudo espera o Sim e roda na ordem escrita.
+            normais, criticos = mod_momentos.segurar_do_primeiro_critico(passos)
+        else:
+            normais, criticos = mod_momentos.separar(passos)
         leitura = {}
         foto = mod_momentos.foto(_leitores_da_foto(leitura), normais)
         foto["sem_estudio"] = bool(leitura.get("sem_estudio"))
@@ -6469,7 +6525,8 @@ def _entrar_no_momento(momento_id, versao=None):
         pergunta = mod_momentos.pergunta(criticos) if criticos else None
         desfazer_ate = _agora() + mod_momentos.JANELA_DESFAZER_S
         _momento_pendente["valor"] = {"momento": momento_id, "nome": nome, "criticos": criticos,
-                                      "pergunta": pergunta, "foto": foto, "desfazer_ate": desfazer_ate}
+                                      "pergunta": pergunta, "foto": foto, "desfazer_ate": desfazer_ate,
+                                      "normais": normais}
     finally:
         _tranca_de_cue.release()
     _pedir_estado_ja()
@@ -6478,8 +6535,11 @@ def _entrar_no_momento(momento_id, versao=None):
             "paineis": _paineis_de(resultados), "pergunta": pergunta, "desfazer_ate": desfazer_ate}, 200
 
 
-def _confirmar_criticos(momento_id, confirmado):
-    """O Sim da pergunta: roda so os passos criticos do momento tocado."""
+def _confirmar_criticos(momento_id, confirmado, mesmo_assim=False):
+    """O Sim da pergunta: roda os passos que esperavam (os criticos; numa cue
+    com `confirmar: true`, tudo do primeiro critico em diante), com as
+    salvaguardas dos botoes Transmitir/Encerrar. Chave de outro canal: 409
+    `canal_errado` e a pergunta continua pendente."""
     pendente = _momento_pendente["valor"]
     if not pendente or pendente["momento"] != momento_id or _ordem_agora().get("atual_id") != momento_id:
         return {"erro": "o momento mudou; toque nele de novo"}, 409
@@ -6493,8 +6553,10 @@ def _confirmar_criticos(momento_id, confirmado):
         if _momento_pendente["valor"] is not pendente:
             return {"erro": "o momento mudou; toque nele de novo"}, 409
         criticos = pendente["criticos"]
+        resultados, recusa = _rodar_com_salvaguardas(criticos, pendente["nome"], mesmo_assim)
+        if recusa is not None:
+            return recusa
         pendente.update(criticos=[], pergunta=None)
-        resultados = executar({"passos": criticos, "nome": pendente["nome"]}, _contexto)
         if any(isinstance(p, dict) and "luzes" in p for p in criticos):
             _luz_escolhida["cena"] = _luz_do_momento({"passos": criticos}) or _luz_escolhida["cena"]
     finally:
@@ -6518,10 +6580,15 @@ def _desfazer_momento(momento_id):
             return {"erro": "o tempo para desfazer passou"}, 409
         _momento_pendente["valor"] = None
         foto = pendente["foto"]
-        passos, avisos = mod_momentos.passos_de_desfazer(foto)
+        passos, avisos = mod_momentos.passos_de_desfazer(foto, pendente.get("normais") or [])
+        if any("luzes" in p for p in passos):
+            _parar_percurso()      # como os botoes de luz: o percurso nao grava por cima
         resultados = executar({"passos": passos, "nome": "Desfazer " + pendente["nome"]}, _contexto)
         if foto.get("luz") and any(p.get("sistema") == "Luzes" and p["estado"] == "ok" for p in resultados):
             _luz_escolhida["cena"] = foto["luz"]
+            _luz_ajuste.update({"cena": foto["luz"], "ajustes": {}, "quadro": None, "estudio": False})
+            if _ao_vivo["valor"] is not None:
+                _ao_vivo["valor"].luz_mexida()
         anterior = foto.get("momento")
         with _tranca_ordem:
             existe = anterior in _ordem["momentos"]
@@ -6542,6 +6609,20 @@ def _desfazer_momento(momento_id):
     detalhe = "; ".join(avisos + ([falhou] if falhou != "tudo certo" else [])) or "tudo voltou"
     return {"ok": all(p["estado"] != "erro" for p in resultados), "titulo": "Desfeito: " + pendente["nome"],
             "detalhe": detalhe, "passos": resultados}, 200
+
+
+def _plano_ja_passou(momento_id):
+    """Tocar no Plano do dia depois dele (ponteiro adiante ou culto em
+    andamento) so abre a tela do Plano."""
+    if momento_id != "plano_do_dia":
+        return False
+    if _estado_do_culto.retrato()["estado"] == "culto":
+        return True
+    with _tranca_ordem:
+        if momento_id not in _ordem["momentos"]:
+            return False
+        atual = _ordem.get("atual")
+        return atual is not None and atual > _ordem["momentos"].index(momento_id)
 
 
 def _retrato_do_pendente(atual_id):
@@ -6965,7 +7046,7 @@ def _hora_prevista(cue, inicio):
 
 def _retrato_do_plano():
     plano = _plano.retrato()
-    vagas = mod_plano.vagas_do_config(_config)
+    vagas = mod_plano.vagas_do_plano(_config, _cues_por_id)   # so as que as cues deste PC usam
     with _tranca_ordem:
         ids = [m for m in _ordem["momentos"] if m != "plano_do_dia"]
     inicio = _inicio_do_culto_ts()
@@ -6992,7 +7073,7 @@ def _retrato_do_plano():
     except Exception:
         culto = None
     nome = culto.get("name") if culto and str(culto.get("date") or "")[:10] == plano["dia"] and culto.get("name") else "Culto"
-    return {"plano": plano, "vagas": vagas, "momentos": momentos, "prontos": _plano.prontos(ids),
+    return {"plano": plano, "vagas": vagas, "momentos": momentos, "prontos": _plano.prontos(ids, vagas),
             "musicas": musicas, "conferencia": _conferencia_do_plano(plano["conferidos"]),
             "titulo_sugerido": mod_plano.titulo_sugerido(plano["dia"], nome), "hora_do_culto": _hora_do_culto()}
 
@@ -7115,6 +7196,11 @@ def _acao_do_operador(dados):
             if codigo != 200:
                 return corpo, codigo
             resultado = corpo
+        elif tipo == "momento" and _plano_ja_passou(str(dados.get("momento") or "")):
+            # Com o culto andando, o Plano do dia so abre a tela: o ponteiro
+            # fica onde esta e o condutor nao fica sabendo de troca nenhuma.
+            resultado = {"ok": True, "momento": "plano_do_dia", "titulo": "Plano do dia",
+                         "detalhe": "o momento do culto não mudou", "paineis": ["plano"]}
         elif tipo == "momento":
             if _conf_operador().get("momento_executa", True):
                 corpo, codigo = _entrar_no_momento(str(dados.get("momento") or ""), dados.get("versao"))
@@ -7129,7 +7215,8 @@ def _acao_do_operador(dados):
                 return corpo, codigo
             resultado = corpo
         elif tipo == "momento_criticos":
-            corpo, codigo = _confirmar_criticos(str(dados.get("momento") or ""), bool(dados.get("confirmado")))
+            corpo, codigo = _confirmar_criticos(str(dados.get("momento") or ""), bool(dados.get("confirmado")),
+                                                bool(dados.get("mesmo_assim")))
             if codigo != 200:
                 return corpo, codigo
             resultado = corpo
@@ -7344,21 +7431,20 @@ def _acao_do_operador(dados):
             ligar = bool(dados.get("ligar"))
             if not dados.get("confirmado"):
                 return {"erro": "confirme antes", "confirmar": True}, 409
-            if ligar:
-                canal = _conferir_canal()
-                if canal.get("estado") == "outro" and not dados.get("mesmo_assim"):
-                    return {"erro": canal["texto"], "canal_errado": True}, 409
-            resultado = _resultado_de(_passos_de_obs("StartStream" if ligar else "StopStream"),
-                                      "Transmissão iniciada" if ligar else "Transmissão parada")
-            _yt_painel["pedir"] = True
+            passos, recusa = _rodar_com_salvaguardas(
+                [{"obs": {"requestType": "StartStream" if ligar else "StopStream"}}],
+                "Transmissão", bool(dados.get("mesmo_assim")))
+            if recusa is not None:
+                return recusa
+            resultado = _resultado_de(passos, "Transmissão iniciada" if ligar else "Transmissão parada")
             _pedir_estado_ja()
         elif tipo == "encerrar_culto":
             # Transmissao e gravacao juntas, cada uma com seu resultado. A luz
             # e o telao ficam como estao. A musica ambiente tenta tocar.
             if not dados.get("confirmado"):
                 return {"erro": "confirme antes", "confirmar": True}, 409
-            passos = _passos_de_obs("StopStream")
-            passos.append(_parar_gravacao_guardando_arquivo())
+            passos, _ = _rodar_com_salvaguardas(
+                [{"obs": {"requestType": "StopStream"}}, {"obs": {"requestType": "StopRecord"}}], "Encerrar")
             ok_musica, texto_musica = mod_encerramento.abrir_playlist(
                 (_config.get("spotify") or {}).get("playlist") if (_config.get("spotify") or {}).get("ativo", True) else None,
                 isolado=bool(_config.get("_isolado")))
@@ -7367,7 +7453,6 @@ def _acao_do_operador(dados):
                 _encerramento.marcar("musica", True, texto_musica)
             resultado = _resultado_de(passos, "Culto encerrado")
             _estado_do_culto.ir("pos")
-            _yt_painel["pedir"] = True
             _pedir_estado_ja()
         elif tipo == "musica":
             cliente = _contexto.get("holyrics")

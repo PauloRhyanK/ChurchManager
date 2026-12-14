@@ -37,6 +37,7 @@ def contexto_falso(vagas=None, falha_midia=None):
 
     def tecla_play_pause():
         chamadas["play_pause"] += 1
+        return True, "tecla enviada"
 
     def tela_preta():
         chamadas["tela_preta"] += 1
@@ -47,6 +48,7 @@ def contexto_falso(vagas=None, falha_midia=None):
         "abrir_no_pc": abrir_no_pc,
         "tecla_play_pause": tecla_play_pause,
         "tela_preta": tela_preta,
+        "musica_ambiente": {"tocando": False},
     }
     return ctx, chamadas
 
@@ -66,6 +68,8 @@ ctx, ch = contexto_falso({"video_pre_culto": "video:Fundos/azul.mp4"})
 r = rodar([{"midia": {"vaga": "video_pre_culto", "loop": True, "contagem": "culto"}}], ctx)
 conferir("midia projeta tipo/ref/loop/contagem", ch["midia"] == [("video", "Fundos/azul.mp4", True, True)] and r[0]["estado"] == "ok", (ch["midia"], r[0]))
 
+r = rodar([{"midia": {"vaga": "video_pre_culto", "loop": "sim"}}], ctx)
+conferir("loop so com true (texto nao liga)", ch["midia"][-1][2] is False, ch["midia"][-1])
 r = rodar([{"midia": "video_pre_culto"}], ctx)
 conferir("loop e contagem padrao falsos", ch["midia"][-1] == ("video", "Fundos/azul.mp4", False, False), ch["midia"][-1])
 
@@ -91,6 +95,24 @@ conferir("musica tocar abre com tocar=True", ch["abrir"] == [("spotify:playlist:
 conferir("rotulo da musica", r[0]["sistema"] == "Música ambiente", r[0]["sistema"])
 r = rodar([{"musica": {"vaga": "playlist_pos_culto", "acao": "pausar"}}], ctx)
 conferir("musica pausar aperta play/pause uma vez", ch["play_pause"] == 1 and r[0]["estado"] == "ok", (ch["play_pause"], r[0]))
+conferir("pausar limpa o tocando", ctx["musica_ambiente"]["tocando"] is False, ctx["musica_ambiente"])
+r = rodar([{"musica": {"vaga": "playlist_pos_culto", "acao": "pausar"}}], ctx)
+conferir("pausar de novo nao manda a tecla", ch["play_pause"] == 1 and r[0]["estado"] == "pulado"
+         and r[0]["detalhe"] == "a música não foi aberta pela Ponte", r[0])
+ctx3, ch3 = contexto_falso({"p": "spotify:playlist:abc"})
+r = rodar([{"musica": {"vaga": "p", "acao": "pausar"}}], ctx3)
+conferir("pausar sem a Ponte ter aberto: pulado, sem tecla", ch3["play_pause"] == 0 and r[0]["estado"] == "pulado", r[0])
+r = rodar([{"musica": {"vaga": "p", "acao": "tocar"}}, {"musica": {"vaga": "p", "acao": "tocar"}}], ctx3)
+conferir("tocar duas vezes: abre uma vez, sem tecla", len(ch3["abrir"]) == 1 and ch3["play_pause"] == 0
+         and r[1]["estado"] == "pulado" and r[1]["detalhe"] == "a música já está tocando", (ch3, r))
+ctx3["tecla_play_pause"] = lambda: (False, "só funciona no Windows")
+r = rodar([{"musica": {"vaga": "p", "acao": "pausar"}}], ctx3)
+conferir("tecla que falha vira erro e o tocando fica", r[0]["estado"] == "erro" and r[0]["detalhe"] == "só funciona no Windows"
+         and ctx3["musica_ambiente"]["tocando"] is True, r[0])
+ctx4, ch4 = contexto_falso({"p": "spotify:playlist:abc"})
+ctx4["abrir_no_pc"] = lambda e, t: (False, "não abriu: sem navegador")
+r = rodar([{"musica": {"vaga": "p", "acao": "tocar"}}], ctx4)
+conferir("abrir que falha: erro e nao marca tocando", r[0]["estado"] == "erro" and ctx4["musica_ambiente"]["tocando"] is False, r[0])
 ctx2, ch2 = contexto_falso()
 r = rodar([{"musica": {"vaga": "playlist_pos_culto", "acao": "tocar"}}], ctx2)
 conferir("musica tocar com vaga vazia fica pulado", r[0]["estado"] == "pulado" and not ch2["abrir"], r[0])
@@ -112,6 +134,16 @@ conferir("pergunta de comecar", momentos.pergunta(criticos) == "Começar transmi
 conferir("pergunta de parar", momentos.pergunta([obs("StopStream"), obs("StopRecord")]) == "Parar transmissão e gravação?")
 conferir("pergunta da luz", momentos.pergunta([{"luzes": "apagar"}]) == "Apagar a luz?")
 conferir("pergunta mista", momentos.pergunta([obs("StartStream"), {"luzes": "apagar"}, obs("StopRecord")]) == "Confirmar: Começar transmissão, Apagar a luz, Parar gravação", momentos.pergunta([obs("StartStream"), {"luzes": "apagar"}, obs("StopRecord")]))
+luz_apagar = {"luzes": "apagar"}
+musica = {"musica": {"vaga": "p", "acao": "tocar"}}
+midia = {"midia": "imagem_pos_culto"}
+antes, segurados = momentos.segurar_do_primeiro_critico([midia, musica, obs("StopStream"), holy, luz_apagar])
+conferir("segurar do primeiro critico em diante", antes == [midia, musica] and segurados == [obs("StopStream"), holy, luz_apagar], (antes, segurados))
+antes, segurados = momentos.segurar_do_primeiro_critico([obs("StopStream"), holy])
+conferir("critico primeiro: segura tudo", antes == [] and segurados == [obs("StopStream"), holy])
+conferir("sem critico: nada segurado", momentos.segurar_do_primeiro_critico([holy]) == ([holy], []))
+conferir("pergunta ignora os passos normais segurados",
+         momentos.pergunta([obs("StopStream"), obs("StopRecord"), holy, {"esperar": 1}]) == "Parar transmissão e gravação?")
 conferir("fontes_tocadas", momentos.fontes_tocadas([{"obs_fonte": {"cena": "A", "fonte": "B", "visivel": True}}, cena]) == [("A", "B")])
 
 
@@ -148,6 +180,14 @@ esperado = [obs("SetCurrentProgramScene", sceneName="2. Louvor"), obs("SetCurren
             {"holyrics": {"action": "CloseCurrentPresentation"}}, {"luzes": "culto"}]
 conferir("desfazer na ordem certa", passos == esperado, passos)
 conferir("desfazer sem passo critico", not any(momentos.critico(_p) for _p in passos) and avisos == [])
+passos, avisos = momentos.passos_de_desfazer(f, [cena, {"obs_fonte": {"cena": "2. Louvor", "fonte": "Letras - Holyrics", "visivel": True}}])
+conferir("momento so de OBS: desfazer sem telao nem luz", not any("holyrics" in _p or "luzes" in _p for _p in passos) and avisos == [], (passos, avisos))
+passos, avisos = momentos.passos_de_desfazer(dict(f, luz=None, telao=None), [midia])
+conferir("momento so de midia: volta o telao, nao o OBS nem a luz",
+         not any("obs" in _p or "luzes" in _p for _p in passos) and avisos == ["não voltou: o telão"], (passos, avisos))
+passos, _ = momentos.passos_de_desfazer(f, [luz_apagar])
+conferir("momento so de luz: volta a luz (e as fontes da foto), sem OBS nem telao",
+         passos[-1] == {"luzes": "culto"} and not any("obs" in _p or "holyrics" in _p for _p in passos), passos)
 f["telao"] = {"preto": True, "apresentacao": True}
 passos, avisos = momentos.passos_de_desfazer(f)
 conferir("telao com apresentacao avisa", avisos == ["não voltou: o que estava no telão"] and {"holyrics": {"action": "CloseCurrentPresentation"}} not in passos, (avisos, passos))
@@ -271,7 +311,11 @@ OBS.pedir("SetCurrentPreviewScene", {"sceneName": "1. Abertura"})
 tocar("louvor")
 tocar("ofertorio")
 conferir("previa no ofertorio", OBS.preview == "4. Ofertório", OBS.preview)
+n_luz = len(LUZ.aplicadas)
 codigo, corpo = agir({"tipo": "momento_desfazer", "momento": "ofertorio"})
+conferir("desfazer do ofertorio com luz fixa nao manda luz", len(LUZ.aplicadas) == n_luz and ponte._luz_escolhida.get("cena") == "pregacao",
+         (LUZ.aplicadas[n_luz:], corpo))
+conferir("desfazer do ofertorio sem aviso de luz", "a luz" not in corpo.get("detalhe", ""), corpo.get("detalhe"))
 conferir("desfazer do ofertorio volta ao estado depois do louvor", codigo == 200 and OBS.preview == "2. Louvor", (OBS.preview, corpo))
 conferir("ponteiro volta ao louvor", ponte._ordem_agora().get("atual_id") == "louvor")
 
@@ -418,6 +462,137 @@ try:
     conferir("item sem cue nao aciona nada", codigo == 200 and pedidos_obs(n) == [] and "desfazer_ate" not in corpo, (codigo, corpo))
 finally:
     ponte._pecas["roteiro"], ponte._programacao = _rot_antes, _prog_antes
+
+print("== Sim com as salvaguardas dos botoes")
+OBS.pedir("StopStream"); OBS.pedir("StopRecord")
+_conferir_canal = ponte._conferir_canal
+ponte._conferir_canal = lambda: {"estado": "outro", "texto": "A chave do OBS é de outro canal"}
+try:
+    tocar("pre_culto")
+    n = len(OBS.pedidos)
+    codigo, corpo = agir({"tipo": "momento_criticos", "momento": "pre_culto", "confirmado": True})
+    tipos = [p[0] for p in pedidos_obs(n)]
+    conferir("canal de outro: Sim da 409 canal_errado", codigo == 409 and corpo.get("canal_errado") is True
+             and corpo.get("erro") == "A chave do OBS é de outro canal", (codigo, corpo))
+    conferir("canal de outro: nada de StartStream nem StartRecord", "StartStream" not in tipos and "StartRecord" not in tipos, tipos)
+    r = cliente.get("/api/operador").get_json()["operador"]
+    conferir("canal de outro: a pergunta continua", (r.get("pendente") or {}).get("pergunta") == "Começar transmissão e gravação?", r.get("pendente"))
+    ponte._yt_painel["pedir"] = False
+    codigo, corpo = agir({"tipo": "momento_criticos", "momento": "pre_culto", "confirmado": True, "mesmo_assim": True})
+    tipos = [p[0] for p in pedidos_obs(n)]
+    conferir("mesmo assim: transmite e grava", codigo == 200 and "StartStream" in tipos and "StartRecord" in tipos, (codigo, corpo, tipos))
+    conferir("depois do OBS o painel do YouTube se atualiza", ponte._yt_painel["pedir"] is True)
+    codigo, corpo = agir({"tipo": "transmitir", "ligar": True, "confirmado": True})
+    conferir("botao Transmitir continua recusando canal de outro", codigo == 409 and corpo.get("canal_errado"), (codigo, corpo))
+finally:
+    ponte._conferir_canal = _conferir_canal
+
+n, n_holy = len(OBS.pedidos), len(HOLY.historico)
+codigo, corpo = tocar("pos_culto")
+tipos = [p[0] for p in pedidos_obs(n)]
+conferir("pos_culto: imagem/tela preta e musica ja no toque", [p["sistema"] for p in corpo.get("passos", [])] == ["Telão (mídia)", "Música ambiente"], corpo.get("passos"))
+conferir("pos_culto: nao para nada antes do Sim", "StopStream" not in tipos and "StopRecord" not in tipos and corpo.get("pergunta") == "Parar transmissão e gravação?", (tipos, corpo.get("pergunta")))
+codigo, corpo = agir({"tipo": "momento_criticos", "momento": "pos_culto", "confirmado": True})
+tipos = [p[0] for p in pedidos_obs(n)]
+gravacao = [p for p in corpo.get("passos", []) if p.get("rotulo") == "Gravação"]
+conferir("pos_culto Sim: para transmissao e gravacao", codigo == 200 and "StopStream" in tipos and "StopRecord" in tipos, (codigo, tipos))
+conferir("pos_culto Sim: StopRecord guarda o arquivo", gravacao and "culto-simulado.mkv" in gravacao[0]["detalhe"], corpo.get("passos"))
+
+print("== Encerrar espera o Sim para tudo")
+ponte._definir_luz_fixa(False)
+try:
+    OBS.pedir("StartStream"); OBS.pedir("StartRecord")
+    n, n_holy, n_luz = len(OBS.pedidos), len(HOLY.historico), len(LUZ.aplicadas)
+    codigo, corpo = tocar("encerrar")
+    conferir("tocar encerrar pergunta", codigo == 200 and corpo.get("pergunta") == "Confirmar: Parar transmissão, Parar gravação, Apagar a luz", corpo.get("pergunta"))
+    conferir("tocar encerrar: nada ao Holyrics", [a for a, _ in HOLY.historico[n_holy:] if not a.startswith("Get")] == [], HOLY.historico[n_holy:])
+    conferir("tocar encerrar: nada ao OBS nem a luz", pedidos_obs(n) == [] and len(LUZ.aplicadas) == n_luz, (pedidos_obs(n), LUZ.aplicadas[n_luz:]))
+    codigo, corpo = agir({"tipo": "momento_criticos", "momento": "encerrar", "confirmado": True})
+    ordem = [(p["sistema"], str(p["detalhe"]).split(":")[0]) for p in corpo.get("passos", [])]
+    conferir("Sim do encerrar na ordem do autor", ordem == [("OBS", "StopStream"), ("OBS", "parada"), ("Holyrics", "CloseCurrentPresentation"),
+                                                     ("Holyrics", "SetF10"), ("Esperar", "1s"), ("Luzes", "look apagar enviada")], ordem)
+    conferir("Sim do encerrar apaga a luz", LUZ.aplicadas[n_luz:] == [LOOKS["apagar"]], LUZ.aplicadas[n_luz:])
+finally:
+    ponte._definir_luz_fixa(True)
+
+print("== musica ambiente: so a Ponte liga e desliga")
+abertos, teclas = [], []
+ponte._musica_ambiente["tocando"] = False
+ponte._contexto["abrir_no_pc"] = lambda e, t: (abertos.append(e), (True, "aberto"))[1]
+ponte._contexto["tecla_play_pause"] = lambda: (teclas.append(1), (True, "tecla enviada"))[1]
+ponte._plano.definir_vaga("playlist_pre_culto", "https://open.spotify.com/playlist/abc")
+try:
+    tocar("pre_culto")
+    tocar("pre_culto")
+    conferir("pre_culto duas vezes: abre uma vez e nao pausa", len(abertos) == 1 and teclas == [], (abertos, teclas))
+    codigo, corpo = tocar("abertura")
+    conferir("abertura pausa a musica da Ponte", teclas == [1] and ponte._musica_ambiente["tocando"] is False, (teclas, corpo.get("passos")))
+    codigo, corpo = tocar("abertura")
+    musica = [p for p in corpo.get("passos", []) if p.get("sistema") == "Música ambiente"]
+    conferir("abertura de novo nao manda a tecla", teclas == [1] and musica and musica[0]["estado"] == "pulado", musica)
+finally:
+    ponte._contexto["abrir_no_pc"] = None
+    ponte._contexto["tecla_play_pause"] = None
+    ponte._musica_ambiente["tocando"] = False
+
+print("== /api/cue nao roda critico sem confirmacao")
+OBS.pedir("StopStream"); OBS.pedir("StopRecord")
+n = len(OBS.pedidos)
+r = cliente.post("/api/cue/pre_culto")
+tipos = [p[0] for p in pedidos_obs(n)]
+conferir("POST /api/cue/pre_culto sem StartStream/StartRecord", r.status_code == 200 and "StartStream" not in tipos and "StartRecord" not in tipos
+         and "SetCurrentPreviewScene" in tipos, (r.status_code, tipos))
+conferir("POST /api/cue/pre_culto avisa", "transmissão/gravação ficam no botão próprio" in (r.get_json().get("aviso") or ""), r.get_json().get("aviso"))
+OBS.pedir("StartStream")
+n = len(OBS.pedidos)
+cliente.post("/api/cue/pos_culto", json={"confirmado": False})
+conferir("POST /api/cue/pos_culto sem confirmado nao para", "StopStream" not in [p[0] for p in pedidos_obs(n)])
+cliente.post("/api/cue/pos_culto", json={"confirmado": True})
+conferir("POST /api/cue/pos_culto confirmado (cue com confirmar) para", "StopStream" in [p[0] for p in pedidos_obs(n)])
+n = len(OBS.pedidos)
+cliente.post("/api/cue/gravar", json={"confirmado": True})
+conferir("POST /api/cue/gravar (sem confirmar: true) nao grava", "StartRecord" not in [p[0] for p in pedidos_obs(n)])
+
+print("== Plano do dia com o culto andando so abre a tela")
+
+
+class AoVivoFalso:
+    def __init__(self):
+        self.mudou = []
+
+    def momento_mudou(self, momento):
+        self.mudou.append(momento)
+
+    def luz_mexida(self):
+        pass
+
+
+_ao_vivo_antes = ponte._ao_vivo["valor"]
+falso = ponte._ao_vivo["valor"] = AoVivoFalso()
+try:
+    tocar("louvor")
+    falso.mudou.clear()
+    versao = ponte._ordem["versao"]
+    n, n_holy = len(OBS.pedidos), len(HOLY.historico)
+    codigo, corpo = tocar("plano_do_dia")
+    conferir("plano_do_dia depois do louvor: so abre o plano", codigo == 200 and corpo.get("paineis") == ["plano"], (codigo, corpo))
+    conferir("plano_do_dia depois do louvor: ponteiro e versao ficam", ponte._ordem_agora().get("atual_id") == "louvor"
+             and ponte._ordem["versao"] == versao, ponte._ordem_agora().get("atual_id"))
+    conferir("plano_do_dia depois do louvor: condutor nao sabe de troca", falso.mudou == [], falso.mudou)
+    conferir("plano_do_dia depois do louvor: nada acionado", pedidos_obs(n) == [] and "desfazer_ate" not in corpo, corpo)
+    with ponte._tranca_ordem:
+        ponte._ordem["atual"] = ponte._ordem["momentos"].index("plano_do_dia")
+    ponte._estado_do_culto.ir("culto")
+    versao = ponte._ordem["versao"]
+    codigo, corpo = tocar("plano_do_dia")
+    conferir("culto em andamento: plano_do_dia so abre", corpo.get("paineis") == ["plano"] and ponte._ordem["versao"] == versao
+             and falso.mudou == [], (corpo, falso.mudou))
+    ponte._estado_do_culto.ir("preparacao")
+    codigo, corpo = tocar("plano_do_dia")
+    conferir("antes do culto: plano_do_dia entra no momento", codigo == 200 and ponte._ordem["versao"] == versao + 1
+             and falso.mudou == ["plano_do_dia"] and corpo.get("paineis") == ["plano"], (corpo, falso.mudou))
+finally:
+    ponte._ao_vivo["valor"] = _ao_vivo_antes
 
 print()
 if FALHAS:
