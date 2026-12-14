@@ -24,6 +24,12 @@ os.environ.setdefault("PONTE_SENHA", "senha-de-teste")
 os.environ.setdefault("PONTE_CHAVE", "chave-de-teste-com-mais-de-24-letras")
 os.environ["PONTE_DADOS"] = PASTA
 os.environ["PONTE_HTTP"] = "1"
+# Na simulacao a Ponte guarda estado em _treino/; a hora do culto que outro
+# teste deixou la mudaria o que este espera. Comeca sem ela.
+try:
+    os.remove(os.path.join(AQUI, "_treino", "_hora_do_culto.json"))
+except OSError:
+    pass
 
 import app as ponte          # noqa: E402
 from ponte import obs_imagem, painel_ao_vivo, simulados   # noqa: E402

@@ -8,6 +8,7 @@ Rodar da pasta do projeto:
     .venv\\Scripts\\python.exe verificar.py
 """
 
+import os
 import socket
 import sys
 import threading
@@ -31,11 +32,13 @@ def checar(nome, condicao, detalhe=""):
 
 
 print("\n[1] config.yaml")
-cfg = yaml.safe_load(open("config.yaml", encoding="utf-8"))
+cfg = yaml.safe_load(open(os.environ.get("PONTE_CONFIG") or "config.yaml", encoding="utf-8"))
 ids = [c["id"] for c in cfg["cues"]]
 checar("abre e tem cues", len(ids) > 0, str(ids))
 checar("ids unicos", len(ids) == len(set(ids)))
-looks_usadas = {p["luzes"] for c in cfg["cues"] for p in c["passos"] if "luzes" in p}
+# "@vaga" e a luz escolhida no Plano do dia, nao uma look do config.
+looks_usadas = {p["luzes"] for c in cfg["cues"] for p in c["passos"]
+                if "luzes" in p and not str(p["luzes"]).startswith("@")}
 faltando = looks_usadas - set(cfg["looks"])
 checar("toda look citada existe", not faltando, str(faltando) if faltando else "")
 fora = [(n, ch, v) for n, lk in cfg["looks"].items() for ch, v in lk.items()

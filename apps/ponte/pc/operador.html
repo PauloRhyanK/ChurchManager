@@ -143,6 +143,7 @@
 
 <footer class="rodape">
   <div class="alertas" id="alertas"></div>
+  <div class="desfazer" id="desfazer" hidden></div>
   <div class="ultima" id="ultima" aria-live="polite"></div>
   <nav class="atalhos">
     <a href="/painel-ao-vivo">Painel anterior</a>
@@ -194,6 +195,18 @@
     <div class="dlg-botoes">
       <button value="nao" class="bt">Cancelar</button>
       <button value="sim" class="bt forte" id="acoes-sim">Aplicar selecionadas</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-vaga" aria-labelledby="vaga-titulo">
+  <form method="dialog">
+    <h3 id="vaga-titulo"></h3>
+    <div class="vaga-corpo" id="vaga-corpo"></div>
+    <div class="dlg-botoes">
+      <button type="button" class="bt" id="vaga-limpar">Deixar vazia</button>
+      <span style="flex:1"></span>
+      <button value="nao" class="bt">Fechar</button>
     </div>
   </form>
 </dialog>

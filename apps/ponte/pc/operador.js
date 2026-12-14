@@ -15,6 +15,8 @@ let D = null;           // o retrato: {painel, operador}
 let C = null;           // conteudo grande (letras, slides), por versao
 let versaoC = null;
 let abaFixada = null;   // aba escolhida a mao; solta quando o momento muda
+let planoAberto = location.hash === '#plano';   // tela do Plano do dia no centro
+let momentoDoPlano;   // o momento marcado da ultima vez que o Plano olhou (undefined = ainda nao olhou)
 let contextoAntes = null;
 let modoCamera = lembrar('modo', 'previa');
 let ocupados = new Set();
@@ -22,8 +24,8 @@ let ocupados = new Set();
 const ABAS = [
   // 06/12/2026: de 8 abas para 4. "Hoje" junta Louvor, Palavra e a lista do
   // culto numa lista so; "Preparação" vira "Encerrar" no pos-culto; "Mais"
-  // junta Ofertório e Celulares e live.
-  ['hoje', 'Hoje'], ['midia', 'Mídia'], ['preparacao', 'Preparação'], ['avisos', 'Avisos'], ['mais', 'Mais'],
+  // junta Ofertório e Celulares e live. 13/12/2026: "Plano" (Plano do dia).
+  ['plano', 'Plano'], ['hoje', 'Hoje'], ['midia', 'Mídia'], ['preparacao', 'Preparação'], ['avisos', 'Avisos'], ['mais', 'Mais'],
 ];
 const ABA_DO_TIPO = {geral: 'avisos', louvor: 'hoje', palavra: 'hoje', lista: 'hoje',
   ofertorio: 'mais', celulares: 'mais', encerramento: 'preparacao'};
@@ -83,6 +85,8 @@ async function agir(corpo, botao) {
     }
     if (r.status >= 400) { mostrarUltima(r.json.erro || 'não deu certo', false); return r.json; }
     if (r.json.titulo) mostrarUltima(r.json.titulo + (r.json.detalhe && r.json.detalhe !== 'tudo certo' ? ' — ' + r.json.detalhe : ''), r.json.ok !== false);
+    if (corpo.tipo === 'momento' && (r.json.momento || corpo.momento)) depoisDoMomento(r.json.momento || corpo.momento, r.json, r.servidor);
+    if (corpo.tipo === 'momento_desfazer') esconderDesfazer();
     consultar();
     return r.json;
   } catch (e) {
@@ -102,7 +106,111 @@ async function enviar(corpo) {
     headers: {'Content-Type': 'application/json', 'X-Ponte-Operador': '1'}, body: JSON.stringify(corpo)});
   let json = {};
   try { json = await r.json(); } catch (e) { json = {erro: 'resposta estranha da Ponte (' + r.status + ')'}; }
-  return {status: r.status, json};
+  const d = Date.parse(r.headers.get('Date') || '');
+  return {status: r.status, json, servidor: isNaN(d) ? null : d};
+}
+
+// -- momento que executa: Desfazer, pergunta e painel (13/12/2026) ------------------
+// O servidor e o navegador podem ter relogios diferentes: a contagem sai de
+// desfazer_ate menos a hora do SERVIDOR (cabecalho Date da resposta). Sem ela,
+// vale o que sobrou no recibo (8 s) e a contagem corre aqui. Nunca passa de 8 s.
+const JANELA_DESFAZER_S = 8;
+let desfazerAtual = null;     // {momento, chave, fim (ms locais)}
+let desfazerTimer = null;
+const perguntadas = new Set(); // "momento|pergunta" ja mostradas nesta pagina (o "Não" nao repete a cada consulta)
+
+function segundosRestantes(desfazerAte, servidorMs) {
+  const rest = servidorMs != null ? desfazerAte - servidorMs / 1000 : JANELA_DESFAZER_S;
+  return Math.max(0, Math.min(JANELA_DESFAZER_S, rest));
+}
+
+function mostrarDesfazer(momento, desfazerAte, servidorMs) {
+  const chave = momento + '|' + desfazerAte;
+  if (desfazerAtual && desfazerAtual.chave === chave) return;   // ja contando: nao reinicia
+  const rest = segundosRestantes(desfazerAte, servidorMs);
+  if (rest <= 0) { esconderDesfazer(); return; }
+  desfazerAtual = {momento, chave, inicio: Date.now(), fim: Date.now() + rest * 1000};
+  const el = $('desfazer');
+  el.innerHTML = '<button type="button" class="bt peq" id="bt-desfazer" data-dica="Desfazer o momento (volta o que ele mudou)" title="Desfazer o momento (volta o que ele mudou)" aria-label="Desfazer">' +
+    IC.desfazer + '<span class="rot">Desfazer</span> <b id="desfazer-seg"></b></button>';
+  el.hidden = false;
+  tique();
+  clearInterval(desfazerTimer);
+  desfazerTimer = setInterval(tique, 250);
+}
+function tique() {
+  if (!desfazerAtual) return;
+  const s = Math.ceil((desfazerAtual.fim - Date.now()) / 1000);
+  if (s <= 0) { esconderDesfazer(); return; }
+  $('desfazer-seg').textContent = s;
+}
+function esconderDesfazer() {
+  clearInterval(desfazerTimer);
+  desfazerAtual = null;
+  const el = $('desfazer');
+  el.hidden = true; el.innerHTML = '';
+}
+$('desfazer').addEventListener('click', ev => {
+  if (!ev.target.closest('#bt-desfazer') || !desfazerAtual) return;
+  agir({tipo: 'momento_desfazer', momento: desfazerAtual.momento}, ev.target.closest('#bt-desfazer'));
+});
+
+let perguntaAberta = null;     // {momento, pergunta, inicio, fim: promessa do dialogo} ate o dialogo resolver
+const pendenteIgual = (momento, pergunta) => { const p = D && D.operador.pendente; return !!p && p.momento === momento && p.pergunta === pergunta; };
+async function fazerPerguntaDoMomento(momento, pergunta) {
+  const chave = momento + '|' + pergunta;
+  if (perguntadas.has(chave) || document.querySelector('dialog[open]')) return;
+  perguntadas.add(chave);
+  // Um dialogo fechado por close() so resolve no evento seguinte: espera o antigo
+  // terminar antes de abrir o novo (senao o close velho resolveria o novo como "nao").
+  if (perguntaAberta) {
+    await perguntaAberta.fim;
+    if (!pendenteIgual(momento, pergunta) || document.querySelector('dialog[open]')) { perguntadas.delete(chave); return; }
+  }
+  const minha = {momento, pergunta, inicio: Date.now(), fim: null};
+  perguntaAberta = minha;
+  minha.fim = perguntar({titulo: pergunta, texto: '', sim: 'Sim'});
+  const sim = await minha.fim;
+  if (perguntaAberta === minha) perguntaAberta = null;
+  if (!sim) return;
+  await consultar();    // o retrato de agora: o momento pode ter mudado enquanto o dialogo estava aberto
+  if (pendenteIgual(momento, pergunta)) await agir({tipo: 'momento_criticos', momento, confirmado: true});
+  else mostrarUltima('O momento mudou: toque nele de novo', false);
+}
+
+// "plano" abre a tela do Plano do dia (ctxPlano). Estado proprio: abaFixada
+// solta quando o momento muda, e o Plano tem que ficar aberto depois do toque.
+function abrirPlano() { planoAberto = true; buscarPlano(); }
+function abrirPaineis(paineis) {
+  (paineis || []).forEach(p => {
+    if (p === 'movimento') gaveta = 'luz';
+    else if (p === 'palavra') abaFixada = 'hoje';
+    else if (p === 'plano') abrirPlano();
+  });
+  if (paineis && paineis.length && D) desenhar();
+}
+
+function depoisDoMomento(momento, json, servidorMs) {
+  for (const k of [...perguntadas]) if (k.startsWith(momento + '|')) perguntadas.delete(k);   // tocar de novo pergunta de novo
+  abrirPaineis(json.paineis);
+  if (json.desfazer_ate != null) mostrarDesfazer(momento, json.desfazer_ate, servidorMs);
+  if (json.pergunta) fazerPerguntaDoMomento(momento, json.pergunta);
+}
+// Ao recarregar a pagina (ou abrir em outro aparelho) o retrato traz o que ainda vale.
+function reconciliarPendente(o, servidorMs) {
+  const p = o.pendente;
+  const valendo = p && p.desfazer_ate != null;
+  // Uma consulta que saiu ANTES do toque pode chegar depois dele: so some se o toque ja tem mais de 2 s.
+  if (desfazerAtual && (!valendo ? Date.now() - desfazerAtual.inicio > 2000 : desfazerAtual.momento !== p.momento)) esconderDesfazer();
+  if (valendo) mostrarDesfazer(p.momento, p.desfazer_ate, servidorMs);
+  // A pergunta so vale enquanto o retrato a traz: sem ela (ou outra), o dialogo fecha e a chave sai.
+  const chaveAtual = p && p.pergunta ? p.momento + '|' + p.pergunta : null;
+  for (const k of [...perguntadas]) if (k !== chaveAtual) perguntadas.delete(k);
+  if (perguntaAberta && perguntaAberta.momento + '|' + perguntaAberta.pergunta !== chaveAtual && Date.now() - perguntaAberta.inicio > 2000) {
+    const dlg = $('dlg-confirmar');
+    if (dlg.open) dlg.close('mudou');
+  }
+  if (p && p.pergunta) fazerPerguntaDoMomento(p.momento, p.pergunta);
 }
 
 function mostrarUltima(texto, ok) {
@@ -128,6 +236,7 @@ document.addEventListener('click', ev => {
 const acao = obj => esc(JSON.stringify(obj));
 // Icones das listas (06/12/2026): lapis = editar, play = projetar, volta = do inicio.
 const IC = {
+  desfazer: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
   lapis: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
   play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
   inicio: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v4h4"/></svg>',
@@ -158,6 +267,7 @@ async function consultar() {
     $('faixa-negado').hidden = true;
     $('faixa-conexao').hidden = true;
     D = json;
+    reconciliarPendente(D.operador, Date.parse(r.headers.get('Date') || '') || null);
     const v = D.painel.conteudo_versao;
     if (v !== versaoC) { versaoC = v; buscarConteudo(); }
     desenhar();
@@ -339,20 +449,21 @@ function desenharLinha(p, o) {
       else if (m.indice === at) classe += ' atual';
       else if ((at == null && m.indice === 0) || m.indice === at + 1) classe += ' proximo';
       return '<button type="button" class="' + classe + '" title="' + esc(m.nome + ' — ' + (m.hora ? m.hora + ' · ' : '') + (m.resumo ? 'Ações: ' + m.resumo : 'sem ações ligadas')) +
-        ' (trocar aqui não aciona nada)" data-a="' + acao({tipo: 'momento', item: m.id}) + '"' + (m.indice === at ? ' aria-current="step"' : '') + '>' + esc(m.nome) + '</button>';
+        ' — ' + (o.momento_executa && m.cue ? 'Toque para ir: aciona OBS, telão e luz' : '(trocar aqui não aciona nada)') + '" data-a="' + acao({tipo: 'momento', item: m.id}) + '"' + (m.indice === at ? ' aria-current="step"' : '') + '>' + esc(m.nome) + '</button>';
     }).join('');
     if ($('linha').innerHTML !== html) $('linha').innerHTML = html;
     $('bt-acoes').disabled = at == null || !prog.itens[at].cue;
     return;
   }
   const atual = p.ordem ? p.ordem.atual : null;
+  const dicaMomento = o.momento_executa ? 'Toque para ir: aciona OBS, telão e luz' : '(trocar aqui não aciona nada)';
   const html = o.momentos.map(m => {
     let classe = 'etapa';
     if (atual != null && m.indice < atual) classe += ' feito';
     else if (m.indice === atual) classe += ' atual';
     else if ((atual == null && m.indice === 0) || m.indice === atual + 1) classe += ' proximo';
     return '<button type="button" class="' + classe + '" title="' + esc(m.nome + (m.resumo ? ' — Ações configuradas: ' + m.resumo : '')) +
-      ' (trocar aqui não aciona nada)" data-a="' + acao({tipo: 'momento', momento: m.id, versao: p.ordem.versao}) + '"' +
+      ' — ' + dicaMomento + '" data-dica="' + dicaMomento + '" data-a="' + acao({tipo: 'momento', momento: m.id, versao: p.ordem.versao}) + '"' +
       (m.indice === atual ? ' aria-current="step"' : '') + '>' + esc(m.nome) + '</button>';
   }).join('');
   if ($('linha').innerHTML !== html) $('linha').innerHTML = html;
@@ -766,9 +877,13 @@ window.addEventListener('keydown', ev => {
 }, true);
 
 // -- aba Midia: tudo da pasta de midia do Holyrics (12/12/2026) ---------------------
-let MIDIA = null, midiaEm = 0, midiaBuscando = false;
-async function buscarMidia() {
-  if (midiaBuscando) return;
+let MIDIA = null, midiaEm = 0, midiaBuscando = false, midiaPedido = null;
+function buscarMidia() {
+  if (midiaBuscando) return midiaPedido;
+  midiaPedido = lerMidia();
+  return midiaPedido;
+}
+async function lerMidia() {
   midiaBuscando = true;
   try {
     const r = await fetch('/api/midia', {cache: 'no-store'});
@@ -832,6 +947,11 @@ function htmlProximoDaLista() {
 function abaAtual(o) {
   const doMomento = ABA_DO_TIPO[o.contexto] || o.contexto;
   if (contextoAntes !== o.contexto) { contextoAntes = o.contexto; abaFixada = null; }
+  // O Plano fecha quando o culto passa para outro momento (a aba do momento volta).
+  const atualId = ((D.painel || {}).ordem || {}).atual_id || null;
+  // So um momento de verdade fecha: a troca de ordem do proprio Plano deixa o ponteiro vazio ou no Plano.
+  if (momentoDoPlano !== atualId) { if (momentoDoPlano !== undefined && atualId && atualId !== 'plano_do_dia') planoAberto = false; momentoDoPlano = atualId; }
+  if (planoAberto) return 'plano';
   // Foco da preparacao: o checklist (aba Preparacao) na frente.
   if (!abaFixada && modoFoco === 'preparacao') return 'preparacao';
   return abaFixada || doMomento;
@@ -847,7 +967,12 @@ function desenharAbas(o) {
 $('abas').addEventListener('click', ev => {
   const b = ev.target.closest('[data-aba]');
   if (!b) return;
-  abaFixada = b.dataset.aba;
+  if (b.dataset.aba === 'plano') abrirPlano();
+  else {
+    planoAberto = false;
+    abaFixada = b.dataset.aba;
+    if (location.hash === '#plano') history.replaceState(null, '', location.pathname + location.search);
+  }
   desenhar();
 });
 
@@ -860,7 +985,13 @@ let contextoHtml = '';
 function desenharContexto(p, o) {
   const aba = abaAtual(o);
   let h = '';
-  if (aba === 'preparacao') h = emEncerramento(o) ? ctxEncerrar(p, o) : ctxPreparacao(p, o);
+  // O Plano ocupa o centro: o telao sai da frente enquanto ele esta aberto.
+  document.body.classList.toggle('plano-aberto', aba === 'plano');
+  // Plano: nao redesenha com alguem digitando num campo dele (hora, titulo).
+  if (aba === 'plano' && document.activeElement && $('contexto').contains(document.activeElement) &&
+      document.activeElement.matches('input,select')) return;
+  if (aba === 'plano') h = ctxPlano(p, o);
+  else if (aba === 'preparacao') h = emEncerramento(o) ? ctxEncerrar(p, o) : ctxPreparacao(p, o);
   else if (aba === 'hoje') h = ctxHoje(p, o);
   else if (aba === 'midia') h = ctxMidia();
   else if (aba === 'mais') h = '<div class="titulo-area secao-hoje">Ofertório</div>' + ctxOfertorio(p) +
@@ -872,6 +1003,179 @@ function desenharContexto(p, o) {
     if (ta) ta.value = avisoRascunho;
   }
 }
+
+// -- Plano do dia (13/12/2026) ----------------------------------------------------
+// A tela do primeiro momento da ordem: hora, ordem, titulo da live, a
+// conferencia (pontos com dica) e uma linha por momento com as vagas. Le
+// /api/operador/plano de 3 em 3 s enquanto aberta. Tocar numa vaga abre a
+// escolha (midia do Holyrics, cena de luz, pasta da Palavra, link ou texto).
+let PL = null, planoEm = 0, planoBuscando = false, planoSemYoutube = false;
+async function buscarPlano() {
+  if (planoBuscando) return;
+  planoBuscando = true;
+  try {
+    const r = await fetch('/api/operador/plano', {cache: 'no-store'});
+    if (r.ok) PL = await r.json();
+  } catch (e) { /* sem resposta: a faixa de conexao ja avisa */ }
+  planoBuscando = false;
+  planoEm = Date.now();
+  if (D) desenhar();
+}
+setInterval(() => { if (planoAberto && Date.now() - planoEm > 3000) buscarPlano(); }, 1000);
+window.addEventListener('hashchange', () => { if (location.hash === '#plano') { abrirPlano(); if (D) desenhar(); } });
+if (planoAberto) buscarPlano();
+
+const svgP = d => '<svg viewBox="0 0 24 24" aria-hidden="true">' + d + '</svg>';
+const IC_PLANO = {
+  data: svgP('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
+  hora: svgP('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+  ordem: svgP('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
+  pronto: svgP('<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>'),
+  falta: svgP('<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.01"/>'),
+  opcional: svgP('<circle cx="12" cy="12" r="9" stroke-dasharray="3 3"/>'),
+  video: IC.video, imagem: IC.imagem,
+  playlist: svgP('<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>'),
+  luz: svgP('<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>'),
+  slides: IC.pasta,
+  versiculos: svgP('<path d="M2 4h7a3 3 0 0 1 3 3v14a2 2 0 0 0-2-2H2zM22 4h-7a3 3 0 0 0-3 3v14a2 2 0 0 1 2-2h8z"/>'),
+};
+const IC_TIPO_MOMENTO = {preparacao: IC_PLANO.hora, louvor: IC_PLANO.playlist, palavra: IC_PLANO.versiculos,
+  ofertorio: IC_PLANO.imagem, encerramento: IC_PLANO.playlist, geral: svgP('<circle cx="12" cy="12" r="3"/>')};
+const ESTADO_MOMENTO = {pronto: 'pronto', falta: 'falta algo', opcional: 'opcional vazio'};
+
+function nomeDaRef(v, ref, p) {
+  if (!ref) return '';
+  if (v.tipo === 'video' || v.tipo === 'imagem') return ref.slice(v.tipo.length + 1).split('/').pop();
+  if (v.tipo === 'playlist') return /spotify/.test(ref) ? 'Spotify' : ref.replace(/^https:\/\//, '');
+  if (v.tipo === 'luz') return (((p.luz || {}).cenas || []).find(c => c.id === ref) || {nome: ref}).nome;
+  return ref;
+}
+
+function ctxPlano(p, o) {
+  if (!PL) { buscarPlano(); return '<p class="nota">Lendo o plano do dia…</p>'; }
+  const pl = PL.plano, pr = PL.prontos, vagas = {};
+  PL.vagas.forEach(v => { vagas[v.id] = v; });
+  const ordemAtual = (p.ordem || {}).id;
+  const todos = pr.prontos === pr.total;
+  let h = '<div class="plano-cab">' +
+    '<span class="plano-item" title="Dia do culto">' + IC_PLANO.data + esc(pl.dia.split('-').reverse().join('/')) + '</span>' +
+    '<label class="plano-item" title="Hora do culto: a contagem e os horários automáticos contam daqui">' + IC_PLANO.hora +
+      '<input type="time" id="plano-hora" value="' + esc(PL.hora_do_culto || pl.hora || '') + '" aria-label="Hora do culto"></label>' +
+    '<label class="plano-item" title="Ordem do culto">' + IC_PLANO.ordem + '<select id="plano-ordem" aria-label="Ordem do culto">' +
+      (p.ordens || []).map(x => '<option value="' + esc(x.id) + '"' + (x.id === ordemAtual ? ' selected' : '') + '>' + esc(x.nome) + '</option>').join('') +
+    '</select></label>' +
+    '<span class="plano-selo' + (todos ? ' ok' : '') + '" title="Momentos com as vagas obrigatórias escolhidas">' + pr.prontos + ' de ' + pr.total + ' prontos</span></div>';
+  h += '<div class="plano-titulo"><input id="plano-titulo" maxlength="100" placeholder="' + esc(PL.titulo_sugerido) + '" value="' +
+    esc(pl.titulo_youtube || PL.titulo_sugerido) + '" aria-label="Título da live no YouTube">' +
+    '<button type="button" class="bt peq forte" id="plano-aplicar" title="Manda o título (e a miniatura padrão) para a live de hoje">Aplicar</button>' +
+    '<span class="plano-mini" title="O Aplicar também põe a miniatura padrão na live">' + IC.imagem + '</span></div>' +
+    (planoSemYoutube ? '<p class="plano-aviso">YouTube não autorizado neste PC: confira o título à mão</p>' : '');
+  h += '<div class="plano-conf" role="group" aria-label="Conferência">' + PL.conferencia.map(c => c.manual
+    ? '<button type="button" class="ponto ' + c.estado + '" data-plano-conf="' + esc(c.id) + '" data-feito="' + (c.estado === 'ok') + '" title="' + esc(c.dica) + '" aria-pressed="' + (c.estado === 'ok') + '"><i></i>' + esc(c.rotulo) + '</button>'
+    : '<span class="ponto ' + c.estado + '" title="' + esc(c.dica) + '"><i></i>' + esc(c.rotulo) + '</span>').join('') + '</div>';
+  h += '<ul class="plano-momentos">' + PL.momentos.map(m => {
+    let chips = m.vagas.map(id => {
+      const v = vagas[id] || {id, rotulo: id, tipo: ''}, ref = pl.vagas[id];
+      const icone = IC_PLANO[v.tipo] || '';
+      return ref
+        ? '<button type="button" class="chip-vaga cheia" data-vaga="' + esc(id) + '" title="' + esc(v.rotulo + ': ' + ref) + '">' + icone + '<span>' + esc(nomeDaRef(v, ref, p)) + '</span></button>'
+        : '<button type="button" class="chip-vaga vazia' + (v.obrigatoria ? '' : ' opcional') + '" data-vaga="' + esc(id) + '" title="' + esc(v.rotulo) + (v.obrigatoria ? '' : ' (opcional)') + '">+ ' + esc(v.rotulo) + '</button>';
+    }).join('');
+    if (m.tipo === 'louvor') chips += (PL.musicas || []).map((x, n) => x.falta_letra
+      ? '<button type="button" class="chip-musica falta" data-letra-nova="' + esc(x.titulo) + '" title="Sem letra no Holyrics: toque para criar">' + (n + 1) + '. ' + esc(x.titulo) + '</button>'
+      : '<span class="chip-musica" title="' + esc(x.titulo) + '">' + (n + 1) + '. ' + esc(x.titulo) + '</span>').join('');
+    return '<li class="plano-m ' + m.estado + '"><span class="plano-ic">' + (IC_TIPO_MOMENTO[m.tipo] || IC_TIPO_MOMENTO.geral) + '</span>' +
+      '<span class="plano-nome">' + esc(m.nome) + (m.hora_prevista ? '<small>' + esc(m.hora_prevista) + '</small>' : '') + '</span>' +
+      '<span class="plano-vagas">' + chips + '</span>' +
+      '<span class="plano-estado" title="' + ESTADO_MOMENTO[m.estado] + '" aria-label="' + ESTADO_MOMENTO[m.estado] + '">' + IC_PLANO[m.estado] + '</span></li>';
+  }).join('') + '</ul>';
+  return h;
+}
+
+async function agirPlano(corpo, bt) {
+  const r = await agir(corpo, bt);
+  if (corpo.tipo === 'plano_titulo_aplicar') planoSemYoutube = !!(r && r.erro && /YouTube não autorizado/.test(r.erro));
+  contextoHtml = '';   // redesenha mesmo sem mudanca: um campo recusado volta ao valor da Ponte
+  await buscarPlano();
+  return r;
+}
+
+$('contexto').addEventListener('change', ev => {
+  const alvo = ev.target;
+  if (alvo.id === 'plano-hora' && alvo.value) agirPlano({tipo: 'plano_hora', hora: alvo.value});
+  else if (alvo.id === 'plano-ordem') agirPlano({tipo: 'plano_ordem', ordem: alvo.value});
+  else if (alvo.id === 'plano-titulo') agirPlano({tipo: 'plano_titulo', titulo: alvo.value.trim()});
+  else return;
+  alvo.blur();
+});
+$('contexto').addEventListener('keydown', ev => {
+  if (ev.key === 'Enter' && ev.target.id === 'plano-titulo') { ev.preventDefault(); $('plano-aplicar').click(); }
+});
+$('contexto').addEventListener('click', ev => {
+  const ap = ev.target.closest('#plano-aplicar');
+  if (ap) { const t = $('plano-titulo'); agirPlano({tipo: 'plano_titulo_aplicar', titulo: t.value.trim()}, ap); t.blur(); return; }
+  const conf = ev.target.closest('[data-plano-conf]');
+  if (conf) { agirPlano({tipo: 'plano_conferido', id: conf.dataset.planoConf, conferido: conf.dataset.feito !== 'true'}, conf); return; }
+  const chip = ev.target.closest('[data-vaga]');
+  if (chip) abrirEscolhaVaga(chip.dataset.vaga);
+});
+
+// A escolha de uma vaga: lista do que existe neste PC, ou um campo de texto.
+let vagaEscolhendo = null;
+function abrirEscolhaVaga(id) {
+  vagaEscolhendo = id;
+  desenharEscolhaVaga();
+  const dlg = $('dlg-vaga');
+  if (!dlg.open) dlg.showModal();
+}
+function desenharEscolhaVaga() {
+  if (!PL || !vagaEscolhendo) return;
+  const v = PL.vagas.find(x => x.id === vagaEscolhendo);
+  if (!v) return;
+  const ref = PL.plano.vagas[v.id] || '', p = D ? D.painel : {}, o = D ? D.operador : {};
+  $('vaga-titulo').textContent = v.rotulo;
+  $('vaga-limpar').hidden = !ref;
+  const opcao = (valor, nome, det, icone) => '<li><button type="button" class="escolha' + (valor === ref ? ' atual' : '') + '" data-escolha="' + esc(valor) + '">' +
+    (icone || '') + '<span class="nome">' + esc(nome) + '</span>' + (det ? '<small>' + esc(det) + '</small>' : '') + '</button></li>';
+  let h = '';
+  if (v.tipo === 'video' || v.tipo === 'imagem') {
+    // Um pedido so: espera o que ja esta em andamento; se falhar, o erro aparece (sem repetir).
+    if (MIDIA === null) { buscarMidia().then(desenharEscolhaVaga); h = '<p class="nota">Lendo a pasta de mídia do Holyrics…</p>'; }
+    else {
+      const lista = (v.tipo === 'video' ? MIDIA.videos : MIDIA.imagens) || [];
+      h = (MIDIA.erro ? '<p class="nota">' + esc(MIDIA.erro) + '</p>' : '') + (lista.length
+        ? '<ul class="lista-escolha">' + lista.map(x => opcao(v.tipo + ':' + x.ref, x.nome, x.ref.includes('/') ? x.ref.split('/')[0] : '', IC_PLANO[v.tipo])).join('') + '</ul>'
+        : '<p class="nota">Nenhum' + (v.tipo === 'video' ? ' vídeo' : 'a imagem') + ' na pasta de mídia do Holyrics.</p>');
+    }
+  } else if (v.tipo === 'luz') {
+    const cenas = ((p.luz || {}).cenas || []).filter(c => !c.oculta);
+    h = cenas.length ? '<ul class="lista-escolha">' + cenas.map(c => opcao(c.id, c.nome, '', IC_PLANO.luz)).join('') + '</ul>' : '<p class="nota">A luz está desligada neste PC.</p>';
+  } else if (v.tipo === 'slides') {
+    const pastas = o.pastas_palavra || [];
+    h = pastas.length ? '<ul class="lista-escolha">' + pastas.map(x => opcao(x.nome, x.nome, x.imagens + ' imagens', IC.pasta)).join('') + '</ul>'
+      : '<p class="nota">Nenhuma pasta com “Palavra” ou “Pregação” no nome entre as imagens do Holyrics.</p>';
+  } else {
+    h = '<div class="vaga-texto"><input id="vaga-valor" value="' + esc(ref) + '" maxlength="300" placeholder="' +
+      (v.tipo === 'playlist' ? 'https://open.spotify.com/playlist/…' : 'ex.: Rm 8:28; Sl 23') + '" aria-label="' + esc(v.rotulo) + '">' +
+      '<button type="button" class="bt forte" id="vaga-salvar">Salvar</button></div>';
+  }
+  $('vaga-corpo').innerHTML = h;
+}
+async function escolherVaga(ref) {
+  const id = vagaEscolhendo;
+  const r = await agirPlano({tipo: 'plano_vaga', vaga: id, ref});
+  if (r && !r.erro) $('dlg-vaga').close();
+}
+$('vaga-corpo').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-escolha]');
+  if (b) { escolherVaga(b.dataset.escolha); return; }
+  if (ev.target.closest('#vaga-salvar')) escolherVaga($('vaga-valor').value.trim());
+});
+$('vaga-corpo').addEventListener('keydown', ev => {
+  if (ev.key === 'Enter' && ev.target.id === 'vaga-valor') { ev.preventDefault(); escolherVaga(ev.target.value.trim()); }
+});
+$('vaga-limpar').addEventListener('click', () => escolherVaga(''));
+$('dlg-vaga').addEventListener('close', () => { vagaEscolhendo = null; });
 
 function ctxPreparacao(p, o) {
   const t = p.transmissao, c = o.canal;
