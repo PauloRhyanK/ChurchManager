@@ -116,6 +116,11 @@ conferir("abrir que falha: erro e nao marca tocando", r[0]["estado"] == "erro" a
 ctx2, ch2 = contexto_falso()
 r = rodar([{"musica": {"vaga": "playlist_pos_culto", "acao": "tocar"}}], ctx2)
 conferir("musica tocar com vaga vazia fica pulado", r[0]["estado"] == "pulado" and not ch2["abrir"], r[0])
+ctx5, ch5 = contexto_falso({"pre": "spotify:playlist:pre", "pos": "spotify:playlist:pos"})
+rodar([{"musica": {"vaga": "pre", "acao": "tocar"}}], ctx5)
+r = rodar([{"musica": {"vaga": "pos", "acao": "tocar"}}], ctx5)
+conferir("outra playlist com musica tocando: abre sem a tecla", ch5["abrir"] == [("spotify:playlist:pre", True), ("spotify:playlist:pos", False)]
+         and r[0]["estado"] == "ok" and ctx5["musica_ambiente"]["tocando"] is True, (ch5["abrir"], r[0]))
 
 ctx, ch = contexto_falso()
 r = rodar([{"midia": {"vaga": "imagem_pos_culto", "senao": "tela_preta"}}], ctx)
@@ -530,10 +535,35 @@ try:
     codigo, corpo = tocar("abertura")
     musica = [p for p in corpo.get("passos", []) if p.get("sistema") == "Música ambiente"]
     conferir("abertura de novo nao manda a tecla", teclas == [1] and musica and musica[0]["estado"] == "pulado", musica)
+    # Pos-culto deixa a musica tocando; o culto seguinte (mesmo processo)
+    # precisa abrir a playlist do pre-culto de novo e a Abertura pausar.
+    ponte._plano.definir_vaga("playlist_pos_culto", "https://open.spotify.com/playlist/pos")
+    ponte._musica_ambiente.update(tocando=True, endereco="https://open.spotify.com/playlist/pos")
+    codigo, corpo = agir({"tipo": "estado", "estado": "preparacao"})
+    conferir("culto novo (preparacao) esquece a musica", codigo == 200 and ponte._musica_ambiente["tocando"] is False, ponte._musica_ambiente)
+    abertos.clear(); teclas.clear()
+    tocar("pre_culto")
+    conferir("culto seguinte: pre_culto abre a playlist de novo", abertos == ["https://open.spotify.com/playlist/abc"], abertos)
+    tocar("abertura")
+    conferir("culto seguinte: abertura pausa uma vez", teclas == [1] and ponte._musica_ambiente["tocando"] is False, teclas)
+    ponte._musica_ambiente.update(tocando=True, endereco="x", dia="2000-01-01")
+    teclas.clear()
+    tocar("abertura")
+    conferir("marca de outro dia nao vale: abertura nao manda a tecla", teclas == [] and ponte._musica_ambiente["tocando"] is False, teclas)
+    # Marca parada de ontem: a musica aberta hoje vale hoje.
+    ponte._esquecer_musica_ambiente()
+    ponte._musica_ambiente["dia"] = "2000-01-01"
+    abertos.clear(); teclas.clear()
+    tocar("pre_culto")
+    tocar("abertura")
+    conferir("marca parada de ontem: pre_culto abre e abertura pausa", len(abertos) == 1 and teclas == [1], (abertos, teclas))
+    ponte._musica_ambiente.update(tocando=True, endereco="x", dia=None)
+    tocar("plano_do_dia")
+    conferir("plano do dia com o culto adiante so abre a tela e a musica fica", ponte._musica_ambiente["tocando"] is True, ponte._musica_ambiente)
 finally:
     ponte._contexto["abrir_no_pc"] = None
     ponte._contexto["tecla_play_pause"] = None
-    ponte._musica_ambiente["tocando"] = False
+    ponte._esquecer_musica_ambiente()
 
 print("== /api/cue nao roda critico sem confirmacao")
 OBS.pedir("StopStream"); OBS.pedir("StopRecord")
