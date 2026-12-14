@@ -30,6 +30,7 @@ class PortaFalsa:
 
     def __init__(self):
         self.eventos = []
+        self.tempos = []          # ("break"|"flush", monotonic): a folga entre quadros
         self._tr = threading.Lock()
         self._break = False
 
@@ -42,6 +43,8 @@ class PortaFalsa:
         self._break = valor
         with self._tr:
             self.eventos.append(("break", bool(valor)))
+            if valor:
+                self.tempos.append(("break", time.monotonic()))
 
     def write(self, dados):
         meio = len(dados) // 2
@@ -55,6 +58,7 @@ class PortaFalsa:
     def flush(self):
         with self._tr:
             self.eventos.append(("flush", None))
+            self.tempos.append(("flush", time.monotonic()))
 
     def close(self):
         pass
@@ -140,6 +144,25 @@ seq = [e[0] for e in porta.eventos]
 padrao = ["break", "break", "parte", "parte", "flush"]
 ok = len(seq) == 5 * 20 and all(seq[i:i + 5] == padrao for i in range(0, len(seq), 5))
 conferir("sequencia break/escrita/flush nunca intercalada", ok)
+
+print("\n4b. Folga entre quadros (a luz do teatro piscava, 13/12/2026)")
+# O flush() do FTDI volta antes de os ultimos bytes sairem do chip. Um break
+# logo em seguida corta o quadro anterior no meio: os refletores do fim do
+# universo (o teto) recebem lixo. No fade do teatro o seguidor chama aplicar()
+# 4 vezes por segundo, e cada aplicar mandava um quadro extra colado no outro.
+c, porta = cliente()
+for i in range(8):
+    c.aplicar({1: i * 30})
+folgas = []
+ultimo_flush = None
+for tipo, t in porta.tempos:
+    if tipo == "flush":
+        ultimo_flush = t
+    elif ultimo_flush is not None:
+        folgas.append((t - ultimo_flush) * 1000)
+conferir("nenhum break colado no quadro anterior (folga >= {} ms)".format(int(dmx_usb.FOLGA_ENTRE_QUADROS * 1000)),
+         folgas and min(folgas) >= dmx_usb.FOLGA_ENTRE_QUADROS * 1000 - 0.5, [round(f, 1) for f in folgas])
+conferir("e o ultimo quadro sai com o valor pedido", porta.quadros()[-1][1] == 210, porta.quadros()[-1][1])
 
 print("\n5. descrever()")
 c, _ = cliente()
