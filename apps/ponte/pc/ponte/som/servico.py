@@ -4,8 +4,9 @@ Modos (S01):
   * simulacao: NENHUM hardware. Captura sintetica, X32 simulada em
     127.0.0.1, player do Holyrics de mentira, nada de SRT para fora.
   * ensaio: hardware SELECIONADO pelas flags, com tecnico presente.
-  * ao_vivo: so com o gate G7 homologado; cada funcao ainda depende da flag.
-Flags nascem desligadas (config som.flags) e cada uma tem o gate dela.
+  * ao_vivo: hardware de verdade; cada funcao ainda depende da flag.
+Flags nascem desligadas (config som.flags). Decisao da igreja (13/12/2026):
+SEM homologacao. Os gates continuam so como registro; nada depende deles.
 
 Uma thread de audio ("som-dsp") consome a captura: mixer digital, analise,
 SRT, monitor e gravacao. Nada disso bloqueia a captura (filas limitadas).
@@ -169,8 +170,9 @@ class Estudio:
         os.replace(temp, self._estado_path)
 
     def _gate_ok(self, gate):
-        g = (self._persistido.get("homologacao") or {}).get(gate) or {}
-        return g.get("estado") == "homologado"
+        # Decisao da igreja (13/12/2026): nada espera homologacao. A guarda da
+        # mesa (allowlist, leitura de volta, prioridade humana) continua valendo.
+        return True
 
     # -- mapas ------------------------------------------------------------------------
     def _mapa_mixer(self):

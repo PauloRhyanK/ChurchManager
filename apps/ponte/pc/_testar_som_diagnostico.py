@@ -38,6 +38,18 @@ json.dump({"modo": "ensaio"}, open(os.path.join(pasta_antiga, "estado.json"), "w
 e5 = servico.Estudio({"modo": "simulacao"}, pasta_antiga, maquina={"papel": "som"})
 conferir("estado.json antigo (sem modo_config) nao e atropelado", e5.modo == "ensaio", e5.modo)
 
+print("ao vivo sem homologacao (decisao da igreja)")
+pasta = tempfile.mkdtemp(prefix="som-diag-")
+e = servico.Estudio({"modo": "ensaio"}, pasta, maquina={"papel": "som"})
+e._remontar = lambda: None
+try:
+    r = e._a_modo({"modo": "ao_vivo"}, "teste")
+    conferir("ensaio -> ao vivo sem gate", e.modo == "ao_vivo", r)
+except Exception as erro:
+    conferir("ensaio -> ao vivo sem gate", False, erro)
+e9 = servico.Estudio({"modo": "ensaio"}, pasta, maquina={"papel": "som"})
+conferir("ao vivo continua depois de reiniciar", e9.modo == "ao_vivo", e9.modo)
+
 print("allowlist invalida")
 pasta = tempfile.mkdtemp(prefix="som-diag-")
 e = servico.Estudio({"modo": "ensaio", "flags": {"x32_leitura": True},

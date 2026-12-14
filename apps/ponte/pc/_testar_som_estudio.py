@@ -135,10 +135,15 @@ cod, r = post("x32/comando", {"caminho": "ch/01/mix/fader", "valor": 0.5})
 conferir("fora da allowlist negado", r.get("status") == "negado")
 cod, r = post("x32/comando", {"caminho": "auxin/01/mix/fader", "valor": 0.95})
 conferir("acima do teto da allowlist negado", r.get("status") == "negado", r.get("erro"))
+# sem homologacao (decisao da igreja, 13/12/2026): ao vivo e autonomia nao esperam gate
+modo_antes = est.modo
 cod, r = post("modo", {"modo": "ao_vivo"})
-conferir("ao vivo recusado sem G7", cod == 409, r.get("erro"))
+conferir("ao vivo sem G7 (só a simulação forçada segura)", cod == 200 or "simula" in str(r.get("erro")).lower(), (cod, r.get("erro")))
+if cod == 200:
+    post("modo", {"modo": modo_antes})
 cod, r = post("config/flag", {"flag": "ia_autonomo", "valor": True})
-conferir("autonomia recusada sem G6", cod == 409)
+conferir("autonomia sem G6", cod == 200, (cod, r.get("erro")))
+post("config/flag", {"flag": "ia_autonomo", "valor": False})
 local["v"] = False
 cod, r = post("config/flag", {"flag": "srt", "valor": True})
 conferir("flags só no PC do estúdio", cod == 403)
