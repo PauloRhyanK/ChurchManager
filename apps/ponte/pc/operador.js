@@ -16,7 +16,7 @@ let C = null;           // conteudo grande (letras, slides), por versao
 let versaoC = null;
 let abaFixada = null;   // aba escolhida a mao; solta quando o momento muda
 let contextoAntes = null;
-let modoCamera = lembrar('modo', 'ar');
+let modoCamera = lembrar('modo', 'previa');
 let ocupados = new Set();
 
 const ABAS = [
