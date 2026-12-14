@@ -551,7 +551,7 @@ dialog.janela-leve.janela-larga { width: min(640px, 94vw); }
 .etapa.atual, .etapa:hover, .etapa:focus-visible { flex: 0 0 auto; }
 /* Acoes do momento: so o raio */
 #bt-acoes .rot-curto, #bt-acoes .rot-longo { display: none; }
-#bt-acoes { padding: 0 9px; }
+#bt-acoes { padding: 0; width: 38px; min-width: 38px; justify-content: center; justify-self: end; }
 .etapa { min-width: 26px; padding: 0 8px 0 14px; }
 .etapa:first-child { padding-left: 8px; }
 .etapa.atual, .etapa:hover, .etapa:focus-visible { padding: 0 16px 0 20px; }
