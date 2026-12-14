@@ -10,7 +10,7 @@ Abra no PC da projeção (o principal): `http://localhost:8700/operador`.
 
 | Regra | Como ficou |
 |---|---|
-| Momento ≠ comando | Tocar num momento da linha superior só muda o contexto da tela. Câmera, telão e luz **não mudam**. As ações configuradas rodam só por **Ações do momento**, com a lista do que vai acontecer e a escolha do que aplicar |
+| Momento executa | Tocar num momento roda os passos dele (OBS, telão, luz, mídia, música). Transmitir, gravar e parar pedem um **Sim**. **Desfazer** por 8 s, um nível só; não desfaz transmissão, gravação nem música. `operador.momento_executa: false` volta ao antigo (só muda o contexto). O painel antigo `/` e a web não rodam críticos, exceto cue com `confirmar: true` no painel local |
 | Busca não projeta | Digitar só busca (música do acervo do Holyrics, música do dia, versículo por referência: `Jo 3:16`, `Sl 23`, `1Co 13:4-7`, `I Pedro 5:7`). Projetar é o botão **Projetar** ou Enter |
 | Câmera | Alternador **Direto no ar** (padrão) / **Com prévia** + **Pôr no ar**. Cena no ar = borda vermelha e "NO AR"; prévia = verde e "PRÉVIA" |
 | Gravação independente | Gravar e transmitir são botões separados. Parar a transmissão não para a gravação |
@@ -63,11 +63,59 @@ preenchido ou entrega o texto pronto para colar. Também abre pela busca.
   Holyrics (a Ponte usa a ordem natural do nome: "2" antes de "10") — conferir
   que "Projetar do N" cai na imagem certa.
 
+## Momentos automáticos e Plano do dia (13/12/2026)
+
+| Momento | OBS | Telão | Luz | Outros |
+|---|---|---|---|---|
+| Plano do dia | — | — | — | Só abre a tela do Plano |
+| Pré-culto | cena "Abertura" | vídeo em loop + contagem até o culto | Oração | playlist do pré-culto; pergunta "Começar transmissão e gravação?" |
+| Abertura | cena da abertura | tira vídeo e contagem | luz do culto | pausa a música ambiente |
+| Louvor | "Louvor" + letra visível | letra (o operador escolhe) | sem troca | abre o painel de movimento |
+| Ofertório | "Ofertório" | imagem do Pix | sem troca | — |
+| Pregação | "Pregação", letra oculta | fecha a apresentação | sem troca | abre a Palavra |
+| Pós-culto | — | despedida ou tela preta | sem troca | pergunta "Parar transmissão e gravação?"; playlist do pós-culto. Não apaga a luz |
+
+"Encerrar" continua separado, depois do Pós-culto. Os nomes reais das cenas
+ficam no `config.yaml` de cada PC; `config.exemplo.yaml` traz o modelo.
+
+**Plano do dia** (`/operador#plano`, primeiro momento): data e hora do culto,
+título do YouTube (sugestão "Culto de … · dd/mm/aaaa · Igreja Paraíso"),
+conferência (OBS, Holyrics, Luz, Som, Canal, Disco e itens manuais), e uma
+linha por momento com as vagas (vídeo do pré-culto, playlists, luz, Pix,
+slides) e "N de M prontos". Vagas semanais passam para o dia seguinte; as do
+dia começam vazias. Dados em `_plano_do_dia.json`. Vaga vazia: o passo é
+pulado e o momento segue.
+
+### A conferir no PC da igreja
+
+- [ ] Holyrics mostrar a **contagem por cima de vídeo em loop** (senão: vídeo
+  em loop e contagem como texto/alerta, ou contagem no fundo do Holyrics).
+- [ ] **Spotify tocar sozinho** (sem Premium + API a Ponte abre a playlist e
+  manda a tecla de play do Windows; ver se o Spotify Web obedece).
+- [ ] **Desfazer** da visibilidade de fonte e da prévia do OBS com o Modo
+  Estúdio ligado.
+- [ ] **Nomes reais** das cenas do OBS (`/api/cenas-obs`) e da cena de luz
+  Oração.
+
+### Testes dos momentos
+
+```bash
+cd apps/ponte/pc
+PONTE_CONFIG=config.exemplo.yaml python verificar.py
+python _testar_momentos.py && python _testar_plano_do_dia.py
+python _testar_operador.py && python _testar_condutor.py
+python _testar_musico.py && python _testar_horarios.py
+rm -rf _treino && python _testar_painel_ao_vivo.py
+node --check operador.js
+```
+
 ## Configuração (opcional)
 
 Bloco `operador:` comentado no fim de `config.exemplo.yaml`. Para o tipo de
 cada momento, acrescente `tipo:` à cue (ex.: `tipo: louvor`); sem isso vale
 `painel.momento_do_louvor` / `momento_da_palavra` e o id da cue.
+`operador.momento_executa`, `plano.vagas` e `plano.conferencia_manual`
+estão documentados no mesmo bloco.
 
 ## Testes
 
@@ -96,8 +144,8 @@ mexe nos refletores. Use só `config.exemplo.yaml`.
    revisada). Confirmar que `/` e `/painel-antigo` continuam abrindo.
 2. Abrir `/operador` no próprio PC. Abrir de um celular na rede: deve
    aparecer "não autorizado".
-3. **Momento:** tocar em vários momentos. Nada pode mudar no OBS, Holyrics,
-   TV ou luz.
+3. **Momento:** com `momento_executa: false`, tocar em vários momentos não
+   pode mudar nada no OBS, Holyrics, TV ou luz. Com o padrão, ver a seção abaixo.
 4. **Holyrics:** buscar e projetar uma música do acervo; passar, voltar,
    tirar, tela preta. Buscar `Jo 3:16` e projetar: conferir se abre na
    Bíblia/tema da igreja. Se não abrir, testar `operador.versiculo`
