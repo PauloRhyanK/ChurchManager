@@ -1332,6 +1332,18 @@ erros:
 #   # "Jo 3:16" não abrir, teste formato: texto ("João 3:16") ou
 #   # campo: ids + formato: ids ("43003016").
 #   versiculo: { acao: ShowVerse, campo: references, formato: referencia }
+#   # Tocar num momento roda os passos dele (padrão). false = só muda o
+#   # contexto da tela, sem acionar nada (comportamento antigo).
+#   momento_executa: true
+# plano:
+#   # Vagas do Plano do dia (id, rotulo, tipo, momento, obrigatoria, semanal).
+#   # Sem isto vale o padrão do código. Os passos usam "@id" (luzes) ou
+#   # `vaga: id` (midia, musica): "@luz_oracao", "@luz_do_culto" = nome da
+#   # cena de luz escolhida no Plano.
+#   vagas: []
+#   # Itens que se marcam com um toque na conferência (ex.: microfones).
+#   conferencia_manual:
+#     - { id: microfones, rotulo: Microfones }
 
 # --- etapa 2 do redesenho (tudo opcional; também dá para mudar em /configuracoes) ---
 # conteudo:
