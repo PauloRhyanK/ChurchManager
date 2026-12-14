@@ -205,7 +205,24 @@ def carregar_config():
 
 # Musica ambiente aberta pela Ponte (passo `musica`, ponte/cues.py). A tecla
 # do Windows e um ALTERNAR: pausar so manda a tecla se a Ponte abriu a musica.
-_musica_ambiente = {"tocando": False}
+_musica_ambiente = {"tocando": False, "endereco": None, "dia": None}
+
+
+def _esquecer_musica_ambiente():
+    """Culto novo ou volta para a preparacao: a Ponte esquece a
+    musica que abriu. Sem isso, o Pos-culto deixava a marca e no culto seguinte
+    o Pre-culto pulava a playlist e a Abertura podia DAR PLAY com a tecla."""
+    _musica_ambiente.update(tocando=False, endereco=None, dia=None)
+
+
+def _musica_ambiente_do_dia():
+    """A marca de musica tocando so vale no dia em que foi posta."""
+    hoje = time.strftime("%Y-%m-%d")
+    if _musica_ambiente.get("tocando") and _musica_ambiente.get("dia") != hoje:
+        _esquecer_musica_ambiente()
+    if not _musica_ambiente.get("tocando"):
+        # Sem musica tocando a data acompanha o dia: o que tocar agora e de hoje.
+        _musica_ambiente["dia"] = hoje
 
 
 def montar_contexto(config):
@@ -6493,6 +6510,9 @@ def _entrar_no_momento(momento_id, versao=None):
         if recusa is not None:
             return recusa
         cue = _cues_por_id.get(momento_id) or {}
+        if momento_id == "plano_do_dia":
+            _esquecer_musica_ambiente()
+        _musica_ambiente_do_dia()
         pronta = _sem_luz(cue)
         passos = [p for p in (pronta.get("passos") or []) if isinstance(p, dict)]
         if cue.get("confirmar") is True:
@@ -7292,6 +7312,7 @@ def _acao_do_operador(dados):
                 return {"ok": True, "titulo": "Preparação", "detalhe": "o painel continua onde estava", "mantido": True}, 200
             # Pos-culto ou finalizado: e o segundo culto do dia.
             _estado_do_culto.ir("preparacao")
+            _esquecer_musica_ambiente()
             if _chegada is not None:
                 _chegada.recomecar()
             with _tranca_ordem:
@@ -7308,6 +7329,10 @@ def _acao_do_operador(dados):
             if novo == "culto" and _estado_do_culto.retrato()["estado"] in ("pos", "finalizado") and not dados.get("confirmado"):
                 return {"erro": "reabrir o culto encerrado? A transmissão e a gravação não voltam sozinhas", "confirmar": True}, 409
             culto = _estado_do_culto.ir(novo)
+            if novo == "preparacao":
+                # Culto novo: a musica do culto anterior nao vale mais. Em
+                # "culto" a marca fica: a Abertura ainda precisa pausar.
+                _esquecer_musica_ambiente()
             resultado = {"ok": True, "titulo": culto["nome"], "detalhe": "nenhum equipamento foi acionado"}
         elif tipo == "obs_cena":
             cliente = _contexto.get("obs")

@@ -287,11 +287,10 @@ def _passo_musica(numero, rotulo, dados, contexto):
         ok, texto = tecla()
         if ok:
             estado["tocando"] = False
+            estado["endereco"] = None
         return _resultado(numero, rotulo, "ok" if ok else "erro", texto)
     if acao != "tocar":
         return _resultado(numero, rotulo, "erro", "ação de música desconhecida: {}".format(acao))
-    if estado.get("tocando"):
-        return _resultado(numero, rotulo, "pulado", "a música já está tocando")
     vaga = contexto.get("vaga")
     abrir = contexto.get("abrir_no_pc")
     if vaga is None or abrir is None:
@@ -299,9 +298,21 @@ def _passo_musica(numero, rotulo, dados, contexto):
     endereco = vaga(str(dados.get("vaga") or "").strip())
     if not endereco:
         return _resultado(numero, rotulo, "pulado", "nada escolhido no Plano do dia")
-    ok, texto = abrir(str(endereco), True)
+    endereco = str(endereco)
+    if estado.get("tocando"):
+        if estado.get("endereco") == endereco:
+            return _resultado(numero, rotulo, "pulado", "a música já está tocando")
+        # Outra playlist com musica tocando: so abre, SEM a tecla (ela
+        # alternaria e pausaria o que esta tocando).
+        ok, texto = abrir(endereco, False)
+        if ok:
+            estado["endereco"] = endereco
+            texto = "playlist aberta; a música que já tocava continua"
+        return _resultado(numero, rotulo, "ok" if ok else "erro", texto)
+    ok, texto = abrir(endereco, True)
     if ok:
         estado["tocando"] = True
+        estado["endereco"] = endereco
     return _resultado(numero, rotulo, "ok" if ok else "erro", texto)
 
 
