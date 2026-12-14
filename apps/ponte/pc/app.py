@@ -217,8 +217,8 @@ def _esquecer_musica_ambiente():
 
 def _musica_ambiente_do_dia():
     """A marca de musica tocando so vale no dia em que foi posta."""
-    hoje = time.strftime("%Y-%m-%d")
-    if _musica_ambiente.get("tocando") and _musica_ambiente.get("dia") != hoje:
+    hoje = _hoje_str()
+    if _musica_ambiente.get("tocando") and _musica_ambiente.get("dia") not in (None, hoje):
         _esquecer_musica_ambiente()
     if not _musica_ambiente.get("tocando"):
         # Sem musica tocando a data acompanha o dia: o que tocar agora e de hoje.
