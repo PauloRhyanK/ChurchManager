@@ -6890,6 +6890,198 @@ def _vigiar_chave_do_youtube():
             print("  [youtube] conferir a chave tropecou: {}".format(str(erro)[:120]))
 
 
+# -- Plano do dia (13/12/2026) -------------------------------------------------
+# A tela do primeiro momento da ordem: o que cada vaga vai usar, a hora e a
+# ordem do culto, o titulo da live e a conferencia (medidos + itens manuais).
+# Os dados moram em ponte/plano_do_dia.py; aqui so a leitura e as acoes.
+CONFERENCIA_MANUAL_PADRAO = [{"id": "microfones", "rotulo": "Microfones"}]
+YOUTUBE_SEM_AUTORIZACAO = "YouTube não autorizado neste PC: confira o título à mão"
+
+
+def _conferencia_manual():
+    lista = ((_config.get("plano") or {}).get("conferencia_manual")
+             if isinstance(_config.get("plano"), dict) else None)
+    if not isinstance(lista, list) or not lista:
+        lista = CONFERENCIA_MANUAL_PADRAO
+    return [{"id": str(i["id"]), "rotulo": str(i.get("rotulo") or i["id"])}
+            for i in lista if isinstance(i, dict) and i.get("id")]
+
+
+def _conferencia_do_plano(conferidos):
+    """Pontos da conferencia: o que a Ponte mede (sem ir a rede: sai do que as
+    threads ja leram) e os itens manuais, que se marcam com um toque."""
+    sistemas = {s["nome"]: s for s in _sistemas_do_painel()}
+    itens = []
+
+    def do_sistema(id_, rotulo, nome, ok_dica):
+        s = sistemas.get(nome) or {"estado": "desligado"}
+        if s["estado"] == "desligado":
+            itens.append({"id": id_, "rotulo": rotulo, "estado": "atencao", "dica": rotulo + ": desligado neste PC", "manual": False})
+        else:
+            itens.append({"id": id_, "rotulo": rotulo, "estado": "ok" if s["estado"] == "ok" else "erro",
+                          "dica": rotulo + ": " + (ok_dica if s["estado"] == "ok" else s.get("detalhe") or "com problema"),
+                          "manual": False})
+
+    do_sistema("obs", "OBS", "Transmissão", "conectado")
+    do_sistema("holyrics", "Holyrics", "Telão", "conectado")
+    do_sistema("luz", "Luz", "Luz", "envio ativo")
+    som = next((m for m in _maquinas_do_painel() if m["papel"] == "som"), None)
+    if som is None:
+        itens.append({"id": "som", "rotulo": "Som", "estado": "atencao", "dica": "Som: o PC do som não apareceu", "manual": False})
+    else:
+        itens.append({"id": "som", "rotulo": "Som", "estado": "ok" if som["viva"] else "erro",
+                      "dica": "Som: " + ("PC do som ligado" if som["viva"] else "o PC do som parou de responder"), "manual": False})
+    with _tranca_canal:
+        canal = dict(_canal["valor"]) if _canal["valor"] else None
+    if canal is None:
+        itens.append({"id": "canal", "rotulo": "Canal", "estado": "atencao", "dica": "Canal: chave ainda não conferida", "manual": False})
+    else:
+        estado = {"certo": "ok", "outro": "erro"}.get(canal.get("estado"), "atencao")
+        itens.append({"id": "canal", "rotulo": "Canal", "estado": estado, "dica": "Canal: " + str(canal.get("texto") or canal.get("estado")), "manual": False})
+    with _tranca_estado:
+        disco = (_estado.get("obs") or {}).get("disco_mb")
+    if not isinstance(disco, (int, float)):
+        itens.append({"id": "disco", "rotulo": "Disco", "estado": "atencao", "dica": "Disco do notebook: sem leitura do OBS", "manual": False})
+    else:
+        gb = int(disco / 1024)
+        estado = "erro" if gb < mod_ao_vivo.DISCO_VERMELHO_GB else ("atencao" if gb < mod_ao_vivo.DISCO_AMARELO_GB else "ok")
+        itens.append({"id": "disco", "rotulo": "Disco", "estado": estado, "dica": "Disco do notebook: {} GB livres".format(gb), "manual": False})
+    for m in _conferencia_manual():
+        feito = bool(conferidos.get(m["id"]))
+        itens.append({"id": m["id"], "rotulo": m["rotulo"], "estado": "ok" if feito else "manual",
+                      "dica": m["rotulo"] + (": conferido" if feito else ": toque quando conferir"), "manual": True})
+    return itens
+
+
+def _hora_prevista(cue, inicio):
+    antes = cue.get("antes_min")
+    if inicio is None or not antes:
+        return None
+    try:
+        return time.strftime("%H:%M", time.localtime(inicio - float(antes) * 60))
+    except (TypeError, ValueError):
+        return None
+
+
+def _retrato_do_plano():
+    plano = _plano.retrato()
+    vagas = mod_plano.vagas_do_config(_config)
+    with _tranca_ordem:
+        ids = [m for m in _ordem["momentos"] if m != "plano_do_dia"]
+    inicio = _inicio_do_culto_ts()
+    momentos = []
+    for m in ids:
+        cue = _cues_por_id.get(m) or {}
+        dela = [v for v in vagas if v.get("momento") == m]
+        if any(v.get("obrigatoria") and not plano["vagas"].get(v["id"]) for v in dela):
+            estado = "falta"
+        elif dela and all(not v.get("obrigatoria") and not plano["vagas"].get(v["id"]) for v in dela):
+            estado = "opcional"
+        else:
+            estado = "pronto"
+        momentos.append({"id": m, "nome": cue.get("nome", m), "tipo": mod_operador.tipo_do_momento(m, cue, _config),
+                         "hora_prevista": _hora_prevista(cue, inicio), "vagas": [v["id"] for v in dela], "estado": estado})
+    repertorio = _pecas.get("repertorio")
+    try:
+        do_dia = repertorio.musicas() if repertorio is not None else []
+    except Exception:
+        do_dia = []
+    musicas = [{"titulo": str(m.get("titulo") or ""), "falta_letra": not m.get("holyrics_id")} for m in do_dia or []]
+    try:
+        culto = repertorio.culto() if repertorio is not None and hasattr(repertorio, "culto") else None
+    except Exception:
+        culto = None
+    nome = culto.get("name") if culto and str(culto.get("date") or "")[:10] == plano["dia"] and culto.get("name") else "Culto"
+    return {"plano": plano, "vagas": vagas, "momentos": momentos, "prontos": _plano.prontos(ids),
+            "musicas": musicas, "conferencia": _conferencia_do_plano(plano["conferidos"]),
+            "titulo_sugerido": mod_plano.titulo_sugerido(plano["dia"], nome), "hora_do_culto": _hora_do_culto()}
+
+
+@app.get("/api/operador/plano")
+def operador_plano():
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    return jsonify(_retrato_do_plano())
+
+
+def _ref_de_vaga_valida(vaga, ref):
+    """(ref normalizada, erro). Ref vazia limpa a vaga."""
+    ref = str(ref or "").strip()
+    if not ref:
+        return None, None
+    tipo = vaga.get("tipo")
+    if tipo == "playlist":
+        if len(ref) > 300 or not mod_ajustes._ABRIR.match(mod_ajustes.endereco_para_abrir(ref)):
+            return None, "link de playlist não aceito: use https://open.spotify.com/… ou spotify:…"
+    elif tipo in ("video", "imagem"):
+        rel = ref[len(tipo) + 1:] if ref.startswith(tipo + ":") else ""
+        partes = rel.replace("\\", "/").split("/")
+        if not rel or len(rel) > 300 or rel.startswith("/") or ":" in rel or any(x in ("", ".", "..") for x in partes):
+            return None, "escolha um arquivo da pasta de mídia do Holyrics"
+    elif tipo == "luz":
+        cenas = {str(n) for n in (_contexto.get("looks") or {}) if str(n) != "apagar"}
+        if cenas and ref not in cenas:
+            return None, "essa cena de luz não existe"
+    elif len(ref) > 200:
+        return None, "texto longo demais"
+    return ref, None
+
+
+def _acao_do_plano(tipo, dados):
+    """(corpo, codigo) das acoes da tela do Plano do dia."""
+    if tipo == "plano_vaga":
+        vaga = next((v for v in mod_plano.vagas_do_config(_config) if v["id"] == str(dados.get("vaga") or "")), None)
+        if vaga is None:
+            return {"erro": "vaga desconhecida"}, 400
+        ref, erro = _ref_de_vaga_valida(vaga, dados.get("ref"))
+        if erro:
+            return {"erro": erro}, 400
+        _plano.definir_vaga(vaga["id"], ref)
+        return {"ok": True, "titulo": vaga.get("rotulo") or vaga["id"], "detalhe": "escolhida" if ref else "vazia"}, 200
+    if tipo == "plano_hora":
+        hora = str(dados.get("hora") or "").strip()
+        try:
+            _plano.definir_hora(hora)
+        except ValueError:
+            return {"erro": "a hora tem que ser assim: 18:00"}, 400
+        _guardar_hora_do_culto(hora)
+        return {"ok": True, "titulo": "Culto às " + hora, "detalhe": "os horários automáticos contam a partir daqui"}, 200
+    if tipo == "plano_ordem":
+        ordem_id = str(dados.get("ordem") or "")
+        if ordem_id not in _ordens_por_id:
+            return {"erro": "essa ordem não existe"}, 400
+        if _estado_do_culto.retrato()["estado"] == "culto":
+            return {"erro": "culto em andamento: a ordem não muda agora"}, 409
+        with _tranca_ordem:
+            trocou = _ordem["id"] != ordem_id and _carregar_ordem(ordem_id)
+        if trocou:
+            _salvar_ponteiro()
+        _plano.definir_ordem(ordem_id)
+        return {"ok": True, "titulo": "Ordem: " + _ordens_por_id[ordem_id]["nome"], "detalhe": ""}, 200
+    if tipo == "plano_titulo":
+        _plano.definir_titulo(str(dados.get("titulo") or "").strip())
+        return {"ok": True, "titulo": "Título guardado", "detalhe": "toque Aplicar para mandar ao YouTube"}, 200
+    if tipo == "plano_titulo_aplicar":
+        titulo = str(dados.get("titulo") or _plano.retrato()["titulo_youtube"]).strip()[:100]
+        if not titulo:
+            return {"erro": "escreva o título da live"}, 400
+        _plano.definir_titulo(titulo)
+        if not any(c["cliente"].autorizado() for c in (_contexto.get("youtube") or {}).values()):
+            return {"erro": YOUTUBE_SEM_AUTORIZACAO}, 409
+        return _configurar_live(titulo), 200
+    if tipo == "plano_conferido":
+        ident = str(dados.get("id") or "")
+        validos = {m["id"]: m["rotulo"] for m in _conferencia_manual()}
+        validos.update({v["id"]: v.get("rotulo") or v["id"] for v in mod_plano.vagas_do_config(_config)})
+        if ident not in validos:
+            return {"erro": "item de conferência desconhecido"}, 400
+        feito = bool(dados.get("conferido"))
+        _plano.marcar_conferido(ident, feito)
+        return {"ok": True, "titulo": validos[ident], "detalhe": "conferido" if feito else "a conferir"}, 200
+    return {"erro": "o painel do operador não sabe fazer isso"}, 400
+
+
 def _acao_do_operador(dados):
     dados = dados if isinstance(dados, dict) else {}
     tipo = str(dados.get("tipo") or "")
@@ -6914,6 +7106,11 @@ def _acao_do_operador(dados):
                 corpo, codigo = _entrar_no_momento(str(dados.get("momento") or ""), dados.get("versao"))
             else:
                 corpo, codigo = _marcar_momento(str(dados.get("momento") or ""), dados.get("versao"))
+            if codigo != 200:
+                return corpo, codigo
+            resultado = corpo
+        elif tipo.startswith("plano_"):
+            corpo, codigo = _acao_do_plano(tipo, dados)
             if codigo != 200:
                 return corpo, codigo
             resultado = corpo

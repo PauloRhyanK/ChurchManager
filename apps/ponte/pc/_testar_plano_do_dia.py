@@ -97,6 +97,96 @@ with open(caminho, "w", encoding="utf-8") as arq:
 vazio = pd.PlanoDoDia(caminho, pd.vagas_do_config({}), hoje=lambda: "2026-12-14")
 conferir("corrompido vira plano vazio", vazio.retrato()["vagas"]["video_pre_culto"] is None)
 
+print("\n== servidor (Flask, equipamentos simulados)")
+os.environ["PONTE_SIMULAR"] = "1"
+os.environ["PONTE_CONFIG"] = os.path.join(AQUI, "config.exemplo.yaml")
+os.environ["PONTE_DADOS"] = tempfile.mkdtemp()
+import app as ponte   # noqa: E402
+
+PASTA = os.environ["PONTE_DADOS"]
+ponte.CAMINHO_PONTEIRO = os.path.join(PASTA, "_ordem_atual.json")
+ponte.CAMINHO_HORA_CULTO = os.path.join(PASTA, "_hora_do_culto.json")
+ponte._config = ponte.carregar_config()
+ponte._contexto = ponte.montar_contexto(ponte._config)
+ponte._contexto["youtube"] = {}
+ponte._cues_por_id = ponte.indexar_cues(ponte._config)
+ponte._ordens_por_id = ponte.indexar_ordens(ponte._config)
+ponte._retomar_ordem(ponte._config)
+ponte._plano = pd.PlanoDoDia(os.path.join(PASTA, "_plano_do_dia.json"), pd.vagas_do_config(ponte._config))
+cliente = ponte.app.test_client()
+H = {"X-Ponte-Operador": "1"}
+
+
+def agir(corpo, **kw):
+    r = cliente.post("/api/operador/acao", json=corpo, headers=kw.pop("headers", H), **kw)
+    return r.status_code, r.get_json()
+
+
+r = cliente.get("/api/operador/plano")
+corpo = r.get_json() or {}
+conferir("plano responde 200 no proprio PC", r.status_code == 200, r.status_code)
+conferir("plano traz as 9 vagas", len(corpo.get("vagas") or []) == 9, len(corpo.get("vagas") or []))
+with ponte._tranca_ordem:
+    da_ordem = [m for m in ponte._ordem["momentos"] if m != "plano_do_dia"]
+conferir("prontos.total = momentos da ordem sem plano_do_dia",
+         (corpo.get("prontos") or {}).get("total") == len(da_ordem), (corpo.get("prontos"), da_ordem))
+conferir("momentos sem plano_do_dia", [m["id"] for m in corpo.get("momentos") or []] == da_ordem)
+conferir("conferencia tem microfones manual",
+         any(c["id"] == "microfones" and c["manual"] and c["estado"] == "manual" for c in corpo.get("conferencia") or []),
+         corpo.get("conferencia"))
+conferir("conferencia mede OBS, Holyrics, Luz, Som, Canal, Disco",
+         {"obs", "holyrics", "luz", "som", "canal", "disco"} <= {c["id"] for c in corpo.get("conferencia") or []})
+conferir("titulo sugerido", "Igreja Paraíso" in str(corpo.get("titulo_sugerido")), corpo.get("titulo_sugerido"))
+conferir("musicas e lista", isinstance(corpo.get("musicas"), list))
+fora = cliente.get("/api/operador/plano", environ_base={"REMOTE_ADDR": "192.168.0.77"})
+conferir("plano de outro aparelho e recusado", fora.status_code == 403, fora.status_code)
+
+c, j = agir({"tipo": "plano_vaga", "vaga": "playlist_pre_culto", "ref": "javascript:alert(1)"})
+conferir("playlist javascript: recusada", c == 400, (c, j))
+conferir("playlist recusada nao grava", ponte._plano.vaga("playlist_pre_culto") is None)
+c, j = agir({"tipo": "plano_vaga", "vaga": "playlist_pre_culto", "ref": "https://open.spotify.com/playlist/abc123"})
+conferir("playlist do spotify aceita", c == 200 and ponte._plano.vaga("playlist_pre_culto") == "https://open.spotify.com/playlist/abc123", (c, j))
+c, j = agir({"tipo": "plano_vaga", "vaga": "video_pre_culto", "ref": "imagem:a.png"})
+conferir("video com ref de imagem recusado", c == 400, (c, j))
+c, j = agir({"tipo": "plano_vaga", "vaga": "video_pre_culto", "ref": "video:../fora.mp4"})
+conferir("video fora da pasta recusado", c == 400, (c, j))
+c, j = agir({"tipo": "plano_vaga", "vaga": "video_pre_culto", "ref": "video:Fundos/azul.mp4"})
+conferir("video aceito", c == 200 and ponte._plano.vaga("video_pre_culto") == "video:Fundos/azul.mp4", (c, j))
+c, j = agir({"tipo": "plano_vaga", "vaga": "nao_existe", "ref": "x"})
+conferir("vaga desconhecida = 400", c == 400, (c, j))
+cena = sorted(str(n) for n in (ponte._contexto.get("looks") or {}) if str(n) != "apagar")[0]
+c, j = agir({"tipo": "plano_vaga", "vaga": "luz_oracao", "ref": cena})
+conferir("luz conhecida aceita", c == 200 and ponte._plano.vaga("luz_oracao") == cena, (c, j))
+c, j = agir({"tipo": "plano_vaga", "vaga": "luz_oracao", "ref": "cena_que_nao_existe"})
+conferir("luz desconhecida recusada", c == 400, (c, j))
+p1 = cliente.get("/api/operador/plano").get_json()["prontos"]
+conferir("pre_culto pronto depois das 3 vagas", "pre_culto" not in p1["faltam"], p1)
+c, j = agir({"tipo": "plano_vaga", "vaga": "video_pre_culto", "ref": ""})
+conferir("ref vazia limpa a vaga", c == 200 and ponte._plano.vaga("video_pre_culto") is None, (c, j))
+
+c, j = agir({"tipo": "plano_hora", "hora": "19:00"})
+conferir("plano_hora 200", c == 200, (c, j))
+conferir("plano_hora alimenta _hora_do_culto", ponte._hora_do_culto() == "19:00", ponte._hora_do_culto())
+conferir("plano_hora grava no plano", ponte._plano.retrato()["hora"] == "19:00")
+conferir("plano_hora invalida = 400", agir({"tipo": "plano_hora", "hora": "25:00"})[0] == 400)
+
+c, j = agir({"tipo": "plano_titulo", "titulo": "Culto de domingo"})
+conferir("plano_titulo grava", c == 200 and ponte._plano.retrato()["titulo_youtube"] == "Culto de domingo", (c, j))
+c, j = agir({"tipo": "plano_titulo_aplicar", "titulo": "Culto de domingo"})
+conferir("aplicar titulo sem YouTube = 409", c == 409, (c, j))
+conferir("aplicar titulo sem YouTube: texto", (j or {}).get("erro") == "YouTube não autorizado neste PC: confira o título à mão", j)
+
+c, j = agir({"tipo": "plano_conferido", "id": "microfones", "conferido": True})
+conferir("microfones marcado", c == 200 and ponte._plano.retrato()["conferidos"].get("microfones") is True, (c, j))
+mic = next(x for x in cliente.get("/api/operador/plano").get_json()["conferencia"] if x["id"] == "microfones")
+conferir("microfones vira ok", mic["estado"] == "ok", mic)
+conferir("conferido de id estranho = 400", agir({"tipo": "plano_conferido", "id": "qualquer", "conferido": True})[0] == 400)
+
+outra = next(o for o in ponte._ordens_por_id if o != ponte._ordem["id"])
+c, j = agir({"tipo": "plano_ordem", "ordem": outra})
+conferir("plano_ordem troca a ordem", c == 200 and ponte._ordem["id"] == outra and ponte._plano.retrato()["ordem"] == outra, (c, j))
+conferir("plano_ordem desconhecida = 400", agir({"tipo": "plano_ordem", "ordem": "nao_existe"})[0] == 400)
+
 print()
 if FALHAS:
     print("{} falha(s): {}".format(len(FALHAS), ", ".join(FALHAS)))
