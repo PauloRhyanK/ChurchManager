@@ -406,6 +406,13 @@ try:
     conferir("item do roteiro com cue executa", codigo == 200 and ("SetCurrentPreviewScene", {"sceneName": "2. Louvor"}) in OBS.pedidos[n:], (codigo, corpo))
     conferir("item do roteiro devolve desfazer_ate", corpo.get("desfazer_ate") == RELOGIO["t"] + momentos.JANELA_DESFAZER_S, corpo)
     conferir("o roteiro andou e o ponteiro da ordem tambem", ponte._pecas["roteiro"].foi == [3] and ponte._ordem_agora().get("atual_id") == "louvor")
+    ponte._pecas["roteiro"].foi.clear()
+    ponte._tranca_de_cue.acquire()
+    try:
+        codigo, corpo = agir({"tipo": "momento", "item": "item-louvor"})
+    finally:
+        ponte._tranca_de_cue.release()
+    conferir("item recusado (ocupado) nao anda o roteiro", codigo == 409 and ponte._pecas["roteiro"].foi == [], (codigo, ponte._pecas["roteiro"].foi))
     n = len(OBS.pedidos)
     codigo, corpo = agir({"tipo": "momento", "item": "item-sem-cue"})
     conferir("item sem cue nao aciona nada", codigo == 200 and pedidos_obs(n) == [] and "desfazer_ate" not in corpo, (codigo, corpo))
