@@ -313,6 +313,9 @@ def _passo_musica(numero, rotulo, dados, contexto):
     if ok:
         estado["tocando"] = True
         estado["endereco"] = endereco
+        # O dia vai junto da marca, venha o passo do agendador, do painel
+        # antigo ou do toque no momento.
+        estado["dia"] = time.strftime("%Y-%m-%d")
     return _resultado(numero, rotulo, "ok" if ok else "erro", texto)
 
 

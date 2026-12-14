@@ -557,6 +557,15 @@ try:
     tocar("pre_culto")
     tocar("abertura")
     conferir("marca parada de ontem: pre_culto abre e abertura pausa", len(abertos) == 1 and teclas == [1], (abertos, teclas))
+    # Pre-culto pelo agendador/painel antigo (sem passar pelo toque): a
+    # Abertura tocada no painel ainda pausa.
+    ponte._esquecer_musica_ambiente()
+    abertos.clear(); teclas.clear()
+    ponte.executar(ponte._cues_por_id["pre_culto"], ponte._contexto)
+    conferir("tocar fora do toque marca o dia", ponte._musica_ambiente["tocando"] is True
+             and ponte._musica_ambiente["dia"] == ponte._hoje_str(), ponte._musica_ambiente)
+    tocar("abertura")
+    conferir("pre_culto automatico + abertura no painel: pausa", teclas == [1], teclas)
     ponte._musica_ambiente.update(tocando=True, endereco="x", dia=None)
     tocar("plano_do_dia")
     conferir("plano do dia com o culto adiante so abre a tela e a musica fica", ponte._musica_ambiente["tocando"] is True, ponte._musica_ambiente)
