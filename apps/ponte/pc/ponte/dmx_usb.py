@@ -32,6 +32,13 @@ PROTOCOLOS = ("arquivo", "enttec_pro", "open_dmx")
 # O quadro precisa ser repetido SEM PARAR (sem fluxo, os refletores perdem o
 # sinal), entao neste protocolo o reenvio e sempre de mesa: ~30 por segundo.
 INTERVALO_OPEN_DMX = 1.0 / 30.0
+# FOLGA ENTRE QUADROS (13/12/2026): o flush() da serial volta quando os bytes
+# saem do driver, NAO do fio — o FT232R ainda tem ate 256 bytes na fila dele
+# (~11 ms a 250000 baud). Um break logo depois corta o quadro anterior no
+# meio, e os refletores do fim do universo (o teto) recebem lixo: piscam e
+# mudam de cor. O laco a 30/s ja da essa folga; quem colava um quadro no outro
+# era o aplicar() repetido (o fade do teatro, 4 vezes por segundo).
+FOLGA_ENTRE_QUADROS = 0.02
 
 # FREIO DAS CABECAS (06/12/2026): pan e tilt nunca andam mais que isto por
 # quadro. A 30 quadros/s, 8 passos sao 240 por segundo (a volta toda em ~1 s);
@@ -100,6 +107,7 @@ class ClienteUsbDmx:
         # Uma escrita serial por vez: o laco e o aplicar() rodam em threads
         # diferentes, e dois quadros intercalados viram lixo no fio.
         self._envio = threading.Lock()
+        self._fim_do_ultimo = None     # monotonic do flush do quadro anterior
         self._ultimo_enviado = None
         # Caixa-preta: os quadros enviados logo depois de uma troca de movimento.
         self._gravando = None        # {"ate", "inicio", "rotulo", "quadros": [(t, bytes)]}
@@ -153,12 +161,17 @@ class ClienteUsbDmx:
                         json.dump({"em": time.time(), "canais": {i + 1: v for i, v in enumerate(quadro) if v}}, arq)
             elif self.protocolo == "open_dmx":
                 porta = self._conectar()
+                if self._fim_do_ultimo is not None:
+                    folga = self._fim_do_ultimo + FOLGA_ENTRE_QUADROS - time.monotonic()
+                    if folga > 0:
+                        time.sleep(folga)
                 porta.break_condition = True
                 time.sleep(0.0002)          # break (minimo 88 us)
                 porta.break_condition = False
                 time.sleep(0.00002)         # mark after break
                 porta.write(b"\x00" + quadro)
                 porta.flush()
+                self._fim_do_ultimo = time.monotonic()
             else:
                 self._conectar().write(pacote_enttec_pro(quadro))
             self._enviados += 1
