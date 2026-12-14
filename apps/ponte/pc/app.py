@@ -6999,20 +6999,20 @@ def _ref_de_vaga_valida(vaga, ref):
     if not ref:
         return None, None
     tipo = vaga.get("tipo")
+    if len(ref) > (300 if tipo in ("playlist", "video", "imagem") else 200):
+        return None, "texto longo demais"
     if tipo == "playlist":
-        if len(ref) > 300 or not mod_ajustes._ABRIR.match(mod_ajustes.endereco_para_abrir(ref)):
+        if not mod_ajustes._ABRIR.match(mod_ajustes.endereco_para_abrir(ref)):
             return None, "link de playlist não aceito: use https://open.spotify.com/… ou spotify:…"
     elif tipo in ("video", "imagem"):
         rel = ref[len(tipo) + 1:] if ref.startswith(tipo + ":") else ""
         partes = rel.replace("\\", "/").split("/")
-        if not rel or len(rel) > 300 or rel.startswith("/") or ":" in rel or any(x in ("", ".", "..") for x in partes):
+        if not rel or rel.startswith("/") or ":" in rel or any(x in ("", ".", "..") for x in partes):
             return None, "escolha um arquivo da pasta de mídia do Holyrics"
     elif tipo == "luz":
         cenas = {str(n) for n in (_contexto.get("looks") or {}) if str(n) != "apagar"}
         if cenas and ref not in cenas:
             return None, "essa cena de luz não existe"
-    elif len(ref) > 200:
-        return None, "texto longo demais"
     return ref, None
 
 
@@ -7039,10 +7039,19 @@ def _acao_do_plano(tipo, dados):
         ordem_id = str(dados.get("ordem") or "")
         if ordem_id not in _ordens_por_id:
             return {"erro": "essa ordem não existe"}, 400
-        if _estado_do_culto.retrato()["estado"] == "culto":
-            return {"erro": "culto em andamento: a ordem não muda agora"}, 409
+        # So antes de o culto andar: com o ponteiro num momento depois do Plano
+        # (ou o culto em andamento), trocar a ordem zeraria onde o culto esta.
         with _tranca_ordem:
-            trocou = _ordem["id"] != ordem_id and _carregar_ordem(ordem_id)
+            atual = _retrato_da_ordem()["atual_id"]
+        if _estado_do_culto.retrato()["estado"] == "culto" or (atual is not None and atual != "plano_do_dia"):
+            return {"erro": "o culto já começou: troque a ordem antes do pré-culto"}, 409
+        with _tranca_ordem:
+            trocou = False
+            if _ordem["id"] != ordem_id:
+                novos = _ordens_por_id[ordem_id]["momentos"]
+                # Estava no Plano do dia: continua nele, na ordem nova.
+                volta = novos.index("plano_do_dia") if atual == "plano_do_dia" and "plano_do_dia" in novos else None
+                trocou = _carregar_ordem(ordem_id, atual=volta)
         if trocou:
             _salvar_ponteiro()
         _plano.definir_ordem(ordem_id)
@@ -7057,7 +7066,12 @@ def _acao_do_plano(tipo, dados):
         _plano.definir_titulo(titulo)
         if not any(c["cliente"].autorizado() for c in (_contexto.get("youtube") or {}).values()):
             return {"erro": YOUTUBE_SEM_AUTORIZACAO}, 409
-        return _configurar_live(titulo), 200
+        feito = _configurar_live(titulo)
+        if not feito.get("ok"):
+            # Falha (ou so em parte): a tela mostra como erro, e fica no historico.
+            _anotar(feito.get("titulo") or "Live não configurada", False, feito.get("detalhe") or "", _autor())
+            return {"erro": "{}: {}".format(feito.get("titulo") or "Live não configurada", feito.get("detalhe") or "")}, 502
+        return feito, 200
     if tipo == "plano_conferido":
         ident = str(dados.get("id") or "")
         validos = {m["id"]: m["rotulo"] for m in _conferencia_manual()}
@@ -7154,7 +7168,9 @@ def _acao_do_operador(dados):
             hora = str(dados.get("hora") or "").strip()
             if not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", hora):
                 return {"erro": "a hora tem que ser assim: 18:00"}, 400
+            hora = hora.zfill(5)
             _guardar_hora_do_culto(hora)
+            _plano.definir_hora(hora)      # o Plano do dia mostra a mesma hora
             resultado = {"ok": True, "titulo": "Culto às " + hora, "detalhe": "os horários automáticos contam a partir daqui"}
         elif tipo == "automatico_cancelar":
             _automatico["cancelados"].add(_chave_auto(str(dados.get("id") or "")))
