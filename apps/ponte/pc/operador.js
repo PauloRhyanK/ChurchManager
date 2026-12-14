@@ -83,7 +83,7 @@ async function agir(corpo, botao) {
     }
     if (r.status >= 400) { mostrarUltima(r.json.erro || 'não deu certo', false); return r.json; }
     if (r.json.titulo) mostrarUltima(r.json.titulo + (r.json.detalhe && r.json.detalhe !== 'tudo certo' ? ' — ' + r.json.detalhe : ''), r.json.ok !== false);
-    if (corpo.tipo === 'momento' && corpo.momento) depoisDoMomento(corpo.momento, r.json, r.servidor);
+    if (corpo.tipo === 'momento' && (r.json.momento || corpo.momento)) depoisDoMomento(r.json.momento || corpo.momento, r.json, r.servidor);
     if (corpo.tipo === 'momento_desfazer') esconderDesfazer();
     consultar();
     return r.json;
@@ -153,12 +153,19 @@ $('desfazer').addEventListener('click', ev => {
   agir({tipo: 'momento_desfazer', momento: desfazerAtual.momento}, ev.target.closest('#bt-desfazer'));
 });
 
+let perguntaAberta = null;     // {momento, pergunta, inicio} enquanto o dialogo esta na tela
 async function fazerPerguntaDoMomento(momento, pergunta) {
   const chave = momento + '|' + pergunta;
   if (perguntadas.has(chave) || document.querySelector('dialog[open]')) return;
   perguntadas.add(chave);
+  perguntaAberta = {momento, pergunta, inicio: Date.now()};
   const sim = await perguntar({titulo: pergunta, texto: '', sim: 'Sim'});
-  if (sim) await agir({tipo: 'momento_criticos', momento, confirmado: true});
+  perguntaAberta = null;
+  if (!sim) return;
+  await consultar();    // o retrato de agora: o momento pode ter mudado enquanto o dialogo estava aberto
+  const p = D && D.operador.pendente;
+  if (p && p.momento === momento && p.pergunta === pergunta) await agir({tipo: 'momento_criticos', momento, confirmado: true});
+  else mostrarUltima('O momento mudou: toque nele de novo', false);
 }
 
 // "plano" abre a tela do Plano do dia (Task 6 troca o corpo desta funcao).
@@ -173,6 +180,7 @@ function abrirPaineis(paineis) {
 }
 
 function depoisDoMomento(momento, json, servidorMs) {
+  for (const k of [...perguntadas]) if (k.startsWith(momento + '|')) perguntadas.delete(k);   // tocar de novo pergunta de novo
   abrirPaineis(json.paineis);
   if (json.desfazer_ate != null) mostrarDesfazer(momento, json.desfazer_ate, servidorMs);
   if (json.pergunta) fazerPerguntaDoMomento(momento, json.pergunta);
@@ -184,6 +192,13 @@ function reconciliarPendente(o, servidorMs) {
   // Uma consulta que saiu ANTES do toque pode chegar depois dele: so some se o toque ja tem mais de 2 s.
   if (desfazerAtual && (!valendo ? Date.now() - desfazerAtual.inicio > 2000 : desfazerAtual.momento !== p.momento)) esconderDesfazer();
   if (valendo) mostrarDesfazer(p.momento, p.desfazer_ate, servidorMs);
+  // A pergunta so vale enquanto o retrato a traz: sem ela (ou outra), o dialogo fecha e a chave sai.
+  const chaveAtual = p && p.pergunta ? p.momento + '|' + p.pergunta : null;
+  for (const k of [...perguntadas]) if (k !== chaveAtual) perguntadas.delete(k);
+  if (perguntaAberta && perguntaAberta.momento + '|' + perguntaAberta.pergunta !== chaveAtual && Date.now() - perguntaAberta.inicio > 2000) {
+    const dlg = $('dlg-confirmar');
+    if (dlg.open) dlg.close('mudou');
+  }
   if (p && p.pergunta) fazerPerguntaDoMomento(p.momento, p.pergunta);
 }
 
@@ -423,7 +438,7 @@ function desenharLinha(p, o) {
       else if (m.indice === at) classe += ' atual';
       else if ((at == null && m.indice === 0) || m.indice === at + 1) classe += ' proximo';
       return '<button type="button" class="' + classe + '" title="' + esc(m.nome + ' — ' + (m.hora ? m.hora + ' · ' : '') + (m.resumo ? 'Ações: ' + m.resumo : 'sem ações ligadas')) +
-        ' (trocar aqui não aciona nada)" data-a="' + acao({tipo: 'momento', item: m.id}) + '"' + (m.indice === at ? ' aria-current="step"' : '') + '>' + esc(m.nome) + '</button>';
+        ' — ' + (o.momento_executa && m.cue ? 'Toque para ir: aciona OBS, telão e luz' : '(trocar aqui não aciona nada)') + '" data-a="' + acao({tipo: 'momento', item: m.id}) + '"' + (m.indice === at ? ' aria-current="step"' : '') + '>' + esc(m.nome) + '</button>';
     }).join('');
     if ($('linha').innerHTML !== html) $('linha').innerHTML = html;
     $('bt-acoes').disabled = at == null || !prog.itens[at].cue;

@@ -238,7 +238,7 @@ a:hover { color: var(--texto); }
 .luz.apagar .amostra { background: #000; }
 
 /* rodape */
-.rodape { display: grid; grid-template-columns: 1fr auto auto auto; gap: 16px; align-items: center; padding: 8px 16px; border-top: 1px solid var(--borda); background: #0C1018; font-size: 13px; min-height: 42px; }
+.rodape { display: grid; grid-template-columns: 1fr; grid-auto-flow: column; grid-auto-columns: auto; gap: 16px; align-items: center; padding: 8px 16px; border-top: 1px solid var(--borda); background: #0C1018; font-size: 13px; min-height: 42px; }
 .alertas { display: flex; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .alerta { color: var(--ambar); }
 .alerta.falha { color: #FFB3B4; }
@@ -312,7 +312,7 @@ dialog.dlg-largo { width: min(1180px, 96vw); max-height: 92vh; }
   .tela-atual { max-height: none; }
   .lado-telao { width: auto; }
   .imagens { grid-template-columns: 1fr 1fr; }
-  .rodape { grid-template-columns: 1fr; }
+  .rodape { grid-template-columns: 1fr; grid-auto-flow: row; }
   .atalhos { flex-wrap: wrap; gap: 8px 14px; }
   .ultima { max-width: 100%; white-space: normal; }
 }

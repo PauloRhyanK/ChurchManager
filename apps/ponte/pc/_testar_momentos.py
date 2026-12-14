@@ -385,6 +385,33 @@ finally:
 conferir("loop chega ao _projecao.mostrar", mostrados and mostrados[-1].get("loop") is True and mostrados[-1]["tipo"] == "video", mostrados)
 conferir("contagem ate a hora do culto", ("ShowCountdown", {"time": "19:30", "exact_time": True}) in HOLY.historico[n_holy:], HOLY.historico[n_holy:])
 
+print("== roteiro do ChurchManager executa")
+class RoteiroFalso:
+    def __init__(self):
+        self.foi = []
+
+    def ir(self, idx):
+        self.foi.append(idx)
+
+
+_rot_antes, _prog_antes = ponte._pecas.get("roteiro"), ponte._programacao
+ponte._pecas["roteiro"] = RoteiroFalso()
+ponte._programacao = lambda: {"origem": "churchmanager", "atual": None, "itens": [
+    {"indice": 0, "roteiro": 3, "id": "item-louvor", "nome": "Louvor", "tipo": "louvor", "cue": "louvor", "hora": None, "resumo": "", "acoes": []},
+    {"indice": 1, "roteiro": 4, "id": "item-sem-cue", "nome": "Aviso", "tipo": "avisos", "cue": None, "hora": None, "resumo": "", "acoes": []}]}
+try:
+    tocar("abertura")
+    n = len(OBS.pedidos)
+    codigo, corpo = agir({"tipo": "momento", "item": "item-louvor"})
+    conferir("item do roteiro com cue executa", codigo == 200 and ("SetCurrentPreviewScene", {"sceneName": "2. Louvor"}) in OBS.pedidos[n:], (codigo, corpo))
+    conferir("item do roteiro devolve desfazer_ate", corpo.get("desfazer_ate") == RELOGIO["t"] + momentos.JANELA_DESFAZER_S, corpo)
+    conferir("o roteiro andou e o ponteiro da ordem tambem", ponte._pecas["roteiro"].foi == [3] and ponte._ordem_agora().get("atual_id") == "louvor")
+    n = len(OBS.pedidos)
+    codigo, corpo = agir({"tipo": "momento", "item": "item-sem-cue"})
+    conferir("item sem cue nao aciona nada", codigo == 200 and pedidos_obs(n) == [] and "desfazer_ate" not in corpo, (codigo, corpo))
+finally:
+    ponte._pecas["roteiro"], ponte._programacao = _rot_antes, _prog_antes
+
 print()
 if FALHAS:
     print("{} FALHA(S): {}".format(len(FALHAS), "; ".join(FALHAS)))
