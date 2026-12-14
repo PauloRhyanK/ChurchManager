@@ -153,18 +153,26 @@ $('desfazer').addEventListener('click', ev => {
   agir({tipo: 'momento_desfazer', momento: desfazerAtual.momento}, ev.target.closest('#bt-desfazer'));
 });
 
-let perguntaAberta = null;     // {momento, pergunta, inicio} enquanto o dialogo esta na tela
+let perguntaAberta = null;     // {momento, pergunta, inicio, fim: promessa do dialogo} ate o dialogo resolver
+const pendenteIgual = (momento, pergunta) => { const p = D && D.operador.pendente; return !!p && p.momento === momento && p.pergunta === pergunta; };
 async function fazerPerguntaDoMomento(momento, pergunta) {
   const chave = momento + '|' + pergunta;
   if (perguntadas.has(chave) || document.querySelector('dialog[open]')) return;
   perguntadas.add(chave);
-  perguntaAberta = {momento, pergunta, inicio: Date.now()};
-  const sim = await perguntar({titulo: pergunta, texto: '', sim: 'Sim'});
-  perguntaAberta = null;
+  // Um dialogo fechado por close() so resolve no evento seguinte: espera o antigo
+  // terminar antes de abrir o novo (senao o close velho resolveria o novo como "nao").
+  if (perguntaAberta) {
+    await perguntaAberta.fim;
+    if (!pendenteIgual(momento, pergunta) || document.querySelector('dialog[open]')) { perguntadas.delete(chave); return; }
+  }
+  const minha = {momento, pergunta, inicio: Date.now(), fim: null};
+  perguntaAberta = minha;
+  minha.fim = perguntar({titulo: pergunta, texto: '', sim: 'Sim'});
+  const sim = await minha.fim;
+  if (perguntaAberta === minha) perguntaAberta = null;
   if (!sim) return;
   await consultar();    // o retrato de agora: o momento pode ter mudado enquanto o dialogo estava aberto
-  const p = D && D.operador.pendente;
-  if (p && p.momento === momento && p.pergunta === pergunta) await agir({tipo: 'momento_criticos', momento, confirmado: true});
+  if (pendenteIgual(momento, pergunta)) await agir({tipo: 'momento_criticos', momento, confirmado: true});
   else mostrarUltima('O momento mudou: toque nele de novo', false);
 }
 

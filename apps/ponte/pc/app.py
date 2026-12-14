@@ -6103,13 +6103,18 @@ def _marcar_item_do_roteiro(item_id):
     alvo = next((p for p in prog["itens"] if p["id"] == item_id), None)
     if alvo is None:
         return {"erro": "esse item não está mais no roteiro"}, 404
-    _pecas["roteiro"].ir(alvo["roteiro"])
     if alvo["cue"] and alvo["cue"] in _ordem["momentos"]:
         if _conf_operador().get("momento_executa", True):
-            return _entrar_no_momento(alvo["cue"], None)    # tocar no momento executa (spec 4.1)
-        corpo, codigo = _marcar_momento(alvo["cue"])
+            corpo, codigo = _entrar_no_momento(alvo["cue"], None)    # tocar no momento executa (spec 4.1)
+        else:
+            corpo, codigo = _marcar_momento(alvo["cue"])
         if codigo != 200:
+            return corpo, codigo         # recusado: o roteiro nao anda
+        _pecas["roteiro"].ir(alvo["roteiro"])
+        if corpo.get("desfazer_ate") is not None:
             return corpo, codigo
+    else:
+        _pecas["roteiro"].ir(alvo["roteiro"])
     return {"ok": True, "titulo": "Momento: " + alvo["nome"], "detalhe": "nenhum equipamento foi acionado"}, 200
 
 
