@@ -21,6 +21,11 @@ Etapa 2 (em teste): `/conteudo` (acervo, mapa musical, lista do culto, mídia),
 [docs/HOLYRICS-INTEGRACAO.md](docs/HOLYRICS-INTEGRACAO.md). Testes sem
 equipamento: `python rodar_testes_offline.py`.
 
+## Beam HB 230 7R (`/beam`)
+
+Posição, filtros, movimento e efeitos do moving head do teatro, com área liberada e
+travas. Ver [docs/BEAM-HB230.md](docs/BEAM-HB230.md).
+
 ## Estúdio de som (`/som`)
 
 Mix digital da transmissão a partir da X32 (USB), envio ao OBS por SRT,
