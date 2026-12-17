@@ -41,6 +41,7 @@ from ponte import historico as mod_historico
 from ponte import encerramento as mod_encerramento
 from ponte import ajustes as mod_ajustes
 from ponte import luz_ajustes as mod_luz_ajustes
+from ponte import mapa_luz as mod_mapa_luz
 from ponte import templo as mod_templo
 from ponte import luz_memoria as mod_luz_memoria
 from ponte import qr as mod_qr
@@ -187,7 +188,7 @@ def carregar_config():
     try:
         with open(CAMINHO_CONFIG, "r", encoding="utf-8") as arquivo:
             lido = yaml.safe_load(arquivo) or {}
-        lido = completar_grupos_de_luz(lido)
+        lido = mod_mapa_luz.adaptar_config(completar_grupos_de_luz(lido))
         # Simulacao/treino: nada que alcance luz, web ou YouTube de verdade.
         if os.environ.get("PONTE_SIMULAR") == "1":
             lido = mod_isolamento.isolar(lido)
@@ -1411,6 +1412,13 @@ def luz_quadro():
     if seguir is not None:
         corpo["seguir"] = seguir        # o alvo de cada cabeca, vindo da camera
     _beam_no_quadro(corpo)
+    if mod_mapa_luz.ativo():
+        corpo["mapa"] = mod_mapa_luz.VERSAO
+        if quem not in ("127.0.0.1", "::1") and not _estudio_visto["mapa3"]:
+            # PC do som na versao antiga: ele mexeria nos enderecos de antes.
+            corpo["modo"] = "parado"
+            for chave in ("estudio", "seguir", "criados"):
+                corpo.pop(chave, None)
     return jsonify(corpo)
 
 
@@ -1505,7 +1513,13 @@ def luz_remover_look(nome):
 # Por isso a animacao NAO vai no campo "modo" do quadro: vai numa chave nova,
 # "estudio", que a versao antiga ignora. Para ela o modo segue "parado" e a
 # luz fica quieta, na cor certa. Ver ponte/seguidor.py.
-_estudio_visto = {"em": None, "sabe": False, "seguir": False, "beam": False}
+_estudio_visto = {"em": None, "sabe": False, "seguir": False, "beam": False, "mapa3": False}
+
+
+def _som_com_mapa_antigo():
+    """O PC do som esta buscando a luz agora, mas nao conhece o mapa DMX v3?"""
+    recente = _estudio_visto["em"] is not None and time.time() - _estudio_visto["em"] < 10
+    return bool(recente and mod_mapa_luz.ativo() and not _estudio_visto["mapa3"])
 
 
 def _estudio_no_quadro(corpo, motor):
@@ -1517,6 +1531,7 @@ def _estudio_no_quadro(corpo, motor):
         _estudio_visto["sabe"] = "estudio" in sabe
         _estudio_visto["seguir"] = "seguir" in sabe
         _estudio_visto["beam"] = "beam" in sabe
+        _estudio_visto["mapa3"] = "mapa3" in sabe
     espec = motor.estudio() if motor else None
     if espec is not None:
         corpo["estudio"] = espec
@@ -3193,6 +3208,7 @@ def _retrato_do_painel():
         "resultados_web": list(_resultados_web),
         "atualizacao": _retrato_da_atualizacao(),
         "maquinas": _maquinas_do_painel(),
+        "luz_mapa_antigo": _som_com_mapa_antigo(),
     }
     # Daqui para baixo so se ACRESCENTA: o painel antigo e uma versao web
     # antiga leem as chaves de cima e ignoram o resto.
@@ -4034,7 +4050,7 @@ def _cabecas_do_seguir():
     conf = _config.get("seguir") or {}
     grupo = ((_config.get("grupos_de_luz") or {}).get(str(conf.get("grupo") or "teto")) or {})
     nomes = conf.get("nomes") or {}
-    return grupo, [{"endereco": int(b), "nome": str(nomes.get(b) or nomes.get(str(b)) or "Luz {}".format(i + 1))}
+    return grupo, [{"endereco": int(b), "nome": str(nomes.get(b) or nomes.get(str(b)) or (grupo.get("luzes") or {i: "Luz {}".format(i + 1)})[i])}
                    for i, b in enumerate(grupo.get("bases") or [])]
 
 
@@ -5509,6 +5525,15 @@ def api_calibracao():
                for e in modelo.get("equipamentos") or []
                if "pan_tilt" in ((tipos.get(e.get("tipo")) or {}).get("capacidades") or [])]
     _, previa = mod_calibracao.aplicar_no_modelo(modelo, med, _enderecos_moveis())
+    # O desenho ja sabe o endereco de cada cabeca: o passo 1 vem pronto, e so
+    # se refaz o que alguem quiser corrigir.
+    ends = {v.get("id"): v.get("endereco") for v in modelo.get("vinculos") or []}
+    moveis = {e["endereco"] for e in _enderecos_moveis()}
+    marcadas = {c for p in med["pares"].values() for c in p.get("cabecas") or []}
+    for c in cabecas:
+        fim = ends.get(c["vinculo"])
+        if fim in moveis and str(fim) not in med["pares"] and c["id"] not in marcadas:
+            med["pares"][str(fim)] = {"cabecas": [c["id"]], "mesmo_lado": True, "origem": "modelo"}
     return jsonify({"sessao": _sessao_calibracao().retrato(), "medicoes": med, "enderecos": _enderecos_moveis(),
                     "cabecas": cabecas, "previa": previa, "bloqueio": _bloqueio_da_calibracao(),
                     "origem": _origem_da_calibracao(), "pode_mudar": bool(getattr(g, "local", False)),
@@ -7890,13 +7915,11 @@ def _acao_do_operador(dados):
                 ajustes = {}
             else:
                 grupo = str(dados.get("grupo") or "")
-                novo = dict(ajustes.get(grupo) or {})
-                for chave in ("intensidade", "cor", "pan", "tilt"):
-                    if chave in dados:
-                        novo[chave] = dados[chave]
-                ajustes[grupo] = novo
+                ajustes = mod_luz_ajustes.juntar(ajustes, _config.get("grupos_de_luz") or {}, grupo,
+                                                 {k: dados[k] for k in ("intensidade", "cor", "pan", "tilt") if k in dados})
             try:
-                canais = mod_luz_ajustes.quadro(look, _config.get("grupos_de_luz") or {}, ajustes)
+                grupos = _config.get("grupos_de_luz") or {}
+                canais = mod_luz_ajustes.quadro(look, grupos, mod_luz_ajustes.completar(look, grupos, ajustes))
             except mod_luz_ajustes.ErroAjuste as erro:
                 return {"erro": str(erro)}, 400
             cliente.aplicar(canais)

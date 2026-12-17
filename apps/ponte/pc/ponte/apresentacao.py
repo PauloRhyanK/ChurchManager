@@ -38,6 +38,7 @@ import zipfile
 
 from ponte import apresentacao_luz as luz
 from ponte import beam
+from ponte import mapa_luz
 
 FORMATO = "ponte-apresentacao/1"
 MODOS = ("simulacao", "ensaio_tecnico", "ao_vivo")
@@ -365,6 +366,7 @@ class Repositorio:
         p = _ler_json(os.path.join(self.pasta(pid), "versoes", "v{}.json".format(n)))
         if not p:
             raise ErroApresentacao("versão {} não encontrada".format(n), 404)
+        mapa_luz.adaptar_projeto(p)
         p["versao"] = n
         p["status"] = "aprovada" if ind.get("aprovada") == n else "rascunho"
         return p
@@ -372,7 +374,7 @@ class Repositorio:
     def rascunho(self, pid):
         r = _ler_json(os.path.join(self.pasta(pid), "rascunho.json"))
         if r:
-            return r
+            return mapa_luz.adaptar_projeto(r)
         return self.carregar(pid)
 
     def salvar_rascunho(self, pid, projeto):
@@ -516,7 +518,7 @@ def _mesclar_mapeamento(novo, antigo):
         for k, v in (antigo.get(chave) or {}).items():
             if k in saida.get(chave, {}) and v:
                 saida[chave][k] = v
-    for chave in ("cena_segura", "servico_independente"):
+    for chave in ("cena_segura", "servico_independente", "mapa_dmx"):
         if antigo.get(chave):
             saida[chave] = antigo[chave]
     return saida

@@ -10,7 +10,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const HJ = {'Content-Type': 'application/json', 'X-Ponte-Operador': '1'};
 const CORES_PAR = ['#5B8CFF', '#FF6B9A', '#2FD180', '#FFB224', '#A78BFA', '#38BDF8'];
-const PASSOS = [['inicio', 'Antes de começar'], ['pares', '1 · Pares'], ['eixos', '2 · Sentido e faixa'], ['mira', '3 · Mirar nas marcas'],
+const PASSOS = [['inicio', 'Antes de começar'], ['pares', '1 · Cabeças'], ['eixos', '2 · Sentido e faixa'], ['mira', '3 · Mirar nas marcas'],
   ['validar', '4 · Conferir'], ['guardar', '5 · Guardar']];
 
 let C = null;                 // /api/calibracao
@@ -116,7 +116,7 @@ function htmlInicio() {
   const bloq = C.bloqueio;
   let h = '<h2>Antes de começar</h2>';
   if (ativa()) {
-    return h + '<p class="grande">A calibração está aberta (' + esc(C.sessao.origem) + '). Siga para o passo 1.</p><div class="linha-botoes"><button type="button" class="bt forte" data-ir="pares">Ir para os pares</button></div>';
+    return h + '<p class="grande">A calibração está aberta (' + esc(C.sessao.origem) + '). Siga para o passo 1.</p><div class="linha-botoes"><button type="button" class="bt forte" data-ir="pares">Ir para as cabeças</button></div>';
   }
   h += '<p class="grande">Durante a calibração a Ponte mexe <b>só no pan e no tilt</b> das cabeças, em passos pequenos, dentro de uma cerca estreita. Ao terminar, cancelar, perder contato ou passar de 20 minutos, ela devolve a cena de antes sozinha.</p>';
   if (bloq) h += '<div class="aviso-t">Agora não dá: ' + esc(bloq) + '.</div>';
@@ -139,18 +139,18 @@ function htmlPares() {
   if (!ativa()) return h + '<p class="grande">Abra a calibração primeiro.</p><button type="button" class="bt" data-ir="inicio">Voltar</button>';
   const ends = C.enderecos || [];
   if (endSel == null) endSel = ends.length ? ends[0].endereco : null;
-  h += '<p class="grande">Toque em <b>Balançar</b>: só as cabeças desse controle sobem e descem três vezes. Depois toque nas duas cabeças que mexeram (no desenho ou abaixo).</p>';
+  h += '<p class="grande">Toque em <b>Balançar</b>: só as cabeças desse controle sobem e descem três vezes. Confira se foi a cabeça marcada; se não foi, toque na que mexeu (no desenho ou abaixo).</p>';
   h += '<div class="c-cabecas">' + ends.map(e => {
     const reg = C.medicoes.pares[String(e.endereco)];
     return '<button type="button" data-end="' + e.endereco + '" aria-pressed="' + (endSel === e.endereco) + '">' + letraDoEndereco(e.endereco).replace('controle ', '') +
-      '<br><span class="nota" style="font-weight:400">' + (reg ? reg.cabecas.map(nomeCab).map(n => n.replace('Teto ', 'T')).join('+') : 'sem par') + '</span></button>';
+      '<br><span class="nota" style="font-weight:400">' + (reg ? reg.cabecas.map(nomeCab).map(n => n.replace('Teto ', 'T')).join('+') : 'sem cabeça') + '</span></button>';
   }).join('') + '</div>';
   const usadas = new Set(Object.entries(C.medicoes.pares || {}).filter(([e]) => Number(e) !== endSel).flatMap(([, p]) => p.cabecas));
   h += '<div class="linha-botoes"><button type="button" class="bt forte" id="balancar"' + (C.sessao.ocupado ? ' disabled' : '') + '>Balançar o ' + letraDoEndereco(endSel) + '</button>' +
     '<span class="nota">' + (C.sessao.ocupado ? 'mexendo…' : '') + '</span></div>';
   h += '<div class="t-sub">Quais balançaram?</div><div class="c-cabecas">' + (C.cabecas || []).map(c => '<button type="button" data-cab="' + esc(c.id) + '" aria-pressed="' + marcadas.has(c.id) + '"' +
     (usadas.has(c.id) ? ' disabled title="já está em outro controle"' : '') + '>' + esc(c.nome.replace('Teto ', 'T')) + '</button>').join('') + '</div>';
-  h += '<label class="c-check"><input type="checkbox" id="mesmo-lado"' + (mesmoLado ? ' checked' : '') + '><span>As duas andam para o <b>mesmo lado</b> <span class="nota">(desmarque se uma vai para a esquerda e a outra para a direita)</span></span></label>';
+  if (marcadas.size > 1) h += '<label class="c-check"><input type="checkbox" id="mesmo-lado"' + (mesmoLado ? ' checked' : '') + '><span>As duas andam para o <b>mesmo lado</b> <span class="nota">(desmarque se uma vai para a esquerda e a outra para a direita)</span></span></label>';
   h += '<div class="linha-botoes"><button type="button" class="bt forte" id="gravar-par"' + (marcadas.size ? '' : ' disabled') + '>Gravar: ' + letraDoEndereco(endSel) + ' = ' + ([...marcadas].map(nomeCab).join(' + ') || '…') + '</button>' +
     (C.medicoes.pares[String(endSel)] ? '<button type="button" class="bt" id="apagar-par">Desfazer este</button>' : '') + '</div>';
   if (avancado) h += '<p class="nota">Avançado: ' + letraDoEndereco(endSel) + ' = endereço DMX ' + endSel + '.</p>';
@@ -161,7 +161,7 @@ function htmlEixos() {
   let h = '<h2>Para onde cada eixo anda, e até onde é seguro</h2>';
   if (!ativa()) return h + '<p class="grande">Abra a calibração primeiro.</p><button type="button" class="bt" data-ir="inicio">Voltar</button>';
   const ends = Object.keys(C.medicoes.pares || {}).map(Number);
-  if (!ends.length) return h + '<p class="grande">Faça o passo 1 antes (os pares).</p>';
+  if (!ends.length) return h + '<p class="grande">Faça o passo 1 antes (as cabeças).</p>';
   if (!ends.includes(endSel)) endSel = ends[0];
   const nomes = (C.medicoes.pares[String(endSel)].cabecas || []).map(nomeCab).join(' + ');
   h += '<div class="c-cabecas">' + ends.map(e => '<button type="button" data-end="' + e + '" aria-pressed="' + (endSel === e) + '">' + C.medicoes.pares[String(e)].cabecas.map(nomeCab).map(n => n.replace('Teto ', 'T')).join('+') + '</button>').join('') + '</div>';
@@ -183,7 +183,7 @@ function htmlMira(validar) {
   let h = '<h2>' + (validar ? 'Conferir em outras marcas' : 'Mirar cada cabeça nas marcas do palco') + '</h2>';
   if (!ativa()) return h + '<p class="grande">Abra a calibração primeiro.</p><button type="button" class="bt" data-ir="inicio">Voltar</button>';
   const comPar = (C.cabecas || []).filter(c => enderecoDe(c.id) != null);
-  if (!comPar.length) return h + '<p class="grande">Faça o passo 1 antes (os pares).</p>';
+  if (!comPar.length) return h + '<p class="grande">Faça o passo 1 antes (as cabeças).</p>';
   if (!cabSel || !comPar.some(c => c.id === cabSel)) cabSel = comPar[0].id;
   const marcas = C.medicoes.marcas || [];
   const usados = new Set(((C.medicoes.pontos || {})[cabSel] || []).map(p => p.marca));
@@ -212,7 +212,7 @@ function htmlMira(validar) {
 }
 
 function htmlGuardar() {
-  let h = '<h2>Guardar no modelo do templo</h2><p class="grande">As medidas viram endereços dos pares e a calibração de cada cabeça no <b>rascunho</b> do modelo. O modelo em uso só muda quando alguém ativar o rascunho na Mesa de luz.</p>';
+  let h = '<h2>Guardar no modelo do templo</h2><p class="grande">As medidas viram o endereço e a calibração de cada cabeça no <b>rascunho</b> do modelo. O modelo em uso só muda quando alguém ativar o rascunho na Mesa de luz.</p>';
   h += '<table class="c-tabela"><tr><th>Cabeça</th><th>Estado</th><th>Pontos</th><th>Conferência</th></tr>' + (C.cabecas || []).map(c => '<tr><td>' + esc(c.nome) + (c.posicao_estimada ? ' <span class="nota">(posição estimada)</span>' : '') +
     '</td><td><span class="conf conf-' + c.estado + '">' + c.estado + '</span></td><td>' + (((C.medicoes.pontos || {})[c.id] || []).length) + '</td><td>' + (((C.medicoes.validacoes || {})[c.id] || []).length) + '</td></tr>').join('') + '</table>';
   h += '<div class="t-sub">O que vai acontecer</div>' + ((C.previa || []).length ? '<ul>' + C.previa.map(r => '<li class="nota">' + esc(r) + '</li>').join('') + '</ul>' : '<p class="nota">Nada medido ainda.</p>');
@@ -347,13 +347,13 @@ $('tarefa').addEventListener('click', async ev => {
   const ap = t.closest('[data-apagar-ponto]');
   if (ap) { await post('registrar', {tipo: passo === 'validar' ? 'apagar_validacao' : 'apagar_ponto', medida: {cabeca: cabSel, indice: Number(ap.dataset.apagarPonto)}}); await carregar(); return; }
   if (id === 'aplicar') {
-    if (!(await perguntar('Levar ao rascunho?', 'Endereços dos pares e calibrações entram no rascunho do modelo. O modelo em uso não muda até ativar.', 'Levar'))) return;
+    if (!(await perguntar('Levar ao rascunho?', 'Endereços e calibrações entram no rascunho do modelo. O modelo em uso não muda até ativar.', 'Levar'))) return;
     const r = await post('aplicar_rascunho', {});
     if (r.status === 200) ultima('No rascunho: ' + r.j.relatorio.length + ' item(ns)' + (r.j.problemas.length ? ', ' + r.j.problemas.length + ' problema(s)' : ''), !r.j.problemas.length);
     await carregar(); return;
   }
   if (id === 'zerar') {
-    if (!(await perguntar('Apagar todas as medidas?', 'Pares, voltas, faixas, pontos e marcas. Baixe o JSON antes se quiser guardar.', 'Apagar tudo'))) return;
+    if (!(await perguntar('Apagar todas as medidas?', 'Cabeças, voltas, faixas, pontos e marcas. Baixe o JSON antes se quiser guardar.', 'Apagar tudo'))) return;
     await post('registrar', {tipo: 'zerar', medida: {}}); await carregar();
   }
 });

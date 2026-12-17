@@ -108,7 +108,7 @@ def efeito_da_peca(peca, grupos):
     if info["mexe"]:
         efeito.update(FAIXA_SEGURA)
         efeito["raio"] = FORCA_GIRO.get(forca, 48)
-        efeito["defasagem"] = 1.0 / max(1, len(g.get("bases") or [1]))
+        efeito["defasagem"] = 1.0 / max(1, len(set(g.get("passos") or g.get("bases") or [1])))
     else:
         efeito["minimo"] = FORCA_BRILHO.get(forca, 0.35)
         if info["tipo"] == "onda":
@@ -175,7 +175,8 @@ class Movimento:
             if not isinstance(g, dict):
                 continue
             bases = [int(b) for b in (g.get("bases") or [])]
-            if not bases:
+            # A luz da frente nunca entra em movimento (camera e rosto).
+            if not bases or g.get("sem_movimento"):
                 continue
             limpos[str(nome)] = {
                 "bases": bases,
@@ -190,6 +191,9 @@ class Movimento:
                 "pan": g.get("pan"),
                 "tilt": g.get("tilt"),
                 "obturador": g.get("obturador"),
+                # O passo de cada cabeca nos giros (ver mapa_luz.GRUPOS): as de
+                # um par andam juntas. Sem isto, cada luz tem o seu passo.
+                "passos": [int(p) for p in (g.get("passos") or [])],
             }
         return limpos
 
@@ -508,7 +512,12 @@ class Movimento:
         defasagem = float(efeito.get("defasagem") or 0)
         bases = grupo["bases"]
 
+        passos = grupo.get("passos") or []
+        em_par = tipo in ("circulo", "pendulo") and len(passos) == len(bases)
+
         for indice, base in enumerate(bases):
+            if em_par:
+                indice = passos[indice]
             fase = _fracao(t / periodo + defasagem * indice)
 
             if tipo in ("respirar", "onda", "batida"):

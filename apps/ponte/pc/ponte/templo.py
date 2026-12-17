@@ -28,6 +28,8 @@ import os
 import re
 import threading
 
+from . import mapa_luz
+
 FORMATO = 1
 TIPOS_DE_ELEMENTO = ("palco", "parede", "teto", "telao", "pulpito", "tela", "porta", "plateia", "outro")
 CATEGORIAS = ("luz", "camera", "outro")
@@ -36,7 +38,7 @@ ADAPTADORES = ("dmx", "nenhum")
 _ID = re.compile(r"^[a-z0-9][a-z0-9_\-]{0,39}$")
 CHAVES = ("formato", "id", "nome", "versao", "provisorio", "unidades", "dimensoes", "elementos",
           "tipos_de_equipamento", "equipamentos", "grupos", "vinculos", "vistas", "percursos", "movimentos",
-          "observacoes", "atualizado_em")
+          "observacoes", "atualizado_em", "mapa_dmx")
 # Vistas que o renderizador conhece (templo-render.js). "2.5d" e a antiga.
 TIPOS_DE_VISTA = ("2.5d", "palco", "geral", "superior")
 # Movimentos do modelo: geometria no chao (metros), nao unidades DMX.
@@ -312,22 +314,27 @@ def provisorio(config):
         if "estrobo" in canais:
             caps.append("estrobo")
         tipo_id = re.sub(r"[^a-z0-9_\-]", "-", str(nome_grupo).lower())[:30] + "-tipo"
-        modelo["tipos_de_equipamento"].append({"id": tipo_id, "nome": "Refletor de " + str(nome_grupo), "categoria": "luz",
+        modelo["tipos_de_equipamento"].append({"id": tipo_id, "nome": "Refletor de " + str(g.get("nome") or nome_grupo), "categoria": "luz",
                                                "capacidades": caps, "canais": canais})
+        if isinstance(g.get("aberto"), int):
+            modelo["tipos_de_equipamento"][-1]["aberto"] = g["aberto"]
         bases = [b for b in (g.get("bases") or []) if isinstance(b, int)]
         membros = []
+        nomes = [luz for luz, _ in mapa_luz.luzes_do_grupo(nome_grupo, g)]
         for n, base in enumerate(bases):
             eid = "{}-{}".format(re.sub(r"[^a-z0-9_\-]", "-", str(nome_grupo).lower())[:30], n + 1)
             vid = "dmx-{}".format(base)
             x = 1.5 + (largura - 3.0) * ((n + 0.5) / max(1, len(bases)))
             modelo["vinculos"].append({"id": vid, "adaptador": "dmx", "universo": 1, "endereco": base})
-            modelo["equipamentos"].append({"id": eid, "tipo": tipo_id, "nome": "{} {}".format(str(nome_grupo).capitalize(), n + 1),
+            modelo["equipamentos"].append({"id": eid, "tipo": tipo_id, "nome": nomes[n] if g.get("luzes") else "{} {}".format(str(nome_grupo).capitalize(), n + 1),
                                            "x": round(x, 2), "y": round(1.0 + linha * 2.5, 2), "z": 6.0,
                                            "mira": {"x": round(x, 2), "y": 2.5}, "vinculo": vid})
             membros.append(eid)
         modelo["grupos"].append({"id": re.sub(r"[^a-z0-9_\-]", "-", str(nome_grupo).lower())[:40],
-                                 "nome": str(nome_grupo).capitalize(), "membros": membros})
+                                 "nome": str(g.get("nome") or str(nome_grupo).capitalize()), "membros": membros})
         linha += 1
+    if mapa_luz.ativo():
+        modelo["mapa_dmx"] = mapa_luz.VERSAO
     return modelo
 
 
@@ -347,9 +354,17 @@ class Repositorio:
     def _ler(self, nome):
         try:
             with open(self._caminho(nome), "r", encoding="utf-8") as arq:
-                return json.load(arq)
+                return self._no_mapa(json.load(arq))
         except (OSError, ValueError):
             return None
+
+    def _no_mapa(self, modelo):
+        """Modelo de antes do mapa DMX v3: enderecos por aparelho. O provisorio
+        saia dos enderecos antigos, entao e refeito."""
+        if mapa_luz.ativo() and isinstance(modelo, dict) and modelo.get("mapa_dmx") != mapa_luz.VERSAO \
+                and modelo.get("provisorio") and modelo.get("id") == "templo":
+            return provisorio(self._config())
+        return mapa_luz.adaptar_modelo(modelo)
 
     def _escrever(self, nome, dados):
         os.makedirs(self._pasta, exist_ok=True)
@@ -370,7 +385,7 @@ class Repositorio:
         return os.path.exists(self._caminho("rascunho.json"))
 
     def salvar_rascunho(self, modelo):
-        modelo = limpar(modelo)
+        modelo = self._no_mapa(limpar(modelo))
         modelo["formato"] = FORMATO
         with self._tranca:
             self._escrever("rascunho.json", modelo)

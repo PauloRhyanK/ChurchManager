@@ -23,7 +23,7 @@ import os
 import threading
 import time
 
-from . import beam
+from . import beam, mapa_luz
 
 PROTOCOLOS = ("arquivo", "enttec_pro", "open_dmx")
 
@@ -243,7 +243,7 @@ class ClienteUsbDmx:
             except (TypeError, ValueError):
                 continue
             if 1 <= c <= 512:
-                novo[c - 1] = 0 if beam.e_do_beam(c) else max(0, min(255, v))
+                novo[c - 1] = mapa_luz.seguro(c, max(0, min(255, v)))
         with self._tranca:
             self._quadro = bytes(novo)
         self._enviar()

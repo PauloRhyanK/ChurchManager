@@ -226,48 +226,48 @@
  "tipos_de_equipamento": [
   {
    "id": "cabeca-teto",
-   "nome": "Cabeça móvel (modelo desconhecido)",
+   "nome": "Cabeça móvel ST-710 (14 canais)",
    "categoria": "luz",
    "capacidades": [
+    "rgb",
+    "branco",
     "pan_tilt",
     "estrobo"
    ],
    "canais": {
+    "estrobo": 5,
     "pan": 0,
-    "tilt": 1,
-    "estrobo": 2
+    "tilt": 2,
+    "r": 6,
+    "g": 7,
+    "b": 8,
+    "w": 9
    },
    "unidades_por_volta": {
     "pan": null,
     "tilt": null
-   }
+   },
+   "aberto": 255
   },
   {
    "id": "cortina",
-   "nome": "Refletor de cortina",
+   "nome": "PLS Super ProPar (9 canais)",
    "categoria": "luz",
    "capacidades": [
     "dimmer",
+    "rgb",
+    "branco",
+    "ambar",
     "estrobo"
    ],
    "canais": {
     "dimmer": 0,
-    "estrobo": 1
-   }
-  },
-  {
-   "id": "barra-rgbw",
-   "nome": "Barra RGBW",
-   "categoria": "luz",
-   "capacidades": [
-    "rgb",
-    "branco"
-   ],
-   "canais": {
-    "r": 0,
-    "g": 1,
-    "b": 2,
-    "w": 3
+    "estrobo": 1,
+    "r": 4,
+    "g": 5,
+    "b": 6,
+    "w": 7,
+    "a": 8
    }
   },
   {
@@ -279,139 +279,159 @@
   },
   {
    "id": "fixa-teto",
-   "nome": "Refletor fixo do teto (perfil pendente)",
+   "nome": "SOG-1465 (9 canais)",
    "categoria": "luz",
-   "capacidades": [],
-   "canais": {}
+   "capacidades": [
+    "dimmer",
+    "rgb",
+    "branco",
+    "ambar",
+    "estrobo"
+   ],
+   "canais": {
+    "dimmer": 0,
+    "estrobo": 6,
+    "r": 1,
+    "g": 2,
+    "b": 3,
+    "w": 4,
+    "a": 5
+   }
   },
   {
    "id": "canhao-frente",
-   "nome": "Canhão frontal (perfil pendente)",
+   "nome": "SOG-H200RGB (canais a confirmar)",
    "categoria": "luz",
-   "capacidades": [],
-   "canais": {}
+   "capacidades": [
+    "rgb",
+    "branco"
+   ],
+   "canais": {
+    "r": 0,
+    "g": 1,
+    "b": 2,
+    "w": 3
+   }
   }
  ],
  "equipamentos": [
   {
    "id": "teto-1",
    "tipo": "cabeca-teto",
-   "nome": "Teto 1",
+   "nome": "T1",
    "x": 2.0,
    "y": 3.4,
    "z": 5.5,
    "posicao_estimada": true,
-   "par": "A",
    "orientacao_confirmada": false,
    "calibracao_pendente": true,
-   "mesmo_lado_do_par": false,
-   "observacoes": "Par A (T1+T6) é invertido: com o mesmo valor, uma cabeça vai para um lado e a outra para o lado oposto (informado em 29/11)."
+   "observacoes": "Com o mesmo valor, T1 e T6 vão para lados opostos.",
+   "vinculo": "dmx-113"
   },
   {
    "id": "teto-2",
    "tipo": "cabeca-teto",
-   "nome": "Teto 2",
+   "nome": "T2",
    "x": 3.5,
    "y": 3.4,
    "z": 5.5,
    "posicao_estimada": true,
-   "par": "B",
    "orientacao_confirmada": false,
    "calibracao_pendente": true,
-   "mesmo_lado_do_par": true
+   "vinculo": "dmx-129"
   },
   {
    "id": "teto-3",
    "tipo": "cabeca-teto",
-   "nome": "Teto 3",
+   "nome": "T3",
    "x": 5.0,
    "y": 3.4,
    "z": 5.5,
    "posicao_estimada": true,
-   "par": "B",
    "orientacao_confirmada": false,
    "calibracao_pendente": true,
-   "mesmo_lado_do_par": true
+   "vinculo": "dmx-145"
   },
   {
    "id": "teto-4",
    "tipo": "cabeca-teto",
-   "nome": "Teto 4",
+   "nome": "T4",
    "x": 9.0,
    "y": 3.4,
    "z": 5.5,
    "posicao_estimada": true,
-   "par": "C",
    "orientacao_confirmada": false,
    "calibracao_pendente": true,
-   "mesmo_lado_do_par": true
+   "vinculo": "dmx-161"
   },
   {
    "id": "teto-5",
    "tipo": "cabeca-teto",
-   "nome": "Teto 5",
+   "nome": "T5",
    "x": 10.5,
    "y": 3.4,
    "z": 5.5,
    "posicao_estimada": true,
-   "par": "C",
    "orientacao_confirmada": false,
    "calibracao_pendente": true,
-   "mesmo_lado_do_par": true
+   "vinculo": "dmx-177"
   },
   {
    "id": "teto-6",
    "tipo": "cabeca-teto",
-   "nome": "Teto 6",
+   "nome": "T6",
    "x": 12.0,
    "y": 3.4,
    "z": 5.5,
    "posicao_estimada": true,
-   "par": "A",
    "orientacao_confirmada": false,
    "calibracao_pendente": true,
-   "mesmo_lado_do_par": false,
-   "observacoes": "Par A (T1+T6) é invertido: com o mesmo valor, uma cabeça vai para um lado e a outra para o lado oposto (informado em 29/11)."
+   "observacoes": "Com o mesmo valor, T1 e T6 vão para lados opostos.",
+   "vinculo": "dmx-193"
   },
   {
    "id": "cortina-1",
    "tipo": "cortina",
-   "nome": "Cortina 1",
+   "nome": "C1",
    "x": 1.5,
    "y": 0.35,
    "z": 4.7,
    "posicao_estimada": true,
-   "fixo": true
+   "fixo": true,
+   "vinculo": "dmx-241"
   },
   {
    "id": "cortina-2",
    "tipo": "cortina",
-   "nome": "Cortina 2",
+   "nome": "C2",
    "x": 3.6,
    "y": 0.35,
    "z": 4.7,
    "posicao_estimada": true,
-   "fixo": true
+   "fixo": true,
+   "vinculo": "dmx-251"
   },
   {
    "id": "cortina-3",
    "tipo": "cortina",
-   "nome": "Cortina 3",
+   "nome": "C3",
    "x": 10.4,
    "y": 0.35,
    "z": 4.7,
    "posicao_estimada": true,
-   "fixo": true
+   "fixo": true,
+   "vinculo": "dmx-261"
   },
   {
    "id": "cortina-4",
    "tipo": "cortina",
-   "nome": "Cortina 4",
+   "nome": "C4",
    "x": 12.5,
    "y": 0.35,
    "z": 4.7,
    "posicao_estimada": true,
-   "fixo": true
+   "fixo": true,
+   "vinculo": "dmx-271"
   },
   {
    "id": "camera-1",
@@ -426,140 +446,149 @@
   {
    "id": "fixa-1",
    "tipo": "fixa-teto",
-   "nome": "Fixa teto 1",
+   "nome": "F1",
    "x": 2.4,
    "y": 6.1,
    "z": 5.55,
    "fixo": true,
    "posicao_estimada": true,
-   "observacoes": "Na treliça da borda do forro, à frente das cabeças (foto de 29/11). Associação DMX e possível identidade com B1–B6 pendentes.",
+   "observacoes": "Na treliça da borda do forro, à frente das cabeças (foto de 29/11).",
    "mira": {
     "x": 2.4,
     "y": 2.8
-   }
+   },
+   "vinculo": "dmx-49"
   },
   {
    "id": "fixa-2",
    "tipo": "fixa-teto",
-   "nome": "Fixa teto 2",
+   "nome": "F2",
    "x": 3.8,
    "y": 6.1,
    "z": 5.55,
    "fixo": true,
    "posicao_estimada": true,
-   "observacoes": "Na treliça da borda do forro, à frente das cabeças (foto de 29/11). Associação DMX e possível identidade com B1–B6 pendentes.",
+   "observacoes": "Na treliça da borda do forro, à frente das cabeças (foto de 29/11).",
    "mira": {
     "x": 3.8,
     "y": 2.8
-   }
+   },
+   "vinculo": "dmx-59"
   },
   {
    "id": "fixa-3",
    "tipo": "fixa-teto",
-   "nome": "Fixa teto 3",
+   "nome": "F3",
    "x": 5.2,
    "y": 6.1,
    "z": 5.55,
    "fixo": true,
    "posicao_estimada": true,
-   "observacoes": "Na treliça da borda do forro, à frente das cabeças (foto de 29/11). Associação DMX e possível identidade com B1–B6 pendentes.",
+   "observacoes": "Na treliça da borda do forro, à frente das cabeças (foto de 29/11).",
    "mira": {
     "x": 5.2,
     "y": 2.8
-   }
+   },
+   "vinculo": "dmx-69"
   },
   {
    "id": "fixa-4",
    "tipo": "fixa-teto",
-   "nome": "Fixa teto 4",
+   "nome": "F4",
    "x": 6.6,
    "y": 6.1,
    "z": 5.55,
    "fixo": true,
    "posicao_estimada": true,
-   "observacoes": "Na treliça da borda do forro, à frente das cabeças (foto de 29/11). Associação DMX e possível identidade com B1–B6 pendentes.",
+   "observacoes": "Na treliça da borda do forro, à frente das cabeças (foto de 29/11).",
    "mira": {
     "x": 6.6,
     "y": 2.8
-   }
+   },
+   "vinculo": "dmx-79"
   },
   {
    "id": "fixa-5",
    "tipo": "fixa-teto",
-   "nome": "Fixa teto 5",
+   "nome": "F5",
    "x": 9.6,
    "y": 6.1,
    "z": 5.55,
    "fixo": true,
    "posicao_estimada": true,
-   "observacoes": "Na treliça da borda do forro, à frente das cabeças (foto de 29/11). Associação DMX e possível identidade com B1–B6 pendentes.",
+   "observacoes": "Na treliça da borda do forro, à frente das cabeças (foto de 29/11).",
    "mira": {
     "x": 9.6,
     "y": 2.8
-   }
+   },
+   "vinculo": "dmx-89"
   },
   {
    "id": "fixa-6",
    "tipo": "fixa-teto",
-   "nome": "Fixa teto 6",
+   "nome": "F6",
    "x": 11.0,
    "y": 6.1,
    "z": 5.55,
    "fixo": true,
    "posicao_estimada": true,
-   "observacoes": "Na treliça da borda do forro, à frente das cabeças (foto de 29/11). Associação DMX e possível identidade com B1–B6 pendentes.",
+   "observacoes": "Na treliça da borda do forro, à frente das cabeças (foto de 29/11).",
    "mira": {
     "x": 11.0,
     "y": 2.8
-   }
+   },
+   "vinculo": "dmx-99"
   },
   {
    "id": "frente-1",
    "tipo": "canhao-frente",
-   "nome": "Canhão frontal 1",
+   "nome": "FR1",
    "x": 3.5,
    "y": 9.5,
    "z": 6.4,
    "fixo": true,
    "posicao_estimada": true,
-   "observacoes": "Suspenso na estrutura sobre a plateia, apontado para o palco. Confirmado: 3 canhões. Posição e perfil de canais não medidos.",
+   "observacoes": "Suspenso na estrutura sobre a plateia, apontado para o palco. Canais a confirmar.",
    "mira": {
     "x": 4.5,
     "y": 3.0
    },
-   "suspenso": true
+   "suspenso": true,
+   "vinculo": "dmx-1"
   },
   {
    "id": "frente-2",
    "tipo": "canhao-frente",
-   "nome": "Canhão frontal 2",
+   "nome": "FR2",
    "x": 7.0,
    "y": 9.5,
    "z": 6.4,
    "fixo": true,
    "posicao_estimada": true,
-   "observacoes": "Suspenso na estrutura sobre a plateia, apontado para o palco. Confirmado: 3 canhões. Posição e perfil de canais não medidos.",
+   "observacoes": "Suspenso na estrutura sobre a plateia, apontado para o palco. Canais a confirmar.",
    "mira": {
     "x": 7.0,
     "y": 3.0
    },
-   "suspenso": true
+   "suspenso": true,
+   "vinculo": "dmx-17"
   },
   {
    "id": "frente-3",
    "tipo": "canhao-frente",
-   "nome": "Canhão frontal 3",
+   "nome": "FR3",
    "x": 10.5,
    "y": 9.5,
    "z": 6.4,
    "fixo": true,
    "posicao_estimada": true,
-   "observacoes": "Suspenso na estrutura sobre a plateia, apontado para o palco. Confirmado: 3 canhões. Posição e perfil de canais não medidos.",
+   "observacoes": "Suspenso na estrutura sobre a plateia, apontado para o palco. Canais a confirmar.",
    "mira": {
     "x": 9.5,
     "y": 3.0
    },
-   "suspenso": true
+   "suspenso": true,
+   "vinculo": "dmx-33"
   }
  ],
  "grupos": [
@@ -589,7 +618,7 @@
   },
   {
    "id": "teto",
-   "nome": "Teto",
+   "nome": "Móveis",
    "membros": [
     "teto-1",
     "teto-2",
@@ -628,8 +657,20 @@
    ]
   },
   {
-   "id": "frente-grupo",
-   "nome": "Canhões de frente",
+   "id": "barra",
+   "nome": "Fixas do teto",
+   "membros": [
+    "fixa-1",
+    "fixa-2",
+    "fixa-3",
+    "fixa-4",
+    "fixa-5",
+    "fixa-6"
+   ]
+  },
+  {
+   "id": "frente",
+   "nome": "Frente",
    "membros": [
     "frente-1",
     "frente-2",
@@ -637,7 +678,141 @@
    ]
   }
  ],
- "vinculos": [],
+ "vinculos": [
+  {
+   "id": "dmx-113",
+   "adaptador": "dmx",
+   "universo": 1,
+   "endereco": 113,
+   "nome": "T1"
+  },
+  {
+   "id": "dmx-129",
+   "adaptador": "dmx",
+   "universo": 1,
+   "endereco": 129,
+   "nome": "T2"
+  },
+  {
+   "id": "dmx-145",
+   "adaptador": "dmx",
+   "universo": 1,
+   "endereco": 145,
+   "nome": "T3"
+  },
+  {
+   "id": "dmx-161",
+   "adaptador": "dmx",
+   "universo": 1,
+   "endereco": 161,
+   "nome": "T4"
+  },
+  {
+   "id": "dmx-177",
+   "adaptador": "dmx",
+   "universo": 1,
+   "endereco": 177,
+   "nome": "T5"
+  },
+  {
+   "id": "dmx-193",
+   "adaptador": "dmx",
+   "universo": 1,
+   "endereco": 193,
+   "nome": "T6"
+  },
+  {
+   "id": "dmx-241",
+   "adaptador": "dmx",
+   "universo": 1,
+   "endereco": 241,
+   "nome": "C1"
+  },
+  {
+   "id": "dmx-251",
+   "adaptador": "dmx",
+   "universo": 1,
+   "endereco": 251,
+   "nome": "C2"
+  },
+  {
+   "id": "dmx-261",
+   "adaptador": "dmx",
+   "universo": 1,
+   "endereco": 261,
+   "nome": "C3"
+  },
+  {
+   "id": "dmx-271",
+   "adaptador": "dmx",
+   "universo": 1,
+   "endereco": 271,
+   "nome": "C4"
+  },
+  {
+   "id": "dmx-49",
+   "adaptador": "dmx",
+   "universo": 1,
+   "endereco": 49,
+   "nome": "F1"
+  },
+  {
+   "id": "dmx-59",
+   "adaptador": "dmx",
+   "universo": 1,
+   "endereco": 59,
+   "nome": "F2"
+  },
+  {
+   "id": "dmx-69",
+   "adaptador": "dmx",
+   "universo": 1,
+   "endereco": 69,
+   "nome": "F3"
+  },
+  {
+   "id": "dmx-79",
+   "adaptador": "dmx",
+   "universo": 1,
+   "endereco": 79,
+   "nome": "F4"
+  },
+  {
+   "id": "dmx-89",
+   "adaptador": "dmx",
+   "universo": 1,
+   "endereco": 89,
+   "nome": "F5"
+  },
+  {
+   "id": "dmx-99",
+   "adaptador": "dmx",
+   "universo": 1,
+   "endereco": 99,
+   "nome": "F6"
+  },
+  {
+   "id": "dmx-1",
+   "adaptador": "dmx",
+   "universo": 1,
+   "endereco": 1,
+   "nome": "FR1"
+  },
+  {
+   "id": "dmx-17",
+   "adaptador": "dmx",
+   "universo": 1,
+   "endereco": 17,
+   "nome": "FR2"
+  },
+  {
+   "id": "dmx-33",
+   "adaptador": "dmx",
+   "universo": 1,
+   "endereco": 33,
+   "nome": "FR3"
+  }
+ ],
  "vistas": [
   {
    "id": "perspectiva",
@@ -647,5 +822,6 @@
   }
  ],
  "percursos": [],
- "observacoes": "Rascunho v0.3: posições estimadas pelas fotos (29/11). Ordem do fundo para a plateia: cortina e telão, cabeças móveis, fixas na treliça da borda do forro, canhões suspensos sobre a plateia (3, confirmado). Não ativar controle real. Pares físicos A=1+6 (invertido), B=2+3, C=4+5; endereços a confirmar. Fixas do teto 4+2. B1–B4/B5–B6 são rótulos do painel; possível sobreposição com fixas. Nenhuma calibração física."
+ "observacoes": "Desenho v0.4: posições estimadas pelas fotos (29/11). Endereços do catálogo DMX v3 (16/12/2026): cada luz com o seu. Ordem do fundo para a plateia: cortina e telão, cabeças móveis, fixas na treliça da borda do forro, 3 canhões suspensos sobre a plateia. Canais dos canhões da frente a confirmar na igreja. Nenhuma calibração física.",
+ "mapa_dmx": 3
 }

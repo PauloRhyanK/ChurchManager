@@ -1,21 +1,22 @@
-"""O beam HB 230 7R (moving head emprestado para o teatro), canais 300 a 315.
+"""O beam HB 230 7R (moving head emprestado para o teatro), canais 209 a 228
+(modo 20CH, catalogo v3 de 16/12/2026).
 
 DUAS METADES, como o resto da luz:
 
   Controle    roda no PC principal. Guarda o que a pessoa quer (posicao, cor,
               gobo, movimento), as posicoes e os efeitos salvos e a area
               liberada, e diz isso no /api/luz/quadro na chave "beam".
-  MotorBeam   roda em quem ALCANCA a luz (o PC do som). Calcula os 16 canais a
+  MotorBeam   roda em quem ALCANCA a luz (o PC do som). Calcula os 20 canais a
               cada quadro: anda sem tranco, fecha antes de trocar de lugar e
               nunca sai da area liberada.
 
 O QUE NAO EXISTE AQUI, DE PROPOSITO: estrobo, reset, macro e ligar/desligar a
-lampada. Nao e que sejam recusados: nao ha como pedir. E os canais 300-315
+lampada. Nao e que sejam recusados: nao ha como pedir. E os canais 209-228
 que chegam por qualquer outro caminho (cena, mesa por canal, rede) sao
 DESCARTADOS em proteger(), chamado pelos tres drivers de luz. Entre 26 e 100
-no canal 315 a lampada apaga e nao religa quente.
+no canal 224 a lampada apaga e nao religa quente.
 
-Tabela de canais: manual do aparelho (modo Simple, 16CH). Conferidos no
+Tabela de canais: manual do aparelho (modo Extend, 20CH; os 16 primeiros sao iguais ao Simple). Conferidos no
 aparelho em 16/12/2026: obturador 105 abre, os dois dimmers juntos, pan e tilt.
 Cor, gobo, prisma, frost e os canais finos vem do manual.
 """
@@ -29,8 +30,8 @@ import threading
 import time
 import uuid
 
-BASE = 300
-CANAIS = 16
+BASE = 209
+CANAIS = 20            # os 4 ultimos sao velocidades: 0 = rapido, quem dosa e este motor
 CORES = 14
 GOBOS = 17
 COR, OBTURADOR, DIMMER, GOBO, PRISMA, PRISMA_GIRO, _NULO, FROST, DIMMER2, PAN, PAN_FINO, TILT, TILT_FINO = range(13)
@@ -51,7 +52,7 @@ GRAUS_PAN = 540.0 / 255.0
 GRAUS_TILT = 270.0 / 255.0
 GRAUS_MAX = 45.0        # raio do movimento com tamanho 100%
 
-# config `beam: {canais_livres: true}` devolve os canais 300-315 a mesa, para
+# config `beam: {canais_livres: true}` devolve os canais 209-228 a mesa, para
 # o dia em que o beam for embora e outro aparelho ocupar esses enderecos.
 _livres = {"valor": False}
 
@@ -157,7 +158,7 @@ def canais_do_efeito(e):
 
 
 class MotorBeam:
-    """Os 16 canais, quadro a quadro. Sem thread propria: quem chama e o
+    """Os 20 canais, quadro a quadro. Sem thread propria: quem chama e o
     driver de luz ao enviar, igual ao motor de movimento."""
 
     def __init__(self, relogio=time.monotonic):
@@ -236,7 +237,7 @@ class MotorBeam:
         return dist - passo
 
     def canais(self):
-        """Os 16 valores deste instante."""
+        """Os 20 valores deste instante."""
         with self._tranca:
             agora = self._t()
             dt = 0.0 if self._antes is None else max(0.0, min(0.2, agora - self._antes))
@@ -414,7 +415,7 @@ class Controle:
     def ligar(self, ligar):
         with self._tranca:
             if ligar and _livres["valor"]:
-                raise ErroBeam("os canais 300 a 315 estão com outro aparelho (beam.canais_livres no config)")
+                raise ErroBeam("os canais 209 a 228 estão com outro aparelho (beam.canais_livres no config)")
             self.d["ligado"] = bool(ligar)
             self.aberto, self._mira_ate, self.efeito = False, 0.0, None
             self._gravar()
