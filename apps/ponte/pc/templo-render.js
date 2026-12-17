@@ -335,7 +335,7 @@ const TemploRender = (() => {
           }
         }
       });
-      if (op.aposDesenhar) op.aposDesenhar(ctx, R);
+      if (op.aposDesenhar) op.aposDesenhar(ctx, R, proj);
     }
 
     // O palco e elevado: um alvo sobre ele fica na altura do palco.

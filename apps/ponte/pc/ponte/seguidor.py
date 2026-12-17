@@ -30,10 +30,12 @@ import urllib.request
 
 class Seguidor:
     def __init__(self, url, cliente, movimento=None, intervalo=0.25,
-                 timeout=3.0, aviso=print, saneamento=None):
+                 timeout=3.0, aviso=print, saneamento=None, beam=None):
         self._url = str(url).rstrip("/") + "/api/luz/quadro"
         self._cliente = cliente
         self._movimento = movimento
+        self._beam = beam           # MotorBeam desta maquina (ponte/beam.py)
+        self._agil = False          # alguem esta mexendo no beam agora
         self._intervalo = float(intervalo)
         self._timeout = float(timeout)
         self._aviso = aviso
@@ -165,7 +167,7 @@ class Seguidor:
             # martelar, e assim o registro nao vira cachoeira. Seguindo alguem,
             # busca 10 vezes por segundo: o alvo muda o tempo todo, e cada
             # busca a menos e luz chegando atrasada na pessoa.
-            normal = min(self._intervalo, 0.1) if self._seguindo else self._intervalo
+            normal = min(self._intervalo, 0.1) if self._seguindo or self._agil else self._intervalo
             espera = normal if not falhas_seguidas else min(
                 2.0, self._intervalo * min(falhas_seguidas, 8))
             if self._parar.wait(espera):
@@ -183,13 +185,20 @@ class Seguidor:
                 cabecalhos = {k: str(v) for k, v in (self.apresentar() or {}).items() if v}
             except Exception:
                 cabecalhos = {}
-        requisicao = urllib.request.Request(self._url + "?sabe=estudio,seguir", method="GET", headers=cabecalhos)
+        requisicao = urllib.request.Request(self._url + "?sabe=estudio,seguir" + (",beam" if self._beam is not None else ""), method="GET", headers=cabecalhos)
         with urllib.request.urlopen(requisicao, timeout=self._timeout) as resposta:
             return json.loads(resposta.read().decode("utf-8"))
 
     def _aplicar(self, corpo):
         if "erro" in corpo:
             raise RuntimeError(corpo["erro"])
+
+        # O beam vai a cada busca, fora da assinatura: mexer nele nao reaplica
+        # a cena. O motor daqui confere tudo de novo (faixas, area, obturador).
+        if self._beam is not None:
+            pedido = corpo.get("beam")
+            self._agil = isinstance(pedido, dict) and pedido.get("agil") is True
+            self._beam.definir(pedido)
 
         # A animacao do Estudio de luz viaja numa chave A PARTE, e nao no
         # "modo". De proposito: um seguidor antigo so le versao, canais e

@@ -1,0 +1,620 @@
+"""O beam HB 230 7R (moving head emprestado para o teatro), canais 300 a 315.
+
+DUAS METADES, como o resto da luz:
+
+  Controle    roda no PC principal. Guarda o que a pessoa quer (posicao, cor,
+              gobo, movimento), as posicoes e os efeitos salvos e a area
+              liberada, e diz isso no /api/luz/quadro na chave "beam".
+  MotorBeam   roda em quem ALCANCA a luz (o PC do som). Calcula os 16 canais a
+              cada quadro: anda sem tranco, fecha antes de trocar de lugar e
+              nunca sai da area liberada.
+
+O QUE NAO EXISTE AQUI, DE PROPOSITO: estrobo, reset, macro e ligar/desligar a
+lampada. Nao e que sejam recusados: nao ha como pedir. E os canais 300-315
+que chegam por qualquer outro caminho (cena, mesa por canal, rede) sao
+DESCARTADOS em proteger(), chamado pelos tres drivers de luz. Entre 26 e 100
+no canal 315 a lampada apaga e nao religa quente.
+
+Tabela de canais: manual do aparelho (modo Simple, 16CH). Conferidos no
+aparelho em 16/12/2026: obturador 105 abre, os dois dimmers juntos, pan e tilt.
+Cor, gobo, prisma, frost e os canais finos vem do manual.
+"""
+
+import copy
+import json
+import math
+import os
+import re
+import threading
+import time
+import uuid
+
+BASE = 300
+CANAIS = 16
+CORES = 14
+GOBOS = 17
+COR, OBTURADOR, DIMMER, GOBO, PRISMA, PRISMA_GIRO, _NULO, FROST, DIMMER2, PAN, PAN_FINO, TILT, TILT_FINO = range(13)
+ABERTO = 105            # 104-107 = aberto. Fora disso ha estrobo: so 0 e 105 saem daqui
+
+MOVIMENTOS = ("parado", "circulo", "pendulo", "entre")
+GOBO_MODOS = ("fixo", "tremendo", "roda")
+PRISMAS = ("sem", "parado", "girando")
+FORCA_DE_MIRA = 10      # % maxima enquanto se marca a area
+PRAZO_DA_MIRA = 8.0     # s sem noticia da tela: a mira fecha sozinha
+
+VEL_ABERTO = 45.0       # unidades DMX por segundo com o feixe aberto
+VEL_FECHADO = 85.0      # quanto a cabeca anda no escuro (o curso todo em ~3 s)
+ASSENTAR = 0.35         # s de folga depois de chegar, antes de abrir
+FECHAR = 0.12           # s para o obturador fechar antes de a cabeca andar
+SALTO = 5.0             # unidades: acima disso a troca e no escuro
+GRAUS_PAN = 540.0 / 255.0
+GRAUS_TILT = 270.0 / 255.0
+GRAUS_MAX = 45.0        # raio do movimento com tamanho 100%
+
+# config `beam: {canais_livres: true}` devolve os canais 300-315 a mesa, para
+# o dia em que o beam for embora e outro aparelho ocupar esses enderecos.
+_livres = {"valor": False}
+
+
+def configurar(conf):
+    _livres["valor"] = bool((conf or {}).get("canais_livres"))
+
+
+def e_do_beam(canal):
+    return not _livres["valor"] and BASE <= canal < BASE + CANAIS
+
+
+def proteger(canais):
+    """Zera os canais do beam num {canal: valor}: so o MotorBeam escreve neles."""
+    return {c: (0 if e_do_beam(c) else v) for c, v in canais.items()}
+
+
+class ErroBeam(Exception):
+    pass
+
+
+def _num(v, menor, maior, padrao):
+    try:
+        n = float(v)
+    except (TypeError, ValueError):
+        return padrao
+    return max(menor, min(maior, n)) if math.isfinite(n) else padrao
+
+
+def _ponto(p):
+    if not isinstance(p, dict) or _num(p.get("pan"), 0, 255, None) is None or _num(p.get("tilt"), 0, 255, None) is None:
+        return None
+    return {"pan": round(_num(p["pan"], 0, 255, 0), 3), "tilt": round(_num(p["tilt"], 0, 255, 0), 3)}
+
+
+def ler_area(a):
+    """{pan: [menor, maior], tilt: [menor, maior]} ou None."""
+    try:
+        pan, tilt = sorted(float(x) for x in a["pan"]), sorted(float(x) for x in a["tilt"])
+    except (TypeError, ValueError, KeyError):
+        return None
+    if len(pan) != 2 or len(tilt) != 2 or not all(math.isfinite(x) and 0 <= x <= 255 for x in pan + tilt):
+        return None
+    if pan[1] - pan[0] < 2 or tilt[1] - tilt[0] < 2:
+        return None
+    return {"pan": pan, "tilt": tilt}
+
+
+def na_area(p, area):
+    return {"pan": max(area["pan"][0], min(area["pan"][1], p["pan"])),
+            "tilt": max(area["tilt"][0], min(area["tilt"][1], p["tilt"]))}
+
+
+def dentro(p, area, folga=0.01):
+    return all(area[k][0] - folga <= p[k] <= area[k][1] + folga for k in ("pan", "tilt"))
+
+
+PADRAO = {"pan": 128.0, "tilt": 128.0, "forca": 80, "cor": 0, "cor_gira": False, "gobo": 0, "gobo_modo": "fixo",
+          "prisma": "sem", "frost": False, "mov": "parado", "tamanho": 40, "velocidade": 30, "de": None, "ate": None}
+
+
+def normalizar(bruto, partir=None):
+    """Um estado so com o que se entende, dentro das faixas. Vale para a tela,
+    para o efeito salvo e para o que chega pela rede."""
+    e = dict(PADRAO, **(partir or {}))
+    b = bruto if isinstance(bruto, dict) else {}
+    for k, menor, maior in (("pan", 0, 255), ("tilt", 0, 255), ("forca", 0, 100), ("tamanho", 0, 100), ("velocidade", 0, 100)):
+        if k in b:
+            e[k] = round(_num(b[k], menor, maior, e[k]), 3)
+    for k, maior in (("cor", CORES), ("gobo", GOBOS)):
+        if k in b:
+            e[k] = int(_num(b[k], 0, maior, e[k]))
+    for k in ("cor_gira", "frost"):
+        if k in b:
+            e[k] = b[k] is True
+    for k, opcoes in (("gobo_modo", GOBO_MODOS), ("prisma", PRISMAS), ("mov", MOVIMENTOS)):
+        if b.get(k) in opcoes:
+            e[k] = b[k]
+    for k in ("de", "ate"):
+        if k in b:
+            e[k] = _ponto(b[k])
+    return {k: e[k] for k in PADRAO}
+
+
+def canais_do_efeito(e):
+    """Os canais que nao dependem do tempo: cor, gobo, prisma e frost."""
+    s = [0] * CANAIS
+    s[COR] = 165 if e["cor_gira"] else 10 * e["cor"] + 2
+    if e["gobo_modo"] == "roda":
+        s[GOBO] = 100
+    elif e["gobo"] == 0:
+        s[GOBO] = 2
+    elif e["gobo_modo"] == "tremendo":
+        s[GOBO] = 171 + 5 * (e["gobo"] - 1) + 2
+    else:
+        s[GOBO] = 5 * e["gobo"] + 2
+    if e["prisma"] != "sem":
+        s[PRISMA] = 200
+        s[PRISMA_GIRO] = 150 if e["prisma"] == "girando" else 0
+    if e["frost"]:
+        s[FROST] = 200
+    return s
+
+
+class MotorBeam:
+    """Os 16 canais, quadro a quadro. Sem thread propria: quem chama e o
+    driver de luz ao enviar, igual ao motor de movimento."""
+
+    def __init__(self, relogio=time.monotonic):
+        self._t = relogio
+        self._tranca = threading.Lock()
+        self._d = None              # o pedido atual (ver Controle.para_o_fio)
+        self._pos = None            # onde a cabeca esta; None = nao se sabe
+        self._abre_em = None        # instante em que pode abrir (troca no escuro)
+        self._anda_em = None        # instante em que a cabeca pode sair
+        self._troca = None
+        self._fase = 0.0
+        self._amp = 0.0             # o movimento cresce de 0 a 1: sem tranco
+        self._antes = None
+        self._saida = [0] * CANAIS
+        self._mira_ate = 0.0
+        self._fim = None            # desligando: fecha e so depois zera
+
+    def definir(self, pedido):
+        """O pedido do Controle, ou None (beam desligado). Pode repetir."""
+        with self._tranca:
+            agora = self._t()
+            if not isinstance(pedido, dict) or not isinstance(pedido.get("estado"), dict):
+                if self._d is not None:
+                    self._d, self._fim = None, agora + 1.0
+                return
+            d = {"estado": normalizar(pedido["estado"]), "aberto": pedido.get("aberto") is True,
+                 "area": ler_area(pedido.get("area")), "mirar": pedido.get("mirar") is True,
+                 "troca": pedido.get("troca")}
+            if d["mirar"]:
+                self._mira_ate = agora + PRAZO_DA_MIRA
+                d["estado"]["mov"] = "parado"
+                d["estado"]["forca"] = min(d["estado"]["forca"], FORCA_DE_MIRA)
+            if self._d is None:
+                self._pos = None if self._fim is None else self._pos
+                self._fim = None
+                if self._pos is None:
+                    self._escuro(agora)
+            elif d["estado"]["mov"] != self._d["estado"]["mov"]:
+                self._fase = self._amp = 0.0
+            self._d = d
+
+    def ativo(self):
+        with self._tranca:
+            return self._d is not None or self._fim is not None
+
+    def _escuro(self, agora):
+        """Comeca uma troca com o feixe fechado."""
+        self._anda_em = agora + FECHAR
+        self._abre_em = None
+
+    def _alvo(self, e, dt):
+        centro = {"pan": e["pan"], "tilt": e["tilt"]}
+        if e["mov"] == "parado":
+            return centro
+        self._amp = min(1.0, self._amp + dt / 2.0)
+        periodo = 16.0 - 12.5 * e["velocidade"] / 100.0
+        self._fase = (self._fase + dt / periodo) % 1.0
+        w = 2 * math.pi * self._fase
+        if e["mov"] == "entre" and e["de"] and e["ate"]:
+            k = (1 - math.cos(w)) / 2
+            return {c: e["de"][c] + (e["ate"][c] - e["de"][c]) * k for c in ("pan", "tilt")}
+        graus = GRAUS_MAX * e["tamanho"] / 100.0 * self._amp
+        if e["mov"] == "circulo":
+            return {"pan": centro["pan"] + graus / GRAUS_PAN * math.cos(w), "tilt": centro["tilt"] + graus / GRAUS_TILT * math.sin(w)}
+        if e["mov"] == "pendulo":
+            return {"pan": centro["pan"] + graus / GRAUS_PAN * math.sin(w), "tilt": centro["tilt"]}
+        return centro
+
+    def _andar(self, alvo, passo):
+        dp, dt = alvo["pan"] - self._pos["pan"], alvo["tilt"] - self._pos["tilt"]
+        dist = math.hypot(dp, dt)
+        if dist <= passo or dist == 0:
+            self._pos = dict(alvo)
+            return 0.0
+        self._pos = {"pan": self._pos["pan"] + dp * passo / dist, "tilt": self._pos["tilt"] + dt * passo / dist}
+        return dist - passo
+
+    def canais(self):
+        """Os 16 valores deste instante."""
+        with self._tranca:
+            agora = self._t()
+            dt = 0.0 if self._antes is None else max(0.0, min(0.2, agora - self._antes))
+            self._antes = agora
+            if self._d is None:
+                if self._fim is not None and agora >= self._fim:
+                    self._fim, self._pos, self._saida = None, None, [0] * CANAIS
+                for c in (OBTURADOR, DIMMER, DIMMER2):
+                    self._saida[c] = 0
+                return list(self._saida)
+            d, e = self._d, self._d["estado"]
+            mirando = d["mirar"] and agora < self._mira_ate
+            pode_abrir = d["aberto"] and (mirando or (d["area"] is not None and not d["mirar"]))
+            no_escuro = self._anda_em is not None or self._abre_em is not None
+
+            # o lugar para onde ir, sempre dentro da area (menos ao marca-la)
+            congelado = no_escuro and e["mov"] != "parado"
+            alvo = self._alvo(e, 0.0 if congelado else dt)
+            if d["area"] is not None and not d["mirar"]:
+                alvo = na_area(alvo, d["area"])
+
+            # trocar de lugar (cena, efeito, posicao salva) e no escuro
+            longe = self._pos is None or math.hypot(alvo["pan"] - self._pos["pan"], alvo["tilt"] - self._pos["tilt"]) > SALTO
+            fora = self._pos is not None and d["area"] is not None and not d["mirar"] and not dentro(self._pos, d["area"])
+            if d["troca"] != self._troca:
+                self._troca = d["troca"]
+                if longe:
+                    self._escuro(agora)
+            elif fora and not no_escuro:
+                self._escuro(agora)
+
+            if self._anda_em is not None:
+                if agora >= self._anda_em:
+                    # A cabeca nao conta onde esta: o tempo do caminho e calculado.
+                    dist = 255.0 if self._pos is None else math.hypot(alvo["pan"] - self._pos["pan"], alvo["tilt"] - self._pos["tilt"])
+                    self._pos = dict(alvo)
+                    self._anda_em, self._abre_em = None, agora + dist / VEL_FECHADO + ASSENTAR
+            elif self._abre_em is not None:
+                self._pos = dict(alvo)
+                if agora >= self._abre_em:
+                    self._abre_em = None
+            elif pode_abrir:
+                self._andar(alvo, VEL_ABERTO * dt)
+            elif longe:
+                self._escuro(agora)      # fechado e mudou de lugar: ao abrir, ja chegou
+            else:
+                self._pos = dict(alvo)
+            aberto = pode_abrir and self._anda_em is None and self._abre_em is None
+
+            s = canais_do_efeito(e)
+            if aberto:
+                # Os dois dimmers levam o mesmo valor: ainda nao se sabe qual e
+                # o mestre, e assim a forca nunca passa do pedido.
+                s[OBTURADOR] = ABERTO
+                s[DIMMER] = s[DIMMER2] = int(round(255 * e["forca"] / 100.0))
+            pos = self._pos if self._pos is not None else {"pan": self._saida[PAN], "tilt": self._saida[TILT]}
+            for eixo, grosso, fino in (("pan", PAN, PAN_FINO), ("tilt", TILT, TILT_FINO)):
+                v = max(0, min(65535, int(round(pos[eixo] * 256))))
+                s[grosso], s[fino] = v >> 8, v & 255
+            self._saida = s
+            return list(s)
+
+    def retrato(self):
+        with self._tranca:
+            return {"pos": dict(self._pos) if self._pos else None, "aberto": self._saida[OBTURADOR] == ABERTO,
+                    "trocando": self._anda_em is not None or self._abre_em is not None}
+
+
+class Saida:
+    """O `modulador` dos drivers de luz: o motor de movimento de sempre e,
+    por ultimo, o beam. Quem usa so o movimento continua vendo o movimento."""
+
+    def __init__(self, movimento, beam):
+        self._movimento, self._beam = movimento, beam
+
+    def ativo(self):
+        return self._beam.ativo() or (self._movimento is not None and self._movimento.ativo())
+
+    def aplicar(self, quadro, t):
+        if self._movimento is not None and self._movimento.ativo():
+            quadro = self._movimento.aplicar(quadro, t)
+        if self._beam.ativo():
+            quadro[BASE - 1:BASE - 1 + CANAIS] = bytes(self._beam.canais())
+        return quadro
+
+    def canais_de_cabeca(self):
+        return self._movimento.canais_de_cabeca() if self._movimento is not None else []
+
+
+_HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+CONFERENCIA = ("abrir", "girar", "fino", "cores", "gobos", "prisma", "frost")
+FORMAS = 17             # desenhos que a tela oferece para dar nome a um gobo
+
+
+class Controle:
+    """O que a pessoa quer do beam, e o que ela salvou. So no principal."""
+
+    def __init__(self, caminho, motor=None, relogio=time.monotonic):
+        self._caminho, self._motor, self._t = caminho, motor, relogio
+        self._tranca = threading.RLock()
+        self._mira_ate = 0.0
+        self._mexido = -100.0
+        self._sinal = 0
+        # Comeca diferente a cada partida: depois de religar a Ponte, a
+        # primeira posicao conta como troca no PC do som.
+        self._troca = int(time.time()) % 1000000
+        self.aberto = False
+        self.efeito = None
+        self.d = {"ligado": False, "area": None, "lados": None, "posicoes": [], "efeitos": [],
+                  "cores": {}, "gobos": {}, "conferencia": {}, "estado": dict(PADRAO)}
+        try:
+            with open(caminho, encoding="utf-8") as arq:
+                lido = json.load(arq)
+            if isinstance(lido, dict):
+                self.d.update({k: v for k, v in lido.items() if k in self.d and isinstance(v, type(self.d[k])) or k in ("area", "lados")})
+        except (OSError, ValueError):
+            pass
+        self._ler_lados(self.d["lados"])
+        self.d["estado"] = normalizar(self.d["estado"])
+        self.d["efeitos"] = [dict(x, estado=normalizar(x.get("estado"))) for x in self.d["efeitos"]
+                             if isinstance(x, dict) and x.get("id") and x.get("nome")]
+        self.d["posicoes"] = [x for x in self.d["posicoes"] if isinstance(x, dict) and x.get("id") and x.get("nome") and _ponto(x)]
+        self._avisar()
+
+    def _ler_lados(self, lados):
+        """Os lados como a PESSOA os marcou, olhando para o palco. Dai saem a
+        area (menor e maior) e para que lado cada eixo cresce na tela."""
+        try:
+            lados = {k: float(lados[k]) for k in ("esquerda", "direita", "alto", "baixo")}
+            area = ler_area({"pan": [lados["esquerda"], lados["direita"]], "tilt": [lados["alto"], lados["baixo"]]})
+        except (TypeError, ValueError, KeyError):
+            area = None
+        self.d["lados"], self.d["area"] = (lados, area) if area else (None, None)
+        return area
+
+    # -- saida ----------------------------------------------------------------
+    def mirando(self):
+        return self._t() < self._mira_ate
+
+    def para_o_fio(self):
+        """O que vai no /api/luz/quadro. None = desligado."""
+        with self._tranca:
+            if not self.d["ligado"]:
+                return None
+            mirar = self._mira_ate > 0
+            return {"estado": dict(self.d["estado"]), "area": copy.deepcopy(self.d["area"]), "troca": self._troca,
+                    "mirar": mirar, "aberto": self.aberto and (self.mirando() if mirar else self.d["area"] is not None),
+                    "agil": self._t() - self._mexido < 10.0}
+
+    def _avisar(self):
+        if self._motor is not None:
+            self._motor.definir(self.para_o_fio())
+
+    def _gravar(self):
+        tmp = self._caminho + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as arq:
+            json.dump(self.d, arq, ensure_ascii=False)
+        os.replace(tmp, self._caminho)
+
+    def _exigir(self, area=True):
+        if not self.d["ligado"]:
+            raise ErroBeam("o beam está desligado: ligue em Beam › Configurar")
+        if area and self.d["area"] is None:
+            raise ErroBeam("marque antes a área liberada, com o salão vazio")
+
+    def _por(self, mudancas, escuro):
+        self.d["estado"] = normalizar(mudancas, self.d["estado"])
+        if self.d["area"] is not None and not self.mirando():
+            self.d["estado"].update(na_area(self.d["estado"], self.d["area"]))
+        self._mexido = self._t()
+        if escuro:
+            self._troca += 1
+
+    # -- pedidos da tela ------------------------------------------------------
+    def ligar(self, ligar):
+        with self._tranca:
+            if ligar and _livres["valor"]:
+                raise ErroBeam("os canais 300 a 315 estão com outro aparelho (beam.canais_livres no config)")
+            self.d["ligado"] = bool(ligar)
+            self.aberto, self._mira_ate, self.efeito = False, 0.0, None
+            self._gravar()
+            self._avisar()
+
+    def mudar(self, mudancas, aberto=None, escuro=False):
+        with self._tranca:
+            self._exigir(area=aberto is True)
+            if self._mira_ate > 0:
+                self.sair_da_mira()
+            if mudancas:
+                self._por(mudancas, escuro)
+                self.efeito = None
+            if aberto is not None:
+                self.aberto = bool(aberto)
+            self._avisar()
+
+    def fechar(self):
+        with self._tranca:
+            self.aberto, self._mira_ate, self.efeito = False, 0.0, None
+            self._avisar()
+
+    def parar_movimento(self):
+        with self._tranca:
+            if self.d["estado"]["mov"] != "parado":
+                self._por({"mov": "parado"}, False)
+                self._avisar()
+
+    def _achar(self, lista, ident):
+        x = next((x for x in self.d[lista] if x["id"] == str(ident)), None)
+        if x is None:
+            raise ErroBeam("isso não existe mais")
+        return x
+
+    def efeito_de(self, ident):
+        return next((x for x in self.d["efeitos"] if x["id"] == str(ident)), None)
+
+    def _nome(self, lista, nome, ident=None):
+        nome = " ".join(str(nome or "").split())[:30]
+        if not nome:
+            raise ErroBeam("escreva um nome")
+        if any(x["nome"].lower() == nome.lower() and x["id"] != ident for x in self.d[lista]):
+            raise ErroBeam("já existe \"{}\"".format(nome))
+        return nome
+
+    def salvar(self, lista, nome, ident=None, atualizar=True):
+        """Salva o que esta agora como posicao ou efeito (novo, ou por cima do
+        `ident`). atualizar=False so troca o nome."""
+        with self._tranca:
+            self._exigir()
+            nome = self._nome(lista, nome, ident)
+            if ident:
+                x = self._achar(lista, ident)
+                x["nome"] = nome
+            else:
+                if len(self.d[lista]) >= 40:
+                    raise ErroBeam("chegou ao limite de 40: apague algum antes")
+                x = {"id": uuid.uuid4().hex[:8], "nome": nome}
+                self.d[lista].append(x)
+                atualizar = True
+            if atualizar:
+                e = self.d["estado"]
+                x.update({"pan": e["pan"], "tilt": e["tilt"]} if lista == "posicoes" else {"estado": dict(e)})
+                if lista == "efeitos":
+                    self.efeito = x["id"]
+            self._gravar()
+            return x
+
+    def apagar(self, lista, ident):
+        with self._tranca:
+            self.d[lista].remove(self._achar(lista, ident))
+            self._gravar()
+
+    def ir(self, ident):
+        with self._tranca:
+            p = self._achar("posicoes", ident)
+            self._exigir(area=False)
+            self.mudar({"pan": p["pan"], "tilt": p["tilt"]}, escuro=True)
+
+    def usar(self, ident, forca=None):
+        """Poe um efeito salvo no ar."""
+        with self._tranca:
+            self._exigir()
+            x = self._achar("efeitos", ident)
+            self.mudar(dict(x["estado"], **({} if forca is None else {"forca": forca})), aberto=True, escuro=True)
+            self.efeito = x["id"]
+
+    def da_cena(self, pedido):
+        """O beam de uma cena: {"efeito", "forca"}; sem isso, FECHA. Nunca
+        levanta erro: o beam nao pode impedir a cena de entrar. Devolve o
+        motivo quando o pedido nao saiu."""
+        with self._tranca:
+            if not self.d["ligado"]:
+                return "beam desligado" if (pedido or {}).get("efeito") else None
+            ident = (pedido or {}).get("efeito") if isinstance(pedido, dict) else None
+            if not ident:
+                self.fechar()
+                return None
+            if self.efeito == ident and self.aberto:
+                # Mesma cena de novo: so a forca muda, sem piscar.
+                forca = pedido.get("forca")
+                if forca is not None and self.d["estado"]["forca"] != forca:
+                    self._por({"forca": forca}, False)
+                    self._avisar()
+                return None
+            try:
+                self.usar(ident, pedido.get("forca"))
+                return None
+            except ErroBeam as erro:
+                self.fechar()
+                return str(erro)
+
+    # -- area liberada ----------------------------------------------------------
+    def mirar(self, pan=None, tilt=None):
+        """Feixe fraco e parado, sem cerca, para marcar a area. Cada chamada
+        renova o prazo; sem noticia da tela, fecha sozinho."""
+        with self._tranca:
+            self._exigir(area=False)
+            novo = self._mira_ate <= 0
+            self._mira_ate = self._t() + PRAZO_DA_MIRA
+            p = {"pan": 128 if pan is None else pan, "tilt": 128 if tilt is None else tilt} if novo or pan is not None else {}
+            base = {"mov": "parado", "cor": 0, "cor_gira": False, "gobo": 0, "gobo_modo": "fixo", "prisma": "sem",
+                    "frost": False, "forca": FORCA_DE_MIRA}
+            self._por(dict(base, **p), novo)
+            self.efeito, self.aberto = None, True
+            self._avisar()
+
+    def sair_da_mira(self):
+        with self._tranca:
+            if self._mira_ate > 0:
+                self._mira_ate, self.aberto = 0.0, False
+                self._por({"forca": 80}, True)
+                self._avisar()
+
+    def guardar_area(self, lados):
+        with self._tranca:
+            antes = self.d["lados"]
+            limpa = self._ler_lados(lados)
+            if limpa is None:
+                self._ler_lados(antes)
+                raise ErroBeam("a área ficou pequena demais: marque os quatro lados de novo")
+            if not self.d["posicoes"]:
+                self.d["posicoes"].append({"id": uuid.uuid4().hex[:8], "nome": "Centro",
+                                           "pan": sum(limpa["pan"]) / 2, "tilt": sum(limpa["tilt"]) / 2})
+            self._mira_ate = max(self._mira_ate, 1e-9)
+            self.sair_da_mira()
+            self._gravar()
+
+    # -- conferencia no aparelho --------------------------------------------------
+    def conferir(self, item, certo):
+        with self._tranca:
+            if item not in CONFERENCIA:
+                raise ErroBeam("item desconhecido")
+            self.d["conferencia"][item] = "certo" if certo is True else "errado" if certo is False else None
+            self._gravar()
+
+    def rotular(self, roda, numero, dados):
+        """O que a pessoa VIU naquele numero: cor (hex) ou desenho do gobo."""
+        with self._tranca:
+            try:
+                n = int(numero)
+            except (TypeError, ValueError):
+                raise ErroBeam("número inválido")
+            if roda == "cores" and 1 <= n <= CORES and _HEX.match(str(dados.get("hex") or "")):
+                self.d["cores"][str(n)] = str(dados["hex"]).lower()
+            elif roda == "gobos" and 1 <= n <= GOBOS:
+                try:
+                    forma = int(dados.get("forma"))
+                except (TypeError, ValueError):
+                    raise ErroBeam("desenho inválido")
+                if not 1 <= forma <= FORMAS:
+                    raise ErroBeam("desenho inválido")
+                self.d["gobos"][str(n)] = forma
+            else:
+                raise ErroBeam("não entendi o que foi visto")
+            self._gravar()
+
+    def cor_de(self, estado):
+        """Hex para desenhar, ou None enquanto a cor nao foi conferida."""
+        if estado["cor_gira"]:
+            return None
+        return "#ffffff" if estado["cor"] == 0 else self.d["cores"].get(str(estado["cor"]))
+
+    def resumo(self):
+        """O pouco que as outras telas precisam (mesa e teatro)."""
+        with self._tranca:
+            return {"ligado": self.d["ligado"], "area": self.d["area"] is not None, "aberto": self.aberto, "efeito": self.efeito,
+                    "cor": self.cor_de(self.d["estado"]), "forca": self.d["estado"]["forca"],
+                    "efeitos": [{"id": x["id"], "nome": x["nome"], "cor": self.cor_de(x["estado"]),
+                                 "forca": x["estado"]["forca"]} for x in self.d["efeitos"]]}
+
+    def retrato(self):
+        with self._tranca:
+            return dict(copy.deepcopy(self.d), aberto=self.aberto, efeito=self.efeito, mirando=self.mirando(),
+                        efeitos=[dict(x, cor=self.cor_de(x["estado"]), forca=x["estado"]["forca"]) for x in self.d["efeitos"]],
+                        itens_conferencia=list(CONFERENCIA))
+
+
+def pedido_de_cena(bruto):
+    """{"efeito", "forca"} limpo para gravar numa cena, ou None (apagado)."""
+    if not isinstance(bruto, dict) or not re.match(r"^[0-9a-f]{8}$", str(bruto.get("efeito") or "")):
+        return None
+    return {"efeito": bruto["efeito"], "forca": int(_num(bruto.get("forca"), 0, 100, 80))}

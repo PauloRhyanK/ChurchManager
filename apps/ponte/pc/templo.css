@@ -141,3 +141,8 @@ select.campo-t { padding: 0 4px; }
 .t-aovivo-off { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 .t-aovivo-off .bt { align-self: flex-start; }
 .t-dir .t-real, .t-esq + .t-centro + .t-dir .t-real { margin-bottom: 8px; }
+
+/* beam (HB 230 7R) */
+.t-beam { border-color: var(--azul); }
+.t-beam .chip { display: inline-flex; align-items: center; gap: 6px; }
+.t-beam > a.bt { display: inline-flex; align-items: center; justify-content: center; }
