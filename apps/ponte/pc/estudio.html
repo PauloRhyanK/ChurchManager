@@ -360,31 +360,30 @@ dialog .bt{min-height:48px;padding:0 20px;font-size:15px}
 
 <script>
 // ---------------------------------------------------------------------------
-// AS LUZES. Os enderecos sao os do patch medido em 08/11/2026, os mesmos de
-// cenas.html. Cada endereco e UM botao no mapa, mesmo quando liga mais de um
-// refletor (T1 e T6 estao no mesmo endereco, em pontas opostas do teto).
+// AS LUZES. Os enderecos sao os do mapa DMX v3 (16/12/2026), os mesmos de
+// ponte/mapa_luz.py e cenas.html: cada luz tem o endereco e o botao dela.
 //   rgbw  : R G B W, sem brilho
+//   fixa  : brilho, R G B W Ambar, estrobo, programa, velocidade
 //   par9  : brilho, estrobo, programa, velocidade, R G B W Ambar
-//   cabeca: giro, inclinacao, obturador (255 = aberto), R G B W, (nada), reset
+//   cabeca: giro, fino, inclinacao, fino, velocidade, obturador (255 = aberto),
+//           R G B W, cor pronta, velocidade da cor, modo, reset
 // ---------------------------------------------------------------------------
+const fileira = (grupo, tipo, letra, bases) => bases.map((base, i) => ({base, grupo, tipo, nome:letra + (i + 1)}));
 const LUZES = [
-  {base:49,  grupo:'cortina', tipo:'par9',   nome:'C1'},
-  {base:65,  grupo:'cortina', tipo:'par9',   nome:'C2'},
-  {base:81,  grupo:'cortina', tipo:'par9',   nome:'C3'},
-  {base:97,  grupo:'cortina', tipo:'par9',   nome:'C4'},
-  {base:113, grupo:'teto',    tipo:'cabeca', nome:'T2 e T3'},
-  {base:129, grupo:'teto',    tipo:'cabeca', nome:'T1 e T6'},
-  {base:145, grupo:'teto',    tipo:'cabeca', nome:'T4 e T5'},
-  {base:17,  grupo:'barra',   tipo:'rgbw',   nome:'B1 a B4'},
-  {base:33,  grupo:'barra',   tipo:'rgbw',   nome:'B5 e B6'},
-  {base:1,   grupo:'frente',  tipo:'rgbw',   nome:'Luz de frente'},
+  ...fileira('cortina', 'par9',   'C',  [241, 251, 261, 271]),
+  ...fileira('teto',    'cabeca', 'T',  [113, 129, 145, 161, 177, 193]),
+  ...fileira('barra',   'fixa',   'F',  [49, 59, 69, 79, 89, 99]),
+  ...fileira('frente',  'rgbw',   'FR', [1, 17, 33]),
 ];
 const GRUPOS = [
   {id:'cortina', atalho:'Cortina', rotulo:'Cortina · fundo do palco', colunas:4, frase:'as 4 luzes da cortina'},
-  {id:'teto',    atalho:'Teto',    rotulo:'Teto · as que se mexem',   colunas:3, frase:'as 3 luzes do teto', redonda:true},
-  {id:'barra',   atalho:'Barra',   rotulo:'Barra',                    colunas:2, frase:'a barra inteira'},
-  {id:'frente',  atalho:'Frente',  rotulo:'Frente · rosto de quem está no palco', colunas:1, frase:'a luz de frente'},
+  {id:'teto',    atalho:'Teto',    rotulo:'Teto · as que se mexem',   colunas:6, frase:'as 6 luzes do teto', redonda:true},
+  {id:'barra',   atalho:'Fixas',   rotulo:'Fixas do teto',            colunas:6, frase:'as 6 fixas'},
+  {id:'frente',  atalho:'Frente',  rotulo:'Frente · rosto de quem está no palco', colunas:3, frase:'as 3 luzes de frente'},
 ];
+// Ideia guardada antes do mapa v3: endereco antigo -> as luzes daquele bloco.
+const DE_ANTES = {49:[241], 65:[251], 81:[261], 97:[271], 113:[129,145], 129:[113,193], 145:[161,177],
+                  17:[49,59,69,79], 33:[89,99], 1:[1,17,33]};
 const doGrupo = id => LUZES.filter(l => l.grupo === id).map(l => l.base);
 const LUZ = Object.fromEntries(LUZES.map(l => [l.base, l]));
 
@@ -485,16 +484,20 @@ function quadroDe(st){
     const s = st.luz[l.base], p = PALETA[s.cor] || PALETA.apagado, b = l.base;
     if (l.tipo === 'rgbw'){
       p.rgbw.forEach((v, i) => q[b + i] = esc(v, s.forca));
+    } else if (l.tipo === 'fixa'){
+      q[b] = s.cor === 'apagado' ? 0 : Math.round(255 * s.forca / 100);
+      p.p9.forEach((v, i) => q[b + 1 + i] = v);
+      q[b + 6] = 0; q[b + 7] = 0; q[b + 8] = 0;
     } else if (l.tipo === 'par9'){
       q[b] = s.cor === 'apagado' ? 0 : Math.round(255 * s.forca / 100);
       q[b + 1] = 0; q[b + 2] = 0; q[b + 3] = 0;
       p.p9.forEach((v, i) => q[b + 4 + i] = v);
     } else {
       const acesa = s.cor !== 'apagado' && s.forca > 0;
-      q[b] = limitar(Math.round(s.giro), 0, 255); q[b + 1] = limitar(Math.round(s.lado), 0, 255);
-      q[b + 2] = acesa ? 255 : 0;
-      p.rgbw.forEach((v, i) => q[b + 3 + i] = esc(v, s.forca));
-      q[b + 7] = 0; q[b + 8] = 0;
+      for (let i = 0; i < 14; i++) q[b + i] = 0;
+      q[b] = limitar(Math.round(s.giro), 0, 255); q[b + 2] = limitar(Math.round(s.lado), 0, 255);
+      q[b + 5] = acesa ? 255 : 0;
+      p.rgbw.forEach((v, i) => q[b + 6 + i] = esc(v, s.forca));
     }
   }
   return q;
@@ -1134,11 +1137,20 @@ function previa(agora){
 // ---------------------------------------------------------------------------
 // ideias guardadas (neste navegador) e "Salvar como cena"
 // ---------------------------------------------------------------------------
-const CHAVE = 'ponte.estudio.ideias';
+const CHAVE = 'ponte.estudio.ideias.v3', CHAVE_ANTES = 'ponte.estudio.ideias';
 let IDEIAS = [];
 function lerIdeias(){
-  try{ const v = JSON.parse(localStorage.getItem(CHAVE) || '[]'); IDEIAS = Array.isArray(v) ? v.filter(i => i && i.nome && i.estado) : []; }
+  try{
+    const novas = localStorage.getItem(CHAVE), v = JSON.parse(novas || localStorage.getItem(CHAVE_ANTES) || '[]');
+    IDEIAS = Array.isArray(v) ? v.filter(i => i && i.nome && i.estado) : [];
+    if (!novas) IDEIAS.forEach(i => i.estado = trazerDeAntes(i.estado));
+  }
   catch(erro){ IDEIAS = []; }
+}
+function trazerDeAntes(st){
+  const luzes = v => Array.isArray(v) ? v.flatMap(b => DE_ANTES[b] || []) : [], luz = {};
+  for (const [b, s] of Object.entries(st.luz || {})) for (const n of DE_ANTES[b] || []) luz[n] = Object.assign({}, s);
+  return Object.assign({}, st, {luz, sel:luzes(st.sel), anim:Object.assign({}, st.anim, {luzes:luzes((st.anim || {}).luzes)})});
 }
 function gravarIdeias(){
   try{ localStorage.setItem(CHAVE, JSON.stringify(IDEIAS)); return true; }
@@ -1306,9 +1318,18 @@ function estadoDaCena(nomeCena, canais){
       s.cor = acharCorP9(p9) || corDaCena(nomeCena, [p9[0], p9[1], p9[2], p9[3]], p9);
       continue;
     }
-    const primeiro = l.tipo === 'cabeca' ? b + 3 : b;
+    if (l.tipo === 'fixa'){
+      const dim = canalDe(canais, b), p9 = [1, 2, 3, 4, 5].map(i => canalDe(canais, b + i));
+      if (!dim){ s.cor = 'apagado'; continue; }
+      const semAmbar = !p9[4] && acharCor(p9.slice(0, 4));     // cena de antes do ambar proprio
+      s.forca = limitar(Math.round(dim * 100 / 255), 0, 100);
+      s.cor = acharCorP9(p9) || (semAmbar && semAmbar.cor) || corDaCena(nomeCena, p9.slice(0, 4), p9);
+      continue;
+    }
+    if (l.tipo === 'cabeca'){ s.giro = canalDe(canais, b); s.lado = canalDe(canais, b + 2); }
+    if (l.tipo === 'cabeca' && !canalDe(canais, b + 5)){ s.cor = 'apagado'; continue; }
+    const primeiro = l.tipo === 'cabeca' ? b + 6 : b;
     const v = [0, 1, 2, 3].map(i => canalDe(canais, primeiro + i));
-    if (l.tipo === 'cabeca'){ s.giro = canalDe(canais, b); s.lado = canalDe(canais, b + 1); }
     const achada = acharCor(v);
     if (achada){ s.cor = achada.cor; s.forca = achada.forca; }
     else if (v.every(x => x === 0)) s.cor = 'apagado';

@@ -331,6 +331,8 @@ def _passo_luzes(numero, rotulo, dados, contexto):
             numero, rotulo, "erro", "a look '{}' nao existe no config.yaml".format(nome)
         )
     cliente.aplicar(look)
+    if contexto.get("beam_da_cena"):
+        contexto["beam_da_cena"](nome)      # sem beam na cena: fecha
     # Art-Net e UDP: o pacote saiu, mas ninguem confirma. Ver luzes.py.
     return _resultado(numero, rotulo, "ok", "look {} enviada".format(nome))
 

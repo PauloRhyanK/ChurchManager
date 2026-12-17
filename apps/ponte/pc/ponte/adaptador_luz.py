@@ -7,7 +7,8 @@ quantidade fixa de luz ou grupo, e nada aqui envia: devolve o quadro; quem
 manda (e so com o modo real ligado) e o app.
 
 Regras de seguranca:
-  * canal de estrobo NUNCA e escrito;
+  * canal de estrobo NUNCA pisca: so e escrito no tipo que diz o valor `aberto`
+    (cabeca movel, que sem ele nao acende), aberto ou fechado;
   * equipamento marcado `fixo: true` (ex.: a luz da frente, que a camera
     precisa) nao recebe posicao;
   * pan/tilt ficam dentro dos `limites` do tipo/equipamento;
@@ -173,6 +174,10 @@ def quadro(modelo, atual, intencoes, exigir_validada=False):
                     for cap in ("r", "g", "b", "w", "a"):
                         if cap in rel:
                             por(cap, canais[base + int(rel[cap])] * pct)
+            if isinstance(tipo.get("aberto"), int) and "estrobo" in rel and \
+                    (quer.get("cor") is not None or quer.get("intensidade") is not None):
+                acesa = any(canais[base + int(rel[c])] for c in ("r", "g", "b", "w", "a") if c in rel)
+                canais[base + int(rel["estrobo"])] = tipo["aberto"] if acesa else 0
             querpos = any(quer.get(k) is not None for k in ("pan", "tilt", "alvo"))
             if querpos and ("pan_tilt" not in caps or e.get("fixo")):
                 avisos.append("{}: não se move{}".format(e.get("nome") or eid, " (fixo)" if e.get("fixo") else ""))

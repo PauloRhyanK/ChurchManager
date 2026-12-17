@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 
 IMAGENS = {b"\x89PNG": ".png", b"\xff\xd8\xff": ".jpg", b"GIF8": ".gif", b"BM": ".bmp"}
 APRESENTACOES = (".pptx", ".ppt", ".odp", ".key")
@@ -140,6 +141,32 @@ def acervo_do_holyrics(raiz_imagens):
     for lista in (pastas, soltas, videos):
         lista.sort(key=lambda x: -x["mudou"])
     return {"pastas": pastas, "imagens": soltas, "videos": videos}
+
+
+def _palavras(texto):
+    """'Céu_Estrelado (4K).mp4' -> ['ceu', 'estrelado', '4k'] (sem a extensao)."""
+    texto = os.path.splitext(os.path.basename(str(texto or "")))[0] if "." in str(texto or "") else str(texto or "")
+    texto = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().lower()
+    return re.findall(r"[a-z0-9]+", texto)
+
+
+def achar_pelo_nome(raiz_imagens, nome):
+    """O video ou a imagem do Holyrics com o nome de uma tela do teatro
+    ('ceu_estrelado' acha 'Céu estrelado.mp4'), como {tipo, ref}. Primeiro o
+    nome igual; senao, o arquivo que tem todas as palavras. Dois candidatos
+    empatados: None, para ninguem projetar o arquivo errado."""
+    alvo = _palavras(nome)
+    if not alvo:
+        return None
+    acervo = acervo_do_holyrics(raiz_imagens)
+    itens = [("video", v) for v in acervo["videos"]] + [("imagem", i) for i in acervo["imagens"]]
+    for regra in (lambda p: p == alvo, lambda p: all(w in p for w in alvo)):
+        achados = [{"tipo": t, "ref": i["ref"]} for t, i in itens if regra(_palavras(i["nome"]))]
+        if len(achados) == 1:
+            return achados[0]
+        if achados:
+            return None
+    return None
 
 
 def arquivo_de_midia(raiz, relativo, extensoes):

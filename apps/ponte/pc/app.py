@@ -34,12 +34,14 @@ from ponte import obs_ouvinte as mod_obs_ouvinte
 from ponte import painel_ao_vivo as mod_ao_vivo
 from ponte import operador as mod_operador
 from ponte import avisos as mod_avisos
+from ponte import beam as mod_beam
 from ponte import isolamento as mod_isolamento
 from ponte import acesso as mod_acesso
 from ponte import historico as mod_historico
 from ponte import encerramento as mod_encerramento
 from ponte import ajustes as mod_ajustes
 from ponte import luz_ajustes as mod_luz_ajustes
+from ponte import mapa_luz as mod_mapa_luz
 from ponte import templo as mod_templo
 from ponte import luz_memoria as mod_luz_memoria
 from ponte import qr as mod_qr
@@ -186,7 +188,7 @@ def carregar_config():
     try:
         with open(CAMINHO_CONFIG, "r", encoding="utf-8") as arquivo:
             lido = yaml.safe_load(arquivo) or {}
-        lido = completar_grupos_de_luz(lido)
+        lido = mod_mapa_luz.adaptar_config(completar_grupos_de_luz(lido))
         # Simulacao/treino: nada que alcance luz, web ou YouTube de verdade.
         if os.environ.get("PONTE_SIMULAR") == "1":
             lido = mod_isolamento.isolar(lido)
@@ -284,9 +286,17 @@ def montar_contexto(config):
         print("[aviso] movimento desligado: {}".format(erro))
         contexto["movimento"] = None
 
+    # O beam (HB 230 7R) entra por cima do movimento, so nos canais dele. O
+    # motor roda em quem manda a luz; o Controle, em quem tem a tela.
+    mod_beam.configurar(config.get("beam"))
+    contexto["beam_motor"] = mod_beam.MotorBeam()
+    contexto["beam_fio_antigo"] = mod_beam.MotorBeam()     # ver _beam_no_quadro
+    contexto["beam"] = None if (config.get("seguidor") or {}).get("ativo") else mod_beam.Controle(
+        os.path.join(DADOS, "_beam.json"), contexto["beam_motor"])
+    contexto["beam_da_cena"] = _beam_da_cena
     try:
         contexto["luzes"] = mod_luzes.montar(
-            config.get("luzes") or {}, modulador=contexto.get("movimento")
+            config.get("luzes") or {}, modulador=mod_beam.Saida(contexto.get("movimento"), contexto["beam_motor"])
         )
     except Exception as erro:
         # Config de luz ruim nao pode impedir o culto de usar OBS e Holyrics.
@@ -305,6 +315,7 @@ def montar_contexto(config):
                 movimento=contexto.get("movimento"),
                 intervalo=float(conf_seg.get("intervalo", 0.25)),
                 saneamento=conf_seg.get("saneamento") or {},
+                beam=contexto["beam_motor"],
             )
             # Se apresenta ao principal (nome, papel, versao), como os outros pedidos.
             contexto["seguidor"].apresentar = lambda: {
@@ -1251,6 +1262,8 @@ def luz_canais():
         cliente.aplicar(canais)
     except Exception as erro:
         return jsonify({"erro": str(erro)}), 400
+    if corpo.get("exclusivo"):
+        _beam_fechar()
 
     # Art-Net e UDP: o pacote saiu, ninguem confirma. Dizer "enviado" e nao
     # "aceso" e proposital — quem confere luz e o olho.
@@ -1266,6 +1279,7 @@ def luz_apagar():
         cliente.aplicar({numero: 0 for numero in range(1, 513)})
     except Exception as erro:
         return jsonify({"erro": str(erro)}), 400
+    _beam_fechar()
     return jsonify({"enviado": True})
 
 
@@ -1318,6 +1332,7 @@ def luz_cena(nome):
         cliente.aplicar(canais)
     except Exception as erro:
         return jsonify({"erro": str(erro)}), 400
+    _beam_da_cena(nome)
 
     return jsonify({"cena": str(nome), "canais": len(look)})
 
@@ -1396,6 +1411,14 @@ def luz_quadro():
     seguir = motor.seguir() if motor else None
     if seguir is not None:
         corpo["seguir"] = seguir        # o alvo de cada cabeca, vindo da camera
+    _beam_no_quadro(corpo)
+    if mod_mapa_luz.ativo():
+        corpo["mapa"] = mod_mapa_luz.VERSAO
+        if quem not in ("127.0.0.1", "::1") and not _estudio_visto["mapa3"]:
+            # PC do som na versao antiga: ele mexeria nos enderecos de antes.
+            corpo["modo"] = "parado"
+            for chave in ("estudio", "seguir", "criados"):
+                corpo.pop(chave, None)
     return jsonify(corpo)
 
 
@@ -1490,7 +1513,13 @@ def luz_remover_look(nome):
 # Por isso a animacao NAO vai no campo "modo" do quadro: vai numa chave nova,
 # "estudio", que a versao antiga ignora. Para ela o modo segue "parado" e a
 # luz fica quieta, na cor certa. Ver ponte/seguidor.py.
-_estudio_visto = {"em": None, "sabe": False, "seguir": False}
+_estudio_visto = {"em": None, "sabe": False, "seguir": False, "beam": False, "mapa3": False}
+
+
+def _som_com_mapa_antigo():
+    """O PC do som esta buscando a luz agora, mas nao conhece o mapa DMX v3?"""
+    recente = _estudio_visto["em"] is not None and time.time() - _estudio_visto["em"] < 10
+    return bool(recente and mod_mapa_luz.ativo() and not _estudio_visto["mapa3"])
 
 
 def _estudio_no_quadro(corpo, motor):
@@ -1501,9 +1530,154 @@ def _estudio_no_quadro(corpo, motor):
         sabe = str(request.args.get("sabe") or "").split(",")
         _estudio_visto["sabe"] = "estudio" in sabe
         _estudio_visto["seguir"] = "seguir" in sabe
+        _estudio_visto["beam"] = "beam" in sabe
+        _estudio_visto["mapa3"] = "mapa3" in sabe
     espec = motor.estudio() if motor else None
     if espec is not None:
         corpo["estudio"] = espec
+
+
+# -- o beam HB 230 7R (ponte/beam.py) ------------------------------------------------
+
+
+def _beam_no_quadro(corpo):
+    """A chave "beam" do /api/luz/quadro. O PC do som que ainda nao conhece o
+    beam recebe o feixe PARADO dentro dos canais da cena, calculado aqui: abre
+    no lugar certo, mas sem movimento e sem ajuste ao vivo suave."""
+    controle = _contexto.get("beam")
+    pedido = controle.para_o_fio() if controle is not None else None
+    if "beam" in str(request.args.get("sabe") or "").split(","):
+        if pedido is not None:
+            corpo["beam"] = pedido
+        return
+    motor = _contexto.get("beam_fio_antigo")
+    if motor is None or (pedido is None and not motor.ativo()):
+        return
+    if pedido is not None:
+        pedido["estado"]["mov"] = "parado"
+    motor.definir(pedido)
+    valores = motor.canais()
+    corpo["canais"].update({str(mod_beam.BASE + i): v for i, v in enumerate(valores) if v})
+    # O seguidor antigo so age quando a versao muda.
+    corpo["versao"] = "{}.{}".format(corpo["versao"], bytes(valores).hex())
+
+
+def _beam_pedido(pedido):
+    """Poe no ar o beam de uma cena, ou fecha. Nunca levanta: a cena entra de
+    qualquer jeito. Devolve o motivo quando o beam nao saiu."""
+    controle = _contexto.get("beam")
+    if controle is None:
+        return None
+    try:
+        return controle.da_cena(mod_beam.pedido_de_cena(pedido))
+    except Exception as erro:
+        print("[aviso] beam: {}".format(erro))
+        return "erro no beam"
+
+
+def _beam_da_cena(nome):
+    controle = _contexto.get("beam")
+    if controle is None or not controle.d["ligado"]:
+        return
+    motivo = _beam_pedido((_cenas_meta().get(str(nome)) or {}).get("beam"))
+    if motivo:
+        _anotar("Beam não abriu na cena " + str(nome), False, motivo, "ponte")
+
+
+def _beam_fechar():
+    _beam_pedido(None)
+
+
+def _beam_resumo():
+    controle = _contexto.get("beam")
+    return controle.resumo() if controle is not None else {"ligado": False, "efeitos": []}
+
+
+@app.get("/beam")
+def pagina_beam():
+    return send_from_directory(RAIZ, "beam.html")
+
+
+@app.get("/beam.js")
+def beam_js():
+    return send_from_directory(RAIZ, "beam.js")
+
+
+@app.get("/beam.css")
+def beam_css():
+    return send_from_directory(RAIZ, "beam.css")
+
+
+def _beam_retrato():
+    controle = _contexto["beam"]
+    agente = hasattr(_contexto.get("luzes"), "retrato")
+    recente = _estudio_visto["em"] is not None and time.time() - _estudio_visto["em"] < 10
+    som = None if not agente else ("sem_contato" if not recente else "pronto" if _estudio_visto["beam"] else "antigo")
+    return dict(controle.retrato(), som=som, tem_luz=_contexto.get("luzes") is not None,
+                simulacao=bool(SIMULAR or _config.get("_isolado")), calibrando=_sessao_calibracao().ativa())
+
+
+@app.get("/api/beam")
+def api_beam():
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    if _contexto.get("beam") is None:
+        return jsonify({"erro": "o beam se controla no PC principal"}), 409
+    return jsonify(_beam_retrato())
+
+
+@app.post("/api/beam/<acao>")
+def api_beam_acao(acao):
+    barrado = _barrar_operador(True)
+    if barrado:
+        return barrado
+    controle = _contexto.get("beam")
+    if controle is None:
+        return jsonify({"erro": "o beam se controla no PC principal"}), 409
+    dados = request.get_json(silent=True)
+    dados = dados if isinstance(dados, dict) else {}
+    ident = dados.get("id")
+    # A calibracao das cabecas e um emissor por vez; fechar sempre pode.
+    if _sessao_calibracao().ativa() and acao in ("mudar", "ir", "usar", "mirar") and dados.get("aberto") is not False:
+        return jsonify({"erro": "calibração aberta em /calibrar: termine lá antes"}), 409
+    lista = {"posicao": "posicoes", "efeito": "efeitos"}.get(str(dados.get("tipo")))
+    try:
+        if acao == "mudar":
+            mudancas = dados.get("estado") if isinstance(dados.get("estado"), dict) else {}
+            controle.mudar(mudancas, dados["aberto"] is True if "aberto" in dados else None, dados.get("escuro") is True)
+        elif acao == "fechar":
+            controle.fechar()
+        elif acao == "ligar":
+            controle.ligar(dados.get("ligar") is True)
+            _anotar("Beam " + ("ligado" if dados.get("ligar") is True else "desligado") + " na Ponte", True, "", _autor())
+        elif acao == "ir":
+            controle.ir(ident)
+        elif acao == "usar":
+            controle.usar(ident)
+            _anotar("Beam: " + controle.efeito_de(ident)["nome"], True, "", _autor())
+        elif acao == "salvar" and lista:
+            controle.salvar(lista, dados.get("nome"), ident, dados.get("so_nome") is not True)
+        elif acao == "apagar" and lista:
+            controle.apagar(lista, ident)
+        elif acao == "mirar":
+            controle.mirar(dados.get("pan"), dados.get("tilt"))
+        elif acao == "sair-da-mira":
+            controle.sair_da_mira()
+        elif acao == "area":
+            controle.guardar_area(dados.get("lados"))
+            _anotar("Beam: área liberada marcada", True, "", _autor())
+        elif acao == "conferir":
+            controle.conferir(dados.get("item"), dados.get("certo"))
+        elif acao == "rotular":
+            controle.rotular(dados.get("roda"), dados.get("numero"), dados)
+        else:
+            return jsonify({"erro": "não sei fazer isso"}), 400
+    except mod_beam.ErroBeam as erro:
+        return jsonify({"erro": str(erro)}), 409
+    except OSError as erro:
+        return jsonify({"erro": "não deu para gravar: {}".format(erro)}), 500
+    return jsonify(_beam_retrato())
 
 
 @app.get("/estudio")
@@ -2521,7 +2695,7 @@ def aqui_imagem():
 # viaja se alguem escrever o nome dele abaixo.
 PACOTE = (
     "app.py", "requirements.txt", "INSTALAR.md",
-    "painel.html", "ao-vivo.html", "ao-vivo.css", "ao-vivo.js", "operador.html", "operador.css", "operador.js", "letra.js", "letra.css", "conteudo.html", "conteudo.js", "parear.html", "historico.html", "configuracoes.html", "templo.html", "templo.js", "templo-render.js", "templo.css", "calibrar.html", "calibrar.js", "guia-impresso.html", "pregador.html", "musico.html", "louvor.html", "luzes.html", "cenas.html", "youtube.html",
+    "painel.html", "ao-vivo.html", "ao-vivo.css", "ao-vivo.js", "operador.html", "operador.css", "operador.js", "letra.js", "letra.css", "conteudo.html", "conteudo.js", "parear.html", "historico.html", "configuracoes.html", "templo.html", "templo.js", "templo-render.js", "templo.css", "beam.html", "beam.js", "beam.css", "calibrar.html", "calibrar.js", "guia-impresso.html", "pregador.html", "musico.html", "louvor.html", "luzes.html", "cenas.html", "youtube.html",
     "chegada.html", "aqui.html", "letras.html", "guia.js", "guia.css",
     "estudio.html",
     "chegada.yaml", "looks_salvas.yaml", "patch.yaml",
@@ -2742,6 +2916,7 @@ _pecas = {
     "saude": _saude_do_envio,
     "nome_de_cena": lambda nome: _nome_de_cena(nome),
     "luz_escolhida": lambda cena: _escolher_luz(cena),
+    "beam_da_cena": lambda cena: _beam_da_cena(cena),
     "reler_obs": lambda: _pedir_estado_ja(),
     "anotar": lambda titulo, ok, detalhe, origem: _anotar(titulo, ok, detalhe, origem),
     "ordem_agora": lambda: _ordem_agora(),
@@ -3021,6 +3196,7 @@ def _retrato_do_painel():
         "resultados_web": list(_resultados_web),
         "atualizacao": _retrato_da_atualizacao(),
         "maquinas": _maquinas_do_painel(),
+        "luz_mapa_antigo": _som_com_mapa_antigo(),
     }
     # Daqui para baixo so se ACRESCENTA: o painel antigo e uma versao web
     # antiga leem as chaves de cima e ignoram o resto.
@@ -3297,6 +3473,7 @@ def _acao_do_painel(dados, origem):
                     canais[int(canal)] = int(valor)
             _parar_percurso()          # antes de escrever: o percurso nao pode gravar por cima
             cliente.aplicar(canais)
+            _beam_da_cena(nome)
             _luz_escolhida["cena"] = nome
             # A cena mudou: o ajuste/estudio anterior deixa de valer.
             _luz_ajuste.update({"cena": nome, "ajustes": {}, "quadro": None, "estudio": False})
@@ -3316,6 +3493,8 @@ def _acao_do_painel(dados, origem):
             except mod_movimento.ErroMovimento:
                 return {"erro": "esse movimento não existe"}, 404
             _seguir_cede()
+            if nome == "parado":
+                _beam_fechar()
             cliente = _contexto.get("luzes")
             if cliente is not None:
                 try:
@@ -3859,7 +4038,7 @@ def _cabecas_do_seguir():
     conf = _config.get("seguir") or {}
     grupo = ((_config.get("grupos_de_luz") or {}).get(str(conf.get("grupo") or "teto")) or {})
     nomes = conf.get("nomes") or {}
-    return grupo, [{"endereco": int(b), "nome": str(nomes.get(b) or nomes.get(str(b)) or "Luz {}".format(i + 1))}
+    return grupo, [{"endereco": int(b), "nome": str(nomes.get(b) or nomes.get(str(b)) or (grupo.get("luzes") or {i: "Luz {}".format(i + 1)})[i])}
                    for i, b in enumerate(grupo.get("bases") or [])]
 
 
@@ -5091,6 +5270,7 @@ def api_templo():
                     "calibrando": _sessao_calibracao().ativa(), "versoes": _templo.versoes()[:20],
                     "pode_mudar": bool(getattr(g, "local", False)),
                     "virtual": {"cena": cena, "cor_por_grupo": luz},
+                    "beam": _beam_resumo(),
                     "estudio": {"real": _estudio_real(), "ate": _estudio["real_ate"] or None, "percurso": _percurso.get("id")},
                     "cenas_luz": sorted(str(n) for n in looks if str(n) != "apagar"),
                     # Os grupos do config (cortina, teto, barra...): a mesa edita a
@@ -5211,7 +5391,8 @@ def api_templo_cena(nome):
     meta = _cenas_meta().get(nome) or {}
     return jsonify({"cena": nome, "estado": mod_luz_virtual.estado_do_quadro(modelo, look),
                     "grupos": mod_luz_ajustes.ler(look, _config.get("grupos_de_luz") or {}),
-                    "intencoes": meta.get("intencoes") or {}, "movimento": meta.get("movimento") or ""})
+                    "intencoes": meta.get("intencoes") or {}, "movimento": meta.get("movimento") or "",
+                    "beam": mod_beam.pedido_de_cena(meta.get("beam"))})
 
 
 @app.post("/api/templo/virtual")
@@ -5332,6 +5513,15 @@ def api_calibracao():
                for e in modelo.get("equipamentos") or []
                if "pan_tilt" in ((tipos.get(e.get("tipo")) or {}).get("capacidades") or [])]
     _, previa = mod_calibracao.aplicar_no_modelo(modelo, med, _enderecos_moveis())
+    # O desenho ja sabe o endereco de cada cabeca: o passo 1 vem pronto, e so
+    # se refaz o que alguem quiser corrigir.
+    ends = {v.get("id"): v.get("endereco") for v in modelo.get("vinculos") or []}
+    moveis = {e["endereco"] for e in _enderecos_moveis()}
+    marcadas = {c for p in med["pares"].values() for c in p.get("cabecas") or []}
+    for c in cabecas:
+        fim = ends.get(c["vinculo"])
+        if fim in moveis and str(fim) not in med["pares"] and c["id"] not in marcadas:
+            med["pares"][str(fim)] = {"cabecas": [c["id"]], "mesmo_lado": True, "origem": "modelo"}
     return jsonify({"sessao": _sessao_calibracao().retrato(), "medicoes": med, "enderecos": _enderecos_moveis(),
                     "cabecas": cabecas, "previa": previa, "bloqueio": _bloqueio_da_calibracao(),
                     "origem": _origem_da_calibracao(), "pode_mudar": bool(getattr(g, "local", False)),
@@ -5624,6 +5814,8 @@ def api_templo_estudio(oque):
         if erro:
             return jsonify({"erro": erro}), 400
         _contexto["luzes"].aplicar(canais)
+        if "beam" in dados:
+            _beam_pedido(dados.get("beam"))
         base = str(dados.get("base") or "") or None
         _luz_ajuste.update({"cena": base or _luz_ajuste.get("cena") or _luz_escolhida.get("cena"), "ajustes": {},
                             "quadro": canais, "estudio": True})
@@ -5654,8 +5846,10 @@ def api_templo_estudio(oque):
         # A cena e o quadro (cor e posicao); o meta guarda o que a tela pediu,
         # para reabrir e editar depois (inclusive aparelhos so do desenho).
         intencoes = dados.get("intencoes") if isinstance(dados.get("intencoes"), dict) else {}
-        if movimento or intencoes:
-            meta[nome] = {k: v for k, v in (("movimento", movimento), ("intencoes", intencoes)) if v}
+        # Uma tela antiga (sem a chave) nao apaga o beam que a cena ja tinha.
+        feixe = mod_beam.pedido_de_cena(dados["beam"] if "beam" in dados else (meta.get(nome) or {}).get("beam"))
+        if movimento or intencoes or feixe:
+            meta[nome] = {k: v for k, v in (("movimento", movimento), ("intencoes", intencoes), ("beam", feixe)) if v}
         else:
             meta.pop(nome, None)
         try:
@@ -7709,13 +7903,11 @@ def _acao_do_operador(dados):
                 ajustes = {}
             else:
                 grupo = str(dados.get("grupo") or "")
-                novo = dict(ajustes.get(grupo) or {})
-                for chave in ("intensidade", "cor", "pan", "tilt"):
-                    if chave in dados:
-                        novo[chave] = dados[chave]
-                ajustes[grupo] = novo
+                ajustes = mod_luz_ajustes.juntar(ajustes, _config.get("grupos_de_luz") or {}, grupo,
+                                                 {k: dados[k] for k in ("intensidade", "cor", "pan", "tilt") if k in dados})
             try:
-                canais = mod_luz_ajustes.quadro(look, _config.get("grupos_de_luz") or {}, ajustes)
+                grupos = _config.get("grupos_de_luz") or {}
+                canais = mod_luz_ajustes.quadro(look, grupos, mod_luz_ajustes.completar(look, grupos, ajustes))
             except mod_luz_ajustes.ErroAjuste as erro:
                 return {"erro": str(erro)}, 400
             cliente.aplicar(canais)
@@ -8582,7 +8774,12 @@ def midia_acervo():
     raiz = _pasta_imagens()
     if not raiz:
         return jsonify({"erro": "não achei a pasta de imagens do Holyrics", "pastas": [], "imagens": [], "videos": []})
-    return jsonify(mod_midia.acervo_do_holyrics(raiz))
+    corpo = mod_midia.acervo_do_holyrics(raiz)
+    nomes = [n for n in str(request.args.get("achar") or "").split(",") if n][:40]
+    if nomes:
+        # As telas do teatro: o arquivo que a Ponte usa se ninguem escolher.
+        corpo["achados"] = {n: mod_midia.achar_pelo_nome(raiz, n) for n in nomes}
+    return jsonify(corpo)
 
 
 @app.get("/api/midia/pasta")
@@ -9196,6 +9393,23 @@ class _AdaptadoresReais:
         return {"estado": "enviado", "detalhe": "{} canais, fade {:g} s (Art-Net não confirma: sem retorno)".format(
             len(plano["canais"]), plano["fade_s"])}
 
+    def beam(self, pedido, ctx):
+        """O beam da cena ({"efeito", "forca"}) ou None: fecha."""
+        controle = _contexto.get("beam")
+        if controle is None or not controle.d["ligado"]:
+            return {"estado": "pendente", "detalhe": "beam desligado"} if pedido else {"estado": "ok", "detalhe": "sem beam"}
+        if _sessao_calibracao().ativa():
+            return {"estado": "bloqueado", "detalhe": "calibração aberta: um emissor por vez"}
+        motivo = _beam_pedido(pedido)
+        if motivo:
+            return {"estado": "pendente", "detalhe": "beam fechado: " + motivo}
+        return {"estado": "enviado", "detalhe": "beam: " + ((controle.efeito_de(pedido["efeito"]) or {}).get("nome") or "")
+                if pedido else "beam fechado"}
+
+    def beam_parar(self):
+        if _contexto.get("beam") is not None:
+            _contexto["beam"].parar_movimento()
+
     def parar_esmaecimento(self):
         self.esmaecedor.cancelar()
 
@@ -9282,6 +9496,7 @@ class _AdaptadoresReais:
         for canal, valor in look.items():
             canais[int(canal)] = int(valor)
         cliente.aplicar(canais)
+        _beam_fechar()
         return {"estado": "enviado", "detalhe": "cena {} (sem retorno do Art-Net)".format(nome)}
 
 
@@ -9340,9 +9555,16 @@ def _apres_sessao(pid):
         if sessao is None:
             _apres["repo"].indice(pid)          # 404 se nao existe
             sessao = mod_apresentacao.Sessao(_apres["repo"], pid, _apres_adaptadores,
-                                             lambda: _config.get("grupos_de_luz") or {})
+                                             lambda: _config.get("grupos_de_luz") or {},
+                                             achar_projecao=_apres_achar_projecao)
             _apres["sessoes"][pid] = sessao
         return sessao
+
+
+def _apres_achar_projecao(nome):
+    """A tela do teatro sem arquivo escolhido: o video ou imagem do Holyrics
+    com o mesmo nome (sem acento, maiuscula nem _)."""
+    return mod_midia.achar_pelo_nome(_pasta_imagens(), nome)
 
 
 def _apres_erro(erro):
@@ -9427,7 +9649,8 @@ def _apres_pronto(pid):
         if c.get("projecao") and c["projecao"] != "manter":
             usados.setdefault(c["projecao"], []).append(c["id"])
     mapa = (projeto.get("mapeamento") or {}).get("projecao") or {}
-    faltam = ["{} (cena {})".format(n, ", ".join(cs[:3])) for n, cs in sorted(usados.items()) if not mapa.get(n)]
+    achados = {n: _apres_achar_projecao(n) for n in usados if not mapa.get(n)}
+    faltam = ["{} (cena {})".format(n, ", ".join(cs[:3])) for n, cs in sorted(usados.items()) if not mapa.get(n) and not achados.get(n)]
     if not usados:
         linha("telao", "ok", "o roteiro não troca o telão")
     elif _contexto.get("holyrics") is None and not treino:
@@ -9435,7 +9658,8 @@ def _apres_pronto(pid):
     elif faltam:
         linha("telao", "aviso", "troca à mão: " + "; ".join(faltam[:3]), "tecnica")
     else:
-        linha("telao", "ok", "{} telas escolhidas".format(len(usados)))
+        sozinhas = sum(1 for a in achados.values() if a)
+        linha("telao", "ok", "{} telas prontas".format(len(usados)) + (" ({} achadas pelo nome no Holyrics)".format(sozinhas) if sozinhas else ""))
     # som
     usados_audio = {(c.get("audio") or {}).get("asset") for c in projeto.get("cues") or []} - {None}
     faltando = [a for a in sorted(usados_audio) if (projeto["assets"].get(a) or {}).get("estado") != "presente"]

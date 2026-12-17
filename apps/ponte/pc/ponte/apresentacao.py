@@ -37,6 +37,8 @@ import uuid
 import zipfile
 
 from ponte import apresentacao_luz as luz
+from ponte import beam
+from ponte import mapa_luz
 
 FORMATO = "ponte-apresentacao/1"
 MODOS = ("simulacao", "ensaio_tecnico", "ao_vivo")
@@ -364,6 +366,7 @@ class Repositorio:
         p = _ler_json(os.path.join(self.pasta(pid), "versoes", "v{}.json".format(n)))
         if not p:
             raise ErroApresentacao("versão {} não encontrada".format(n), 404)
+        mapa_luz.adaptar_projeto(p)
         p["versao"] = n
         p["status"] = "aprovada" if ind.get("aprovada") == n else "rascunho"
         return p
@@ -371,7 +374,7 @@ class Repositorio:
     def rascunho(self, pid):
         r = _ler_json(os.path.join(self.pasta(pid), "rascunho.json"))
         if r:
-            return r
+            return mapa_luz.adaptar_projeto(r)
         return self.carregar(pid)
 
     def salvar_rascunho(self, pid, projeto):
@@ -515,7 +518,7 @@ def _mesclar_mapeamento(novo, antigo):
         for k, v in (antigo.get(chave) or {}).items():
             if k in saida.get(chave, {}) and v:
                 saida[chave][k] = v
-    for chave in ("cena_segura", "servico_independente"):
+    for chave in ("cena_segura", "servico_independente", "mapa_dmx"):
         if antigo.get(chave):
             saida[chave] = antigo[chave]
     return saida
@@ -578,6 +581,12 @@ class AdaptadoresSimulados:
         return {"estado": "simulado", "detalhe": "{} canais no quadro virtual, fade {:g} s".format(
             len(plano["canais"]), plano["fade_s"])}
 
+    def beam(self, pedido, contexto):
+        return {"estado": "simulado", "detalhe": "beam: só no desenho" if pedido else "beam fechado"}
+
+    def beam_parar(self):
+        pass
+
     def parar_esmaecimento(self):
         self.esmaecedor.cancelar()
 
@@ -614,8 +623,9 @@ class AdaptadoresSimulados:
 class Sessao:
     """Uma passada do roteiro. Thread-safe; persiste a cada mudanca."""
 
-    def __init__(self, repo, pid, adaptadores_fn, grupos_fn=lambda: {}, relogio=time.time):
+    def __init__(self, repo, pid, adaptadores_fn, grupos_fn=lambda: {}, relogio=time.time, achar_projecao=None):
         self.repo = repo
+        self._achar_projecao = achar_projecao     # nome -> {tipo, ref} pela pasta do Holyrics
         self.pid = pid
         self._adaptadores_fn = adaptadores_fn      # modo -> adaptadores
         self._grupos_fn = grupos_fn
@@ -976,7 +986,7 @@ class Sessao:
             pend = [i["nome"] for i in pl["itens"] if i["estado"] == "pendente"]
             if pend and r.get("estado") in ("enviado", "simulado"):
                 r["detalhe"] = (r.get("detalhe") or "") + "; sem mapa: " + ", ".join(pend[:4])
-            return r
+            return self._com_beam(ad, look, r, ctx)
         passo("luz", fazer_luz)
 
         # 3. audio
@@ -1001,6 +1011,12 @@ class Sessao:
         # 5. projecao
         def fazer_projecao():
             acao = ((self.projeto.get("mapeamento") or {}).get("projecao") or {}).get(cue["projecao"])
+            if not acao and cue["projecao"] != "manter" and self._achar_projecao:
+                # Ninguem escolheu na area tecnica: o arquivo de mesmo nome.
+                try:
+                    acao = self._achar_projecao(cue["projecao"])
+                except Exception:
+                    acao = None
             return ad.projecao(cue["projecao"], acao, ctx)
         passo("projecao", fazer_projecao)
         return res
@@ -1141,6 +1157,16 @@ class Sessao:
             self.registrar("ajuste", "ajuste_rapido", origem=autor, antes=antes, depois=dict(aj, mics=self.estado["mics_override"]))
             return self.retrato()
 
+    @staticmethod
+    def _com_beam(ad, look, r, ctx):
+        """O beam da cena vai junto com a luz dela; cena sem beam FECHA o beam.
+        Fora do fade de proposito: ele fecha, anda no escuro e abre no lugar."""
+        pedido = look.get("beam")
+        rb = ad.beam(pedido, ctx)
+        if pedido:
+            r["detalhe"] = (r.get("detalhe") or "") + "; " + rb["detalhe"]
+        return r
+
     def reaplicar_luz(self, operador_id, autor, motivo="ajuste"):
         """Recompoe a luz da cue atual (look + ajustes). Nao mexe em audio,
         microfone nem projecao: e a recomposicao explicita depois de um salto."""
@@ -1159,7 +1185,8 @@ class Sessao:
             look["fade_s"] = min(float(look.get("fade_s") or 0), 1.0)
             pl = luz.plano(look, self._grupos_fn(), self.projeto.get("mapeamento"), self.estado["ajustes"],
                            self.projeto.get("patch"))
-            r = self._adaptadores().luz(pl, {"cue": cue["id"], "modo": self.estado["modo"], "autor": autor})
+            ctx = {"cue": cue["id"], "modo": self.estado["modo"], "autor": autor}
+            r = self._com_beam(self._adaptadores(), look, self._adaptadores().luz(pl, ctx), ctx)
             self.estado["recompor_luz"] = False
             self.estado["luz_logica"] = {"look": cue["look"], "cue": cue["id"], "itens": pl["itens"],
                                          "fade_s": pl["fade_s"], "canais": len(pl["canais"])}
@@ -1172,6 +1199,7 @@ class Sessao:
             self._exigir_aberta()
             self._exigir_operador(operador_id)
             r = self._adaptadores().parar_movimento({"modo": self.estado["modo"], "autor": autor})
+            self._adaptadores().beam_parar()
             antes = self.estado.get("movimento")
             self.estado["movimento"] = None
             self._salvar()
@@ -1277,7 +1305,8 @@ class Sessao:
             look = copy.deepcopy(p["looks"][look_propria_id(cue_id)])
             look["fade_s"] = 0.3
             pl = luz.plano(look, self._grupos_fn(), self.projeto.get("mapeamento"), None, self.projeto.get("patch"))
-            r = self._adaptadores().luz(pl, {"cue": cue_id, "modo": self.estado["modo"], "autor": autor})
+            ctx = {"cue": cue_id, "modo": self.estado["modo"], "autor": autor}
+            r = self._com_beam(self._adaptadores(), look, self._adaptadores().luz(pl, ctx), ctx)
             self.estado["luz_previa"] = {"cue": cue_id, "em": agora_iso()}
             self.estado["recompor_luz"] = True
             self._salvar()
@@ -1466,6 +1495,7 @@ def luz_da_cena(projeto, cue_id, mudancas):
 
     mudancas: {"partir_de": look_id} | {"barras": {"rgbw": [r,g,b,w], "cor", "forca_pct"}}
               | {"cortina": pct} | {"zonas": {zona: pct}} | {"fade_s": s}
+              | {"beam": {"efeito": id, "forca": pct} ou None}
     """
     p = copy.deepcopy(projeto)
     cue = _cue_de(p, cue_id)
@@ -1499,6 +1529,8 @@ def luz_da_cena(projeto, cue_id, mudancas):
         look.setdefault("zonas", {})[zona] = _pct_limitado(pct)
     if mudancas.get("fade_s") is not None:
         look["fade_s"] = max(0.0, min(30.0, float(mudancas["fade_s"])))
+    if "beam" in mudancas:
+        look["beam"] = beam.pedido_de_cena(mudancas["beam"])
     p["looks"][lid] = look
     cue["look"] = lid
     cue["override_luz"] = None       # a look propria ja e o estado completo

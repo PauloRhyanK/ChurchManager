@@ -243,6 +243,10 @@ body.arrastando, body.arrastando * { cursor: grabbing !important; user-select: n
 .pronta.marcada, .opcao.marcada { border-color: var(--verde); background: var(--verde-fundo); color: var(--verde); }
 .pronta .ponto { width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--borda); }
 .area { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--borda); border-radius: 10px; }
+.area-beam { border-color: var(--azul); }
+.area-beam .rotulo-ajuste { justify-content: space-between; }
+.area-beam a { color: #8FB0FF; font-weight: 400; font-size: 14px; }
+.prontas.quebra { flex-wrap: wrap; }
 .area-off { padding: 10px; border-radius: 10px; background: var(--area-2); color: var(--fraco); font-size: 14px; }
 .cores { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
 .cor { aspect-ratio: 1; min-height: 40px; border-radius: 10px; border: 2px solid var(--borda); cursor: pointer; }

@@ -21,12 +21,12 @@ do mouse dá zoom e arrastar o fundo desloca a vista.
 
 ### Editar uma cena salva (mesa redesenhada, 29/11)
 
-Enquanto o modelo não tem endereço DMX, a mesa lê e edita a cena pelos `grupos_de_luz` do config
-(`luz_ajustes.ler` e `luz_ajustes.quadro`): muda só os canais de cor e força do grupo ajustado; o resto
-(pan/tilt, obturador, luz de frente, canais fora dos grupos) fica como estava na cena. No desenho, um
-grupo do config pinta o grupo do modelo de **mesmo id** (hoje `cortina` e `teto`), inteiro e da mesma
-cor: a tela não diz qual endereço é qual aparelho. A barra não está no modelo e aparece só no painel.
-`POST /api/templo/estudio/salvar-cena` aceita `ajustes` (por grupo) e `do_zero`; sobrescrever pede
+A mesa lê e edita a cena pelos `grupos_de_luz` do config
+(`luz_ajustes.ler` e `luz_ajustes.quadro`): muda só os canais de cor e força do grupo ou da luz ajustada; o resto
+(pan/tilt, canais fora dos grupos) fica como estava na cena. Cada
+cartão tem **Todas** e uma ficha por luz (C1, T1, F1, FR1…); tocar numa luz do desenho escolhe a ficha
+dela. A luz mexida sozinha vence o grupo; mexer no grupo desfaz só o que mudou nela.
+`POST /api/templo/estudio/salvar-cena` aceita `ajustes` (por grupo ou por luz) e `do_zero`; sobrescrever pede
 `confirmado`, e o nome `apagar` é recusado.
 
 ## Camadas (arquivos)
@@ -72,11 +72,11 @@ cor: a tela não diz qual endereço é qual aparelho. A barra não está no mode
 | Passo | O que se faz |
 |---|---|
 | 0 | **Antes de começar.** Confirmar o salão vazio, um emissor só e que não é hora de culto. A cerca padrão é pan/tilt **108–148** (±20); alargar só no "Avançado", com aviso. Os limites antigos 64–192 **não** são considerados seguros |
-| 1 | **Pares.** "Balançar" mexe um controle por vez (±6 no tilt, três vezes). A pessoa toca nas cabeças que mexeram. Uma cabeça já usada fica bloqueada nos outros controles. Os rótulos são A, B e C; o endereço DMX só aparece no "Avançado" |
+| 1 | **Cabeças.** Já vem preenchido pelo mapa DMX v3. "Balançar" mexe uma por vez (±6 no tilt, três vezes) para conferir se é ela mesma. Uma cabeça já usada fica bloqueada nos outros controles; o endereço DMX só aparece no "Avançado" |
 | 2 | **Sentido e faixa.** Para onde o facho vai quando o valor sobe, a faixa útil (só restringe, nunca alarga) e a volta ("não voltou até X" também é resposta) |
 | 3 | **Mirar.** De 4 a 6 marcas por cabeça (x e y editáveis, com "medida com trena" ou estimada), mirando com setas de 1, 2 ou 5. Aviso de "voltas diferentes" quando os valores ficam longe demais |
 | 4 | **Conferir.** Validação em marcas **diferentes** das do ajuste, com tolerância de 0,5 m |
-| 5 | **Guardar.** Leva os vínculos dos pares e a calibração geométrica ao **rascunho**. Também exporta e importa as medições em JSON |
+| 5 | **Guardar.** Leva os endereços e a calibração geométrica ao **rascunho**. Também exporta e importa as medições em JSON |
 
 Para usar no PC: abrir `/calibrar`, seguir os passos e, depois, ativar o rascunho em `/templo` › Modelo.
 
@@ -90,10 +90,10 @@ aproveitados os quatro passos, o "Balançar" e o aviso de voltas.
 Nenhuma bloqueia o modo virtual. Tudo fora do culto e com o salão vazio.
 
 1. **Rede.** Confirmar se a luz chega com o config de 29/11 16:40 (Art-Net em broadcast) e se há um emissor só. Testar a SL3000 à parte. Nada aqui muda a rede.
-2. **Pares.** `/calibrar`, passo 1: qual endereço (113, 129, 145) é qual par (1+6, 2+3, 4+5).
+2. **Cabeças.** `/calibrar`, passo 1: conferir se cada endereço é a cabeça esperada (`MAPA-DMX-V3.md`).
 3. **Volta e sentido.** Passo 2, nos dois eixos. A hipótese de ~100 unidades por volta **não** foi medida.
 4. **Medidas.** Posições reais das cabeças, das marcas, do palco e do telão (hoje são estimativas das fotos).
-5. **Canais desconhecidos.** Teto +2 a +8, cortina +2 a +8 e frente 1 a 4: um canal por vez em `/luzes`. Até lá, esses aparelhos ficam como "perfil pendente" e só no desenho.
-6. **Fixas e B1–B6.** Confirmar se as fixas do teto são as barras B1–B4/B5–B6. Não há duplicação no desenho.
-7. **Canhões frontais.** Confirmado: são 3, suspensos sobre a plateia e apontados para o palco. Falta medir a posição e o perfil de canais.
+5. **Canais da frente.** Confirmar 1 a 12 em `/luzes`, um por vez.
+6. **Fixas.** São F1 a F6, as antigas B1 a B6.
+7. **Canhões frontais.** Confirmado: são 3, suspensos sobre a plateia e apontados para o palco. Falta medir a posição.
 8. **Pontos e validação.** Passos 3 e 4, de 4 a 6 pontos por cabeça, e depois ativar o rascunho.
