@@ -143,6 +143,15 @@ export class AsaasWebhookService {
         body,
         eventType,
       );
+      // Reentrega depois de uma emissão que falhou: o evento já está gravado,
+      // mas o pedido pode continuar sem bilhete. A emissão é idempotente.
+      const paymentId = body.payment?.id;
+      if (
+        paymentId &&
+        (eventType === 'PAYMENT_RECEIVED' || eventType === 'PAYMENT_CONFIRMED')
+      ) {
+        await this.fulfillEventOrdersForPayment(tenantId, paymentId);
+      }
       return { ok: true, duplicate: true };
     }
 
