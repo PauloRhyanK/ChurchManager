@@ -97,7 +97,8 @@
   let acervo = null;
   async function desenharTelao(m) {
     if (!acervo) {
-      try { acervo = await api('/api/midia'); } catch (e) { acervo = {videos: [], imagens: [], erro: e.message}; }
+      const nomes = Object.keys(m.projecao || {}).map(encodeURIComponent).join(',');
+      try { acervo = await api('/api/midia?achar=' + nomes); } catch (e) { acervo = {videos: [], imagens: [], erro: e.message}; }
     }
     const aviso = $('telao-aviso');
     aviso.hidden = !acervo.erro; aviso.textContent = acervo.erro ? 'Mídia do Holyrics: ' + acervo.erro : '';
@@ -105,7 +106,8 @@
     for (const [nome, v] of Object.entries(m.projecao || {})) {
       const cenas = rascunho.cues.filter((c) => c.projecao === nome).map((c) => c.id).join(', ');
       const sel = el('select', {'data-telao': nome});
-      sel.append(el('option', {value: '', text: 'Trocar à mão'}));
+      const auto = (acervo.achados || {})[nome];
+      sel.append(el('option', {value: '', text: auto ? 'Sozinho: ' + auto.ref.split('/').pop() : 'Trocar à mão'}));
       const atual = v && v.tipo ? v.tipo + ':' + v.ref : (v && v.acao ? 'acao' : '');
       if (v && v.acao) sel.append(el('option', {value: 'acao', text: 'Ação do Holyrics: ' + v.acao, selected: true}));
       const grupo = (rotulo, tipo, itens) => {

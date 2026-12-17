@@ -623,8 +623,9 @@ class AdaptadoresSimulados:
 class Sessao:
     """Uma passada do roteiro. Thread-safe; persiste a cada mudanca."""
 
-    def __init__(self, repo, pid, adaptadores_fn, grupos_fn=lambda: {}, relogio=time.time):
+    def __init__(self, repo, pid, adaptadores_fn, grupos_fn=lambda: {}, relogio=time.time, achar_projecao=None):
         self.repo = repo
+        self._achar_projecao = achar_projecao     # nome -> {tipo, ref} pela pasta do Holyrics
         self.pid = pid
         self._adaptadores_fn = adaptadores_fn      # modo -> adaptadores
         self._grupos_fn = grupos_fn
@@ -1010,6 +1011,12 @@ class Sessao:
         # 5. projecao
         def fazer_projecao():
             acao = ((self.projeto.get("mapeamento") or {}).get("projecao") or {}).get(cue["projecao"])
+            if not acao and cue["projecao"] != "manter" and self._achar_projecao:
+                # Ninguem escolheu na area tecnica: o arquivo de mesmo nome.
+                try:
+                    acao = self._achar_projecao(cue["projecao"])
+                except Exception:
+                    acao = None
             return ad.projecao(cue["projecao"], acao, ctx)
         passo("projecao", fazer_projecao)
         return res

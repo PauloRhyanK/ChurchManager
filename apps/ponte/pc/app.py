@@ -8774,7 +8774,12 @@ def midia_acervo():
     raiz = _pasta_imagens()
     if not raiz:
         return jsonify({"erro": "não achei a pasta de imagens do Holyrics", "pastas": [], "imagens": [], "videos": []})
-    return jsonify(mod_midia.acervo_do_holyrics(raiz))
+    corpo = mod_midia.acervo_do_holyrics(raiz)
+    nomes = [n for n in str(request.args.get("achar") or "").split(",") if n][:40]
+    if nomes:
+        # As telas do teatro: o arquivo que a Ponte usa se ninguem escolher.
+        corpo["achados"] = {n: mod_midia.achar_pelo_nome(raiz, n) for n in nomes}
+    return jsonify(corpo)
 
 
 @app.get("/api/midia/pasta")
@@ -9550,9 +9555,16 @@ def _apres_sessao(pid):
         if sessao is None:
             _apres["repo"].indice(pid)          # 404 se nao existe
             sessao = mod_apresentacao.Sessao(_apres["repo"], pid, _apres_adaptadores,
-                                             lambda: _config.get("grupos_de_luz") or {})
+                                             lambda: _config.get("grupos_de_luz") or {},
+                                             achar_projecao=_apres_achar_projecao)
             _apres["sessoes"][pid] = sessao
         return sessao
+
+
+def _apres_achar_projecao(nome):
+    """A tela do teatro sem arquivo escolhido: o video ou imagem do Holyrics
+    com o mesmo nome (sem acento, maiuscula nem _)."""
+    return mod_midia.achar_pelo_nome(_pasta_imagens(), nome)
 
 
 def _apres_erro(erro):
@@ -9637,7 +9649,8 @@ def _apres_pronto(pid):
         if c.get("projecao") and c["projecao"] != "manter":
             usados.setdefault(c["projecao"], []).append(c["id"])
     mapa = (projeto.get("mapeamento") or {}).get("projecao") or {}
-    faltam = ["{} (cena {})".format(n, ", ".join(cs[:3])) for n, cs in sorted(usados.items()) if not mapa.get(n)]
+    achados = {n: _apres_achar_projecao(n) for n in usados if not mapa.get(n)}
+    faltam = ["{} (cena {})".format(n, ", ".join(cs[:3])) for n, cs in sorted(usados.items()) if not mapa.get(n) and not achados.get(n)]
     if not usados:
         linha("telao", "ok", "o roteiro não troca o telão")
     elif _contexto.get("holyrics") is None and not treino:
@@ -9645,7 +9658,8 @@ def _apres_pronto(pid):
     elif faltam:
         linha("telao", "aviso", "troca à mão: " + "; ".join(faltam[:3]), "tecnica")
     else:
-        linha("telao", "ok", "{} telas escolhidas".format(len(usados)))
+        sozinhas = sum(1 for a in achados.values() if a)
+        linha("telao", "ok", "{} telas prontas".format(len(usados)) + (" ({} achadas pelo nome no Holyrics)".format(sozinhas) if sozinhas else ""))
     # som
     usados_audio = {(c.get("audio") or {}).get("asset") for c in projeto.get("cues") or []} - {None}
     faltando = [a for a in sorted(usados_audio) if (projeto["assets"].get(a) or {}).get("estado") != "presente"]
