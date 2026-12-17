@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ponte · Beam</title>
+<link rel="stylesheet" href="/operador.css">
+<link rel="stylesheet" href="/beam.css">
+</head>
+<body>
+<header class="b-topo">
+  <a class="b-bt b-ic" id="voltar" href="/operador" title="Voltar" aria-label="Voltar"></a>
+  <div class="b-tit"><h1 id="titulo">Beam</h1><span id="resumo"></span></div>
+  <span class="b-chip" id="chip" hidden></span>
+  <button type="button" class="b-bt b-ic" id="ir-config" title="Configurar o beam" aria-label="Configurar o beam"></button>
+</header>
+<div id="faixa" class="b-faixa" role="status" hidden></div>
+<div id="palco"></div>
+<nav id="abas" class="b-abas" aria-label="Partes do controle"></nav>
+<main id="corpo"></main>
+<footer id="rodape"></footer>
+<div id="aviso" class="b-aviso" role="status" aria-live="polite" hidden></div>
+<dialog id="dlg" class="b-dlg"><form method="dialog" id="dlg-form"></form></dialog>
+<script src="/beam.js"></script>
+</body>
+</html>

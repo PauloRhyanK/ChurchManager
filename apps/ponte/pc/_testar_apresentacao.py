@@ -317,6 +317,35 @@ s5.go("m0", "00", OP, "t")
 conferir("GO sem movimento para o movimento do culto", espiao.parados >= 1, espiao.parados)
 s5.encerrar("t")
 
+print("\n== telao: o arquivo de mesmo nome no Holyrics")
+from ponte import midia   # noqa: E402
+media = tempfile.mkdtemp()
+holy, videos = os.path.join(media, "image"), os.path.join(media, "video")
+os.makedirs(holy)
+os.makedirs(os.path.join(videos, "Natal"))
+for f in ("Natal/Céu Estrelado.mp4", "abertura 1.mp4", "abertura 2.mp4"):
+    open(os.path.join(videos, f), "wb").write(b"x")
+for f in ("Slide_Especial.png", "outra.jpg"):
+    open(os.path.join(holy, f), "wb").write(b"x")
+conferir("nome sem acento nem _ acha o video", midia.achar_pelo_nome(holy, "ceu_estrelado") == {"tipo": "video", "ref": "Natal/Céu Estrelado.mp4"},
+         midia.achar_pelo_nome(holy, "ceu_estrelado"))
+conferir("e a imagem", midia.achar_pelo_nome(holy, "slide_especial") == {"tipo": "imagem", "ref": "Slide_Especial.png"})
+conferir("dois parecidos: nao escolhe", midia.achar_pelo_nome(holy, "abertura") is None)
+conferir("nenhum: nao inventa", midia.achar_pelo_nome(holy, "neutro") is None and midia.achar_pelo_nome(holy, "") is None)
+s6 = ap.Sessao(repo, pid, lambda modo: sim, lambda: GRUPOS, relogio=lambda: relogio["t"],
+               achar_projecao=lambda n: midia.achar_pelo_nome(holy, n))
+s6.abrir(modo="simulacao")
+s6.assumir(OP, "Tablet")
+s6.comando_do_tocador("toc", "PC")
+s6.relato_do_tocador("toc", {"estado": "parado", "prontos": ["a01"]})
+s6.projeto["cues"][0]["projecao"] = "ceu_estrelado"
+s6.projeto["cues"][1]["projecao"] = "neutro"
+r6 = s6.go("t0", "00", OP, "t")["resultados"]["projecao"]
+conferir("GO projeta sozinho o arquivo achado", "Céu Estrelado" in r6.get("detalhe", ""), r6)
+r6 = s6.go("t1", "01", OP, "t")["resultados"]["projecao"]
+conferir("sem arquivo: continua pedindo a troca a mao", r6.get("estado") == "manual", r6)
+s6.encerrar("t")
+
 print("\n== servidor (Flask)")
 import app as ponte   # noqa: E402
 

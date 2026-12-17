@@ -200,30 +200,48 @@ luzes:
 #  GRUPOS DE LUZ — onde o motor de movimento encontra cada coisa
 #
 #  O movimento precisa saber qual canal é brilho e quais são pan e tilt. Isto
-#  é o patch da igreja, medido em 08/11/2026; noutra igreja muda tudo, e é
+#  é o patch da igreja, catálogo de 16/12/2026; noutra igreja muda tudo, e é
 #  por isso que mora no config e não no código.
 #
 #  Os deslocamentos são relativos ao canal inicial de cada bloco.
 # ===========================================================================
 grupos_de_luz:
+  # MAPA DMX v3 (16/12/2026): cada luz com o endereco dela. Um config com os
+  # endereços antigos (49/65/81/97, 113/129/145, 17/33) continua funcionando:
+  # a Ponte troca pelo mapa novo sozinha ao abrir (ponte/mapa_luz.py).
   cortina:
-    bases: [49, 65, 81, 97]   # C1, C2, C3, C4 — da frente para o fundo
-    brilho: 0                 # o canal de brilho é o próprio inicial
+    nome: Cortina
+    luzes: [C1, C2, C3, C4]           # da frente para o fundo
+    bases: [241, 251, 261, 271]
+    brilho: 0
     obturador: 1              # o estrobo, que só o modo marcado usa
-    paleta: [4, 5, 6, 7, 8]   # R G B W Âmbar — só o Estúdio de luz lê isto
+    paleta: [4, 5, 6, 7, 8]   # R G B W Âmbar
 
-  teto:
-    bases: [113, 129, 145]    # T2+T3 · T1+T6 · T4+T5
+  teto:                       # ShowTech ST-710, modo 14CH
+    nome: Móveis
+    luzes: [T1, T2, T3, T4, T5, T6]
+    bases: [113, 129, 145, 161, 177, 193]
     pan: 0
-    tilt: 1
-    obturador: 2
-    paleta: [3, 4, 5, 6]      # R G B W — só o Estúdio de luz lê isto
+    tilt: 2
+    obturador: 5              # 0 apaga, 135-239 ESTROBO, 240-255 aceso
+    aberto: 255
+    paleta: [6, 7, 8, 9]      # R G B W
+    passos: [1, 0, 0, 2, 2, 1]   # nos giros, os pares 1+6, 2+3 e 4+5 andam juntos
 
-  barra:
-    bases: [17, 33]           # B1-B4 · B5-B6
-    # Sem canal de brilho: é RGBW direto, a cor É a intensidade. Então
-    # modular quer dizer escalar os quatro juntos, preservando a proporção.
-    cores: [0, 1, 2, 3]
+  barra:                      # SOG-1465, as fixas do teto
+    nome: Fixas do teto
+    luzes: [F1, F2, F3, F4, F5, F6]
+    bases: [49, 59, 69, 79, 89, 99]
+    brilho: 0
+    obturador: 6
+    paleta: [1, 2, 3, 4, 5]   # R G B W Âmbar
+
+  frente:                     # SOG-H200RGB; canais de cor ainda a confirmar
+    nome: Frente
+    luzes: [FR1, FR2, FR3]
+    bases: [1, 17, 33]
+    cores: [0, 1, 2, 3]       # sem canal de brilho: a cor É a intensidade
+    sem_movimento: true       # rosto e câmera: nunca entra em movimento
 
   # `paleta` diz ONDE ficam os canais de cor de cada refletor. Quem usa é só
   # a tela /estudio (a animação "Trocar cores", e respirar/onda/batida no
@@ -426,8 +444,8 @@ movimentos:
       - grupo: teto
         tipo: estrobo
         periodo: 1.0
-        valor: 195            # faixa 140-250; era 145
-        guarda: 2             # só pisca onde o obturador já estava aberto
+        valor: 195            # faixa 135-239 (ST-710 em 14CH)
+        guarda: 5             # só pisca onde o obturador já estava aberto
 
 
 # --- Looks de luz ----------------------------------------------------------
@@ -1288,7 +1306,6 @@ web:
 #   ativo: false                 # bloqueia o Seguir de vez neste PC
 #   fonte: "Câmera aberta"       # fixa a câmera (a tela não deixa trocar)
 #   grupo: teto                  # o grupo de grupos_de_luz que segue
-#   nomes: { 113: "T2+T3", 129: "T1+T6", 145: "T4+T5" }
 #   fps: 6                       # fotos por segundo para achar a pessoa
 #   largura: 416
 #
@@ -1404,7 +1421,7 @@ erros:
 #   retencao: { eventos_dias: 90, medicoes_dias: 30 }
 #   guardar_texto_letra: false   # false = só o hash do slide na linha do tempo
 #   luz:
-#     pares: { "1+6": 129, "2+3": 113, "4+5": 145 }   # bases do teto (ver grupos_de_luz)
+#     pares: { "1+6": [113, 193], "2+3": [129, 145], "4+5": [161, 177] }   # bases do teto (ver grupos_de_luz)
 #   flags:                       # cada uma só depois do gate indicado
 #     captura: false             # G1
 #     x32_leitura: false         # G1

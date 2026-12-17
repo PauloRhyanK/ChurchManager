@@ -17,7 +17,9 @@ import hashlib
 import os
 
 # O que e de cada igreja / de cada maquina. Uma atualizacao NUNCA troca estes.
-DA_IGREJA = ("config.yaml", "maquina.yaml", "chegada.yaml", "looks_salvas.yaml", "patch.yaml")
+DA_IGREJA = ("config.yaml", "maquina.yaml", "chegada.yaml", "looks_salvas.yaml", "patch.yaml",
+             # as copias de antes do mapa DMX v3 (ponte/mesa.py)
+             "looks_salvas.antes-do-mapa-v3.yaml", "patch.antes-do-mapa-v3.yaml")
 PASTAS_FORA = ("__pycache__", ".venv", "venv", "obs", "_versao_anterior", "_do_instalador",
                ".git", "acervo",
                # dados que a Ponte cria (redesenho, etapa 2): historico por dia,

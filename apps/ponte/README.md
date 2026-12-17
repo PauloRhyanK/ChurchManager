@@ -21,6 +21,17 @@ Etapa 2 (em teste): `/conteudo` (acervo, mapa musical, lista do culto, mídia),
 [docs/HOLYRICS-INTEGRACAO.md](docs/HOLYRICS-INTEGRACAO.md). Testes sem
 equipamento: `python rodar_testes_offline.py`.
 
+## Mapa DMX v3
+
+Cada luz tem o endereço dela e se ajusta sozinha em `/templo` e no Estúdio. A Ponte converte as cenas
+e o `config.yaml` antigos ao abrir. **Antes de atualizar a igreja**, leia
+[docs/MAPA-DMX-V3.md](docs/MAPA-DMX-V3.md).
+
+## Beam HB 230 7R (`/beam`)
+
+Posição, filtros, movimento e efeitos do moving head do teatro, com área liberada e
+travas. Ver [docs/BEAM-HB230.md](docs/BEAM-HB230.md).
+
 ## Estúdio de som (`/som`)
 
 Mix digital da transmissão a partir da X32 (USB), envio ao OBS por SRT,

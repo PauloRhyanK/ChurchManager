@@ -23,6 +23,8 @@ import os
 import threading
 import time
 
+from . import beam, mapa_luz
+
 PROTOCOLOS = ("arquivo", "enttec_pro", "open_dmx")
 
 # open_dmx — VALIDADO NA LUZ em 06/12/2026, PC do som, SL3000 da Sour Light
@@ -81,6 +83,8 @@ def resumir_trecho(g):
         if a is None or b is None:
             continue
         for i in range(min(len(a), len(b))):
+            if beam.e_do_beam(i + 1):
+                continue        # o beam troca no escuro: o salto dele nao e piscada
             d = abs(b[i] - a[i])
             if d > SALTO_RELEVANTE and d > saltos.get(i, (0,))[0]:
                 saltos[i] = (d, a[i], b[i], int((t - g["inicio"]) * 1000))
@@ -239,7 +243,7 @@ class ClienteUsbDmx:
             except (TypeError, ValueError):
                 continue
             if 1 <= c <= 512:
-                novo[c - 1] = max(0, min(255, v))
+                novo[c - 1] = mapa_luz.seguro(c, max(0, min(255, v)))
         with self._tranca:
             self._quadro = bytes(novo)
         self._enviar()

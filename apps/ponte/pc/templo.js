@@ -32,7 +32,7 @@ let aba = 'cena';        // 'cena' (cor e forca por grupo) | 'cabecas' (direcao,
 let GL = [];             // grupos de luz do config (/api/templo grupos_luz)
 // Cena aberta: o que ela tinha (lidos, por grupo) e o que mudou aqui (aj).
 // nome '' = cena nova, do zero; null = nenhuma aberta.
-let CE = {nome: null, lidos: {}, aj: {}, movimento: '', intOrig: '{}'};
+let CE = {nome: null, lidos: {}, aj: {}, movimento: '', intOrig: '{}', beam: null, beamOrig: 'null'};
 
 async function post(url, corpo) {
   const r = await fetch(url, {method: 'POST', headers: HJ, body: JSON.stringify(corpo || {})});
@@ -51,6 +51,7 @@ function perguntar(titulo, texto, sim) {
 // -- desenho ---------------------------------------------------------------------------
 const render = TemploRender.criar($('tela'), {
   vista: 'palco',
+  aposDesenhar: (ctx, _R, proj) => desenharBeam(ctx, proj),
   aoClicar(h, somar) {
     if (modo === 'mesa' && editMov && editMov.pegarCentro && h && h.tipo === 'chao') {
       editMov.centro = arred(h.ponto); editMov.pegarCentro = false; desenharTudo(); return;
@@ -132,21 +133,36 @@ function estadoVirtual(t) {
 // O que a cena acende, pelo modelo (aparelhos com endereco) e, onde o modelo
 // ainda nao sabe, pela cor do GRUPO do config que tem o mesmo id de um grupo do
 // modelo: o grupo inteiro e pintado igual, sem dizer qual refletor e qual.
-function grupoVisto(id) { return Object.assign({cor: null, intensidade: 0}, CE.lidos[id], CE.aj[id]); }
+// `id` e um grupo ("teto") ou uma luz ("T3"). A luz herda o que o grupo mudou.
+const glDe = id => GL.find(g => g.id === id || (g.luzes || []).some(l => l.id === id));
+function visto(id) {
+  const gl = glDe(id);
+  return Object.assign({cor: null, intensidade: 0}, CE.lidos[id], gl && gl.id !== id ? CE.aj[gl.id] : null, CE.aj[id]);
+}
+const acesa = (gl, v) => v.intensidade > 0 && !!(v.cor || !gl.cor);
+function aparelhoDa(luz) {
+  const v = (M.vinculos || []).find(x => x.adaptador === 'dmx' && x.endereco === luz.base);
+  return v && (M.equipamentos || []).find(e => e.vinculo === v.id);
+}
+const alvoDoGrupo = {};          // {grupo: luz escolhida no cartao}; sem nada = todas
 function estadoBase() {
   const E = {};
   Object.entries(base.estado || {}).forEach(([id, s]) => { E[id] = Object.assign({}, s); });
   GL.forEach(gl => {
-    const g = gl.no_modelo && (M.grupos || []).find(x => x.id === gl.no_modelo); if (!g) return;
-    const v = grupoVisto(gl.id), acesa = v.intensidade > 0 && (v.cor || !gl.cor);
-    (g.membros || []).forEach(id => {
-      if (E[id] && !E[id].desconhecido) return;
-      E[id] = acesa ? {cor: v.cor || '#fff4e0', intensidade: v.intensidade} : {intensidade: 0};
+    const pintar = (id, v) => {
+      const s = Object.assign({}, E[id]); delete s.desconhecido; delete s.cor;
+      E[id] = Object.assign(s, acesa(gl, v) ? {cor: v.cor || '#fff4e0', intensidade: v.intensidade} : {intensidade: 0});
+    };
+    (gl.luzes || []).forEach(l => {
+      const e = aparelhoDa(l);
+      if (e && (CE.aj[gl.id] || CE.aj[l.id] || !E[e.id] || E[e.id].desconhecido)) pintar(e.id, visto(l.id));
     });
+    const g = gl.no_modelo && (M.grupos || []).find(x => x.id === gl.no_modelo); if (!g) return;
+    (g.membros || []).forEach(id => { if (!E[id] || E[id].desconhecido) pintar(id, visto(gl.id)); });
   });
   return E;
 }
-function sujo() { return Object.keys(CE.aj).length > 0 || JSON.stringify(INT) !== CE.intOrig; }
+function sujo() { return Object.keys(CE.aj).length > 0 || JSON.stringify(CE.beam || null) !== CE.beamOrig || JSON.stringify(INT) !== CE.intOrig; }
 
 function membrosDosAlvos(alvos) {
   const ids = new Set();
@@ -199,8 +215,9 @@ async function abrirCena(nome, quieto) {
   if (nome && !c) { ultima('Não consegui ler a cena “' + nome + '”', false); return false; }
   base = {cena: nome, estado: c ? c.estado : {}};
   INT = c && c.intencoes ? JSON.parse(JSON.stringify(c.intencoes)) : {};
-  CE = {nome, lidos: {}, aj: {}, movimento: (c && c.movimento) || '', intOrig: JSON.stringify(INT)};
-  ((c && c.grupos) || []).forEach(gl => { CE.lidos[gl.id] = {cor: gl.cor, intensidade: gl.intensidade}; });
+  CE = {nome, lidos: {}, aj: {}, movimento: (c && c.movimento) || '', intOrig: JSON.stringify(INT),
+    beam: (c && c.beam) || null, beamOrig: JSON.stringify((c && c.beam) || null)};
+  ((c && c.grupos) || []).forEach(gl => [gl].concat(gl.luzes || []).forEach(x => { CE.lidos[x.id] = {cor: x.cor, intensidade: x.intensidade}; }));
   if (!quieto) { desenharTudo(); desenharCenas(); }
   agendarAoVivo();
   return true;
@@ -244,6 +261,10 @@ function escolher(id, somar) {
   if (modo === 'mesa' && aba === 'cena') {
     // na aba Cena, tocar numa luz leva ao cartao do grupo dela
     const gl = GL.find(x => x.no_modelo && ((M.grupos || []).find(g => g.id === x.no_modelo) || {membros: []}).membros.includes(id));
+    if (gl) {
+      const luz = !somar && (gl.luzes || []).find(l => (aparelhoDa(l) || {}).id === id);
+      alvoDoGrupo[gl.id] = luz && sel.has(id) ? luz.id : '';
+    }
     if (!gl && moveisDaSelecao().length) aba = 'cabecas';
     desenharTudo();
     if (gl) { const card = $('painel').querySelector('[data-gl="' + CSS.escape(gl.id) + '"]'); if (card) { card.scrollIntoView({block: 'nearest'}); card.classList.add('foco'); } }
@@ -314,7 +335,7 @@ function desenharPainelMesa() {
   h += '<div class="alternar t-abas" role="tablist" aria-label="O que ajustar">' +
     '<button type="button" role="tab" data-aba="cena" aria-selected="' + (aba === 'cena') + '">Cor e força</button>' +
     '<button type="button" role="tab" data-aba="cabecas" aria-selected="' + (aba === 'cabecas') + '">Cabeças móveis</button></div>';
-  h += '<div class="t-abas-corpo">' + (aba === 'cena' ? htmlGrupos() : htmlCabecas()) + '</div>';
+  h += '<div class="t-abas-corpo">' + (aba === 'cena' ? htmlBeam() + htmlGrupos() : htmlCabecas()) + '</div>';
   h += htmlRodapeCena();
   $('painel').innerHTML = h;
 }
@@ -322,16 +343,60 @@ function desenharPainelMesa() {
 function htmlGrupos() {
   if (!GL.length) return '<p class="nota">O config desta ponte não tem grupos de luz (grupos_de_luz).</p>';
   return GL.map(gl => {
-    const v = grupoVisto(gl.id), acesa = v.intensidade > 0 && (v.cor || !gl.cor);
-    const cor = (v.cor || '').toLowerCase();
-    return '<section class="t-grupo" data-gl="' + esc(gl.id) + '"><div class="t-grupo-cab"><span class="bola' + (acesa ? '' : ' apagada') + '" style="background:' + (acesa ? esc(v.cor || '#fff4e0') : 'transparent') + '"></span>' +
-      '<strong>' + esc(gl.nome) + '</strong><span class="nota">' + gl.quantos + ' controle' + (gl.quantos === 1 ? '' : 's') + (gl.no_modelo ? '' : ' · fora do desenho') + '</span>' +
-      (CE.aj[gl.id] ? '<button type="button" class="bt peq t-volta" data-voltar="' + esc(gl.id) + '" title="Voltar ao que a cena tinha">Desfazer</button>' : '') + '</div>' +
-      (gl.cor ? '<div class="paleta" role="group" aria-label="Cor de ' + esc(gl.nome) + '">' + PALETA.map(([n, hx]) => '<button type="button" data-g="' + esc(gl.id) + '" data-cor="' + hx + '" aria-label="' + n + '" title="' + n + '" aria-pressed="' + (cor === hx) + '" style="background:' + hx + '"></button>').join('') +
-        '<label class="outra" title="Outra cor"><span class="sr">Outra cor</span><input type="color" data-g-livre="' + esc(gl.id) + '" value="' + esc(/^#[0-9a-f]{6}$/i.test(cor) ? cor : '#ffffff') + '"></label></div>'
+    const alvo = alvoDoGrupo[gl.id] || gl.id, v = visto(alvo), luzes = gl.luzes || [];
+    const cor = (v.cor || '').toLowerCase(), nome = alvo === gl.id ? gl.nome : alvo;
+    const bola = id => { const x = visto(id), on = acesa(gl, x); return '<span class="bola' + (on ? '' : ' apagada') + '" data-bola="' + esc(id) + '" style="background:' + (on ? esc(x.cor || '#fff4e0') : 'transparent') + '"></span>'; };
+    const chip = (id, texto) => '<button type="button" class="chip" data-luz="' + esc(id) + '" data-do-grupo="' + esc(gl.id) + '" aria-pressed="' + (alvo === (id || gl.id)) + '">' + (id ? bola(id) : '') + esc(texto) + '</button>';
+    return '<section class="t-grupo" data-gl="' + esc(gl.id) + '"><div class="t-grupo-cab">' + (luzes.length > 1 ? '' : bola(gl.id)) +
+      '<strong>' + esc(gl.nome) + '</strong><span class="nota">' + (gl.no_modelo ? '' : 'fora do desenho') + '</span>' +
+      (CE.aj[gl.id] || luzes.some(l => CE.aj[l.id]) ? '<button type="button" class="bt peq t-volta" data-voltar="' + esc(gl.id) + '" title="Voltar ao que a cena tinha">Desfazer</button>' : '') + '</div>' +
+      (luzes.length > 1 ? '<div class="t-luzes" role="group" aria-label="Luzes de ' + esc(gl.nome) + '">' + chip('', 'Todas') + luzes.map(l => chip(l.id, l.id)).join('') + '</div>' : '') +
+      (gl.cor ? '<div class="paleta" role="group" aria-label="Cor de ' + esc(nome) + '">' + PALETA.map(([n, hx]) => '<button type="button" data-g="' + esc(alvo) + '" data-cor="' + hx + '" aria-label="' + n + '" title="' + n + '" aria-pressed="' + (cor === hx) + '" style="background:' + hx + '"></button>').join('') +
+        '<label class="outra" title="Outra cor"><span class="sr">Outra cor</span><input type="color" data-g-livre="' + esc(alvo) + '" value="' + esc(/^#[0-9a-f]{6}$/i.test(cor) ? cor : '#ffffff') + '"></label></div>'
         : '<p class="nota">Só força: este grupo não tem canal de cor.</p>') +
-      '<div class="linha-r"><label for="forca-' + esc(gl.id) + '">Força</label><input type="range" id="forca-' + esc(gl.id) + '" data-forca="' + esc(gl.id) + '" min="0" max="100" step="1" value="' + v.intensidade + '"><output>' + v.intensidade + '%</output></div></section>';
-  }).join('') + '<p class="nota">' + (CE.nome ? 'Canais fora destes grupos (como a luz de frente) ficam como estavam na cena.' : 'Cena nova começa tudo apagado, inclusive o que está fora destes grupos (como a luz de frente).') + '</p>';
+      '<div class="linha-r"><label for="forca-' + esc(gl.id) + '">Força</label><input type="range" id="forca-' + esc(gl.id) + '" data-forca="' + esc(alvo) + '" min="0" max="100" step="1" value="' + v.intensidade + '"><output>' + v.intensidade + '%</output></div></section>';
+  }).join('') + (CE.nome ? '' : '<p class="nota">Cena nova começa tudo apagado.</p>');
+}
+
+// -- beam (HB 230 7R): a cena guarda um efeito salvo em /beam, ou fecha -------------------
+const BEAM_NO_PALCO = {x: 1.4, y: 2.5, z: 0.6};      // no chao do palco, a esquerda (foto de 16/12/2026)
+function efeitoDoBeam() { return R && R.beam && CE.beam ? (R.beam.efeitos || []).find(e => e.id === CE.beam.efeito) : null; }
+function htmlBeam() {
+  const b = R.beam || {};
+  if (!b.ligado) return '';
+  const botao = (id, nome, cor) => '<button type="button" class="chip" data-beam="' + esc(id) + '" aria-pressed="' + ((CE.beam ? CE.beam.efeito : '') === id) + '"><span class="bola' + (cor === '' ? ' apagada' : '') + '" style="background:' + esc(cor || 'transparent') + '"></span> ' + esc(nome) + '</button>';
+  return '<section class="t-grupo t-beam"><div class="t-grupo-cab"><strong>Beam</strong><span class="nota">' + (b.area ? '' : 'falta marcar a área liberada') + '</span></div>' +
+    '<div class="t-grupos" role="group" aria-label="Beam da cena">' + botao('', 'Apagado', '') + b.efeitos.map(e => botao(e.id, e.nome, e.cor || '#5D677A')).join('') + '</div>' +
+    (CE.beam && !efeitoDoBeam() ? '<p class="nota">O efeito desta cena foi apagado: escolha outro.</p>' : '') +
+    (efeitoDoBeam() ? '<div class="linha-r"><label for="beam-forca">Força</label><input type="range" id="beam-forca" min="0" max="100" value="' + CE.beam.forca + '"><output>' + CE.beam.forca + '%</output></div>' : '') +
+    '<a class="bt peq" href="/beam" target="_blank" rel="noopener">Abrir o controle completo</a></section>';
+}
+$('painel').addEventListener('input', ev => {
+  if (ev.target.id !== 'beam-forca' || !CE.beam) return;
+  CE.beam = {efeito: CE.beam.efeito, forca: +ev.target.value};
+  ev.target.nextElementSibling.textContent = CE.beam.forca + '%';
+  agendarAoVivo(); redesenhar();
+});
+$('painel').addEventListener('change', ev => { if (ev.target.id === 'beam-forca') { desenharPainel(); desenharCenas(); } });
+function desenharBeam(ctx, proj) {
+  if (!R || !R.beam || !R.beam.ligado || modo !== 'mesa') return;
+  const p = proj(BEAM_NO_PALCO.x, BEAM_NO_PALCO.y, BEAM_NO_PALCO.z), x = efeitoDoBeam();
+  if (!p) return;
+  const tela = (M.elementos || []).find(e => e.tipo === 'telao');
+  const alvo = x && tela && proj(+tela.x + (+tela.largura || 0) / 2, +tela.y, (+tela.z || 1.5) + (+tela.altura || 2) / 2);
+  ctx.save();
+  if (alvo) {
+    // Direcao ilustrativa: a posicao de verdade e a do efeito salvo.
+    const a = Math.atan2(alvo[1] - p[1], alvo[0] - p[0]) + Math.PI / 2, r = 16, dx = Math.cos(a) * r, dy = Math.sin(a) * r;
+    ctx.fillStyle = x.cor || '#dfe6f5'; ctx.globalAlpha = .12 + .35 * CE.beam.forca / 100;
+    ctx.beginPath(); ctx.moveTo(p[0] - dx / 5, p[1] - dy / 5); ctx.lineTo(p[0] + dx / 5, p[1] + dy / 5); ctx.lineTo(alvo[0] + dx, alvo[1] + dy); ctx.lineTo(alvo[0] - dx, alvo[1] - dy); ctx.fill();
+    ctx.globalAlpha = .2 + .7 * CE.beam.forca / 100; ctx.beginPath(); ctx.arc(alvo[0], alvo[1], r, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+  ctx.fillStyle = '#8C97AB'; ctx.fillRect(p[0] - 9, p[1] + 2, 18, 7);
+  ctx.beginPath(); ctx.arc(p[0], p[1] - 1, 6, 0, Math.PI * 2); ctx.fillStyle = x ? x.cor || '#fff' : '#3a404c'; ctx.fill(); ctx.strokeStyle = '#C7CFDD'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.fillStyle = '#EEF1F6'; ctx.font = '600 11px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.fillText('Beam', p[0], p[1] + 22);
+  ctx.restore();
 }
 
 function htmlCabecas() {
@@ -343,7 +408,7 @@ function htmlCabecas() {
   }).join('') + '</div>';
   const moveis = moveisDaSelecao();
   if (!moveis.length) {
-    h += '<p class="nota">Escolha um par acima ou toque numa cabeça no desenho. As duas cabeças de um par mexem juntas (dividem o mesmo controle).</p>';
+    h += '<p class="nota">Escolha acima ou toque numa cabeça no desenho.</p>';
   } else {
     const nomes = [...sel].map(id => (equip(id) || {}).nome).filter(Boolean);
     const pares = refs.map(r => TemploRender.companheiros(M, r)).filter(l => l.length > 1);
@@ -427,7 +492,7 @@ function agendarAoVivo() {
 }
 async function mandarAoVivo() {
   if (!R.estudio || !R.estudio.real || CE.nome === null) return;
-  const r = await post('/api/templo/estudio/ao-vivo', {base: CE.nome || '', do_zero: CE.nome === '', ajustes: CE.aj, intencoes: INT});
+  const r = await post('/api/templo/estudio/ao-vivo', {base: CE.nome || '', do_zero: CE.nome === '', ajustes: CE.aj, intencoes: INT, beam: CE.beam});
   if (r.status === 409 && /ligue|calibra/.test(r.j.erro || '')) { R.estudio = {real: false}; atualizarSelo(); desenharPainel(); }
   mostrarAvisos(r.status === 200 ? (r.j.avisos || []).filter(a => !/sem endereço DMX/.test(a)) : [r.j.erro], r.status === 200);
 }
@@ -461,11 +526,24 @@ $('painel').addEventListener('click', async ev => {
   const ab = t.closest('[data-aba]'); if (ab) { aba = ab.dataset.aba; desenharTudo(); return; }
   const cor = t.closest('[data-cor][data-g]');
   if (cor) {
-    const v = grupoVisto(cor.dataset.g);
+    const v = visto(cor.dataset.g);
     ajustarGrupo(cor.dataset.g, Object.assign({cor: cor.dataset.cor}, v.intensidade > 0 ? {} : {intensidade: 100}));
     return;
   }
-  const volta = t.closest('[data-voltar]'); if (volta) { delete CE.aj[volta.dataset.voltar]; agendarAoVivo(); desenharTudo(); desenharCenas(); return; }
+  const luz = t.closest('[data-luz]');
+  if (luz) {
+    const gl = glDe(luz.dataset.doGrupo), so = luz.dataset.luz;
+    alvoDoGrupo[gl.id] = so;
+    sel = new Set((gl.luzes || []).filter(l => !so || l.id === so).map(aparelhoDa).filter(Boolean).map(e => e.id));
+    desenharTudo(); return;
+  }
+  const feixe = t.closest('[data-beam]');
+  if (feixe) {
+    const x = R.beam.efeitos.find(e => e.id === feixe.dataset.beam);
+    CE.beam = x ? {efeito: x.id, forca: x.forca} : null;
+    agendarAoVivo(); desenharTudo(); desenharCenas(); return;
+  }
+  const volta = t.closest('[data-voltar]'); if (volta) { const gl = glDe(volta.dataset.voltar); [gl.id].concat((gl.luzes || []).map(l => l.id)).forEach(i => delete CE.aj[i]); agendarAoVivo(); desenharTudo(); desenharCenas(); return; }
   const gr = t.closest('[data-grupo]'); if (gr) { escolherGrupo(gr.dataset.grupo); return; }
   const pt = t.closest('[data-pt]');
   if (pt) {
@@ -542,17 +620,27 @@ $('painel').addEventListener('change', ev => {
   if (t.id === 'mv-tipo') { editMov.tipo = t.value; if (t.value === 'percurso') editMov.pontos = editMov.pontos || []; desenharPainel(); redesenhar(); }
 });
 
-// Muda a cor/forca de um GRUPO na cena aberta. O que volta a ser igual ao
-// salvo deixa de contar como mudanca.
+// Muda a cor/forca de um GRUPO ou de uma LUZ na cena aberta. O que volta a ser
+// igual ao salvo deixa de contar como mudanca. Mexer no grupo desfaz, so no que
+// mudou, o que as luzes tinham de proprio (como luz_ajustes.juntar no servidor).
 function ajustarGrupo(id, campos, leve) {
+  const gl = glDe(id), noGrupo = gl.id === id, luzes = (gl.luzes || []).map(l => l.id);
+  const igual = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+  const guardar = (i, v) => { if (Object.keys(v).length) CE.aj[i] = v; else delete CE.aj[i]; };
   const lido = CE.lidos[id] || {}, novo = Object.assign({}, CE.aj[id], campos);
-  Object.keys(novo).forEach(k => { if (String(novo[k]).toLowerCase() === String(lido[k]).toLowerCase()) delete novo[k]; });
-  if (Object.keys(novo).length) CE.aj[id] = novo; else delete CE.aj[id];
+  Object.keys(novo).forEach(k => {
+    const volta = noGrupo ? luzes.every(l => igual((CE.lidos[l] || {})[k], lido[k])) : !(k in (CE.aj[gl.id] || {}));
+    if (volta && igual(novo[k], lido[k])) delete novo[k];
+  });
+  guardar(id, novo);
+  if (noGrupo) luzes.filter(l => CE.aj[l]).forEach(l => guardar(l, Object.fromEntries(Object.entries(CE.aj[l]).filter(([k]) => !(k in campos)))));
   agendarAoVivo();
   if (leve) {
     redesenhar();
-    const v = grupoVisto(id), card = $('painel').querySelector('[data-gl="' + CSS.escape(id) + '"] .bola');
-    if (card) { const acesa = v.intensidade > 0; card.style.background = acesa ? (v.cor || '#fff4e0') : 'transparent'; card.classList.toggle('apagada', !acesa); }
+    $('painel').querySelectorAll('[data-gl="' + CSS.escape(gl.id) + '"] [data-bola]').forEach(b => {
+      const v = visto(b.dataset.bola), on = acesa(gl, v);
+      b.style.background = on ? (v.cor || '#fff4e0') : 'transparent'; b.classList.toggle('apagada', !on);
+    });
     const st = $('painel').querySelector('.t-estado');
     if (st) { st.textContent = sujo() ? 'mudou, não salvo' : 'sem mudanças'; st.classList.toggle('mudou', sujo()); }
     return;
@@ -598,7 +686,7 @@ async function salvarCena(comoNova) {
     if (!(await perguntar('Salvar por cima de “' + nome + '”?', 'A versão salva antes é substituída por esta e não dá para voltar.', 'Salvar por cima'))) return;
     confirmado = true;
   }
-  const corpo = {nome, base: CE.nome || '', do_zero: !CE.nome, ajustes: CE.aj, intencoes: INT,
+  const corpo = {nome, base: CE.nome || '', do_zero: !CE.nome, ajustes: CE.aj, intencoes: INT, beam: CE.beam,
     movimento: $('cena-mov') ? $('cena-mov').value : CE.movimento, confirmado};
   let r = await post('/api/templo/estudio/salvar-cena', corpo);
   if (r.status === 409 && r.j.confirmar) {
@@ -612,7 +700,7 @@ async function salvarCena(comoNova) {
   const j = await (await fetch('/api/templo', {cache: 'no-store'})).json();
   R.cenas_luz = j.cenas_luz; R.virtual = j.virtual;
   CE.aj = {}; INT = {};          // ja esta salvo: reabrir sem perguntar
-  CE.intOrig = '{}';
+  CE.intOrig = '{}'; CE.beamOrig = JSON.stringify(CE.beam || null);
   await abrirCena(nome, true);
   desenharTudo(); desenharCenas();
 }
@@ -814,7 +902,7 @@ function desenharLegenda() {
   $('legenda').innerHTML = modo === 'modelo'
     ? '<span>Modelo: arraste luzes na vista “De cima”</span><span><i style="border:1px dashed var(--ambar)"></i>posição estimada</span>'
     : aba === 'cena'
-      ? '<span><i style="background:#fff"></i>luz acesa (cor do grupo inteiro)</span><span>sem cor: o modelo ainda não sabe</span>'
+      ? '<span><i style="background:#fff"></i>luz acesa</span><span>sem cor: o modelo ainda não sabe</span>'
       : '<span><i style="background:#fff"></i>luz acesa</span><span>- - - direção estimada</span><span>⊕ mira (arraste)</span><span>· · · par com o mesmo controle</span>';
   $('dica-vista').textContent = modo === 'modelo' ? 'Arraste as luzes na vista “De cima”. Roda do mouse aproxima.'
     : aba === 'cena' ? 'Toque numa luz para ir ao grupo dela. Roda do mouse aproxima.'
@@ -854,6 +942,9 @@ setInterval(async () => {
     const j = await (await fetch('/api/templo', {cache: 'no-store'})).json();
     if (!R) return;
     const mudouCena = (j.virtual || {}).cena !== (R.virtual || {}).cena;
+    const beamMudou = JSON.stringify(j.beam) !== JSON.stringify(R.beam);
+    R.beam = j.beam;
+    if (beamMudou && modo === 'mesa' && !$('painel').contains(document.activeElement)) { desenharPainel(); redesenhar(); }
     R.virtual = j.virtual; R.estudio = j.estudio; R.calibrando = j.calibrando;
     atualizarSelo();
     if (mudouCena) desenharCenas();

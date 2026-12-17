@@ -166,6 +166,8 @@ def estado_do_quadro(modelo, quadro):
             item["intensidade"] = round(min(255, maior) / 2.55)
         if "dimmer" in val:
             item["intensidade"] = round(val["dimmer"] / 2.55)
+        if (tipos.get(e.get("tipo")) or {}).get("aberto") and not val.get("estrobo"):
+            item["intensidade"] = 0         # obturador fechado: apagada
         for k in ("pan", "tilt"):
             if k in val:
                 item[k] = val[k]

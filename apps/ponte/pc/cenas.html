@@ -230,25 +230,27 @@ h3{margin:0;font-size:15px;font-weight:700}
 <script src="/luz-paleta.js"></script>
 <script>
 // ---------------------------------------------------------------------------
-// O patch medido com a luz em 08/11/2026 (universo 1). Ver patch.yaml.
+// O mapa DMX v3 (16/12/2026, ponte/mapa_luz.py): um endereco por luz.
 //   rgbw  : R G B W, sem canal de brilho
+//   fixa  : brilho, R G B W Ambar, estrobo, programa, velocidade
 //   par9  : brilho, estrobo, programa, velocidade, R G B W Ambar
-//   cabeca: pan, tilt, obturador (255 = fixo), R G B W, (nada), reset
+//   cabeca: pan, fino, tilt, fino, veloc., obturador (255 = fixo), R G B W,
+//           cor pronta, veloc. da cor, modo, reset
 // ---------------------------------------------------------------------------
 const GRUPOS = [
-  {id:'D', nome:'Luz de frente', curto:'Frente', tipo:'rgbw', bases:[1]},
-  {id:'B', nome:'Barra', curto:'Barra', tipo:'rgbw', bases:[17,33],
-   alt:'Vale para 2 dos 6 refletores da barra.'},
-  {id:'C', nome:'Cortina', curto:'Cortina', tipo:'par9', bases:[49,65,81,97],
+  {id:'D', nome:'Luz de frente', curto:'Frente', tipo:'rgbw', bases:[1,17,33]},
+  {id:'B', nome:'Fixas do teto', curto:'Fixas', tipo:'fixa', bases:[49,59,69,79,89,99],
+   alt:'Vale para a F5 e a F6.'},
+  {id:'C', nome:'Cortina', curto:'Cortina', tipo:'par9', bases:[241,251,261,271],
    alt:'Vale para um refletor sim, um não.'},
-  {id:'T', nome:'Teto', curto:'Teto', tipo:'cabeca', bases:[113,129,145]},
+  {id:'T', nome:'Teto', curto:'Teto', tipo:'cabeca', bases:[113,129,145,161,177,193]},
 ];
 
 // Como os grupos aparecem na tela. So aparencia: a conta de cada grupo
 // continua separada, em quadro().
 const CARTOES = [
   {titulo:'Luz de frente', dica:'ilumina o rosto de quem está no palco', grupos:['D']},
-  {titulo:'Barra e cortina', dica:'a cor do fundo do palco', grupos:['B','C']},
+  {titulo:'Fixas e cortina', dica:'a cor do fundo do palco', grupos:['B','C']},
   {titulo:'Teto', dica:'as luzes que se mexem', grupos:['T']},
 ];
 
@@ -294,10 +296,14 @@ function quadro(st){
   for (const g of GRUPOS){
     const s = st[g.id];
     if (g.tipo === 'rgbw'){
-      // B tem dois enderecos: 17 = B1-B4, 33 = B5-B6. A cor alternada vai no 2o.
+      for (const b of g.bases) PALETA[s.cor].rgbw.forEach((v,i) => q[b+i] = esc(v, s.int));
+    } else if (g.tipo === 'fixa'){
+      // A cor alternada vai na F5 e na F6, como sempre foi.
       g.bases.forEach((b, idx) => {
-        const nomeCor = (idx === 1 && s.cor2 && s.cor2 !== 'igual') ? s.cor2 : s.cor;
-        PALETA[nomeCor].rgbw.forEach((v,i) => q[b+i] = esc(v, s.int));
+        const nomeCor = (idx >= 4 && s.cor2 && s.cor2 !== 'igual') ? s.cor2 : s.cor;
+        q[b] = nomeCor === 'apagado' ? 0 : Math.round(255 * s.int / 100);
+        PALETA[nomeCor].p9.forEach((v,i) => q[b+1+i] = v);
+        q[b+6] = 0; q[b+7] = 0; q[b+8] = 0;  // estrobo e programa: SEMPRE 0
       });
     } else if (g.tipo === 'par9'){
       g.bases.forEach((b, idx) => {
@@ -313,11 +319,10 @@ function quadro(st){
       const c = PALETA[s.cor].rgbw;
       const acesa = s.cor !== 'apagado' && s.int > 0;
       for (const b of g.bases){
-        q[b] = s.pan; q[b+1] = s.tilt;
-        q[b+2] = acesa ? 255 : 0;          // obturador: 255 = fixo, nunca estrobo
-        c.forEach((v,i) => q[b+3+i] = esc(v, s.int));
-        q[b+7] = 0;
-        q[b+8] = 0;                        // reset: SEMPRE 0
+        for (let i = 0; i < 14; i++) q[b+i] = 0;   // programas e reset: SEMPRE 0
+        q[b] = s.pan; q[b+2] = s.tilt;
+        q[b+5] = acesa ? 255 : 0;          // obturador: 255 = fixo, nunca estrobo
+        c.forEach((v,i) => q[b+6+i] = esc(v, s.int));
       }
     }
   }
@@ -355,11 +360,12 @@ function estadoDeQuadro(q){
     const b = g.bases[0];
     if (g.tipo === 'rgbw'){
       st[g.id] = corMaisProxima([v(b),v(b+1),v(b+2),v(b+3)], 'rgbw');
-      if (g.bases.length > 1){
-        const b2 = g.bases[1];
-        const dois = corMaisProxima([v(b2),v(b2+1),v(b2+2),v(b2+3)], 'rgbw');
-        st[g.id].cor2 = dois.cor === st[g.id].cor ? 'igual' : dois.cor;
-      }
+    } else if (g.tipo === 'fixa'){
+      // Cena feita antes do ambar proprio mistura vermelho e verde: le como rgbw.
+      const cor = x => !v(x) ? 'apagado' : (v(x+5) ? corMaisProxima([1,2,3,4,5].map(i => v(x+i)), 'p9')
+                                                   : corMaisProxima([1,2,3,4].map(i => v(x+i)), 'rgbw')).cor;
+      const um = cor(b), dois = cor(g.bases[4]);
+      st[g.id] = {cor: um, cor2: dois === um ? 'igual' : dois, int: Math.round(Math.max(v(b), v(g.bases[4])) / 2.55)};
     } else if (g.tipo === 'par9'){
       const um = corMaisProxima([v(b+4),v(b+5),v(b+6),v(b+7),v(b+8)], 'p9');
       const b2 = g.bases[1];
@@ -368,8 +374,8 @@ function estadoDeQuadro(q){
       st.C = {cor: dim ? um.cor : 'apagado', cor2: dois.cor === um.cor ? 'igual' : dois.cor,
               int: Math.round(dim / 2.55)};
     } else if (g.tipo === 'cabeca'){
-      const r = v(b+2) ? corMaisProxima([v(b+3),v(b+4),v(b+5),v(b+6)], 'rgbw') : {cor:'apagado', int:0};
-      st.T = {cor:r.cor, int:r.int, pan: q[b] === undefined ? 255 : v(b), tilt: q[b+1] === undefined ? 255 : v(b+1)};
+      const r = v(b+5) ? corMaisProxima([v(b+6),v(b+7),v(b+8),v(b+9)], 'rgbw') : {cor:'apagado', int:0};
+      st.T = {cor:r.cor, int:r.int, pan: q[b] === undefined ? 255 : v(b), tilt: q[b+2] === undefined ? 255 : v(b+2)};
     }
   }
   return st;

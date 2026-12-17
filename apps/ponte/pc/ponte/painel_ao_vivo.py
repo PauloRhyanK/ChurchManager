@@ -96,9 +96,9 @@ class PainelAoVivo:
         for canal, valor in look.items():
             canais[int(canal)] = int(valor)
         cliente.aplicar(canais)
-        marcar = self._d.get("luz_escolhida")
-        if marcar:
-            marcar(str(cena))
+        for avisar in (self._d.get("luz_escolhida"), self._d.get("beam_da_cena")):
+            if avisar:
+                avisar(str(cena))
         if motor is not None:
             motor.escolher(None if modo == "parado" else modo)
             try:

@@ -23,7 +23,7 @@ import math
 import threading
 import time
 
-PARES_PADRAO = {"1+6": 129, "2+3": 113, "4+5": 145}   # bases do teto no patch da igreja (config.exemplo)
+PARES_PADRAO = {"1+6": [113, 193], "2+3": [129, 145], "4+5": [161, 177]}   # enderecos das cabecas (ponte/mapa_luz.py)
 ANIMACOES = {
     "pulsacao-bumbo": {"nome": "Pulsação do bumbo", "fonte": "bumbo", "tipo": "pulso", "largura_s": 0.18},
     "acento-caixa": {"nome": "Acento da caixa", "fonte": "caixa", "tipo": "pulso", "largura_s": 0.14},
@@ -43,6 +43,11 @@ SILENCIO_S = 4.0
 
 class ErroLuzMusical(ValueError):
     pass
+
+
+def _lista(bases):
+    """Um endereco ou varios (o config aceita os dois)."""
+    return list(bases) if isinstance(bases, (list, tuple)) else [] if bases is None else [bases]
 
 
 def validar_config(bruto, atual=None):
@@ -212,7 +217,7 @@ class MotorLuzMusical:
         if not ligado:
             return None
         fat = self.fatores()
-        return {"bases": {self.pares[g]: f for g, f in fat.items() if g in self.pares},
+        return {"bases": {b: f for g, f in fat.items() for b in _lista(self.pares.get(g))},
                 "ate": self._agora() + VALIDADE_OVERLAY}
 
     def _talvez_logar(self, saida, motivo):

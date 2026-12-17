@@ -40,6 +40,7 @@ def checar(nome, ok, detalhe=""):
 
 cfg = yaml.safe_load(open(os.path.join(AQUI, "config.exemplo.yaml"), encoding="utf-8"))
 GRUPOS, MODOS = cfg["grupos_de_luz"], cfg["movimentos"]
+TETO = [113, 129, 145, 161, 177, 193]
 PASSO = 1.0 / 30.0      # a taxa em que o cliente de luz chama o motor
 
 
@@ -51,15 +52,15 @@ def cena():
     """Tudo aceso: frente branca, barra, cortina e teto apontando para o palco."""
     q = bytearray(512)
     q[3] = 255                                   # frente: branco
-    for base in (17, 33):
-        q[base - 1:base + 3] = bytes([0, 0, 200, 0])
-    for base in (49, 65, 81, 97):
+    for base in (49, 59, 69, 79, 89, 99):
+        q[base - 1], q[base + 2] = 200, 255      # brilho, azul
+    for base in (241, 251, 261, 271):
         q[base - 1] = 200                        # brilho
         q[base + 5] = 255                        # azul
-    for base in (113, 129, 145):
-        q[base - 1], q[base] = 128, 128          # pan, tilt
-        q[base + 1] = 255                        # obturador aberto
-        q[base + 4] = 255                        # azul
+    for base in TETO:
+        q[base - 1], q[base + 1] = 128, 128      # pan, tilt
+        q[base + 4] = 255                        # obturador aberto
+        q[base + 7] = 255                        # azul
     return q
 
 
@@ -78,7 +79,7 @@ def maior_passo(quadros, canais):
     return max(abs(b[c - 1] - a[c - 1]) for a, b in zip(quadros, quadros[1:]) for c in canais)
 
 
-PAN_TILT = [113, 114, 129, 130, 145, 146]
+PAN_TILT = [c for b in TETO for c in (b, b + 2)]
 
 print("[1] sem estudio em uso, o motor e o mesmo de antes")
 motor = motor_novo()
@@ -95,12 +96,12 @@ t = 4.2
 saida = motor.aplicar(bytearray(cena()), t)
 iguais = True
 for indice, base in enumerate(GRUPOS["teto"]["bases"]):
-    fase = (t / efeito["periodo"] + efeito["defasagem"] * indice) % 1.0
+    fase = (t / efeito["periodo"] + efeito["defasagem"] * GRUPOS["teto"]["passos"][indice]) % 1.0
     pan = int(round(128 + efeito["raio"] * math.cos(2 * math.pi * fase)))
     tilt = int(round(128 + efeito["raio"] * math.sin(2 * math.pi * fase)))
     pan = max(efeito["pan_min"], min(efeito["pan_max"], pan))
     tilt = max(efeito["tilt_min"], min(efeito["tilt_max"], tilt))
-    iguais = iguais and saida[base - 1] == pan and saida[base] == tilt
+    iguais = iguais and saida[base - 1] == pan and saida[base + 1] == tilt
 checar("o circulo do modo 'lento' bate com a conta do config", iguais)
 checar("o catalogo tem os mesmos modos do config",
        sorted(m["id"] for m in motor.catalogo()) == sorted(MODOS))
@@ -113,7 +114,7 @@ for nome in MODOS:
 checar("os modos nao guardam estado entre chamadas", True)
 motor.escolher("celebracao")
 checar("a `paleta` nova do config nao fez o teto pulsar nos modos",
-       all(q[117] == 255 for q in rodar(motor, 3.0)))
+       all(q[120] == 255 for q in rodar(motor, 3.0)))
 motor.escolher("parado")
 
 # A regua: o que os modos do culto ja fazem com as cabecas.
@@ -127,7 +128,7 @@ print("       regua dos modos atuais: circulo {} e pendulo {} passos por quadro"
 
 print("\n[2] valores de fora sao limitados ou recusados")
 motor = motor_novo()
-limpo = motor.definir_estudio({"tipo": "circulo", "luzes": [113, 129, 145],
+limpo = motor.definir_estudio({"tipo": "circulo", "luzes": TETO,
                                "velocidade": 9999, "tamanho": 9999, "atraso": -50})
 checar("velocidade, tamanho e atraso ficam em 0-100",
        (limpo["velocidade"], limpo["tamanho"], limpo["atraso"]) == (100, 100, 0), str(limpo))
@@ -141,7 +142,7 @@ checar("musica rapida nao acelera a cabeca alem do teto",
        motor.estudio_detalhe()["periodo"] >= 3.5, str(motor.estudio_detalhe()))
 for bpm in (40, 72, 110, 137, 200):
     for tipo in mod_movimento.Movimento.ESTUDIO_TIPOS:
-        pedido = {"tipo": tipo, "luzes": [49, 113], "bpm": bpm,
+        pedido = {"tipo": tipo, "luzes": [241, 113], "bpm": bpm,
                   "cores": [{"4": [255, 0, 0, 0], "5": [255, 0, 0, 0, 0]},
                             {"4": [0, 0, 255, 0], "5": [0, 0, 255, 0, 0]}]}
         motor.definir_estudio(pedido)
@@ -157,13 +158,13 @@ recusados = {
     "lista de luzes vazia": {"tipo": "respirar", "luzes": []},
     "so a luz de frente": {"tipo": "respirar", "luzes": [1]},
     "endereco inventado": {"tipo": "respirar", "luzes": [300, "abc", None]},
-    "velocidade que nao e numero": {"tipo": "respirar", "luzes": [49], "velocidade": "rapido"},
-    "velocidade infinita": {"tipo": "respirar", "luzes": [49], "velocidade": float("inf")},
-    "tamanho booleano": {"tipo": "respirar", "luzes": [49], "tamanho": True},
-    "bpm que nao e numero": {"tipo": "batida", "luzes": [49], "bpm": "allegro"},
-    "trocar cores sem cores": {"tipo": "trocar_cores", "luzes": [49]},
-    "trocar cores com uma cor so": {"tipo": "trocar_cores", "luzes": [49], "cores": [{"5": [1, 2, 3, 4, 5]}]},
-    "cor com valores de menos": {"tipo": "trocar_cores", "luzes": [49],
+    "velocidade que nao e numero": {"tipo": "respirar", "luzes": [241], "velocidade": "rapido"},
+    "velocidade infinita": {"tipo": "respirar", "luzes": [241], "velocidade": float("inf")},
+    "tamanho booleano": {"tipo": "respirar", "luzes": [241], "tamanho": True},
+    "bpm que nao e numero": {"tipo": "batida", "luzes": [241], "bpm": "allegro"},
+    "trocar cores sem cores": {"tipo": "trocar_cores", "luzes": [241]},
+    "trocar cores com uma cor so": {"tipo": "trocar_cores", "luzes": [241], "cores": [{"5": [1, 2, 3, 4, 5]}]},
+    "cor com valores de menos": {"tipo": "trocar_cores", "luzes": [241],
                                  "cores": [{"5": [1, 2]}, {"5": [1, 2, 3, 4, 5]}]},
     "formato estranho": ["circulo"],
 }
@@ -174,11 +175,11 @@ for nome, pedido in recusados.items():
         checar("recusa: " + nome, False, "aceitou")
     except mod_movimento.ErroMovimento:
         checar("recusa: " + nome, motor.estudio() is None and not motor.ativo())
-limpo = motor.definir_estudio({"tipo": "respirar", "luzes": [1, 49, 49, 300, "65"]})
+limpo = motor.definir_estudio({"tipo": "respirar", "luzes": [1, 241, 241, 300, "251"]})
 checar("a luz de frente e endereco desconhecido ficam de fora da lista",
-       limpo["luzes"] == [49, 65], str(limpo["luzes"]))
-limpo = motor.definir_estudio({"tipo": "trocar_cores", "luzes": [49],
-                               "cores": [{"5": [999, -5, 0, 0, 0], "canal": 50},
+       limpo["luzes"] == [241, 251], str(limpo["luzes"]))
+limpo = motor.definir_estudio({"tipo": "trocar_cores", "luzes": [241],
+                               "cores": [{"5": [999, -5, 0, 0, 0], "canal": 242},
                                          {"5": [0, 0, 255, 0, 0]}]})
 checar("valor de cor fora de 0-255 e limitado", limpo["cores"][0]["5"][:2] == [255, 0], str(limpo["cores"][0]))
 checar("chave estranha dentro da cor e descartada", list(limpo["cores"][0]) == ["5"])
@@ -188,7 +189,7 @@ print("\n[3] as cabecas: nunca mais rapido nem mais longe que os modos do culto"
 motor = motor_novo()
 for tipo, regua in (("circulo", REGUA_CIRCULO), ("vai_e_vem", REGUA_PENDULO), ("varrer", REGUA_PENDULO)):
     motor.escolher("parado")
-    motor.definir_estudio({"tipo": tipo, "luzes": [113, 129, 145], "velocidade": 100,
+    motor.definir_estudio({"tipo": tipo, "luzes": TETO, "velocidade": 100,
                            "tamanho": 100, "atraso": 100, "espelhar": True})
     quadros = rodar(motor, 20.0)
     valores = {q[c - 1] for q in quadros for c in PAN_TILT}
@@ -205,21 +206,21 @@ for tipo, regua in (("circulo", REGUA_CIRCULO), ("vai_e_vem", REGUA_PENDULO), ("
 motor.escolher("parado")
 quadros, t = [], 0.0
 pedidos = [
-    {"tipo": "circulo", "luzes": [113, 129, 145], "velocidade": 100, "tamanho": 100, "atraso": 0},
-    {"tipo": "circulo", "luzes": [113, 129, 145], "velocidade": 100, "tamanho": 100, "atraso": 100},
-    {"tipo": "circulo", "luzes": [113, 129, 145], "velocidade": 0, "tamanho": 100, "atraso": 100, "espelhar": True},
-    {"tipo": "vai_e_vem", "luzes": [113, 129, 145], "velocidade": 100, "tamanho": 100, "atraso": 100},
+    {"tipo": "circulo", "luzes": TETO, "velocidade": 100, "tamanho": 100, "atraso": 0},
+    {"tipo": "circulo", "luzes": TETO, "velocidade": 100, "tamanho": 100, "atraso": 100},
+    {"tipo": "circulo", "luzes": TETO, "velocidade": 0, "tamanho": 100, "atraso": 100, "espelhar": True},
+    {"tipo": "vai_e_vem", "luzes": TETO, "velocidade": 100, "tamanho": 100, "atraso": 100},
     {"tipo": "varrer", "luzes": [129], "velocidade": 100, "tamanho": 100, "atraso": 37, "espelhar": True},
     {"tipo": "circulo", "luzes": [113, 145], "velocidade": 100, "tamanho": 5, "bpm": 200},
-    {"tipo": "circulo", "luzes": [113, 129, 145], "velocidade": 100, "tamanho": 100, "atraso": 50},
+    {"tipo": "circulo", "luzes": TETO, "velocidade": 100, "tamanho": 100, "atraso": 50},
 ]
 base = cena()
 for volta in range(60):
     motor.definir_estudio(pedidos[volta % len(pedidos)])
     if volta == 30:
         # e ainda arrasta a direcao para o outro canto no meio do caminho
-        for b in (113, 129, 145):
-            base[b - 1], base[b] = 190, 70
+        for b in TETO:
+            base[b - 1], base[b + 1] = 190, 70
     for _ in range(11):
         quadros.append(motor.aplicar(bytearray(base), t))
         t += PASSO
@@ -230,9 +231,9 @@ checar("trocar tudo no meio do caminho nao da tranco",
 # Saindo do forro (255/255, fora da cerca): caminha para dentro, nao salta.
 motor.escolher("parado")
 forro = cena()
-for b in (113, 129, 145):
-    forro[b - 1], forro[b] = 255, 255
-motor.definir_estudio({"tipo": "circulo", "luzes": [113, 129, 145], "velocidade": 100, "tamanho": 100})
+for b in TETO:
+    forro[b - 1], forro[b + 1] = 255, 255
+motor.definir_estudio({"tipo": "circulo", "luzes": TETO, "velocidade": 100, "tamanho": 100})
 quadros = [forro] + rodar(motor, 6.0, base=forro)
 checar("partindo do forro, entra na cerca andando",
        maior_passo(quadros, PAN_TILT) <= REGUA_CIRCULO,
@@ -244,32 +245,35 @@ motor.definir_estudio({"tipo": "circulo", "luzes": [113], "velocidade": 100, "ta
 quadros = rodar(motor, 6.0)
 checar("so a luz escolhida se mexe",
        len({q[112] for q in quadros}) > 10
-       and all(q[128] == 128 and q[129] == 128 and q[144] == 128 and q[145] == 128 for q in quadros))
+       and all(q[b - 1] == 128 and q[b + 1] == 128 for q in quadros for b in TETO[1:]))
 apagada = cena()
-apagada[114] = 0
+apagada[117] = 0
 quadros = rodar(motor, 4.0, base=apagada)
-checar("cabeca apagada nao se mexe", all(q[112] == 128 and q[113] == 128 for q in quadros))
+checar("cabeca apagada nao se mexe", all(q[112] == 128 and q[114] == 128 for q in quadros))
 
 # Uma cabeca que SAI da animacao (trocaram as luzes) caminha para casa.
 motor.escolher("parado")
 motor.definir_estudio({"tipo": "circulo", "luzes": [113], "velocidade": 100, "tamanho": 100})
 quadros = rodar(motor, 5.0)
-motor.definir_estudio({"tipo": "respirar", "luzes": [49], "velocidade": 100, "tamanho": 100})
+motor.definir_estudio({"tipo": "respirar", "luzes": [241], "velocidade": 100, "tamanho": 100})
 quadros = quadros[-1:] + rodar(motor, 5.0, t0=5.0)
 checar("cabeca que sai da animacao volta andando, sem salto",
        maior_passo(quadros, PAN_TILT) <= REGUA_CIRCULO,
        "{} contra {}".format(maior_passo(quadros, PAN_TILT), REGUA_CIRCULO))
-checar("e chega exatamente onde a cena aponta", quadros[-1][112] == 128 and quadros[-1][113] == 128)
+checar("e chega exatamente onde a cena aponta", quadros[-1][112] == 128 and quadros[-1][114] == 128)
 
 motor.escolher("parado")
-motor.definir_estudio({"tipo": "circulo", "luzes": [49, 17], "velocidade": 100, "tamanho": 100})
+motor.definir_estudio({"tipo": "circulo", "luzes": [241, 49], "velocidade": 100, "tamanho": 100})
 checar("cortina e barra nao ganham movimento", all(q == cena() for q in rodar(motor, 3.0)))
 
 print("\n[4] a luz de frente, o estrobo e o reset nunca sao tocados")
 PROIBIDOS = [1, 2, 3, 4]                                         # frente
-PROIBIDOS += [b + d for b in (49, 65, 81, 97) for d in (1, 2, 3)]  # estrobo, programa, velocidade
-PROIBIDOS += [b + d for b in (113, 129, 145) for d in (2, 7, 8)]   # obturador, vazio, reset
-todas = [1, 17, 33, 49, 65, 81, 97, 113, 129, 145]
+PROIBIDOS += [b + d for b in (17, 33) for d in range(4)]
+PROIBIDOS += [b + d for b in (241, 251, 261, 271) for d in (1, 2, 3)]   # estrobo, programa, velocidade
+PROIBIDOS += [b + d for b in (49, 59, 69, 79, 89, 99) for d in (6, 7, 8)]
+PROIBIDOS += [b + d for b in TETO for d in (1, 3, 5, 10, 11, 12, 13)]   # finos, obturador, programas, reset
+PROIBIDOS += list(range(209, 229))                                      # beam
+todas = [1, 17, 33, 49, 59, 69, 79, 89, 99, 241, 251, 261, 271] + TETO
 cores = [{"4": [255, 255, 255, 255], "5": [255, 255, 255, 255, 255], "3": [255, 255, 255]},
          {"4": [0, 0, 255, 0], "5": [0, 0, 255, 0, 0]}]
 intocados = True
@@ -285,55 +289,56 @@ checar("em todas as animacoes, com todas as luzes pedidas", intocados)
 
 print("\n[5] intensidade e cor")
 motor.escolher("parado")
-motor.definir_estudio({"tipo": "respirar", "luzes": [49, 65], "velocidade": 100, "tamanho": 100})
+motor.definir_estudio({"tipo": "respirar", "luzes": [241, 251], "velocidade": 100, "tamanho": 100})
 quadros = rodar(motor, 6.0)
-brilhos = {q[48] for q in quadros}
+brilhos = {q[240] for q in quadros}
 checar("a cortina escolhida respira", len(brilhos) > 20, "{} niveis".format(len(brilhos)))
 checar("nunca passa do que a cena mandou", max(brilhos) <= 200, str(max(brilhos)))
 checar("nunca desce abaixo de 20% da cena", min(brilhos) >= 40, str(min(brilhos)))
-checar("a cortina NAO escolhida fica firme", all(q[80] == 200 and q[96] == 200 for q in quadros))
-motor.definir_estudio({"tipo": "respirar", "luzes": [49], "velocidade": 100, "tamanho": 0})
-checar("tamanho zero = sem variacao", all(q[48] == 200 for q in rodar(motor, 3.0)))
+checar("a cortina NAO escolhida fica firme", all(q[260] == 200 and q[270] == 200 for q in quadros))
+motor.definir_estudio({"tipo": "respirar", "luzes": [241], "velocidade": 100, "tamanho": 0})
+checar("tamanho zero = sem variacao", all(q[240] == 200 for q in rodar(motor, 3.0)))
 motor.definir_estudio({"tipo": "batida", "luzes": [113], "velocidade": 100, "tamanho": 100})
 quadros = rodar(motor, 4.0)
-checar("no teto, a batida escala a cor (nao ha canal de brilho)", len({q[117] for q in quadros}) > 5)
+checar("no teto, a batida escala a cor (nao ha canal de brilho)", len({q[120] for q in quadros}) > 5)
 checar("e nao mexe na direcao nem no obturador",
-       all(q[112] == 128 and q[113] == 128 and q[114] == 255 for q in quadros))
+       all(q[112] == 128 and q[114] == 128 and q[117] == 255 for q in quadros))
 escuro = bytearray(512)
-motor.definir_estudio({"tipo": "batida", "luzes": [49, 113, 17], "velocidade": 100, "tamanho": 100})
+motor.definir_estudio({"tipo": "batida", "luzes": [241, 113, 49], "velocidade": 100, "tamanho": 100})
 checar("animacao nunca ACENDE o que a cena deixou apagado",
        all(q == escuro for q in rodar(motor, 3.0, base=escuro)))
 
 motor.escolher("parado")
-motor.definir_estudio({"tipo": "trocar_cores", "luzes": [49, 113, 17], "velocidade": 100, "cores": [
+motor.definir_estudio({"tipo": "trocar_cores", "luzes": [241, 113, 49], "velocidade": 100, "cores": [
     {"4": [255, 0, 0, 0], "5": [255, 0, 0, 0, 0]}, {"4": [0, 0, 255, 0], "5": [0, 0, 255, 0, 0]}]})
 quadros = rodar(motor, 8.0)
-checar("a cortina passa pelas duas cores", {q[52] for q in quadros} >= {0, 255} and {q[54] for q in quadros} >= {0, 255})
-checar("o teto tambem", {q[115] for q in quadros} >= {0, 255})
-checar("a barra tambem", {q[16] for q in quadros} >= {0, 255})
-checar("o brilho da cortina nao muda na troca de cor", all(q[48] == 200 for q in quadros))
+checar("a cortina passa pelas duas cores", {q[244] for q in quadros} >= {0, 255} and {q[246] for q in quadros} >= {0, 255})
+checar("o teto tambem", {q[118] for q in quadros} >= {0, 255})
+checar("a barra tambem", {q[49] for q in quadros} >= {0, 255})
+checar("o brilho da cortina nao muda na troca de cor", all(q[240] == 200 for q in quadros))
 checar("a troca e suave, sem corte seco",
-       max(abs(b[52] - a[52]) for a, b in zip(quadros, quadros[1:])) < 60,
-       str(max(abs(b[52] - a[52]) for a, b in zip(quadros, quadros[1:]))))
+       max(abs(b[244] - a[244]) for a, b in zip(quadros, quadros[1:])) < 60,
+       str(max(abs(b[244] - a[244]) for a, b in zip(quadros, quadros[1:]))))
 checar("troca de cor nao acende o que estava apagado",
        all(q == escuro for q in rodar(motor, 3.0, base=escuro)))
 # Um PC com o config ANTIGO (sem `paleta`): so a barra, que ja tinha `cores`.
 antigos = copy.deepcopy(GRUPOS)
 for g in antigos.values():
     g.pop("paleta", None)
+antigos["barra"]["cores"] = [1, 2, 3, 4]
 velho = motor_novo(antigos)
-velho.definir_estudio({"tipo": "trocar_cores", "luzes": [49, 113, 17], "velocidade": 100, "cores": [
+velho.definir_estudio({"tipo": "trocar_cores", "luzes": [241, 113, 49], "velocidade": 100, "cores": [
     {"4": [255, 0, 0, 0], "5": [255, 0, 0, 0, 0]}, {"4": [0, 0, 255, 0], "5": [0, 0, 255, 0, 0]}]})
 quadros = rodar(velho, 8.0)
 checar("config sem `paleta`: cortina e teto ficam na cor da cena",
-       all(q[48:57] == cena()[48:57] and q[112:121] == cena()[112:121] for q in quadros))
+       all(q[240:249] == cena()[240:249] and q[112:126] == cena()[112:126] for q in quadros))
 checar("config sem `paleta`: as capacidades dizem isso para a tela",
-       velho.capacidades_estudio()["49"]["cores"] == 0 and velho.capacidades_estudio()["17"]["cores"] == 4)
+       velho.capacidades_estudio()["241"]["cores"] == 0 and velho.capacidades_estudio()["49"]["cores"] == 4)
 
 print("\n[6] estudio e modos do culto nao se somam, e 'parado' para tudo")
 motor = motor_novo()
 motor.escolher("lento")
-motor.definir_estudio({"tipo": "respirar", "luzes": [49]})
+motor.definir_estudio({"tipo": "respirar", "luzes": [241]})
 checar("ligar uma animacao do estudio desliga o modo do culto", motor.atual() is None and motor.ativo())
 motor.escolher("lento")
 checar("escolher um modo do culto desliga a animacao do estudio",
@@ -368,7 +373,7 @@ checar("sem estudio em uso, o quadro tem as mesmas tres chaves de sempre",
 motor.escolher("lento")
 checar("com um modo do culto, idem", sorted(quadro_servido()) == ["canais", "modo", "versao"]
        and quadro_servido()["modo"] == "lento")
-motor.definir_estudio({"tipo": "circulo", "luzes": [113, 129, 145], "velocidade": 80, "tamanho": 90,
+motor.definir_estudio({"tipo": "circulo", "luzes": TETO, "velocidade": 80, "tamanho": 90,
                        "atraso": 67, "espelhar": True})
 corpo = quadro_servido()
 checar("com animacao do estudio, o campo 'modo' diz parado", corpo["modo"] == "parado", corpo["modo"])
@@ -456,7 +461,7 @@ novo_cliente = ClienteDeTeste(novo_motor)
 seguidor = mod_seguidor.Seguidor("http://127.0.0.1:1", novo_cliente, movimento=novo_motor,
                                  aviso=avisos.append)
 motor.escolher("parado")
-motor.definir_estudio({"tipo": "circulo", "luzes": [113, 129, 145], "velocidade": 100, "tamanho": 100})
+motor.definir_estudio({"tipo": "circulo", "luzes": TETO, "velocidade": 100, "tamanho": 100})
 seguidor._aplicar(quadro_servido())
 saidas = [novo_cliente.saida(i * PASSO) for i in range(300)]
 checar("o movimento acontece do lado de la", len({s[112] for s in saidas}) > 20)
@@ -482,7 +487,7 @@ checar("quadro forjado: periodo e raio pedidos de fora sao ignorados",
        "passo {}".format(maior_passo(saidas, PAN_TILT)))
 checar("quadro forjado: a luz de frente nao entra", all(s[0:4] == cena()[0:4] for s in saidas))
 forjado["versao"] = 10000
-forjado["estudio"] = {"tipo": "estrobo", "luzes": [49, 113], "valor": 255}
+forjado["estudio"] = {"tipo": "estrobo", "luzes": [241, 113], "valor": 255}
 seguidor._aplicar(forjado)
 checar("quadro forjado: estrobo pelo estudio vira PARADO", not novo_motor.ativo(), str(avisos[-1:]))
 checar("e a cena entra assim mesmo", novo_cliente.saida(1.0) == cena())

@@ -38,6 +38,8 @@ import socket
 import threading
 import time
 
+from . import mapa_luz
+
 PORTA_ARTNET = 6454
 CANAIS_POR_UNIVERSO = 512
 
@@ -74,7 +76,8 @@ def validar(canais):
                 "valor {} do canal {} fora da faixa 0-255".format(nivel, numero)
             )
         validados[numero] = nivel
-    return validados
+    # O beam, os programas automaticos, o reset e o estrobo (ponte/mapa_luz.py).
+    return mapa_luz.proteger(validados)
 
 
 class ClienteArtNet:

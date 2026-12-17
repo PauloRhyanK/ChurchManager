@@ -351,6 +351,7 @@ function problemasLuz(p) {
   if (!p.luz) return null;
   const luz = (p.sistemas || []).find(x => x.nome === 'Luz');
   if (luz && luz.estado === 'erro') return ['falha', luz.detalhe || 'a luz não responde'];
+  if (p.luz_mapa_antigo) return ['falha', 'Atualize o PC do som: as cores podem sair erradas'];
   if (somAtrasado(p)) return ['atencao', 'Atualize o PC do som'];
   return null;
 }
@@ -512,6 +513,7 @@ function desenharStatus(p, o) {
   const luz = (p.sistemas || []).find(x => x.nome === 'Luz');
   if (!p.luz) s.push(sinal('', 'LUZ DESLIGADA'));
   else if (luz && luz.estado === 'erro') s.push(sinal('falha', 'LUZ', luz.detalhe));
+  else if (p.luz_mapa_antigo) s.push(sinal('falha', 'LUZ · ATUALIZE O PC DO SOM', 'O PC do som não conhece os endereços novos das luzes: as cores podem sair erradas e nada se move. Atualize nele.'));
   else if (somAtrasado(p)) s.push(sinal('atencao', 'LUZ · ATUALIZE O PC DO SOM', 'O PC do som está numa versão antiga da Ponte: a troca de movimento pode piscar. Atualize nele.'));
   else s.push(sinal('ok', 'LUZ', 'Envio da luz ativo (sem confirmação física)'));
   const net = p.internet;

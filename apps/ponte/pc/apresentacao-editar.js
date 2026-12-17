@@ -87,7 +87,7 @@
     const b = estadoDaBarra(look);
     const corte = ((look.cortina || {}).intensidade_pct) || 0;
     const zonas = ZONAS.filter(([z]) => ((look.zonas || {})[z] || 0) > 0).map(([z, n]) => n + ' ' + look.zonas[z] + '%');
-    return {cor: cssDe((look.barras || {}).rgbw_0_255), texto: 'Fundo ' + (PALETA[b.cor] ? PALETA[b.cor].nome.toLowerCase() : '') + ' ' + b.forca + '% · cortina ' + corte + '%' + (zonas.length ? ' · ' + zonas.join(', ') : ''),
+    return {cor: cssDe((look.barras || {}).rgbw_0_255), texto: 'Fundo ' + (PALETA[b.cor] ? PALETA[b.cor].nome.toLowerCase() : '') + ' ' + b.forca + '% · cortina ' + corte + '%' + (zonas.length ? ' · ' + zonas.join(', ') : '') + (look.beam ? ' · com beam' : ''),
       propria: c.look.endsWith('-luz')};
   }
   function resumoSom(c) {
@@ -207,8 +207,9 @@
 
   // -- paineis ------------------------------------------------------------------------
   function abrirPainel(tipo) {
-    painel = {tipo, mud: {}, usouPrevia: false, previaLigada: true};
+    const meu = painel = {tipo, mud: {}, usouPrevia: false, previaLigada: true, beam: null};
     desenharPainel();
+    if (tipo === 'luz') A.api('/api/beam').then((b) => { if (painel === meu) { meu.beam = b; desenharPainel(); } }).catch(() => { /* sem beam: o bloco nao aparece */ });
     $('painel').hidden = false;
   }
   async function fecharPainel(recompor) {
@@ -270,7 +271,8 @@
       if (id.endsWith('-luz')) continue;
       const b = el('button', {class: 'pronta' + (mud.partir_de === id ? ' marcada' : ''), type: 'button'},
         el('span', {class: 'ponto', style: 'background:' + cssDe((l.barras || {}).rgbw_0_255)}), l.nome || id);
-      b.addEventListener('click', () => { painel.mud = {partir_de: id}; desenharPainel(); guardar.disabled = false; previa(); });
+      b.addEventListener('click', () => { const feixe = 'beam' in mud ? mud.beam : look.beam;
+        painel.mud = Object.assign({partir_de: id}, feixe ? {beam: feixe} : {}); desenharPainel(); guardar.disabled = false; previa(); });
       prontas.append(b);
     }
     corpo.append(el('div', {class: 'rotulo-ajuste', text: 'Começar de uma pronta'}), prontas);
@@ -304,6 +306,26 @@
       const pz = (look.zonas || {})[z] || 0;
       if (estadoDe(z) === 'pendente') semAparelho.push(n.toLowerCase());
       else corpo.append(el('div', {class: 'area'}, linhaForca(n, pz, (v) => { mud.zonas = Object.assign({}, mud.zonas, {[z]: v}); mudou(); })));
+    }
+    // beam (ponte/beam.py): um efeito salvo em /beam, ou apagado
+    const beam = painel.beam;
+    if (beam && beam.ligado) {
+      const atual = 'beam' in mud ? mud.beam : look.beam;
+      const bloco = el('div', {class: 'area area-beam'});
+      const escolher = (b) => { mud.beam = b; desenharPainel(); mudou(); };
+      const lista = el('div', {class: 'prontas quebra', role: 'group', 'aria-label': 'Beam'});
+      const opcao = (nome, marcado, cor, fn) => {
+        const b = el('button', {class: 'pronta' + (marcado ? ' marcada' : ''), type: 'button', 'aria-pressed': String(marcado)}, el('span', {class: 'ponto', style: 'background:' + cor}), nome);
+        b.addEventListener('click', fn); lista.append(b);
+      };
+      opcao('Apagado', !atual, 'transparent', () => escolher(null));
+      for (const x of beam.efeitos) opcao(x.nome, !!atual && atual.efeito === x.id, x.cor || '#5D677A', () => escolher({efeito: x.id, forca: x.forca}));
+      const sumiu = atual && !beam.efeitos.some((x) => x.id === atual.efeito);
+      bloco.append(el('div', {class: 'rotulo-ajuste'}, 'Beam', el('a', {href: '/beam#efeitos', target: '_blank', rel: 'noopener', text: 'Editar efeitos'})), lista);
+      if (atual && !sumiu) bloco.append(linhaForca('Força do beam', atual.forca, (v) => { mud.beam = {efeito: atual.efeito, forca: v}; mudou(); }));
+      bloco.append(el('span', {class: 'suave pequeno', text: sumiu ? 'O efeito desta cena foi apagado: escolha outro.' : !beam.area ? 'Falta marcar a área liberada em Beam.' :
+        atual ? 'No GO, o beam fecha, vai para o lugar no escuro e abre.' : 'No GO, o beam fecha e fica parado.'}));
+      corpo.append(bloco);
     }
     if (semAparelho.length) corpo.append(el('div', {class: 'area-off', title: 'A equipe técnica liga essas áreas no mapeamento da área técnica.',
       text: 'Sem aparelho ligado (não acendem): ' + semAparelho.join(', ') + '.'}));
