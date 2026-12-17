@@ -1,4 +1,4 @@
-"""Testes do beam HB 230 7R (canais 300-315). Sem luz real:
+"""Testes do beam HB 230 7R (canais 209-228). Sem luz real:
 
     python _testar_beam.py
 """
@@ -89,7 +89,7 @@ e = beam.normalizar({"pan": "x", "tilt": float("nan"), "forca": 900, "cor": 99, 
 conferir("valores dentro da faixa", e["pan"] == 128 and e["tilt"] == 128 and e["forca"] == 100 and e["cor"] == 14 and e["mov"] == "parado")
 conferir("chave estranha some", "reset" not in e and e["cor_gira"] is False)
 conferir("area invalida vira None", beam.ler_area({"pan": [1], "tilt": [2, 3]}) is None and beam.ler_area({"pan": [5, 5], "tilt": [2, 9]}) is None)
-conferir("proteger zera 300-315 e so eles", beam.proteger({299: 9, 300: 9, 314: 255, 315: 50, 316: 9}) == {299: 9, 300: 0, 314: 0, 315: 0, 316: 9})
+conferir("proteger zera 209-228 e so eles", beam.proteger({208: 9, 209: 9, 223: 255, 224: 50, 229: 9}) == {208: 9, 209: 0, 223: 0, 224: 0, 229: 9})
 
 print("\n== desligado e sem area")
 r, m, c = novo(ligar=False, area=None)
@@ -196,7 +196,7 @@ c.mudar({}, aberto=True)
 rodar(r, m, 6)
 c.ligar(False)
 q = rodar(r, m, 2)
-conferir("fecha na hora e depois larga os canais", not aberto(q[0]) and q[-1] == [0] * 16 and not m.ativo())
+conferir("fecha na hora e depois larga os canais", not aberto(q[0]) and q[-1] == [0] * 20 and not m.ativo())
 
 print("\n== saida dos drivers e seguidor")
 
@@ -215,28 +215,28 @@ class Movimento:
 
 
 agente = luzes.ClienteAgente()
-agente.aplicar({1: 10, 301: 105, 314: 255, 315: 50})
+agente.aplicar({1: 10, 210: 105, 223: 255, 224: 50})
 conferir("cena nao escreve nos canais do beam (agente)", agente.retrato()["canais"] == {"1": 10}, agente.retrato())
 r, m, c = novo()
 usb = dmx_usb.ClienteUsbDmx("arquivo", modulador=beam.Saida(Movimento(), m))
 usb.parar()
 usb.aplicar({n: 200 for n in range(1, 513)})
 q = usb._ultimo_enviado
-conferir("nem no USB-DMX, com o motor ligado", q[298] == 200 and q[315] == 200 and q[300] == 0 and q[313] == q[314] == 0, list(q[299:315]))
+conferir("nem no USB-DMX, com o motor ligado", q[207] == 200 and q[228] == 200 and q[209] == 0 and q[222] == q[223] == 0, list(q[208:228]))
 c.mudar({"pan": 110, "tilt": 70}, aberto=True, escuro=True)
 for _ in range(200):
     r.t += 1 / 30
     usb._enviar()
-conferir("o feixe sai no fio certo", usb._ultimo_enviado[300] == 105 and usb._ultimo_enviado[308] == 110 and usb._ultimo_enviado[310] == 70, list(usb._ultimo_enviado[299:315]))
+conferir("o feixe sai no fio certo", usb._ultimo_enviado[209] == 105 and usb._ultimo_enviado[217] == 110 and usb._ultimo_enviado[219] == 70, list(usb._ultimo_enviado[208:228]))
 c.ligar(False)
 usb._enviar()
-conferir("desligar fecha no fio", usb._ultimo_enviado[300] == 0)
+conferir("desligar fecha no fio", usb._ultimo_enviado[209] == 0)
 
 r, m, c = novo()
 som_motor = beam.MotorBeam(r)
 som = seguidor.Seguidor("http://x", agente, Movimento(), beam=som_motor, aviso=lambda *a: None)
 c.mudar({}, aberto=True)
-corpo = {"versao": 1, "canais": {"1": 5, "315": 50}, "modo": "parado", "beam": c.para_o_fio()}
+corpo = {"versao": 1, "canais": {"1": 5, "224": 50}, "modo": "parado", "beam": c.para_o_fio()}
 som._aplicar(corpo)
 v = agente.retrato()["versao"]
 q = rodar(r, som_motor, 6)
@@ -247,7 +247,7 @@ conferir("mexer no beam nao reaplica a cena", agente.retrato()["versao"] == v an
 som._aplicar(dict(corpo, beam={"estado": {"mov": "circulo", "pan": 1e9}, "aberto": "sim", "area": {"pan": [0, "x"]}}))
 conferir("pedido estranho fecha", not aberto(rodar(r, som_motor, 1)[0]))
 som._aplicar({"versao": 1, "canais": {"1": 5}, "modo": "parado"})
-conferir("principal sem beam larga os canais", rodar(r, som_motor, 2)[-1] == [0] * 16)
+conferir("principal sem beam larga os canais", rodar(r, som_motor, 2)[-1] == [0] * 20)
 
 print("\n== servidor")
 import app as ponte   # noqa: E402
@@ -278,7 +278,7 @@ conferir("marcar a area", post("area", {"lados": AREA}).status_code == 200)
 conferir("acao desconhecida", post("reset").status_code == 400 and post("salvar", {"tipo": "x"}).status_code == 400)
 post("mudar", {"estado": {"cor": 5, "pan": 110, "tilt": 70, "mov": "circulo"}, "aberto": True})
 ef = post("salvar", {"tipo": "efeito", "nome": "Estrela"}).get_json()["efeitos"][0]
-conferir("PC do som novo recebe a chave, aberto", fio()["beam"]["aberto"] is True and "301" not in fio()["canais"])
+conferir("PC do som novo recebe a chave, aberto", fio()["beam"]["aberto"] is True and "210" not in fio()["canais"])
 conferir("e a tela sabe que ele esta pronto", cli.get("/api/beam").get_json()["som"] == "pronto")
 
 velho = ponte._contexto["beam_fio_antigo"]
@@ -287,8 +287,8 @@ quadros = []
 for _ in range(40):
     r.t += .25
     quadros.append(fio("estudio,seguir"))
-conferir("PC do som antigo recebe o feixe parado nos canais", quadros[-1]["canais"].get("301") == 105 and "beam" not in quadros[-1]
-         and quadros[-1]["canais"].get("309") == quadros[-5]["canais"].get("309") == 110, {k: x for k, x in quadros[-1]["canais"].items() if int(k) > 299})
+conferir("PC do som antigo recebe o feixe parado nos canais", quadros[-1]["canais"].get("210") == 105 and "beam" not in quadros[-1]
+         and quadros[-1]["canais"].get("218") == quadros[-5]["canais"].get("218") == 110, {k: x for k, x in quadros[-1]["canais"].items() if int(k) > 208})
 conferir("e a tela avisa", cli.get("/api/beam").get_json()["som"] == "antigo")
 
 ponte._contexto["looks"] = {"com": {"1": 50}, "sem": {"1": 60}}

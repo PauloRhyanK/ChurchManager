@@ -106,8 +106,18 @@ select.campo-t { padding: 0 4px; }
   .t-dir { grid-column: 1 / -1; }
 }
 @media (max-width: 800px) {
-  .t-grade { grid-template-columns: 1fr; }
-  .t-tela { min-height: 300px; }
+  /* no celular a pagina rola inteira: cenas numa fita, desenho, ajustes */
+  html, body { height: auto; overflow: visible; }
+  .t-barra { display: flex; flex-wrap: wrap; height: auto; padding: 8px 14px; gap: 8px; }
+  .t-barra > .linha-botoes { flex-wrap: wrap; justify-content: flex-start; }
+  .t-barra .nota { display: none; }
+  .t-grade { display: flex; flex-direction: column; }
+  .t-esq, .t-dir { overflow: visible; max-height: none; }
+  .t-cenas { flex-direction: row; overflow-x: auto; padding-bottom: 6px; }
+  .t-cenas li { flex: 0 0 130px; }
+  .t-tela { flex: none; height: 300px; min-height: 0; }
+  .t-dica { display: none; }
+  .t-luzes .chip, .t-grupos .chip { height: 44px; }
 }
 
 /* -- calibracao (/calibrar) ---------------------------------------------------- */
@@ -146,3 +156,7 @@ select.campo-t { padding: 0 4px; }
 .t-beam { border-color: var(--azul); }
 .t-beam .chip { display: inline-flex; align-items: center; gap: 6px; }
 .t-beam > a.bt { display: inline-flex; align-items: center; justify-content: center; }
+
+/* as luzes de um grupo, uma a uma */
+.t-luzes { display: flex; flex-wrap: wrap; gap: 5px; }
+.t-luzes .chip { display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; min-width: 44px; justify-content: center; font-size: 12px; }

@@ -1,7 +1,7 @@
 # Beam HB 230 7R (`/beam`)
 
-Moving head emprestado para o teatro, no chão do palco, à esquerda. Modo 16CH, endereço 300
-(canais 300 a 315). O código fica em `pc/ponte/beam.py`; nada precisa mudar no `config.yaml`.
+Moving head emprestado para o teatro, no chão do palco, à esquerda. Modo 20CH (Extend), endereço 209
+(canais 209 a 228). O código fica em `pc/ponte/beam.py`; nada precisa mudar no `config.yaml`.
 
 ## Primeiro uso (salão vazio)
 
@@ -24,16 +24,16 @@ Moving head emprestado para o teatro, no chão do palco, à esquerda. Modo 16CH,
 
 ## O que nunca sai da Ponte
 
-Estrobo (301 só recebe 0 ou 105), reset (314), macro (313) e lâmpada (315). Os canais 300 a 315
+Estrobo (210 só recebe 0 ou 105), reset (223), macro (222) e lâmpada (224). Os canais 209 a 228
 de qualquer cena, da Mesa por canal ou da rede são descartados: só o motor do beam escreve neles.
 
-Depois de devolver o aparelho, desligue **Usar o beam**. Se outro aparelho for ocupar 300 a 315,
+Depois de devolver o aparelho, desligue **Usar o beam**. Se outro aparelho for ocupar 209 a 228,
 ponha `beam: {canais_livres: true}` no `config.yaml` dos dois PCs.
 
 ## Conferido e não conferido
 
-No aparelho (16/12/2026): obturador 105, os dois dimmers juntos, pan e tilt. Do manual, ainda sem
-teste: cor, gobo, prisma, frost e os canais finos. A direção do feixe no desenho da Mesa é ilustrativa.
+No aparelho (16/12/2026, ainda em 16CH no 300): obturador 105, os dois dimmers juntos, pan e tilt. Do manual, ainda sem
+teste: o modo 20CH no 209, cor, gobo, prisma, frost e os canais finos. A direção do feixe no desenho da Mesa é ilustrativa.
 
 Testes sem equipamento: `python _testar_beam.py`. Estado salvo: `_beam.json` (fica em cada PC, não vai
 na atualização).

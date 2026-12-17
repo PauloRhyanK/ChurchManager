@@ -33,9 +33,31 @@ def conferir(nome, condicao, detalhe=""):
         FALHAS.append(nome)
 
 
-V02 = json.load(open(os.path.join(AQUI, "modelos", "templo-paraiso.json"), encoding="utf-8"))
+ATUAL = json.load(open(os.path.join(AQUI, "modelos", "templo-paraiso.json"), encoding="utf-8"))
 
-print("\n== modelo v0.2")
+# O desenho de antes do mapa v3: sem endereco e com as cabecas em pares. O
+# programa ainda aceita aparelhos que dividem um endereco, entao isto fica
+# testado; o modelo que vai para a igreja e o ATUAL, conferido logo abaixo.
+V02 = copy.deepcopy(ATUAL)
+V02["vinculos"] = []
+for _e in V02["equipamentos"]:
+    _e.pop("vinculo", None)
+    for _par, _lado, _ids in (("A", False, ("teto-1", "teto-6")), ("B", True, ("teto-2", "teto-3")), ("C", True, ("teto-4", "teto-5"))):
+        if _e["id"] in _ids:
+            _e["par"], _e["mesmo_lado_do_par"] = _par, _lado
+
+print("\n== modelo da igreja (mapa DMX v3)")
+_fim = {v["id"]: v["endereco"] for v in ATUAL["vinculos"]}
+_onde = {e["nome"]: _fim.get(e.get("vinculo")) for e in ATUAL["equipamentos"] if e.get("vinculo")}
+conferir("valido", templo.validar(ATUAL) == [], templo.validar(ATUAL))
+conferir("cada luz com o endereco dela, nenhum repetido", len(_onde) == 19 and len(set(_onde.values())) == 19, _onde)
+conferir("ninguem em par", not any(e.get("par") for e in ATUAL["equipamentos"]))
+_est = luz_virtual.estado(ATUAL, {"teto-1": {"cor": "azul", "alvo": {"x": 3, "y": 2}}, "teto-6": {"cor": "vermelho"}})
+conferir("T1 e T6 com cores diferentes: sem conflito", "alvo" in _est["teto-1"] and "alvo" not in _est["teto-6"], _est["teto-6"])
+_q, _ = adaptador_luz.quadro(ATUAL, {118: 99, 198: 99}, {"teto-1": {"cor": "azul"}, "teto-6": {"cor": "vermelho"}})
+conferir("e cada uma escreve so nos canais dela", (_q[119], _q[121], _q[199], _q[201]) == (0, 255, 255, 0), (_q[119], _q[121], _q[199], _q[201]))
+
+print("\n== modelo com pares (antes do mapa v3)")
 conferir("v0.2 passa no validar()", templo.validar(V02) == [], templo.validar(V02))
 conferir("20 aparelhos (3 canhoes), nenhum vinculo inventado",
          len(V02["equipamentos"]) == 20 and V02["vinculos"] == [], len(V02["equipamentos"]))
@@ -59,12 +81,12 @@ conferir("Par B: a outra cabeca vai para o mesmo lado", abs(est_b["teto-3"]["alv
 conferir("pares preservados", {e["id"]: e["par"] for e in V02["equipamentos"] if e.get("par")} ==
          {"teto-1": "A", "teto-6": "A", "teto-2": "B", "teto-3": "B", "teto-4": "C", "teto-5": "C"})
 av = templo.avisos(V02)
-conferir("avisos: posicao estimada, perfil pendente, sem calibracao validada",
-         any("estimada" in a for a in av) and any("perfil" in a for a in av) and any("validada" in a for a in av), av)
+conferir("avisos: posicao estimada, sem endereco, sem calibracao validada",
+         any("estimada" in a for a in av) and any("sem endereço" in a for a in av) and any("validada" in a for a in av), av)
 seis = copy.deepcopy(V02)
 for n in (4, 5, 6):
     seis["equipamentos"].append(dict(seis["equipamentos"][-1], id="frente-{}".format(n), nome="Canhão frontal {}".format(n), x=1.0 + n))
-    next(g for g in seis["grupos"] if g["id"] == "frente-grupo")["membros"].append("frente-{}".format(n))
+    next(g for g in seis["grupos"] if g["id"] == "frente")["membros"].append("frente-{}".format(n))
 conferir("3 -> 6 canhoes continua valido (quantidade e dado, nao codigo)", templo.validar(seis) == [], templo.validar(seis))
 quatro_dois = {g["id"]: len(g["membros"]) for g in V02["grupos"]}
 conferir("fixas em grupos de 4 e 2", quatro_dois["fixas-a"] == 4 and quatro_dois["fixas-b"] == 2)
@@ -142,9 +164,9 @@ try:
     conferir("o quadro DMX tambem recusa contradicao", False)
 except adaptador_luz.ErroAdaptador:
     conferir("o quadro DMX tambem recusa contradicao", True)
-q, avisos = adaptador_luz.quadro(m, {113: 128, 114: 128, 115: 255}, {"teto-par-a": {"pan": 140, "tilt": 120}})
-conferir("o par escreve UMA vez nos canais do vinculo", q[113] == 140 and q[114] == 120 and q[115] == 255
-         and any("segue" in a for a in avisos), (q[113], q[114], avisos))
+q, avisos = adaptador_luz.quadro(m, {113: 128, 115: 128, 118: 255}, {"teto-par-a": {"pan": 140, "tilt": 120}})
+conferir("o par escreve UMA vez nos canais do vinculo", q[113] == 140 and q[115] == 120 and q[118] == 255
+         and any("segue" in a for a in avisos), (q[113], q[115], avisos))
 q, avisos = adaptador_luz.quadro(V02, {1: 77}, {"cortina": {"intensidade": 50}, "teto-par-b": {"pan": 100}})
 conferir("sem vinculo nada e enviado (o quadro fica igual) e a tela sabe por que",
          q[1] == 77 and sum(q.values()) == 77 and any("sem endereço" in a for a in avisos), avisos[:2])
@@ -157,7 +179,7 @@ m2["tipos_de_equipamento"].append({"id": "barra", "nome": "Barra", "categoria": 
 m2["equipamentos"].append({"id": "barra-1", "tipo": "barra", "nome": "Barra 1", "x": 4, "y": 0.2, "z": 3, "vinculo": "dmx-17"})
 m2["vinculos"].append({"id": "dmx-17", "adaptador": "dmx", "universo": 1, "endereco": 17})
 conferir("modelo com barra e valido", templo.validar(m2) == [], templo.validar(m2))
-lido = luz_virtual.estado_do_quadro(m2, {"17": 0, "18": 0, "19": 255, "20": 0, "113": 150, "114": 90})
+lido = luz_virtual.estado_do_quadro(m2, {"17": 0, "18": 0, "19": 255, "20": 0, "113": 150, "115": 90})
 conferir("barra azul lida como azul", lido["barra-1"].get("cor") == "#0000ff", lido["barra-1"])
 conferir("cabeca le pan/tilt", lido["teto-1"].get("pan") == 150 and lido["teto-6"].get("tilt") == 90)
 conferir("aparelho sem vinculo fica desconhecido (nada inventado)", lido["fixa-1"] == {"desconhecido": True})
@@ -402,7 +424,7 @@ no_palco = {int(c): int(v) for c, v in ponte._contexto["luzes"].retrato()["canai
 esperado, _, _ = ponte._quadro_da_mesa(corpo_mesa)
 conferir("ligado: o palco recebe exatamente o quadro que o Salvar gravaria", r.status_code == 200
          and all(no_palco.get(c, 0) == v for c, v in esperado.items()), r.get_json())
-conferir("a barra ficou verde no palco", no_palco.get(17, 0) == 0 and no_palco.get(18) == 255, (no_palco.get(17), no_palco.get(18)))
+conferir("a barra ficou verde no palco", all(no_palco.get(b) == 255 and not no_palco.get(b + 1) and no_palco.get(b + 2) == 255 for b in (49, 59, 69, 79, 89, 99)), (no_palco.get(49), no_palco.get(50), no_palco.get(51)))
 cli.post("/api/calibracao/iniciar", json={"confirmacoes": OK3}, headers=H)
 r = cli.post("/api/templo/estudio/ao-vivo", json=corpo_mesa, headers=H)
 conferir("com a calibracao aberta, o ao vivo nao manda (um emissor)", r.status_code == 409)

@@ -27,6 +27,8 @@ import time
 import urllib.error
 import urllib.request
 
+from . import mapa_luz
+
 
 class Seguidor:
     def __init__(self, url, cliente, movimento=None, intervalo=0.25,
@@ -185,7 +187,7 @@ class Seguidor:
                 cabecalhos = {k: str(v) for k, v in (self.apresentar() or {}).items() if v}
             except Exception:
                 cabecalhos = {}
-        requisicao = urllib.request.Request(self._url + "?sabe=estudio,seguir" + (",beam" if self._beam is not None else ""), method="GET", headers=cabecalhos)
+        requisicao = urllib.request.Request(self._url + "?sabe=estudio,seguir" + (",beam" if self._beam is not None else "") + (",mapa3" if mapa_luz.ativo() else ""), method="GET", headers=cabecalhos)
         with urllib.request.urlopen(requisicao, timeout=self._timeout) as resposta:
             return json.loads(resposta.read().decode("utf-8"))
 
@@ -214,7 +216,9 @@ class Seguidor:
         # ANTES do modo, para a troca que vem junto ja sair suave.
         if self._movimento is not None and "suave" in corpo:
             self._movimento.definir_suave(corpo.get("suave") is True)
-        assinatura = (corpo.get("versao"), corpo.get("modo"),
+        # Com o mapa DMX junto: se o principal atualizar, a cena entra de novo.
+        versao = None if corpo.get("versao") is None else (corpo["versao"], corpo.get("mapa"))
+        assinatura = (versao, corpo.get("modo"),
                       json.dumps(estudio, sort_keys=True) if estudio is not None else None,
                       seguir is not None,
                       json.dumps(corpo.get("criados"), sort_keys=True) if corpo.get("criados") else None)
@@ -235,6 +239,10 @@ class Seguidor:
         canais = corpo.get("canais") or {}
         if not isinstance(canais, dict):
             raise ValueError("canais veio num formato estranho")
+        if mapa_luz.ativo() and corpo.get("mapa") != mapa_luz.VERSAO:
+            # O principal ainda esta na versao antiga: a cena vem nos enderecos
+            # de antes, que hoje sao de outras luzes.
+            canais = mapa_luz.traduzir(canais)
 
         # ZERA TUDO ANTES. O retrato traz so os canais acesos — e assim deve
         # ser, senao viajam 512 numeros a cada mudanca. Mas entao aplicar

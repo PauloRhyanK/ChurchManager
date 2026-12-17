@@ -84,6 +84,8 @@ def cores_da_cena(look, grupos):
     for nome, grupo in (grupos or {}).items():
         if not isinstance(grupo, dict):
             continue
+        if grupo.get("sem_movimento"):
+            continue        # a luz da frente nao da a cor do momento
         canais = list(grupo.get("cores") or grupo.get("paleta") or [])
         if len(canais) < 3:
             continue

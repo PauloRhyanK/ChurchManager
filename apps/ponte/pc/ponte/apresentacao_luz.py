@@ -5,7 +5,8 @@ RGBW das barras, intencao de cor da cortina, alvo do teto). Daqui so sai DMX
 para o que esta confirmado no patch da igreja (`grupos_de_luz` do config) e no
 mapeamento que o tecnico marcar como confirmado no projeto:
 
-  barras    RGBW direto nas bases do grupo `barra` (sem dimmer: a cor E a forca)
+  barras    RGBW nas luzes do grupo `barra` (as fixas do teto), com a forca no
+            dimmer quando o aparelho tem um
   cortina   so o canal de brilho do grupo `cortina` (cor ainda sem mapa)
   zonas     cafeteria, palco, parte inferior, anjo e plateia: SO se o tecnico
             ligou a zona a canais e marcou `confirmado` no projeto
@@ -18,6 +19,8 @@ nao entra no plano e fica como estava no quadro.
 
 import threading
 import time
+
+from . import mapa_luz
 
 ZONAS = ("cafeteria", "palco_principal", "parte_inferior", "foco_anjo", "plateia")
 NOMES_ZONAS = {"cafeteria": "Cafeteria (cenário A)", "palco_principal": "Palco principal",
@@ -71,13 +74,13 @@ def conferir_patch(patch_do_pacote, grupos):
     p = patch_do_pacote or {}
     avisos = []
     barra, cortina, teto = _grupo(grupos, "barra"), _grupo(grupos, "cortina"), _grupo(grupos, "teto")
-    if p.get("barras_bases") and (not barra or list(barra["bases"]) != list(p["barras_bases"])):
+    if p.get("barras_bases") and (not barra or not mapa_luz.mesmo_grupo("barra", p["barras_bases"], barra["bases"])):
         avisos.append("barras: o pacote diz bases {} e a Ponte tem {}".format(
             p["barras_bases"], barra["bases"] if barra else "nenhuma"))
-    if p.get("cortina_bases") and (not cortina or list(cortina["bases"]) != list(p["cortina_bases"])):
+    if p.get("cortina_bases") and (not cortina or not mapa_luz.mesmo_grupo("cortina", p["cortina_bases"], cortina["bases"])):
         avisos.append("cortina: o pacote diz bases {} e a Ponte tem {}".format(
             p["cortina_bases"], cortina["bases"] if cortina else "nenhuma"))
-    if p.get("teto_bases") and (not teto or list(teto["bases"]) != list(p["teto_bases"])):
+    if p.get("teto_bases") and (not teto or not mapa_luz.mesmo_grupo("teto", p["teto_bases"], teto["bases"])):
         avisos.append("teto: o pacote diz bases {} e a Ponte tem {}".format(
             p["teto_bases"], teto["bases"] if teto else "nenhuma"))
     return avisos
@@ -101,11 +104,16 @@ def plano(look, grupos, mapeamento=None, ajustes=None, patch_do_pacote=None):
     rgbw = list(((look.get("barras") or {}).get("rgbw_0_255")) or [0, 0, 0, 0])[:4]
     rgbw += [0] * (4 - len(rgbw))
     barra = _grupo(grupos, "barra")
-    cores = list((barra or {}).get("cores") or [])
+    cores = list((barra or {}).get("cores") or (barra or {}).get("paleta") or [])
+    dimmer = (barra or {}).get("brilho")
+    maior = max(float(v) for v in rgbw)
     if barra and len(cores) >= 4 and not any(a.startswith("barras") for a in divergencia):
         for base in barra["bases"]:
-            for valor, desloc in zip(rgbw, cores[:4]):
-                canais[int(base) + int(desloc)] = _limitar(float(valor) * fundo)
+            if isinstance(dimmer, int):
+                canais[int(base) + dimmer] = _limitar(maior * fundo)
+            for valor, desloc in zip(rgbw + [0], cores):
+                canais[int(base) + int(desloc)] = _limitar(float(valor) * (255 / maior if maior else 0)
+                                                           if isinstance(dimmer, int) else float(valor) * fundo)
         itens.append({"area": "barras", "nome": "Barras RGBW", "pedido": rgbw, "estado": "executavel",
                       "cor": _hex_rgbw(rgbw)})
     else:
@@ -134,7 +142,7 @@ def plano(look, grupos, mapeamento=None, ajustes=None, patch_do_pacote=None):
     itens.append({"area": "teto", "nome": "Teto (cabeças móveis)",
                   "pedido": "{} · {}%".format(teto.get("alvo_logico") or "-", _pct(teto.get("intensidade_pct"))),
                   "estado": "pendente",
-                  "motivo": "alvo exige calibração validada e o teto não tem dimmer confirmado: fachos ficam como estão"})
+                  "motivo": "alvo exige calibração validada: os fachos ficam como estão"})
 
     # zonas
     for zona in ZONAS:
@@ -152,7 +160,7 @@ def plano(look, grupos, mapeamento=None, ajustes=None, patch_do_pacote=None):
 
     proibidos = canais_proibidos(grupos)
     for c in list(canais):
-        if c in proibidos or not 1 <= c <= 512:
+        if c in proibidos or not 1 <= c <= 512 or mapa_luz.seguro(c, 1) == 0:
             del canais[c]
     try:
         fade = max(0.0, min(30.0, float(look.get("fade_s") or 0)))

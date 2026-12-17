@@ -31,7 +31,7 @@ import os
 import threading
 import time
 
-from . import geometria_luz
+from . import geometria_luz, mapa_luz
 
 CERCA_PADRAO = {"pan": [108, 148], "tilt": [108, 148]}   # +-20 em volta do centro: conservadora de proposito
 PASSO_MAX = 10
@@ -350,7 +350,7 @@ class Medicoes:
         with self._tranca:
             try:
                 with open(self._caminho, "r", encoding="utf-8") as arq:
-                    dados = json.load(arq)
+                    dados = mapa_luz.ler_medidas(self._caminho, json.load(arq))
             except (OSError, ValueError):
                 return vazio()
         base = vazio()
@@ -366,7 +366,7 @@ class Medicoes:
             os.makedirs(pasta, exist_ok=True)
         temp = self._caminho + ".tmp"
         with open(temp, "w", encoding="utf-8") as arq:
-            json.dump(dados, arq, ensure_ascii=False, indent=1)
+            json.dump(mapa_luz.carimbar(dados), arq, ensure_ascii=False, indent=1)
         os.replace(temp, self._caminho)
 
     def mudar(self, funcao):
@@ -439,6 +439,8 @@ class Medicoes:
     def importar(self, dados):
         if not isinstance(dados, dict):
             raise ErroCalibracao("arquivo inválido")
+        if mapa_luz.ativo() and dados.get("mapa_dmx") != mapa_luz.VERSAO:
+            raise ErroCalibracao("medidas feitas nos endereços antigos: meça de novo")
         base = vazio()
         for k in base:
             if isinstance(dados.get(k), type(base[k])):

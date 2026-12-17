@@ -41,6 +41,8 @@ import os
 import threading
 import time
 
+from . import mapa_luz
+
 
 class ErroRastreio(Exception):
     pass
@@ -378,7 +380,7 @@ class Calibracao:
         self._fonte = None
         try:
             with open(caminho, encoding="utf-8") as arquivo:
-                tudo = json.load(arquivo)
+                tudo = mapa_luz.ler_medidas(caminho, json.load(arquivo))
             self._pontos = {int(k): list(v) for k, v in (tudo.get("luzes") or {}).items()}
             self._fonte = tudo.get("fonte") or None
         except (OSError, ValueError, AttributeError):
@@ -387,7 +389,7 @@ class Calibracao:
     def _gravar(self):
         temporario = self._caminho + ".tmp"
         with open(temporario, "w", encoding="utf-8") as arquivo:
-            json.dump({"fonte": self._fonte, "luzes": {str(k): v for k, v in self._pontos.items()}},
+            json.dump(mapa_luz.carimbar({"fonte": self._fonte, "luzes": {str(k): v for k, v in self._pontos.items()}}),
                       arquivo, ensure_ascii=False, indent=1)
         os.replace(temporario, self._caminho)
 

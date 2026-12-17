@@ -102,19 +102,19 @@ sem2 = templo.remover_equipamento(rep.ativo(), alvo["id"], apagar_vinculo=True)
 conferir("apagar vinculo so quando pedido", not any(v["id"] == alvo["vinculo"] for v in sem2["vinculos"]))
 
 print("\n== ajustes rapidos de luz")
-look = {49: 255, 53: 255, 65: 255, 113: 100, 114: 80, 17: 200, 18: 50}
+look = {241: 255, 245: 255, 251: 255, 113: 100, 115: 80, 1: 200, 2: 50}
 q = luz_ajustes.quadro(look, grupos, {"cortina": {"intensidade": 50}})
-conferir("intensidade no canal de brilho do grupo", q[49] == 128 and q[65] == 128, (q[49], q[65]))
-conferir("os outros grupos ficam iguais", q[113] == 100 and q[17] == 200 and q[18] == 50)
+conferir("intensidade no canal de brilho do grupo", q[241] == 128 and q[251] == 128, (q[241], q[251]))
+conferir("os outros grupos ficam iguais", q[113] == 100 and q[1] == 200 and q[2] == 50)
 q = luz_ajustes.quadro(look, grupos, {"cortina": {"cor": "azul"}})
-base = 49
+base = 241
 conferir("cor no RGB do grupo", (q[base + 4], q[base + 5], q[base + 6]) == luz_ajustes.CORES["azul"], (q[base + 4], q[base + 5], q[base + 6]))
 q = luz_ajustes.quadro(look, grupos, {"cortina": {"cor": "branco"}})
 conferir("branco usa o canal W", q[base + 7] == 255 and q[base + 4] == 0)
-q = luz_ajustes.quadro(look, grupos, {"barra": {"intensidade": 50}})
-conferir("grupo sem brilho escala a cor", q[17] == 100 and q[18] == 25, (q[17], q[18]))
+q = luz_ajustes.quadro(look, grupos, {"frente": {"intensidade": 50}})
+conferir("grupo sem brilho escala a cor", q[1] == 100 and q[2] == 25, (q[1], q[2]))
 q = luz_ajustes.quadro(look, grupos, {"teto": {"pan": 10, "tilt": 20}})
-conferir("posicao so no grupo que move", q[113] == 10 and q[114] == 20)
+conferir("posicao so no grupo que move", q[113] == 10 and q[115] == 20 and 243 not in {c for c, v in q.items() if v})
 q = luz_ajustes.quadro(look, grupos, {"cortina": {"intensidade": 100, "cor": "vermelho"}})
 conferir("obturador (estrobo) nunca mexido", q[base + 1] == look.get(base + 1, 0))
 try:
@@ -182,10 +182,10 @@ conferir("de fora nao mexe no modelo", cli.post("/api/templo/rascunho", json={"m
 print("\n== adaptador pelo modelo e estudio")
 from ponte import adaptador_luz   # noqa: E402
 mod = templo.provisorio(config)
-q, av = adaptador_luz.quadro(mod, {49: 255, 53: 255, 113: 7}, {"cortina": {"cor": "azul", "intensidade": 50}})
-conferir("grupo pelo modelo: dimmer e cor em todos os membros", q[49] == 128 and q[65] == 128 and q[53] == 0 and q[55] == 255, (q[49], q[53], q[55]))
+q, av = adaptador_luz.quadro(mod, {241: 255, 245: 255, 113: 7}, {"cortina": {"cor": "azul", "intensidade": 50}})
+conferir("grupo pelo modelo: dimmer e cor em todos os membros", q[241] == 128 and q[251] == 128 and q[245] == 0 and q[247] == 255, (q[241], q[245], q[247]))
 conferir("o que nao foi pedido fica", q[113] == 7)
-conferir("estrobo nunca escrito", q[50] == 0)
+conferir("estrobo nunca escrito", q[242] == 0)
 q, av = adaptador_luz.quadro(mod, {}, {"cortina-1": {"pan": 10}})
 conferir("refletor que nao move: aviso, sem canal", av and all(v == 0 for v in q.values()))
 teto = next(e for e in mod["equipamentos"] if e["tipo"].startswith("teto"))
@@ -197,7 +197,7 @@ teto["calibracao"] = cal
 teto["limites"] = {"pan": [0, 100], "tilt": [0, 255]}
 q, av = adaptador_luz.quadro(mod, {}, {teto["id"]: {"alvo": {"x": 5, "y": 2.5}}})
 base_teto = next(v["endereco"] for v in mod["vinculos"] if v["id"] == teto["vinculo"])
-conferir("alvo calibrado vira pan/tilt", (q[base_teto], q[base_teto + 1]) == (60, 45), (q[base_teto], q[base_teto + 1]))
+conferir("alvo calibrado vira pan/tilt", (q[base_teto], q[base_teto + 2]) == (60, 45), (q[base_teto], q[base_teto + 2]))
 q, _ = adaptador_luz.quadro(mod, {}, {teto["id"]: {"alvo": {"x": 20, "y": 0}}})
 conferir("limite de pan respeitado", q[base_teto] == 100)
 teto["fixo"] = True

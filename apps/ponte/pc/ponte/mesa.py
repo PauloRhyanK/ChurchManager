@@ -16,9 +16,12 @@ por maquina fica separado e pode ser reescrito a vontade.
 """
 
 import os
+import shutil
 import tempfile
 
 import yaml
+
+from . import mapa_luz
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CAMINHO_LOOKS = os.path.join(RAIZ, "looks_salvas.yaml")
@@ -46,15 +49,17 @@ class ErroMesa(Exception):
 
 
 def _ler(caminho, chave):
+    """(valor, esta no mapa DMX atual?). O arquivo antigo nao tem a marca."""
     if not os.path.exists(caminho):
-        return {}
+        return {}, True
     try:
         with open(caminho, "r", encoding="utf-8") as arquivo:
             dados = yaml.safe_load(arquivo) or {}
     except (OSError, yaml.YAMLError) as erro:
         raise ErroMesa("nao consegui ler {}: {}".format(os.path.basename(caminho), erro))
     valor = dados.get(chave)
-    return valor if isinstance(valor, dict) else {}
+    atual = not mapa_luz.ativo() or dados.get("mapa_dmx") == mapa_luz.VERSAO
+    return (valor if isinstance(valor, dict) else {}), atual
 
 
 def _gravar(caminho, chave, valor, cabecalho):
@@ -66,11 +71,20 @@ def _gravar(caminho, chave, valor, cabecalho):
     """
     pasta = os.path.dirname(caminho)
     temporario = None
+    dados = {chave: valor}
+    if mapa_luz.ativo():
+        dados["mapa_dmx"] = mapa_luz.VERSAO
+        if not _ler(caminho, chave)[1]:
+            # Primeira gravacao no mapa novo: o arquivo antigo fica guardado.
+            raiz, ext = os.path.splitext(caminho)
+            copia = raiz + ".antes-do-mapa-v3" + ext
+            if not os.path.exists(copia):
+                shutil.copyfile(caminho, copia)
     try:
         descritor, temporario = tempfile.mkstemp(dir=pasta, suffix=".tmp")
         with os.fdopen(descritor, "w", encoding="utf-8") as arquivo:
             arquivo.write(cabecalho)
-            yaml.safe_dump({chave: valor}, arquivo, allow_unicode=True,
+            yaml.safe_dump(dados, arquivo, allow_unicode=True,
                            default_flow_style=False, sort_keys=True)
         os.replace(temporario, caminho)
         temporario = None
@@ -89,13 +103,15 @@ def _gravar(caminho, chave, valor, cabecalho):
 
 def carregar_looks():
     """As looks salvas na mesa, com canais e valores como inteiros."""
-    cruas = _ler(CAMINHO_LOOKS, "looks")
+    cruas, atual = _ler(CAMINHO_LOOKS, "looks")
     limpas = {}
     for nome, canais in cruas.items():
         if not isinstance(canais, dict):
             continue
         try:
             limpas[str(nome)] = {int(c): int(v) for c, v in canais.items()}
+            if not atual:
+                limpas[str(nome)] = mapa_luz.traduzir(limpas[str(nome)])
         except (TypeError, ValueError):
             continue
     return limpas
@@ -149,9 +165,13 @@ def remover_look(nome):
 # -- patch -------------------------------------------------------------------
 
 
-def carregar_patch():
-    cru = _ler(CAMINHO_PATCH, "canais")
-    limpo = {}
+def carregar_patch(so_salvos=False):
+    """O nome de cada canal: o do mapa da igreja e, por cima, o que a pessoa
+    escreveu. Anotacao feita no mapa antigo fica de fora: hoje e outra luz."""
+    cru, atual = _ler(CAMINHO_PATCH, "canais")
+    limpo = mapa_luz.rotulos() if mapa_luz.ativo() and not so_salvos else {}
+    if not atual:
+        cru = {}
     for canal, texto in cru.items():
         try:
             numero = int(canal)
@@ -171,7 +191,7 @@ def salvar_rotulo(canal, rotulo):
         raise ErroMesa("canal {} fora da faixa 1-512".format(numero))
 
     texto = str(rotulo or "").strip()[:120]
-    patch = carregar_patch()
+    patch = carregar_patch(so_salvos=True)
     if texto:
         patch[numero] = texto
     else:

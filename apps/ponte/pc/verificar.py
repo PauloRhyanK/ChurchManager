@@ -16,6 +16,7 @@ import time
 
 import yaml
 
+from ponte import mapa_luz
 from ponte.cues import executar
 from ponte.holyrics import ClienteHolyrics, ErroHolyrics
 from ponte.luzes import ClienteArtNet, ErroLuzes
@@ -32,7 +33,7 @@ def checar(nome, condicao, detalhe=""):
 
 
 print("\n[1] config.yaml")
-cfg = yaml.safe_load(open(os.environ.get("PONTE_CONFIG") or "config.yaml", encoding="utf-8"))
+cfg = mapa_luz.adaptar_config(yaml.safe_load(open(os.environ.get("PONTE_CONFIG") or "config.yaml", encoding="utf-8")))
 ids = [c["id"] for c in cfg["cues"]]
 checar("abre e tem cues", len(ids) > 0, str(ids))
 checar("ids unicos", len(ids) == len(set(ids)))
@@ -317,19 +318,23 @@ checar("so o estrobo e marcado perigoso", perigosos == ["estrobo"], str(perigoso
 
 # Cena de partida: tudo aceso, para o modo ter o que modular.
 CENA = bytearray(512)
-for c in (1, 2, 3, 4, 17, 18, 19, 20, 33, 34, 35, 36):
+TETO = (113, 129, 145, 161, 177, 193)      # mapa DMX v3 (ponte/mapa_luz.py)
+CORTINA = (241, 251, 261, 271)
+FRENTE = [b + i for b in (1, 17, 33) for i in range(4)]
+for c in FRENTE:
     CENA[c - 1] = 200
-for base in (49, 65, 81, 97):
+for base in (49, 59, 69, 79, 89, 99):
+    CENA[base - 1] = CENA[base + 1 - 1] = 200   # fixas: brilho e vermelho
+for base in CORTINA:
     CENA[base - 1] = 200            # brilho da cortina
     CENA[base + 4 - 1] = 255        # vermelho
-for base in (113, 129, 145):
+for base in TETO:
     CENA[base - 1] = 128            # pan
-    CENA[base + 1 - 1] = 128        # tilt
-    CENA[base + 2 - 1] = 255        # obturador aberto
+    CENA[base + 2 - 1] = 128        # tilt
+    CENA[base + 5 - 1] = 255        # obturador aberto
 
-FRENTE = [1, 2, 3, 4]
-OBTURADORES_T = [115, 131, 147]
-ESTROBO_C = [50, 66, 82, 98]
+OBTURADORES_T = [b + 5 for b in TETO]
+ESTROBO_C = [b + 1 for b in CORTINA]
 
 def limites_do_modo(nome):
     """Le os limites do PROPRIO config, em vez de repetir numeros aqui.
@@ -365,12 +370,12 @@ for modo in catalogo:
             frente_mexeu = True
         if cerco:
             pmin, pmax, tmin, tmax = cerco
-            for base in (113, 129, 145):
+            for base in TETO:
                 if not pmin <= quadro[base - 1] <= pmax:
                     fora_do_limite.append(("pan", base, quadro[base - 1]))
-                if not tmin <= quadro[base + 1 - 1] <= tmax:
-                    fora_do_limite.append(("tilt", base, quadro[base + 1 - 1]))
-        if any(140 <= quadro[c - 1] <= 250 for c in OBTURADORES_T):
+                if not tmin <= quadro[base + 2 - 1] <= tmax:
+                    fora_do_limite.append(("tilt", base, quadro[base + 2 - 1]))
+        if any(135 <= quadro[c - 1] < 240 for c in OBTURADORES_T):
             estrobou = True
         if any(quadro[c - 1] >= 20 for c in ESTROBO_C):
             estrobou = True
@@ -408,10 +413,10 @@ checar("cena apagada sai intacta, inclusive pan e tilt", not mexeu_algo)
 
 print("\n[9d] cabeca apagada nao gira, mesmo com as outras acesas")
 MISTA = bytearray(CENA)
-MISTA[115 - 1] = 0            # fecha o obturador so da primeira cabeca
+MISTA[118 - 1] = 0            # fecha o obturador so da primeira cabeca
 motor.escolher("celebracao")
 parada = all(motor.aplicar(bytearray(MISTA), p * 0.25)[113 - 1] == MISTA[113 - 1]
-             and motor.aplicar(bytearray(MISTA), p * 0.25)[114 - 1] == MISTA[114 - 1]
+             and motor.aplicar(bytearray(MISTA), p * 0.25)[115 - 1] == MISTA[115 - 1]
              for p in range(60))
 outra_anda = any(motor.aplicar(bytearray(MISTA), p * 0.25)[129 - 1] != MISTA[129 - 1]
                  for p in range(60))
@@ -469,12 +474,12 @@ checar("o valor do fio e barrado de qualquer forma",
 # legitima — senao a correcao teria quebrado o recurso.
 CENA_T = bytearray(512)
 CENA_T[113 - 1] = 128
-CENA_T[115 - 1] = 255     # obturador aberto pela cena
-CENA_T[116 - 1] = 200
+CENA_T[118 - 1] = 255     # obturador aberto pela cena
+CENA_T[119 - 1] = 200
 motor_local.escolher("estrobo")
 com_estrobo = motor_local.aplicar(bytearray(CENA_T), 0.5)
 checar("o motor local ainda produz o estrobo",
-       140 <= com_estrobo[115 - 1] <= 250, str(com_estrobo[115 - 1]))
+       135 <= com_estrobo[118 - 1] < 240, str(com_estrobo[118 - 1]))
 motor_local.escolher("parado")
 
 
