@@ -363,7 +363,7 @@ dialog .bt{min-height:48px;padding:0 20px;font-size:15px}
 // AS LUZES. Os enderecos sao os do mapa DMX v3 (16/12/2026), os mesmos de
 // ponte/mapa_luz.py e cenas.html: cada luz tem o endereco e o botao dela.
 //   rgbw  : R G B W, sem brilho
-//   fixa  : brilho, R G B W Ambar, estrobo, programa, velocidade
+//   fixa  : R G B W Ambar, sem brilho (conferido 17/12/2026); +5 a +8 em 0
 //   par9  : brilho, estrobo, programa, velocidade, R G B W Ambar
 //   cabeca: giro, fino, inclinacao, fino, velocidade, obturador (255 = aberto),
 //           R G B W, cor pronta, velocidade da cor, modo, reset
@@ -485,9 +485,8 @@ function quadroDe(st){
     if (l.tipo === 'rgbw'){
       p.rgbw.forEach((v, i) => q[b + i] = esc(v, s.forca));
     } else if (l.tipo === 'fixa'){
-      q[b] = s.cor === 'apagado' ? 0 : Math.round(255 * s.forca / 100);
-      p.p9.forEach((v, i) => q[b + 1 + i] = v);
-      q[b + 6] = 0; q[b + 7] = 0; q[b + 8] = 0;
+      p.p9.forEach((v, i) => q[b + i] = esc(v, s.forca));
+      q[b + 5] = 0; q[b + 6] = 0; q[b + 7] = 0; q[b + 8] = 0;
     } else if (l.tipo === 'par9'){
       q[b] = s.cor === 'apagado' ? 0 : Math.round(255 * s.forca / 100);
       q[b + 1] = 0; q[b + 2] = 0; q[b + 3] = 0;
@@ -1285,6 +1284,15 @@ function acharCor(v){
   }
   return null;
 }
+// Como acharCor, nos 5 canais da paleta p9 (cor ja escalada pela forca).
+function acharCorEsc(v, campo){
+  for (const id of ORDEM_CORES.concat(DA_CENA)){
+    const p = PALETA[id];
+    if (!p || id === 'apagado') continue;
+    for (let f = 100; f >= 1; f--) if (p[campo].every((c, i) => esc(c, f) === v[i])) return {cor:id, forca:f};
+  }
+  return null;
+}
 function acharCorP9(v){
   for (const id of ORDEM_CORES.concat(DA_CENA)){
     const p = PALETA[id];
@@ -1319,11 +1327,13 @@ function estadoDaCena(nomeCena, canais){
       continue;
     }
     if (l.tipo === 'fixa'){
-      const dim = canalDe(canais, b), p9 = [1, 2, 3, 4, 5].map(i => canalDe(canais, b + i));
-      if (!dim){ s.cor = 'apagado'; continue; }
-      const semAmbar = !p9[4] && acharCor(p9.slice(0, 4));     // cena de antes do ambar proprio
-      s.forca = limitar(Math.round(dim * 100 / 255), 0, 100);
-      s.cor = acharCorP9(p9) || (semAmbar && semAmbar.cor) || corDaCena(nomeCena, p9.slice(0, 4), p9);
+      // Sem canal de forca: a cor ja vem escalada (conferido 17/12/2026).
+      const p9 = [0, 1, 2, 3, 4].map(i => canalDe(canais, b + i));
+      if (p9.every(x => x === 0)){ s.cor = 'apagado'; continue; }
+      const achada = acharCorEsc(p9, 'p9') || (!p9[4] && acharCor(p9.slice(0, 4)));
+      if (achada){ s.cor = achada.cor; s.forca = achada.forca; continue; }
+      s.forca = 100;
+      s.cor = corDaCena(nomeCena, p9.slice(0, 4), p9);
       continue;
     }
     if (l.tipo === 'cabeca'){ s.giro = canalDe(canais, b); s.lado = canalDe(canais, b + 2); }

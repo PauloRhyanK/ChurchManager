@@ -424,7 +424,7 @@ no_palco = {int(c): int(v) for c, v in ponte._contexto["luzes"].retrato()["canai
 esperado, _, _ = ponte._quadro_da_mesa(corpo_mesa)
 conferir("ligado: o palco recebe exatamente o quadro que o Salvar gravaria", r.status_code == 200
          and all(no_palco.get(c, 0) == v for c, v in esperado.items()), r.get_json())
-conferir("a barra ficou verde no palco", all(no_palco.get(b) == 255 and not no_palco.get(b + 1) and no_palco.get(b + 2) == 255 for b in (49, 59, 69, 79, 89, 99)), (no_palco.get(49), no_palco.get(50), no_palco.get(51)))
+conferir("a barra ficou verde no palco", all(not no_palco.get(b) and no_palco.get(b + 1) == 255 and not no_palco.get(b + 2) for b in (49, 59, 69, 79, 89, 99)), (no_palco.get(49), no_palco.get(50), no_palco.get(51)))
 cli.post("/api/calibracao/iniciar", json={"confirmacoes": OK3}, headers=H)
 r = cli.post("/api/templo/estudio/ao-vivo", json=corpo_mesa, headers=H)
 conferir("com a calibracao aberta, o ao vivo nao manda (um emissor)", r.status_code == 409)
