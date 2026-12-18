@@ -60,8 +60,8 @@ confere("beam em 209, 20 canais", (beam.BASE, beam.CANAIS) == (209, 20))
 print("[3] cena antiga -> nova")
 n = mapa_luz.traduzir(VELHA)
 confere("frente nas tres", [n[b + 3] for b in (1, 17, 33)] == [200] * 3)
-confere("fixas: forca no dimmer, cor cheia", (n[49], n[50], n[51]) == (100, 255, 128) and n[79] == 100, n)
-confere("F5 e F6 vieram do bloco 33", (n[89], n[93], n[99]) == (80, 255, 80))
+confere("fixas: a cor e a forca, sem dimmer (17/12)", (n[49], n[50], n[51], n[53]) == (100, 50, 0, 0) and n[79] == 100, n)
+confere("F5 e F6 vieram do bloco 33", (n[89], n[92], n[102]) == (0, 80, 80))
 confere("cortina mudou de lugar", n[241] == 255 and n[245] == 255 and n[251] == 120)
 confere("estrobo antigo nao vem", n[242] == 0)
 confere("T2 e T3 iguais ao bloco 113", all((n[b], n[b + 2], n[b + 5], n[b + 6]) == (100, 140, 255, 255) for b in (129, 145)))
@@ -92,10 +92,10 @@ def q(base, ajustes):
 so = q({}, {"T3": {"cor": "#ff0000", "intensidade": 100}})
 confere("T3 acende sozinha e abre", so[151] == 255 and so[150] == 255 and not any(v for c, v in so.items() if not 145 <= c <= 158))
 um = q(n, {"F2": {"cor": "#0000ff", "intensidade": 40}})
-confere("F2 muda, as outras nao", um[59] == 102 and um[62] == 255 and {c: v for c, v in um.items() if not 59 <= c <= 67 and v} ==
+confere("F2 muda, as outras nao", um[61] == 102 and not um[59] and {c: v for c, v in um.items() if not 59 <= c <= 67 and v} ==
         {c: v for c, v in n.items() if not 59 <= c <= 67 and v})
 misto = q({}, {"barra": {"cor": "#00ff00", "intensidade": 50}, "F1": {"intensidade": 100}})
-confere("a luz vence o grupo", misto[49] == 255 and misto[51] == 255 and misto[59] == 128)
+confere("a luz vence o grupo", not misto[49] and misto[50] == 255 and misto[60] == 128)
 cores = q({}, {"T1": {"cor": "#ff0000", "intensidade": 100}, "T2": {"cor": "#0000ff", "intensidade": 100}})
 menos = q(cores, {"teto": {"intensidade": 50}})
 confere("forca do grupo mantem a cor de cada uma", menos[119] == 128 and menos[137] == 128 and menos[121] == 0 and menos[135] == 0)
@@ -127,13 +127,13 @@ mesa.CAMINHO_LOOKS, mesa.CAMINHO_PATCH = os.path.join(tmp, "looks.yaml"), os.pat
 yaml.safe_dump({"looks": {"a": VELHA}}, open(mesa.CAMINHO_LOOKS, "w"))
 yaml.safe_dump({"canais": {49: "C1 brilho"}}, open(mesa.CAMINHO_PATCH, "w"))
 confere("cena antiga lida no mapa novo", mesa.carregar_looks()["a"] == n)
-confere("nome antigo do canal nao engana", mesa.carregar_patch()[49] == "F1 força")
+confere("nome antigo do canal nao engana", mesa.carregar_patch()[49] == "F1 vermelho")
 mesa.salvar_look("b", {49: 10})
 confere("salvar guarda o arquivo antigo", os.path.exists(os.path.join(tmp, "looks.antes-do-mapa-v3.yaml")))
 confere("e nao traduz duas vezes", {c: v for c, v in mesa.carregar_looks()["a"].items() if v} == {c: v for c, v in n.items() if v} and
         mesa.carregar_looks()["b"][49] == 10)
 mesa.salvar_rotulo(49, "F1 dimmer")
-confere("nome novo vale por cima", mesa.carregar_patch()[49] == "F1 dimmer" and mesa.carregar_patch()[50] == "F1 vermelho")
+confere("nome novo vale por cima", mesa.carregar_patch()[49] == "F1 dimmer" and mesa.carregar_patch()[50] == "F1 verde")
 
 print("[8] PC do som e principal em versoes diferentes")
 
@@ -177,8 +177,29 @@ cal.acrescentar(113, .5, .5, 10, 20)
 confere("a nova fica", len(rastreio.Calibracao(cam).pontos(113)) == 1)
 pl = apresentacao_luz.plano({"barras": {"rgbw_0_255": [100, 0, 50, 0]}, "cortina": {"intensidade_pct": 50}}, grupos, None, None,
                             {"barras_bases": [17, 33], "cortina_bases": [49, 65, 81, 97], "teto_bases": [113, 129, 145]})
-confere("pacote do teatro com enderecos antigos serve", not pl["patch_divergente"] and pl["canais"][49] == 100 and pl["canais"][50] == 255
-        and abs(pl["canais"][52] - 128) < 2 and abs(pl["canais"][241] - 128) < 2, pl)
+confere("pacote do teatro com enderecos antigos serve", not pl["patch_divergente"] and pl["canais"][49] == 100 and not pl["canais"][50]
+        and pl["canais"][51] == 50 and abs(pl["canais"][241] - 128) < 2, pl)
+
+print("[10] fixas conferidas na igreja (17/12/2026)")
+confere("+5 a +8 sempre em 0", all(mapa_luz.seguro(49 + d, 200) == 0 for d in (5, 6, 7, 8)) and mapa_luz.seguro(53, 200) == 200)
+confere("rotulos na ordem nova", [mapa_luz.rotulos()[49 + d] for d in range(5)] == ["F1 vermelho", "F1 verde", "F1 azul", "F1 branco", "F1 âmbar"])
+confere("tipo do desenho sem dimmer", mapa_luz.canais_do_tipo("barra") == {"r": 0, "g": 1, "b": 2, "w": 3, "a": 4})
+salvo = {"mapa_dmx": 3, "equipamentos": [{"id": "fixa-1", "tipo": "fixa-teto"}],
+         "tipos_de_equipamento": [{"id": "fixa-teto", "canais": {"dimmer": 0, "estrobo": 6, "r": 1, "g": 2, "b": 3, "w": 4, "a": 5}}]}
+certo = mapa_luz.adaptar_modelo(salvo)
+confere("desenho ja salvo no v3 e corrigido", certo["tipos_de_equipamento"][0]["canais"] == {"r": 0, "g": 1, "b": 2, "w": 3, "a": 4}
+        and "dimmer" not in certo["tipos_de_equipamento"][0]["capacidades"] and salvo["tipos_de_equipamento"][0]["canais"]["dimmer"] == 0)
+confere("e corrigido uma vez so", mapa_luz.adaptar_modelo(certo) is certo)
+copiado = {"grupos_de_luz": {"barra": {"bases": [49, 59, 69, 79, 89, 99], "brilho": 0, "obturador": 6, "paleta": [1, 2, 3, 4, 5]}}}
+g = mapa_luz.adaptar_config(copiado)["grupos_de_luz"]["barra"]
+confere("config copiado do catalogo: vale o testado", "brilho" not in g and "obturador" not in g and g["cores"] == [0, 1, 2, 3, 4], g)
+mov = Movimento(mapa_luz.GRUPOS, {"m": {"nome": "m", "efeitos": [{"grupo": "barra", "tipo": "respirar", "periodo": 2.0, "minimo": 0.2}]}})
+mov.escolher("m")
+base_q = bytearray(512)
+base_q[48:53] = bytes([200, 100, 0, 50, 20])
+saida = [mov.aplicar(bytearray(base_q), t / 10) for t in range(20)]
+confere("movimento escala as 5 cores juntas", len({x[48] for x in saida}) > 3 and all(x[52] <= 20 and x[53] == 0 for x in saida)
+        and all(abs(x[48] / 200 - x[49] / 100) < 0.03 for x in saida if x[48]))
 confere("teatro nao toca em obturador, pan e tilt", not set(pl["canais"]) & apresentacao_luz.canais_proibidos(grupos))
 proj = {"mapeamento": {"zonas": {"plateia": {"canais": [49], "confirmado": True}}}}
 mapa_luz.adaptar_projeto(mapa_luz.adaptar_projeto(proj))
