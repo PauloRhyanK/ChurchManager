@@ -282,20 +282,16 @@
    "nome": "SOG-1465 (9 canais)",
    "categoria": "luz",
    "capacidades": [
-    "dimmer",
     "rgb",
     "branco",
-    "ambar",
-    "estrobo"
+    "ambar"
    ],
    "canais": {
-    "dimmer": 0,
-    "estrobo": 6,
-    "r": 1,
-    "g": 2,
-    "b": 3,
-    "w": 4,
-    "a": 5
+    "r": 0,
+    "g": 1,
+    "b": 2,
+    "w": 3,
+    "a": 4
    }
   },
   {

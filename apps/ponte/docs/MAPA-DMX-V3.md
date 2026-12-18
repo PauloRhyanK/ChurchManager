@@ -5,7 +5,7 @@ Vale desde 16/12/2026. A fonte no código é `pc/ponte/mapa_luz.py`.
 | Luz | Aparelho | Modo | Endereços |
 |---|---|---|---|
 | FR1 a FR3 | SOG-H200RGB (frente) | 16 canais reservados | 1, 17, 33 |
-| F1 a F6 | SOG-1465 (fixas do teto) | 9CH | 49, 59, 69, 79, 89, 99 |
+| F1 a F6 | SOG-1465 (fixas do teto) | 9CH: R G B W Âmbar em +0 a +4, sem canal de força (conferido em 17/12) | 49, 59, 69, 79, 89, 99 |
 | T1 a T6 | ShowTech ST-710 (móveis) | 14CH | 113, 129, 145, 161, 177, 193 |
 | Beam | HB 230 7R | 20CH (Extend) | 209 |
 | C1 a C4 | PLS Super ProPar (cortina) | 9CH | 241, 251, 261, 271 |
@@ -13,7 +13,7 @@ Vale desde 16/12/2026. A fonte no código é `pc/ponte/mapa_luz.py`.
 ## Atualizar a igreja
 
 1. **Não use cenas com a versão antiga e as luzes já reendereçadas.** A "abertura" antiga manda
-   255 no canal 105, que hoje é o estrobo da F6.
+   255 no canal 105, que hoje é um canal da F6 ainda sem teste.
 2. Atualize o PC da projeção e o PC do som, um logo após o outro, com o salão vazio.
 3. Nos aparelhos: as 6 móveis em 14CH com o mesmo ajuste de pan/tilt; o beam em A209, 20CH.
 4. Em `/templo`, acenda uma luz de cada vez e confira se é ela mesma.
@@ -44,8 +44,8 @@ Valem em todos os drivers, para cena, mesa por canal e rede:
 
 | Canal | Valor |
 |---|---|
-| Programas, velocidades, cor pronta, modo e **reset** (F +7/+8, T +10 a +13, C +2/+3) | sempre 0 |
-| Estrobo (F +6, C +1) e obturador das móveis entre 135 e 239 | 0; só o movimento Estrobo, por clique, escreve ali |
+| Programas, velocidades, cor pronta, modo e **reset** (F +5 a +8, ainda sem teste; T +10 a +13; C +2/+3) | sempre 0 |
+| Estrobo (C +1) e obturador das móveis entre 135 e 239 | 0; só o movimento Estrobo, por clique, escreve ali |
 | Beam (209 a 228) | só o motor do beam (`BEAM-HB230.md`) |
 
 ## PCs em versões diferentes
