@@ -232,9 +232,10 @@ grupos_de_luz:
     nome: Fixas do teto
     luzes: [F1, F2, F3, F4, F5, F6]
     bases: [49, 59, 69, 79, 89, 99]
-    brilho: 0
-    obturador: 6
-    paleta: [1, 2, 3, 4, 5]   # R G B W Âmbar
+    # Conferido na igreja (17/12/2026): sem canal de força, a cor É a
+    # intensidade. +5 a +8 ficam sempre em 0 (ainda sem teste).
+    cores: [0, 1, 2, 3, 4]    # R G B W Âmbar
+    paleta: [0, 1, 2, 3, 4]
 
   frente:                     # SOG-H200RGB; canais de cor ainda a confirmar
     nome: Frente

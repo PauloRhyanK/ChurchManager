@@ -232,7 +232,7 @@ h3{margin:0;font-size:15px;font-weight:700}
 // ---------------------------------------------------------------------------
 // O mapa DMX v3 (16/12/2026, ponte/mapa_luz.py): um endereco por luz.
 //   rgbw  : R G B W, sem canal de brilho
-//   fixa  : brilho, R G B W Ambar, estrobo, programa, velocidade
+//   fixa  : R G B W Ambar, sem brilho (conferido 17/12/2026); +5 a +8 em 0
 //   par9  : brilho, estrobo, programa, velocidade, R G B W Ambar
 //   cabeca: pan, fino, tilt, fino, veloc., obturador (255 = fixo), R G B W,
 //           cor pronta, veloc. da cor, modo, reset
@@ -301,9 +301,8 @@ function quadro(st){
       // A cor alternada vai na F5 e na F6, como sempre foi.
       g.bases.forEach((b, idx) => {
         const nomeCor = (idx >= 4 && s.cor2 && s.cor2 !== 'igual') ? s.cor2 : s.cor;
-        q[b] = nomeCor === 'apagado' ? 0 : Math.round(255 * s.int / 100);
-        PALETA[nomeCor].p9.forEach((v,i) => q[b+1+i] = v);
-        q[b+6] = 0; q[b+7] = 0; q[b+8] = 0;  // estrobo e programa: SEMPRE 0
+        PALETA[nomeCor].p9.forEach((v,i) => q[b+i] = esc(v, s.int));
+        q[b+5] = 0; q[b+6] = 0; q[b+7] = 0; q[b+8] = 0;  // sem teste: SEMPRE 0
       });
     } else if (g.tipo === 'par9'){
       g.bases.forEach((b, idx) => {
@@ -361,11 +360,11 @@ function estadoDeQuadro(q){
     if (g.tipo === 'rgbw'){
       st[g.id] = corMaisProxima([v(b),v(b+1),v(b+2),v(b+3)], 'rgbw');
     } else if (g.tipo === 'fixa'){
-      // Cena feita antes do ambar proprio mistura vermelho e verde: le como rgbw.
-      const cor = x => !v(x) ? 'apagado' : (v(x+5) ? corMaisProxima([1,2,3,4,5].map(i => v(x+i)), 'p9')
-                                                   : corMaisProxima([1,2,3,4].map(i => v(x+i)), 'rgbw')).cor;
-      const um = cor(b), dois = cor(g.bases[4]);
-      st[g.id] = {cor: um, cor2: dois === um ? 'igual' : dois, int: Math.round(Math.max(v(b), v(g.bases[4])) / 2.55)};
+      // A cor e a forca. Sem ambar, le como rgbw (cena feita antes do ambar proprio).
+      const ler = x => v(x+4) ? corMaisProxima([0,1,2,3,4].map(i => v(x+i)), 'p9')
+                              : corMaisProxima([0,1,2,3].map(i => v(x+i)), 'rgbw');
+      const um = ler(b), dois = ler(g.bases[4]);
+      st[g.id] = {cor: um.cor, cor2: dois.cor === um.cor ? 'igual' : dois.cor, int: Math.max(um.int, dois.int)};
     } else if (g.tipo === 'par9'){
       const um = corMaisProxima([v(b+4),v(b+5),v(b+6),v(b+7),v(b+8)], 'p9');
       const b2 = g.bases[1];

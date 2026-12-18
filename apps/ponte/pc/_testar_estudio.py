@@ -314,7 +314,7 @@ motor.definir_estudio({"tipo": "trocar_cores", "luzes": [241, 113, 49], "velocid
 quadros = rodar(motor, 8.0)
 checar("a cortina passa pelas duas cores", {q[244] for q in quadros} >= {0, 255} and {q[246] for q in quadros} >= {0, 255})
 checar("o teto tambem", {q[118] for q in quadros} >= {0, 255})
-checar("a barra tambem", {q[49] for q in quadros} >= {0, 255})
+checar("a barra tambem", {q[48] for q in quadros} >= {0, 255})
 checar("o brilho da cortina nao muda na troca de cor", all(q[240] == 200 for q in quadros))
 checar("a troca e suave, sem corte seco",
        max(abs(b[244] - a[244]) for a, b in zip(quadros, quadros[1:])) < 60,

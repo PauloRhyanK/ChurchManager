@@ -26,6 +26,9 @@ VERSAO = 3
 # `sem_movimento`: a luz da frente nunca entra em movimento (camera e rosto).
 # `aberto`: valor do obturador que acende sem piscar. ST-710: 0-7 apaga, 8-134
 # dimmer, 135-239 ESTROBO, 240-255 aceso.
+# Fixas (SOG-1465), conferido na igreja em 17/12/2026: R G B W Ambar do +0 ao
+# +4 e SEM canal de forca (o catalogo v3 errou isso); a cor e a forca, como na
+# barra antiga. +5 a +8 ficam em 0 ate alguem testar o que fazem.
 # `passos`: o passo de cada cabeca nos giros. As dos pares (1+6, 2+3, 4+5)
 # andam juntas, como sempre andaram; cor e forca sao de cada uma.
 GRUPOS = {
@@ -34,22 +37,22 @@ GRUPOS = {
     "teto": {"nome": "Móveis", "luzes": ["T1", "T2", "T3", "T4", "T5", "T6"], "bases": [113, 129, 145, 161, 177, 193],
              "pan": 0, "tilt": 2, "obturador": 5, "aberto": 255, "paleta": [6, 7, 8, 9], "passos": [1, 0, 0, 2, 2, 1]},
     "barra": {"nome": "Fixas do teto", "luzes": ["F1", "F2", "F3", "F4", "F5", "F6"], "bases": [49, 59, 69, 79, 89, 99],
-              "brilho": 0, "obturador": 6, "paleta": [1, 2, 3, 4, 5]},
+              "cores": [0, 1, 2, 3, 4], "paleta": [0, 1, 2, 3, 4]},
     "frente": {"nome": "Frente", "luzes": ["FR1", "FR2", "FR3"], "bases": [1, 17, 33],
                "cores": [0, 1, 2, 3], "sem_movimento": True},
 }
 TAMANHO = {"cortina": 9, "teto": 14, "barra": 9, "frente": 16}
 
 # Canais (a partir do endereco) que ficam SEMPRE em 0: programas, som, reset.
-TRAVAS = {"cortina": (2, 3), "teto": (10, 11, 12, 13), "barra": (7, 8)}
+TRAVAS = {"cortina": (2, 3), "teto": (10, 11, 12, 13), "barra": (5, 6, 7, 8)}
 
 ROTULOS = {
     "cortina": ("força", "estrobo", "programa (travado)", "velocidade do programa (travado)",
                 "vermelho", "verde", "azul", "branco", "âmbar"),
     "teto": ("pan", "pan fino", "tilt", "tilt fino", "velocidade do pan/tilt", "obturador", "vermelho", "verde",
              "azul", "branco", "cor pronta (travado)", "velocidade da cor (travado)", "modo (travado)", "reset (travado)"),
-    "barra": ("força", "vermelho", "verde", "azul", "branco", "âmbar", "estrobo", "programa (travado)",
-              "velocidade do programa (travado)"),
+    "barra": ("vermelho", "verde", "azul", "branco", "âmbar", "sem uso (travado)", "sem uso (travado)",
+              "sem uso (travado)", "sem uso (travado)"),
     "frente": ("vermelho (a confirmar)", "verde (a confirmar)", "azul (a confirmar)", "branco (a confirmar)"),
 }
 
@@ -66,7 +69,7 @@ _USADOS_NO_NOVO = ({b + i for g, dados in GRUPOS.items() for b in dados["bases"]
                    | set(range(beam.BASE, beam.BASE + beam.CANAIS)))
 
 _travados = frozenset(b + d for g, ds in TRAVAS.items() for b in GRUPOS[g]["bases"] for d in ds)
-_estrobos = frozenset(b + GRUPOS[g]["obturador"] for g in ("cortina", "barra") for b in GRUPOS[g]["bases"])
+_estrobos = frozenset(b + GRUPOS["cortina"]["obturador"] for b in GRUPOS["cortina"]["bases"])
 _obturadores = frozenset(b + GRUPOS["teto"]["obturador"] for b in GRUPOS["teto"]["bases"])
 _estado = {"ativo": False}
 
@@ -116,11 +119,9 @@ def traduzir(canais):
         por(destinos, {d: velho[base + d] for d in range(4) if base + d in velho})
     for base, destinos in ANTIGO["barra"].items():
         if any(base + d in velho for d in range(4)):
-            # Antes a cor ERA a forca; a SOG-1465 tem canal de forca proprio.
-            cor = [velho.get(base + d, 0) for d in range(4)]
-            forca = max(cor)
-            valores = {1 + d: int(round(v * 255 / forca)) if forca else 0 for d, v in enumerate(cor)}
-            por(destinos, {**valores, 0: forca, 5: 0, 6: 0, 7: 0, 8: 0})
+            # A cor e a forca, nas duas: RGBW igual, ambar e o resto em 0.
+            valores = {d: velho.get(base + d, 0) for d in range(4)}
+            por(destinos, {**valores, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0})
     for base, destinos in ANTIGO["cortina"].items():
         por(destinos, {d: 0 if d in (1, 2, 3) else velho[base + d] for d in range(9) if base + d in velho})
     for base, destinos in ANTIGO["teto"].items():
@@ -177,7 +178,12 @@ def adaptar_config(config):
         # Ja no mapa novo: o que o PC escreveu vale; o que falta vem daqui.
         for nome, g in novos.items():
             if isinstance(grupos.get(nome), dict) and _bases(grupos[nome]) == g["bases"]:
-                g.update(grupos[nome])
+                proprio = dict(grupos[nome])
+                if nome == "barra":
+                    # Config copiado do catalogo v3 (forca no +0): vale o testado na igreja.
+                    for chave in ("brilho", "obturador", "paleta", "cores"):
+                        proprio.pop(chave, None)
+                g.update(proprio)
             elif isinstance(grupos.get(nome), dict):
                 novos[nome] = grupos[nome]
     config["grupos_de_luz"] = dict(novos, **{n: g for n, g in grupos.items() if n not in novos})
@@ -189,6 +195,8 @@ def adaptar_config(config):
         for e in (modo.get("efeitos") or []) if isinstance(modo, dict) else []:
             if isinstance(e, dict) and e.get("tipo") == "estrobo":
                 _adaptar_estrobo(e)
+        if isinstance(modo, dict) and isinstance(modo.get("efeitos"), list):
+            modo["efeitos"] = [e for e in modo["efeitos"] if not (isinstance(e, dict) and e.get("tipo") == "_fora")]
     seguidor = config.get("seguidor")
     if isinstance(seguidor, dict):
         # A lista antiga zeraria cor e tilt de luzes novas. A trava agora e seguro().
@@ -207,7 +215,7 @@ def _adaptar_estrobo(e):
         e["guarda"] = GRUPOS["teto"]["obturador"]
         e["valor"] = max(135, min(239, int(e.get("valor", 180))))
     elif e.get("grupo") == "barra":
-        e["guarda"] = GRUPOS["barra"]["brilho"]
+        e["tipo"] = "_fora"     # as fixas nao tem estrobo conhecido: o efeito sai
 
 
 def ler_medidas(caminho, dados):
@@ -266,8 +274,10 @@ def adaptar_modelo(modelo):
     """Desenho do templo salvo antes do v3: cada aparelho ganha o vinculo dele,
     pelo id do modelo da igreja (teto-1..6, fixa-1..6...). Quem nao e
     reconhecido perde o endereco antigo, que hoje e de outra luz."""
-    if not _estado["ativo"] or not isinstance(modelo, dict) or modelo.get("mapa_dmx") == VERSAO:
+    if not _estado["ativo"] or not isinstance(modelo, dict):
         return modelo
+    if modelo.get("mapa_dmx") == VERSAO:
+        return _corrigir_fixas(modelo)
     m = copy.deepcopy(modelo)
     vinculos, tipos, membros = [], {}, {}
     por_tipo = {t.get("id"): t for t in m.get("tipos_de_equipamento") or [] if isinstance(t, dict)}
@@ -294,9 +304,7 @@ def adaptar_modelo(modelo):
     for tid, grupo in tipos.items():
         if tid in por_tipo:
             canais = canais_do_tipo(grupo)
-            caps = [c for c, ok in (("dimmer", "dimmer" in canais), ("rgb", True), ("branco", True), ("ambar", "a" in canais),
-                                    ("pan_tilt", "pan" in canais), ("estrobo", "estrobo" in canais)) if ok]
-            por_tipo[tid].update(canais=canais, capacidades=caps)
+            por_tipo[tid].update(canais=canais, capacidades=_capacidades(canais))
             if "aberto" in GRUPOS[grupo]:
                 por_tipo[tid]["aberto"] = GRUPOS[grupo]["aberto"]
     existentes = {g.get("id"): g for g in m.get("grupos") or [] if isinstance(g, dict)}
@@ -307,6 +315,28 @@ def adaptar_modelo(modelo):
             m.setdefault("grupos", []).append({"id": grupo, "nome": GRUPOS[grupo]["nome"], "membros": ids})
     m["vinculos"] = vinculos
     m["mapa_dmx"] = VERSAO
+    return m
+
+
+def _capacidades(canais):
+    return [c for c, ok in (("dimmer", "dimmer" in canais), ("rgb", True), ("branco", True), ("ambar", "a" in canais),
+                            ("pan_tilt", "pan" in canais), ("estrobo", "estrobo" in canais)) if ok]
+
+
+def _corrigir_fixas(modelo):
+    """Desenho ja salvo no mapa v3 com a fixa do catalogo (forca no +0): as
+    fixas passam para a ordem conferida na igreja em 17/12/2026."""
+    certo = canais_do_tipo("barra")
+    usados = {e.get("tipo") for e in modelo.get("equipamentos") or []
+              if isinstance(e, dict) and re.fullmatch(r"fixa-\d", str(e.get("id") or ""))}
+    errados = [t for t in modelo.get("tipos_de_equipamento") or []
+               if isinstance(t, dict) and t.get("id") in usados and t.get("canais") != certo]
+    if not errados:
+        return modelo
+    m = copy.deepcopy(modelo)
+    for t in m.get("tipos_de_equipamento") or []:
+        if isinstance(t, dict) and t.get("id") in usados:
+            t.update(canais=dict(certo), capacidades=_capacidades(certo))
     return m
 
 
