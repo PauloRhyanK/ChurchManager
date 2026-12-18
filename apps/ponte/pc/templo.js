@@ -3,7 +3,7 @@
 // Camadas (LEIA-ME v0.2): MODELO (rascunho do templo) -> ESTADO VIRTUAL
 // (cena de partida + o que a mesa pede) -> DESENHO (templo-render.js). Nada
 // vai para as luzes por padrao. "Aplicar no palco" e um modo explicito,
-// confirmado, com prazo, so no PC da projecao; mira e movimento reais so com
+// confirmado, com prazo, no PC da projecao ou aparelho de operador; mira e movimento reais so com
 // calibracao validada (o servidor confere de novo).
 //
 // Aparelhos que dividem um controle (pares do teto) sao escolhidos e mexidos
@@ -477,7 +477,7 @@ let antesAoVivo = null, aoVivoTimer = null;
 function htmlAoVivo() {
   const real = R.estudio && R.estudio.real;
   if (!real) {
-    return '<div class="t-aovivo-off"><button type="button" class="bt" id="aovivo-ligar"' + (R.pode_mudar ? '' : ' disabled title="Só no PC da projeção"') + '>● Ao vivo na igreja…</button>' +
+    return '<div class="t-aovivo-off"><button type="button" class="bt" id="aovivo-ligar"' + (R.pode_ao_vivo ? '' : ' disabled title="Só no PC da projeção ou num aparelho de operador"') + '>● Ao vivo na igreja…</button>' +
       '<span class="nota">Põe esta cena no palco e manda cada mudança na hora. Pede confirmação; vale por 30 min.</span></div>';
   }
   const ate = new Date((R.estudio.ate || 0) * 1000).toLocaleTimeString('pt-BR', {timeStyle: 'short'});
@@ -511,7 +511,7 @@ function htmlTestarNoPalco() {
   return '<div class="bloco">' + (real
     ? '<div class="t-real"><strong>Luzes reais ligadas</strong><span class="nota">Direção e cor das cabeças vão para o palco até ' + new Date((R.estudio.ate || 0) * 1000).toLocaleTimeString('pt-BR', {timeStyle: 'short'}) +
       '. Só em cabeças com endereço e calibração validada.</span><div class="linha-botoes"><button type="button" class="bt peq" id="real-enviar">Mandar de novo</button><button type="button" class="bt peq perigo" id="real-sair">Desligar luzes reais</button></div></div>'
-    : '<button type="button" class="bt peq" id="real-entrar"' + (R.pode_mudar ? '' : ' disabled title="Só no PC da projeção"') + '>Testar cabeças no palco…</button><p class="nota">Pede confirmação e vale por 30 min.</p>') + '</div>';
+    : '<button type="button" class="bt peq" id="real-entrar"' + (R.pode_ao_vivo ? '' : ' disabled title="Só no PC da projeção ou num aparelho de operador"') + '>Testar cabeças no palco…</button><p class="nota">Pede confirmação e vale por 30 min.</p>') + '</div>';
 }
 
 function mandarReal() { agendarAoVivo(); }

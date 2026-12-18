@@ -5091,6 +5091,15 @@ def _barrar_operador(escrita):
     return None
 
 
+def _pode_ao_vivo():
+    """PC da projecao ou aparelho pareado como operador (Celular, PC do som).
+    Supervisor e quem so acompanha nao mexem nas luzes de verdade."""
+    if _e_local():
+        return True
+    aparelho = _acesso.quem(request.cookies.get(mod_acesso.COOKIE))
+    return bool(aparelho and aparelho["perfil"] == "operador")
+
+
 def _barrar_nao_local():
     if not _e_local():
         return jsonify({"erro": "isso só pode ser feito no PC da projeção"}), 403
@@ -5281,6 +5290,7 @@ def api_templo():
                     "atualizacao": _retrato_da_atualizacao(),
                     "calibrando": _sessao_calibracao().ativa(), "versoes": _templo.versoes()[:20],
                     "pode_mudar": bool(getattr(g, "local", False)),
+                    "pode_ao_vivo": _pode_ao_vivo(),
                     "virtual": {"cena": cena, "cor_por_grupo": luz},
                     "beam": _beam_resumo(),
                     "estudio": {"real": _estudio_real(), "ate": _estudio["real_ate"] or None, "percurso": _percurso.get("id")},
@@ -5747,8 +5757,12 @@ def api_templo_estudio(oque):
     """O estudio desenha por padrao (prévia virtual). Mandar para as luzes de
     verdade e um modo EXPLICITO, confirmado, com prazo, so do PC local; no
     culto em andamento pede outra confirmacao. Comeca do quadro no ar, nunca
-    de um quadro vazio."""
-    barrado = _barrar_nao_local()
+    de um quadro vazio. Ao vivo e teste de cabecas tambem do aparelho pareado
+    como operador (17/12/2026); salvar e calibrar, so no PC local."""
+    if oque in ("real", "aplicar", "ao-vivo", "percurso") and _pode_ao_vivo():
+        barrado = _barrar_operador(True)
+    else:
+        barrado = _barrar_nao_local()
     if barrado:
         return barrado
     dados = request.get_json(silent=True) or {}
