@@ -65,7 +65,11 @@ Um modelo tem `id`, `nome`, `categoria` (`luz` ou `camera`), `confianca`
   `branco`, `ambar`, `pan`, `pan_fino`, `tilt`, `tilt_fino`, `vel_pan_tilt`,
   `obturador`, `estrobo`, `cor_pronta`, `vel_cor`, `gobo`, `prisma`,
   `prisma_giro`, `frost`, `foco`, `vel_foco`, `vel_gobo`, `macro`, `programa`,
-  `vel_programa`, `modo`, `reset`, `lampada` e `sem_uso`.
+  `vel_programa`, `modo`, `reset`, `lampada`, `sem_uso` e `a_medir`. `a_medir` é
+  canal ainda não testado: não trava e não ganha rótulo, como hoje os canais
+  +4 a +15 da frente, que o teste de 5 minutos da página 3 do catálogo usa.
+- Cada canal pode ter `rotulo`, o texto da mesa por canal. Sem ele, vale o
+  nome da função, mais " (travado)" quando trava.
 - **Travas:**
   - `reset`, `lampada`, `macro`, `programa`, `vel_programa`, `modo` e
     `sem_uso` são **sempre 0**. A tela não deixa destravar.
@@ -113,7 +117,7 @@ Vem do código (`ponte/aparelhos_catalogo.py`), tirado do catálogo v3:
 
 | id | Modelo | Modos | Confiança |
 |---|---|---|---|
-| `sog-h200rgb` | SOG-H200RGB (frente) | 16CH: R G B W "a confirmar", +4 a +15 sem uso | a medir |
+| `sog-h200rgb` | SOG-H200RGB (frente) | 16CH: R G B W "a confirmar", +4 a +15 `a_medir` | a medir |
 | `sog-1465` | SOG-1465 (fixa) | 9CH conferido em 17/12: R G B W Âmbar, +5 a +8 sem uso | conferido |
 | `st-710` | ShowTech ST-710 | 14CH (atual) e 9CH (antigo) | manual + medido |
 | `hb-230-7r` | HB 230 7R (Beam) | 20CH e 16CH, `motor: "beam"` | manual + testado |
@@ -150,7 +154,7 @@ e Ativar fica bloqueado.
    | `obturador` | `obturador`; sem ele, `estrobo` (a cortina) |
    | `aberto` | `aberto` do canal obturador |
    | `pan`, `tilt` | `pan`, `tilt` |
-   | `paleta` | R, G, B, W, Âmbar, na ordem, só os que existem |
+   | `paleta` | R, G, B, W, Âmbar, na ordem, só os que existem; não sai para modelo `a_medir` (a frente) |
    | `cores` | a mesma lista, só quando o modelo não tem força nem obturador (a cor é a intensidade) |
    | `passos`, `sem_movimento` | o grupo |
 
@@ -163,11 +167,8 @@ e Ativar fica bloqueado.
    `equipamento`, e os canais do tipo de equipamento.
 
 **Teste de ouro:** a semente (o v3 de hoje transformado em cadastro) gera
-`grupos_de_luz`, travas, rótulos e Beam **idênticos** a `GRUPOS`, `TRAVAS`,
-`ROTULOS`, `beam.BASE` e `beam.CANAIS`. Há uma única diferença conhecida, que
-o plano vai conferir: a frente passa a ter `paleta` [0, 1, 2, 3] além de
-`cores`. Se isso mudar o comportamento, a regra do `paleta` exclui modelos
-`a_medir`.
+`grupos_de_luz`, travas, rótulos e Beam **idênticos**, sem exceção, a
+`GRUPOS`, `TRAVAS`, `ROTULOS`, `beam.BASE` e `beam.CANAIS`.
 
 ### 4.1 Onde entra
 
