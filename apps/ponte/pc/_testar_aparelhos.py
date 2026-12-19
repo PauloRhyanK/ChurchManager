@@ -423,4 +423,171 @@ confere("restaurado: sem cadastro, beam em 209/20, sem v3",
         mapa_luz.hash_em_uso() is None and beam.BASE == 209 and beam.CANAIS == 20 and not mapa_luz.ativo())
 
 
+print("[7] aplicar")
+import contextlib  # noqa: E402
+import io  # noqa: E402
+
+import yaml  # noqa: E402
+
+from ponte import aparelhos  # noqa: E402
+from ponte import movimento as mod_movimento  # noqa: E402
+
+with open(os.path.join(RAIZ, "config.exemplo.yaml"), encoding="utf-8") as arq:
+    exemplo = yaml.safe_load(arq)
+SEM_BEAM = "Sem Beam no cadastro: os canais 209–228 continuam reservados ao Beam."
+
+
+def config_v3():
+    cfg = mapa_luz.adaptar_config(copy.deepcopy(exemplo))
+    cfg["grupos_de_luz"]["extra"] = {"nome": "Extra", "bases": [400], "brilho": 0}
+    return cfg
+
+
+class _MotorFalso:
+    def __init__(self):
+        self.trocas = []
+
+    def trocar_grupos(self, grupos):
+        self.trocas.append(copy.deepcopy(grupos))
+
+
+# O primeiro modo do exemplo que move o teto.
+modo_teto = next(k for k, m in exemplo["movimentos"].items()
+                 if any(e.get("grupo") == "teto" and e.get("tipo") in ("circulo", "pendulo")
+                        for e in m.get("efeitos") or []))
+
+
+def quadro_do(motor):
+    motor.escolher(modo_teto)
+    return motor.aplicar(bytearray([128] * 512), 1.0)
+
+
+try:
+    cfg = config_v3()
+    extra = copy.deepcopy(cfg["grupos_de_luz"]["extra"])
+    motor = mod_movimento.Movimento(cfg["grupos_de_luz"], exemplo["movimentos"])
+    q = quadro_do(motor)
+    confere("antes: o modo {} move o pan em 145 e nao em 281".format(modo_teto), q[144] != 128 and q[280] == 128,
+            (q[144], q[280]))
+    devolvido = aparelhos.aplicar(cfg, movida, motor)
+    confere("aplicar devolve o config", devolvido is cfg)
+    confere("teto: T3 em 281 no config", cfg["grupos_de_luz"]["teto"]["bases"][2] == 281,
+            cfg["grupos_de_luz"]["teto"]["bases"])
+    confere("grupo extra do config continua igual", cfg["grupos_de_luz"].get("extra") == extra,
+            cfg["grupos_de_luz"].get("extra"))
+    confere("mapa_luz usa o cadastro", mapa_luz.hash_em_uso() == dm["hash"])
+    confere("trocar_grupos parou o movimento em curso", motor.atual() is None and not motor.ativo())
+    q = quadro_do(motor)
+    confere("depois: o mesmo modo move o pan em 281 e nao em 145", q[280] != 128 and q[144] == 128,
+            (q[144], q[280]))
+    confere("config nao divide o dict com o mapa em uso",
+            cfg["grupos_de_luz"]["teto"] is not mapa_luz.grupos_em_uso()["teto"])
+
+    falso = _MotorFalso()
+    aparelhos.aplicar(cfg, movida, falso)
+    confere("mesmo cadastro de novo: o motor nao e trocado", falso.trocas == [], len(falso.trocas))
+    renomeado_t = copy.deepcopy(movida)
+    next(g for g in renomeado_t["grupos"] if g["id"] == "teto")["nome"] = "Cabeças"
+    aparelhos.aplicar(cfg, renomeado_t, falso)
+    confere("so o nome do grupo mudou: o motor nao e trocado", falso.trocas == [] and
+            cfg["grupos_de_luz"]["teto"]["nome"] == "Cabeças", len(falso.trocas))
+    aparelhos.aplicar(cfg, semente(), falso)
+    confere("T3 volta ao 145: o motor recebe os grupos do config",
+            len(falso.trocas) == 1 and falso.trocas[0]["teto"]["bases"][2] == 145
+            and falso.trocas[0].get("extra") == extra, falso.trocas)
+
+    beam.usar_endereco(300, 20)
+    sem_beam = copy.deepcopy(semente())
+    sem_beam["luzes"] = [x for x in sem_beam["luzes"] if x["modelo"] != "hb-230-7r"]
+    confere("cadastro sem Beam e valido", validar(sem_beam) == [], validar(sem_beam))
+    aparelhos.aplicar(config_v3(), sem_beam)
+    confere("cadastro sem Beam: o Beam fica em 209/20", (beam.BASE, beam.CANAIS) == (209, 20),
+            (beam.BASE, beam.CANAIS))
+    confere("aviso: sem Beam no cadastro", SEM_BEAM in avisos(sem_beam), avisos(sem_beam))
+    confere("semente nao avisa sem Beam", SEM_BEAM not in avisos(semente()))
+
+    com_beam = com("HB1", endereco=300)
+    confere("Beam movido para 300 e valido", validar(com_beam) == [], validar(com_beam))
+    aparelhos.aplicar(config_v3(), com_beam)
+    confere("cadastro com Beam em 300: beam.usar_endereco(300, 20)", (beam.BASE, beam.CANAIS) == (300, 20),
+            (beam.BASE, beam.CANAIS))
+
+    cfg = config_v3()
+    antes_cfg = copy.deepcopy(cfg)
+    confere("aplicar(cfg, None) devolve o config sem mudar",
+            aparelhos.aplicar(cfg, None) is cfg and cfg == antes_cfg)
+    confere("aplicar(cfg, None): hash_em_uso() None e Beam em 209/20",
+            mapa_luz.hash_em_uso() is None and (beam.BASE, beam.CANAIS) == (209, 20))
+
+    aparelhos.aplicar(config_v3(), None)
+    cfg = config_v3()
+    antes_cfg = copy.deepcopy(cfg)
+    original = beam.usar_endereco
+    try:
+        def _so_209(base, canais):
+            if base != 209:
+                raise ValueError("endereço do beam inválido")
+            original(base, canais)
+        beam.usar_endereco = _so_209
+        try:
+            aparelhos.aplicar(cfg, com_beam)
+            confere("aplicar com o Beam recusado levanta", False)
+        except ValueError:
+            confere("falha no meio: config intacto, mapa e Beam no v3",
+                    cfg == antes_cfg and mapa_luz.hash_em_uso() is None and (beam.BASE, beam.CANAIS) == (209, 20))
+    finally:
+        beam.usar_endereco = original
+
+    print("[7b] carregar_config")
+    estado = tempfile.mkdtemp(prefix="ponte-estado-")
+    os.environ["PONTE_ESTADO"] = estado
+    os.environ["PONTE_CONFIG"] = os.path.join(RAIZ, "config.exemplo.yaml")
+    try:
+        rep = Repositorio(os.path.join(estado, "aparelhos"))
+        rep.salvar_rascunho(movida)
+        rep.ativar()
+        import app  # noqa: E402
+        confere("app._aparelhos mora em DADOS/aparelhos",
+                isinstance(app._aparelhos, Repositorio) and app._aparelhos.ativo() is not None)
+        saida = io.StringIO()
+        with contextlib.redirect_stdout(saida):
+            lido = app.carregar_config()
+        confere("ao abrir com cadastro ativo: T3 em 281", lido["grupos_de_luz"]["teto"]["bases"][2] == 281,
+                lido["grupos_de_luz"]["teto"]["bases"])
+        confere("ao abrir com cadastro ativo: mapa_luz no cadastro", mapa_luz.hash_em_uso() == dm["hash"])
+        confere("cadastro bom nao avisa", "Cadastro de aparelhos ignorado" not in saida.getvalue(), saida.getvalue())
+
+        with open(os.path.join(estado, "aparelhos", "atual.json"), "w", encoding="utf-8") as arq:
+            arq.write("{ torto")
+        saida = io.StringIO()
+        with contextlib.redirect_stdout(saida):
+            lido = app.carregar_config()
+        confere("arquivo torto: segue no v3", lido["grupos_de_luz"]["teto"]["bases"][2] == 145
+                and mapa_luz.hash_em_uso() is None and (beam.BASE, beam.CANAIS) == (209, 20))
+        confere("arquivo torto: avisa em pt-BR",
+                "Cadastro de aparelhos ignorado (arquivo inválido); seguindo no mapa v3." in saida.getvalue(),
+                saida.getvalue())
+
+        with open(os.path.join(estado, "aparelhos", "atual.json"), "w", encoding="utf-8") as arq:
+            json.dump(dict(movida, formato=99), arq)
+        saida = io.StringIO()
+        with contextlib.redirect_stdout(saida):
+            lido = app.carregar_config()
+        confere("formato desconhecido: segue no v3 e avisa", lido["grupos_de_luz"]["teto"]["bases"][2] == 145
+                and "Cadastro de aparelhos ignorado" in saida.getvalue(), saida.getvalue())
+
+        os.remove(os.path.join(estado, "aparelhos", "atual.json"))
+        saida = io.StringIO()
+        with contextlib.redirect_stdout(saida):
+            lido = app.carregar_config()
+        confere("sem arquivo: v3 e sem aviso", lido["grupos_de_luz"]["teto"]["bases"][2] == 145
+                and "Cadastro de aparelhos" not in saida.getvalue(), saida.getvalue())
+    finally:
+        shutil.rmtree(estado, ignore_errors=True)
+finally:
+    mapa_luz.usar(None)
+    beam.usar_endereco(209, 20)
+    mapa_luz.adaptar_config({})
+
+
 sys.exit(1 if falhas else 0)

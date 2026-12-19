@@ -10,6 +10,7 @@ desenho do templo.
   avisos    o que nao bloqueia
   derivar   o cadastro -> grupos, travas, rotulos, Beam, vinculos e hash
   mudancas  as linhas da revisao antes de Ativar
+  aplicar   o cadastro em uso: config, mapa_luz, Beam e motor de movimento
 
 O teste de ouro (`_testar_aparelhos.py` [2]) garante que a semente gera
 exatamente o v3 fixo de `mapa_luz` e `beam`. Por isso os enderecos da semente
@@ -28,11 +29,16 @@ import os
 import re
 import threading
 
+from . import beam, mapa_luz
 from .aparelhos_catalogo import FUNCOES_CAMERA, FUNCOES_LUZ, MODELOS, SEMPRE_ZERO_POR_NATUREZA
 
 FORMATO = 1
 ULTIMO_CANAL = 512
 ROTULO_BEAM = "Beam (só pela tela Beam)"
+# Sem Beam no cadastro, o beam.py continua no 209/20 (o padrao): ninguem mais
+# escreve nesses canais.
+AVISO_SEM_BEAM = "Sem Beam no cadastro: os canais 209–228 continuam reservados ao Beam."
+BEAM_PADRAO = (209, 20)
 
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
 _CORES = ("vermelho", "verde", "azul", "branco", "ambar")
@@ -342,6 +348,8 @@ def avisos(cad):
     for cam in _lista(cad, "cameras"):
         if not cam.get("modelo"):
             saida.append("A câmera {} está sem modelo.".format(cam.get("id")))
+    if not any((modelo_de(cad, luz.get("modelo")) or {}).get("motor") == "beam" for luz in _lista(cad, "luzes")):
+        saida.append(AVISO_SEM_BEAM)
     return saida
 
 
@@ -574,6 +582,51 @@ def mudancas(antes, depois):
         linhas.append("Um movimento no ar vai parar: os grupos de luz mudaram.")
     linhas.extend("Luz móvel em endereço novo: refaça a calibração de {}.".format(lid) for lid in calibrar)
     return linhas
+
+
+# -- aplicar: config, travas, Beam e motor (spec §4.1 e §4.2) --------------------------------
+
+def _para_o_motor(g):
+    """O que o motor de movimento le de um grupo: nome e luzes nao contam."""
+    return {k: v for k, v in g.items() if k not in ("nome", "luzes")} if isinstance(g, dict) else g
+
+
+def aplicar(config, cad, movimento=None):
+    """Poe o cadastro em uso neste PC e devolve o proprio config.
+
+    Com `cad`: os grupos gerados trocam os de mesmo id em
+    config["grupos_de_luz"] (os outros grupos do config ficam), o mapa_luz e o
+    Beam passam a seguir o cadastro e o motor de movimento, se existe, recebe
+    os grupos novos quando eles mudaram para ele (so o nome nao conta).
+    Sem `cad`: mapa v3 fixo e Beam no 209/20; o config nao muda.
+
+    Quem chama passa um cadastro que passou por validar(). Se algo for
+    recusado no meio, o mapa e o Beam voltam ao v3, o config fica como estava
+    e a excecao sobe."""
+    if cad is None:
+        mapa_luz.usar(None)
+        beam.usar_endereco(*BEAM_PADRAO)
+        return config
+    d = derivar(cad)
+    try:
+        mapa_luz.usar(d)
+        if d["beam"]:
+            beam.usar_endereco(**d["beam"])
+        else:
+            beam.usar_endereco(*BEAM_PADRAO)
+    except Exception:
+        mapa_luz.usar(None)
+        beam.usar_endereco(*BEAM_PADRAO)
+        raise
+    grupos = config.get("grupos_de_luz")
+    if not isinstance(grupos, dict):
+        grupos = config["grupos_de_luz"] = {}
+    mudou = any(_para_o_motor(grupos.get(gid)) != _para_o_motor(g) for gid, g in d["grupos"].items())
+    for gid, g in d["grupos"].items():
+        grupos[gid] = copy.deepcopy(g)
+    if movimento is not None and mudou:
+        movimento.trocar_grupos(grupos)
+    return config
 
 
 # -- disco: rascunho, ativo e versoes ----------------------------------------------------

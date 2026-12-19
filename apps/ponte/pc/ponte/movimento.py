@@ -1272,6 +1272,25 @@ class Movimento:
         except (TypeError, ValueError):
             self._seguir_velocidade = self.SEGUIR_VELOCIDADE
 
+    def trocar_grupos(self, grupos):
+        """Grupos novos sem reiniciar (cadastro de aparelhos, ponte/aparelhos.py).
+        PARA o movimento em curso (modo, estudio, seguir e esmaecimento): ele
+        foi montado nos enderecos antigos. A cena fica."""
+        with self._lock:
+            self._grupos = self._validar_grupos(grupos or {})
+            self._canais_suaves = self._canais_que_se_misturam(self._grupos)
+            self._atual = None
+            self._estudio = None
+            self._seguir = None
+            self._transicao = None
+            self._t0 = None
+            specs = {k: m["spec"] for k, m in self._modos.items() if m.get("trajeto")}
+        # Os trajetos (sessao ponte-movimentos-simples) sao montados em cima
+        # dos grupos; definir_trajetos pega o lock sozinho.
+        definir = getattr(self, "definir_trajetos", None)
+        if definir:
+            definir(specs)
+
     def _bases_moveis(self):
         mapa = {}
         for grupo in self._grupos.values():
