@@ -2022,6 +2022,16 @@ def luzes_templo_css():
     return send_from_directory(RAIZ, "luzes-templo.css")
 
 
+@app.get("/luzes-templo/configurar")
+def pagina_luzes_templo_configurar():
+    return send_from_directory(RAIZ, "luzes-templo-configurar.html")
+
+
+@app.get("/luzes-templo-configurar.js")
+def luzes_templo_configurar_js():
+    return send_from_directory(RAIZ, "luzes-templo-configurar.js")
+
+
 # -- etapas do culto (/etapas): as acoes de cada momento, numa tela propria ------
 # Usa as rotas que ja existem: GET/POST /api/configuracoes e /api/operador/acao.
 
@@ -2055,8 +2065,13 @@ def _templo_retrato(adaptador):
     config = dict(adaptador.retrato_config())
     # A tela quer o "tem_segredo" no topo da config (o segredo nunca sai daqui).
     config["tem_segredo"] = bool((config.get("tuya") or {}).get("tem_segredo", config.get("tem_segredo")))
+    # Grupos e cenas (desde 19/12/2026). Adaptador sem eles: listas vazias.
+    grupos = adaptador.retrato_grupos() if hasattr(adaptador, "retrato_grupos") else {}
+    valendo = adaptador.cena_valendo(luzes) if hasattr(adaptador, "cena_valendo") else None
     return {"driver": driver, "configurado": any(l.get("configurada") for l in luzes),
-            "local": bool(_e_local()), "luzes": luzes, "config": config}
+            "local": bool(_e_local()), "luzes": luzes, "config": config,
+            "grupos": list(grupos.get("grupos") or []), "cenas": list(grupos.get("cenas") or []),
+            "cena_valendo": valendo}
 
 
 def _templo_ok(resultado, ident=None):
@@ -2124,6 +2139,56 @@ def api_luzes_templo_config():
     # Nada do segredo vai para o historico.
     _anotar("Luzes do templo: ligação ao Smart Life atualizada", True, "", _autor())
     return jsonify(_templo_retrato(adaptador))
+
+
+@app.post("/api/luzes-templo/grupos")
+def api_luzes_templo_grupos():
+    """Grava grupos e cenas: {"grupos": [...], "cenas": [...]}. So no PC da
+    projecao, como a ligacao (e como as Configurações)."""
+    barrado = _barrar_nao_local()
+    if barrado:
+        return barrado
+    adaptador, falha = _templo_ou_409()
+    if falha:
+        return falha
+    if not hasattr(adaptador, "salvar_grupos"):
+        return jsonify({"erro": "a Ponte neste PC ainda não tem grupos de luzes"}), 409
+    dados = request.get_json(silent=True)
+    if not isinstance(dados, dict) or not ("grupos" in dados or "cenas" in dados):
+        return jsonify({"erro": "mande os grupos e as cenas"}), 400
+    gravou = adaptador.salvar_grupos({k: dados[k] for k in ("grupos", "cenas") if k in dados})
+    if not gravou.get("ok"):
+        return jsonify({"erro": gravou.get("erro") or "não deu para salvar"}), 400
+    _anotar("Luzes do templo: grupos e cenas atualizados", True,
+            "{} grupos, {} cenas".format(len(gravou.get("grupos") or []), len(gravou.get("cenas") or [])), _autor())
+    return jsonify(_templo_retrato(adaptador))
+
+
+@app.post("/api/luzes-templo/cena")
+def api_luzes_templo_cena():
+    """Aplica uma cena salva: {"cena": "louvor"}. Mesma guarda do /aplicar."""
+    barrado = _barrar_operador(True)
+    if barrado:
+        return barrado
+    adaptador, falha = _templo_ou_409()
+    if falha:
+        return falha
+    if not hasattr(adaptador, "aplicar_cena"):
+        return jsonify({"erro": "a Ponte neste PC ainda não tem cenas das luzes"}), 409
+    dados = request.get_json(silent=True)
+    ident = (dados or {}).get("cena") if isinstance(dados, dict) else None
+    if not isinstance(ident, str) or not ident.strip():
+        return jsonify({"erro": "diga qual cena: {\"cena\": \"louvor\"}"}), 400
+    ident = ident.strip()[:24]
+    r = adaptador.aplicar_cena(ident)
+    if not r.get("nome"):
+        return jsonify({"erro": r.get("erro") or "cena {} não existe".format(ident)}), 404
+    if not r.get("luzes"):
+        return jsonify({"erro": r.get("erro") or "a cena não tem luzes para mexer"}), 400
+    _anotar("Luzes do templo: cena “{}”".format(r["nome"]), bool(r.get("ok")),
+            "" if r.get("ok") else str(r.get("erro") or "")[:160], _autor())
+    return jsonify({"ok": bool(r.get("ok")), "cena": ident, "nome": r["nome"], "erro": r.get("erro"),
+                    "luzes": r.get("luzes") or {}})
 
 
 @app.post("/api/luzes-templo/descobrir")
@@ -3181,6 +3246,7 @@ def aqui_imagem():
 PACOTE = (
     "app.py", "requirements.txt", "INSTALAR.md",
     "painel.html", "ao-vivo.html", "ao-vivo.css", "ao-vivo.js", "operador.html", "operador.css", "operador.js", "letra.js", "letra.css", "conteudo.html", "conteudo.js", "parear.html", "historico.html", "configuracoes.html", "templo.html", "templo.js", "templo-render.js", "templo.css", "beam.html", "beam.js", "beam.css", "calibrar.html", "calibrar.js", "calibrar-palco.html", "calibrar-palco.js", "movimentos.html", "movimentos.js", "movimentos.css", "guia-impresso.html", "pregador.html", "musico.html", "louvor.html", "luzes.html", "cenas.html", "youtube.html",
+    "luzes-templo.html", "luzes-templo.js", "luzes-templo.css", "luzes-templo-configurar.html", "luzes-templo-configurar.js",
     "chegada.html", "aqui.html", "letras.html", "guia.js", "guia.css",
     "estudio.html", "camera.html",
     "chegada.yaml", "looks_salvas.yaml", "patch.yaml",

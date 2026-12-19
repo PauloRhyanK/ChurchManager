@@ -39,7 +39,7 @@
   // -- tipos de acao: so os que ponte/ajustes.py aceita (TIPOS_DE_PASSO) ---------------
   const TIPOS = {
     luz: {sigla: 'LUZ', nome: 'Luz do palco', dica: 'Uma cena de luz salva', cor: 'c-am'},
-    templo: {sigla: 'TPL', nome: 'Luzes do templo', dica: 'Liga e desliga as luzes do Smart Life', cor: 'c-am'},
+    templo: {sigla: 'TPL', nome: 'Luzes do templo', dica: 'Uma cena das luzes do Smart Life, ou luz por luz', cor: 'c-am'},
     camera: {sigla: 'CAM', nome: 'Câmera', dica: 'Cena do OBS na prévia ou no ar', cor: 'c-az'},
     ptz: {sigla: 'PTZ', nome: 'Câmera do teto', dica: 'Seguir o pastor, parar ou ir a uma posição salva', cor: 'c-az'},
     telao: {sigla: 'TEL', nome: 'Telão', dica: 'Mostra, tela preta ou fecha', cor: 'c-vd'},
@@ -60,7 +60,7 @@
   let edit = {};             // copia em edicao (so os momentos feitos pela tela)
   let cores = {};            // momento -> cor (GET /api/cues)
   let SOM = {acoes: [], motivo: ''};
-  let TEMPLO = {luzes: [], motivo: ''};
+  let TEMPLO = {luzes: [], grupos: [], cenas: [], motivo: ''};
   let aberta = null;         // id do momento aberto
   let rascunho = null;       // {n: indice ou null (nova), passo, erro}
   const resultados = {};     // momento -> resultado do ultimo teste
@@ -125,6 +125,17 @@
 
   // -- textos de cada acao -----------------------------------------------------------
   const nomeDaLuz = (id) => (TEMPLO.luzes.find((l) => l.id === id) || {}).nome || id;
+  const cenaDoTemplo = (id) => TEMPLO.cenas.find((c) => c.id === id);
+  // "Amarelas acendem · Altar apaga": o que a cena faz, grupo por grupo.
+  function descreverCenaTemplo(c) {
+    const nomes = {};
+    TEMPLO.grupos.forEach((g) => { nomes[g.id] = g.nome; });
+    const m = (c && c.grupos) || {};
+    return Object.keys(m).map((k) => {
+      const nome = nomes[k] || k, plural = /s$/i.test(String(nome).trim());
+      return nome + ' ' + (m[k] ? (plural ? 'acendem' : 'acende') : (plural ? 'apagam' : 'apaga'));
+    }).join(' · ');
+  }
   const nomeDoSom = (id) => (SOM.acoes.find((a) => a.id === id) || {}).nome || id;
   function detalhe(p) {
     let t = '';
@@ -144,7 +155,8 @@
       t = {seguir: 'Segue o pastor', parar: 'Para de seguir', preset: 'Vai à posição ' + (p.preset || '?'),
         preset_seguir: 'Vai à posição ' + (p.preset || '?') + ' e segue'}[p.acao] || '?';
     } else if (p.tipo === 'templo') {
-      if (p.luzes === 'todas_ligadas') t = 'Todas acesas';
+      if (tem(p, 'cena')) t = 'Cena “' + ((cenaDoTemplo(p.cena) || {}).nome || p.cena || '?') + '”';
+      else if (p.luzes === 'todas_ligadas') t = 'Todas acesas';
       else if (p.luzes === 'todas_desligadas') t = 'Todas apagadas';
       else {
         const m = p.luzes && typeof p.luzes === 'object' ? p.luzes : {};
@@ -170,7 +182,7 @@
     if (tipo === 'abrir') return {tipo, endereco: '', tocar: false};
     if (tipo === 'cronometro') return {tipo, ate: 'culto'};
     if (tipo === 'som') return {tipo, acao: (SOM.acoes[0] || {}).id || ''};
-    if (tipo === 'templo') return {tipo, luzes: 'todas_ligadas'};
+    if (tipo === 'templo') return TEMPLO.cenas.length ? {tipo, cena: TEMPLO.cenas[0].id} : {tipo, luzes: 'todas_ligadas'};
     if (tipo === 'ptz') return {tipo, acao: 'seguir'};
     return {tipo: 'letras', cena: cenasObs()[0] || '', fonte: 'Letras - Holyrics', visivel: true};
   }
@@ -183,7 +195,8 @@
     if (p.tipo === 'abrir' && !/^(spotify:[A-Za-z0-9:]{1,120}|https:\/\/[^\s"'<>]{1,300})$/.test(String(p.endereco || '').trim())) return 'Cole um link do Spotify ou uma página https://';
     if (p.tipo === 'cronometro' && p.ate !== 'culto' && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(p.ate || ''))) return 'Escolha a hora da contagem.';
     if (p.tipo === 'som' && !/^[a-z0-9]{1,32}$/.test(String(p.acao || ''))) return 'Escolha a ação da mesa.';
-    if (p.tipo === 'templo' && typeof p.luzes !== 'string' && !Object.keys(p.luzes || {}).length) return 'Escolha ao menos uma luz.';
+    if (p.tipo === 'templo' && tem(p, 'cena') && !/^[a-z0-9_-]{1,24}$/.test(String(p.cena || ''))) return 'Escolha a cena.';
+    if (p.tipo === 'templo' && !tem(p, 'cena') && typeof p.luzes !== 'string' && !Object.keys(p.luzes || {}).length) return 'Escolha ao menos uma luz.';
     if (p.tipo === 'ptz' && String(p.acao || '').startsWith('preset') && !(p.preset >= 1 && p.preset <= 128)) return 'Posição da câmera: de 1 a 128.';
     if (p.desfazer_min && !(p.desfazer_min >= 1 && p.desfazer_min <= 120)) return 'Desfazer: de 1 a 120 minutos.';
     return '';
@@ -370,6 +383,27 @@
     return m[id] === true ? 'acende' : m[id] === false ? 'apaga' : 'nao';
   }
   function camposTemplo(p) {
+    const porCena = tem(p, 'cena');
+    const modo = seg([['cena', 'Uma cena'], ['luzes', 'Luz por luz']], porCena ? 'cena' : 'luzes', (v) => {
+      if (v === 'cena' && !tem(p, 'cena')) { delete p.luzes; p.cena = (TEMPLO.cenas[0] || {}).id || ''; }
+      if (v === 'luzes' && tem(p, 'cena')) { delete p.cena; p.luzes = 'todas_ligadas'; }
+      if (rascunho) rascunho.erro = '';
+    }, 'templomodo');
+    return [modo, ...(porCena ? camposTemploCena(p) : camposTemploLuzes(p))];
+  }
+  // Uma cena salva em /luzes-templo/configurar.
+  function camposTemploCena(p) {
+    const cenas = TEMPLO.cenas.slice();
+    if (p.cena && !cenas.some((c) => c.id === p.cena)) cenas.unshift({id: p.cena, nome: p.cena + ' (não achada agora)', grupos: {}});
+    if (!cenas.length) {
+      return [el('p', {class: 'e-nota'}, TEMPLO.motivo || 'Nenhuma cena salva. ', el('a', {href: '/luzes-templo/configurar#cenas', texto: 'Criar cenas'}))];
+    }
+    return [el('div', {class: 'e-cenas', role: 'group', 'aria-label': 'Cenas das luzes do templo'}, ...cenas.map((c) =>
+      el('button', {type: 'button', class: 'e-cena', 'aria-pressed': c.id === p.cena ? 'true' : 'false', 'data-foco': 'tcena:' + c.id,
+        onclick: () => { p.cena = c.id; if (rascunho) rascunho.erro = ''; desenhar(); }},
+      el('b', {texto: c.nome || c.id}), el('small', {texto: descreverCenaTemplo(c) || ' '}))))];
+  }
+  function camposTemploLuzes(p) {
     const mapa = p.luzes && typeof p.luzes === 'object' ? p.luzes : {};
     const luzes = TEMPLO.luzes.slice();
     Object.keys(mapa).forEach((i) => { if (!luzes.some((l) => l.id === i)) luzes.push({id: i, nome: i + ' (não achada agora)'}); });
@@ -533,7 +567,11 @@
     if (cues.ok && Array.isArray(cues.j)) cues.j.forEach((c) => { cores[c.id] = /^#[0-9a-fA-F]{3,8}$/.test(String(c.cor)) ? c.cor : '#334155'; });
     SOM = som.ok ? {acoes: (som.j.acoes || []).map((a) => ({id: a.id, nome: a.nome || a.id})), motivo: som.j.disponivel ? '' : (som.j.motivo || '')}
       : {acoes: [], motivo: 'Estúdio de som sem resposta'};
-    TEMPLO = {luzes: ((templo.j && templo.j.luzes) || []).map((l) => ({id: String(l.id), nome: l.nome || String(l.id)})), motivo: templo.ok ? '' : (templo.erro || '')};
+    const tj = templo.j || {};
+    TEMPLO = {luzes: (tj.luzes || []).map((l) => ({id: String(l.id), nome: l.nome || String(l.id)})),
+      grupos: (tj.grupos || []).map((g) => ({id: String(g.id), nome: g.nome || String(g.id)})),
+      cenas: (tj.cenas || []).map((c) => ({id: String(c.id), nome: c.nome || String(c.id), grupos: c.grupos || {}})),
+      motivo: templo.ok ? '' : (templo.erro || '')};
     if (C) desenhar();
   }
 
