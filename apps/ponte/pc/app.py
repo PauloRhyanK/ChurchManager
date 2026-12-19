@@ -191,6 +191,14 @@ def completar_grupos_de_luz(config, exemplo=None):
 _aparelhos = mod_aparelhos.Repositorio(os.path.join(DADOS, "aparelhos"))
 
 
+def _aplicar_ativo(cad):
+    """Ativar sem reiniciar (spec §4.2): o config de base (de onde os ajustes
+    da tela refazem o _config), o _config e o motor de movimento."""
+    mod_aparelhos.aplicar(_config_base["valor"], cad)
+    mod_aparelhos.aplicar(_config, cad, _contexto.get("movimento"))
+    _aparelhos_quadro.clear()
+
+
 def carregar_config():
     if not os.path.exists(CAMINHO_CONFIG):
         _morrer("Nao encontrei o config.yaml em:\n  {}".format(CAMINHO_CONFIG))
@@ -1483,6 +1491,14 @@ def luz_quadro():
             corpo["modo"] = "parado"
             for chave in ("estudio", "seguir", "criados", "trajetos"):
                 corpo.pop(chave, None)
+    aparelhos = _aparelhos_no_ar()
+    if aparelhos and "aparelhos" in str(request.args.get("sabe") or "").split(","):
+        corpo["aparelhos"] = {"versao": aparelhos["versao"], "hash": aparelhos["hash"]}
+    if quem not in ("127.0.0.1", "::1") and _som_sem_cadastro():
+        # PC do som sem o cadastro, que mudou um endereco: como o mapa3.
+        corpo["modo"] = "parado"
+        for chave in ("estudio", "seguir", "criados"):
+            corpo.pop(chave, None)
     return jsonify(corpo)
 
 
@@ -1577,13 +1593,44 @@ def luz_remover_look(nome):
 # Por isso a animacao NAO vai no campo "modo" do quadro: vai numa chave nova,
 # "estudio", que a versao antiga ignora. Para ela o modo segue "parado" e a
 # luz fica quieta, na cor certa. Ver ponte/seguidor.py.
-_estudio_visto = {"em": None, "sabe": False, "seguir": False, "beam": False, "mapa3": False, "trajeto": False}
+_estudio_visto = {"em": None, "sabe": False, "seguir": False, "beam": False, "mapa3": False, "trajeto": False, "aparelhos": False}
 
 
 def _som_com_mapa_antigo():
     """O PC do som esta buscando a luz agora, mas nao conhece o mapa DMX v3?"""
     recente = _estudio_visto["em"] is not None and time.time() - _estudio_visto["em"] < 10
     return bool(recente and mod_mapa_luz.ativo() and not _estudio_visto["mapa3"])
+
+
+# O cadastro de aparelhos em uso, para a chave "aparelhos" do quadro. Guardado
+# pelo hash do mapa em uso: o quadro e buscado 4 vezes por segundo.
+_aparelhos_quadro = {}
+
+
+def _aparelhos_no_ar():
+    """{"versao", "hash", "difere"} do cadastro em uso, ou None sem cadastro."""
+    h = mod_mapa_luz.hash_em_uso()
+    if h is None:
+        return None
+    if _aparelhos_quadro.get("hash") != h:
+        ativo = _aparelhos.ativo()
+        _aparelhos_quadro.clear()
+        _aparelhos_quadro.update(hash=h, versao=int((ativo or {}).get("versao") or 0),
+                                 difere=mod_aparelhos.difere_do_v3(ativo))
+    return dict(_aparelhos_quadro)
+
+
+def _som_conhece_cadastro():
+    """None: o PC do som nao buscou o quadro ha pouco. Senao: ele pede aparelhos?"""
+    recente = _estudio_visto["em"] is not None and time.time() - _estudio_visto["em"] < 10
+    return bool(_estudio_visto["aparelhos"]) if recente else None
+
+
+def _som_sem_cadastro():
+    """O PC do som busca a luz agora, nao conhece o cadastro, e o cadastro
+    ativo poe alguma luz fora do v3: ele mexeria nos enderecos de antes."""
+    no_ar = _aparelhos_no_ar()
+    return bool(_som_conhece_cadastro() is False and no_ar and no_ar["difere"])
 
 
 def _estudio_no_quadro(corpo, motor):
@@ -1597,6 +1644,7 @@ def _estudio_no_quadro(corpo, motor):
         _estudio_visto["beam"] = "beam" in sabe
         _estudio_visto["mapa3"] = "mapa3" in sabe
         _estudio_visto["trajeto"] = "trajeto" in sabe
+        _estudio_visto["aparelhos"] = "aparelhos" in sabe
     espec = motor.estudio() if motor else None
     if espec is not None:
         corpo["estudio"] = espec
@@ -9931,6 +9979,18 @@ def _som_registrar_rotas():
     _som_estudio.player_holyrics = _som_player_holyrics
     app.register_blueprint(som_rotas.criar(_som_estudio, RAIZ, _som_autorizar, _som_so_local, _autor,
                                            dono=_som_dono, chave_repasse=_som_chave))
+
+
+def _aparelhos_registrar_rotas():
+    """O cadastro de aparelhos (ponte/aparelhos_rotas.py): /aparelhos e /api/aparelhos/*."""
+    from ponte import aparelhos_rotas
+    app.register_blueprint(aparelhos_rotas.criar(
+        _aparelhos, RAIZ, _barrar_operador, _aplicar_ativo, lambda: _contexto.get("luzes"),
+        lambda: bool(SIMULAR or _config.get("_isolado")), lambda: _sessao_calibracao().ativa(),
+        som_sabe=_som_conhece_cadastro))
+
+
+_aparelhos_registrar_rotas()
 
 
 def _som_pedir(metodo, caminho, corpo=None, autor="operador", timeout=4.0):
