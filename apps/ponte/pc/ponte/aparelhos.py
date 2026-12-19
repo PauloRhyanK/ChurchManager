@@ -21,9 +21,12 @@ dicts do 20CH): nada aqui muda o que vem de `modelo_de`.
 """
 
 import copy
+import datetime
 import hashlib
 import json
+import os
 import re
+import threading
 
 from .aparelhos_catalogo import FUNCOES_CAMERA, FUNCOES_LUZ, MODELOS, SEMPRE_ZERO_POR_NATUREZA
 
@@ -571,3 +574,145 @@ def mudancas(antes, depois):
         linhas.append("Um movimento no ar vai parar: os grupos de luz mudaram.")
     linhas.extend("Luz móvel em endereço novo: refaça a calibração de {}.".format(lid) for lid in calibrar)
     return linhas
+
+
+# -- disco: rascunho, ativo e versoes ----------------------------------------------------
+
+_CHAVES = ("formato", "versao", "modelos", "grupos", "luzes", "cameras", "atualizado_em")
+_NOME_VERSAO = re.compile(r"\d{8}-\d{6}-v\d+")
+
+
+class ErroCadastro(Exception):
+    """Operacao recusada; a mensagem esta em pt-BR e pode ir para a tela."""
+
+
+def _limpo(cad):
+    return {k: copy.deepcopy(cad[k]) for k in _CHAVES if k in cad}
+
+
+def _problemas(cad):
+    try:
+        return validar(cad)
+    except Exception:  # cadastro tao torto que nem o validar entende
+        return ["O cadastro está malformado."]
+
+
+class Repositorio:
+    """atual.json (ativo), rascunho.json e versoes/ numa pasta propria.
+
+    Tudo o que chega a `derivar` passou por `validar`: o ativo lido do disco
+    que falha vira None (a Ponte segue no v3 fixo), nunca excecao."""
+
+    VERSOES = 40
+
+    def __init__(self, pasta):
+        self._pasta = pasta
+        self._tranca = threading.Lock()
+
+    def _caminho(self, nome):
+        return os.path.join(self._pasta, nome)
+
+    def _ler(self, nome):
+        try:
+            with open(self._caminho(nome), "r", encoding="utf-8") as arq:
+                dados = json.load(arq)
+        except (OSError, ValueError):
+            return None
+        return dados if isinstance(dados, dict) else None
+
+    def _escrever(self, nome, dados):
+        destino = self._caminho(nome)
+        os.makedirs(os.path.dirname(destino), exist_ok=True)
+        temp = destino + ".tmp"
+        with open(temp, "w", encoding="utf-8") as arq:
+            json.dump(dados, arq, ensure_ascii=False, indent=1)
+        os.replace(temp, destino)
+
+    def _ativo(self):
+        cad = self._ler("atual.json")
+        if cad is None or cad.get("formato") != FORMATO or _problemas(cad):
+            return None
+        return cad
+
+    def ativo(self):
+        with self._tranca:
+            return self._ativo()
+
+    def rascunho(self):
+        with self._tranca:
+            return self._ler("rascunho.json") or self._ativo() or semente()
+
+    def tem_rascunho(self):
+        return os.path.exists(self._caminho("rascunho.json"))
+
+    def salvar_rascunho(self, cad):
+        """Grava mesmo com problemas (o usuario esta editando) e os devolve."""
+        if not isinstance(cad, dict):
+            raise ErroCadastro("O cadastro não é um objeto JSON.")
+        cad = _limpo(cad)
+        with self._tranca:
+            self._escrever("rascunho.json", cad)
+        return _problemas(cad)
+
+    def descartar_rascunho(self):
+        with self._tranca:
+            try:
+                os.remove(self._caminho("rascunho.json"))
+            except OSError:
+                pass
+
+    def ativar(self):
+        """Rascunho -> ativo, se valido. Guarda o ativo anterior em versoes/."""
+        with self._tranca:
+            rascunho = self._ler("rascunho.json")
+            if rascunho is None:
+                raise ErroCadastro("Não há rascunho para ativar.")
+            problemas = _problemas(rascunho)
+            if problemas:
+                raise ErroCadastro("O rascunho tem problemas: " + "; ".join(problemas[:5]))
+            anterior = self._ativo()
+            if anterior is not None:
+                nome = "versoes/{}-v{}.json".format(datetime.datetime.now().strftime("%Y%m%d-%H%M%S"),
+                                                    int(anterior.get("versao") or 0))
+                self._escrever(nome, anterior)
+                self._podar()
+            novo = _limpo(rascunho)
+            novo["versao"] = int((anterior or {}).get("versao") or 0) + 1
+            novo["atualizado_em"] = datetime.datetime.now().isoformat(timespec="seconds")
+            self._escrever("atual.json", novo)
+            try:
+                os.remove(self._caminho("rascunho.json"))
+            except OSError:
+                pass
+            return novo, mudancas(anterior, novo)
+
+    def _podar(self):
+        pasta = self._caminho("versoes")
+        for velha in sorted(os.listdir(pasta))[:-self.VERSOES]:
+            try:
+                os.remove(os.path.join(pasta, velha))
+            except OSError:
+                pass
+
+    def versoes(self):
+        try:
+            return sorted((n[:-5] for n in os.listdir(self._caminho("versoes")) if n.endswith(".json")),
+                          reverse=True)
+        except OSError:
+            return []
+
+    def versao_para_rascunho(self, nome):
+        if not isinstance(nome, str) or not _NOME_VERSAO.fullmatch(nome):
+            raise ErroCadastro("Versão inválida.")
+        antigo = self._ler("versoes/{}.json".format(nome))
+        if antigo is None:
+            raise ErroCadastro("Versão não encontrada.")
+        return self.salvar_rascunho(antigo)
+
+    def guardar_copia(self, cad):
+        """Para o PC do som: valida e grava como ativo, sem criar versao."""
+        if not isinstance(cad, dict) or cad.get("formato") != FORMATO or _problemas(cad):
+            return False
+        with self._tranca:
+            self._escrever("atual.json", _limpo(cad))
+        return True

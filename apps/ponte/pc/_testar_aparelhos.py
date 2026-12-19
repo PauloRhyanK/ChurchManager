@@ -1,6 +1,7 @@
 """O cadastro de aparelhos (ponte/aparelhos_*): catalogo, mapa, ativacao. Offline."""
 
 import os
+import re
 import sys
 
 os.environ["PONTE_SIMULAR"] = "1"
@@ -213,5 +214,112 @@ next(g for g in renomeado["grupos"] if g["id"] == "teto")["nome"] = "Cabeças"
 linhas = mudancas(semente(), renomeado)
 confere("so o nome do grupo: nao para o movimento",
         linhas and not any("movimento no ar vai parar" in x for x in linhas), linhas)
+
+print("[5] repositorio")
+import json  # noqa: E402
+import shutil  # noqa: E402
+import tempfile  # noqa: E402
+
+from ponte.aparelhos import ErroCadastro, Repositorio  # noqa: E402
+
+pasta = tempfile.mkdtemp(prefix="aparelhos-")
+try:
+    rep = Repositorio(pasta)
+    confere("sem arquivo: ativo() e None", rep.ativo() is None)
+    confere("sem arquivo: rascunho() == semente()", rep.rascunho() == semente())
+    confere("sem arquivo: tem_rascunho False", rep.tem_rascunho() is False)
+    suja = copy.deepcopy(movida)
+    suja["lixo"] = 1
+    suja["token"] = "x"
+    confere("salvar_rascunho valido: sem problemas", rep.salvar_rascunho(suja) == [])
+    confere("rascunho salvo existe", rep.tem_rascunho() and "lixo" not in rep.rascunho()
+            and "token" not in rep.rascunho(), rep.rascunho().keys())
+    confere("rascunho() devolve o salvo", luz_de(rep.rascunho(), "T3")["endereco"] == 281)
+    novo, linhas = rep.ativar()
+    confere("ativar: versao 1 e atualizado_em", novo["versao"] == 1 and novo["atualizado_em"], novo.get("versao"))
+    confere("ativo()['versao'] == 1", rep.ativo()["versao"] == 1)
+    confere("ativar: mudancas contem a T3", "T3: endereço 145 → 281" in linhas or any("T3" in x for x in linhas), linhas)
+    confere("ativar remove o rascunho", not rep.tem_rascunho())
+    confere("sem rascunho: rascunho() == ativo", rep.rascunho() == rep.ativo())
+    confere("primeiro ativo: sem versoes", rep.versoes() == [], rep.versoes())
+    try:
+        rep.ativar()
+        confere("ativar sem rascunho levanta", False)
+    except ErroCadastro:
+        confere("ativar sem rascunho levanta", True)
+    ruim = com("T3", endereco=1)
+    ruim_p = rep.salvar_rascunho(ruim)
+    confere("rascunho com conflito e salvo e devolve problemas", ruim_p and rep.tem_rascunho(), ruim_p)
+    try:
+        rep.ativar()
+        confere("ativar com conflito levanta ErroCadastro", False)
+    except ErroCadastro as erro:
+        confere("ativar com conflito levanta ErroCadastro", str(erro) != "", str(erro))
+    confere("ativo continua na versao 1", rep.ativo()["versao"] == 1)
+    rep.descartar_rascunho()
+    confere("descartar_rascunho", not rep.tem_rascunho())
+    rep.salvar_rascunho(semente())
+    novo2, linhas2 = rep.ativar()
+    confere("segunda ativacao: versao 2", novo2["versao"] == 2, novo2["versao"])
+    confere("segunda ativacao: mudancas voltam a T3", any("T3: endereço 281 → 145" in x for x in linhas2), linhas2)
+    vs = rep.versoes()
+    confere("versoes guarda a anterior com nome valido",
+            len(vs) == 1 and re.fullmatch(r"\d{8}-\d{6}-v1", vs[0]), vs)
+    confere("versao_para_rascunho devolve problemas vazios", rep.versao_para_rascunho(vs[0]) == [])
+    confere("versao_para_rascunho: rascunho e a T3 movida", luz_de(rep.rascunho(), "T3")["endereco"] == 281)
+    rep.descartar_rascunho()
+    for ruim_nome in ("../x", "20261219-120000-v1/../../atual", "x", "", "20261219-120000-v1.json"):
+        try:
+            rep.versao_para_rascunho(ruim_nome)
+            confere("versao_para_rascunho rejeita " + repr(ruim_nome), False)
+        except ErroCadastro:
+            confere("versao_para_rascunho rejeita " + repr(ruim_nome), True)
+    try:
+        rep.versao_para_rascunho("20200101-000000-v9")
+        confere("versao_para_rascunho inexistente levanta", False)
+    except ErroCadastro:
+        confere("versao_para_rascunho inexistente levanta", True)
+    # poda: so as 40 ultimas
+    os.makedirs(os.path.join(pasta, "versoes"), exist_ok=True)
+    for i in range(50):
+        with open(os.path.join(pasta, "versoes", "2020010{}-000000-v{}.json".format(i % 9 + 1, i)), "w") as f:
+            f.write("{}")
+    rep.salvar_rascunho(movida)
+    rep.ativar()
+    confere("poda: no maximo 40 versoes", len(rep.versoes()) <= 40, len(rep.versoes()))
+    # arquivos corrompidos (Review Focus 1)
+    caminho = os.path.join(pasta, "atual.json")
+    with open(caminho, "w") as f:
+        f.write("{torto")
+    confere("atual.json torto: ativo() None, sem excecao", rep.ativo() is None)
+    with open(caminho, "w") as f:
+        json.dump({"formato": 99}, f)
+    confere("formato desconhecido: ativo() None", rep.ativo() is None)
+    with open(caminho, "w") as f:
+        json.dump([1, 2], f)
+    confere("JSON que nao e objeto: ativo() None", rep.ativo() is None)
+    editado = copy.deepcopy(semente())
+    luz_de(editado, "T3")["endereco"] = 130  # em cima de outra luz
+    with open(caminho, "w") as f:
+        json.dump(editado, f)
+    confere("atual.json editado com luz sobreposta: ativo() None", validar(editado) and rep.ativo() is None,
+            validar(editado))
+    with open(caminho, "w") as f:
+        json.dump(semente(), f)
+    confere("atual.json valido volta a valer", rep.ativo() is not None)
+    # guardar_copia
+    pasta2 = tempfile.mkdtemp(prefix="aparelhos-copia-")
+    try:
+        som = Repositorio(pasta2)
+        confere("guardar_copia formato 99: False", som.guardar_copia({"formato": 99}) is False)
+        confere("guardar_copia com problema: False e nada gravado",
+                som.guardar_copia(com("T3", endereco=1)) is False and not os.path.exists(os.path.join(pasta2, "atual.json")))
+        confere("guardar_copia valida: True", som.guardar_copia(movida) is True)
+        confere("guardar_copia: vira o ativo, sem versao nova", som.ativo() == movida and som.versoes() == [])
+    finally:
+        shutil.rmtree(pasta2, ignore_errors=True)
+finally:
+    shutil.rmtree(pasta, ignore_errors=True)
+
 
 sys.exit(1 if falhas else 0)
