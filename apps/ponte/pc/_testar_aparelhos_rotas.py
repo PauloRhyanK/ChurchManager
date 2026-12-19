@@ -243,16 +243,23 @@ try:
     cli.post("/api/aparelhos/identificar", json={"luz": "T3", "confirmado": True}, headers=H)
     luz.aplicar({154: 30, 147: 90})        # a cena nova muda o branco do T3
     cli.post("/api/aparelhos/identificar/apagar", headers=H)
-    confere("o valor novo fica (154 = 30) e o resto volta (150 = 0)",
-            luz.canal(154) == 30 and luz.canal(150) == 0 and luz.canal(147) == 90, luz.retrato())
+    confere("um canal mudou: nada volta (154 = 30 da cena, 150 e 151 como estao)",
+            luz.canal(154) == 30 and luz.canal(150) == 255 and luz.canal(151) == 0 and luz.canal(147) == 90,
+            luz.retrato())
+    luz.aplicar({150: 0, 151: 5, 154: 10})
     cli.post("/api/aparelhos/identificar", json={"luz": "T3", "confirmado": True}, headers=H)
-    luz.aplicar({150: 0, 154: 0})           # apagao no meio
+    luz.aplicar({c: 0 for c in range(145, 159)})     # apagao no meio: tudo 0
     n = len(luz.pedidos)
     cli.post("/api/aparelhos/identificar/apagar", headers=H)
-    confere("apagao no meio: o que o Identificar acendeu fica apagado", luz.canal(150) == 0 and luz.canal(154) == 0,
-            luz.retrato())
-    confere("regra canal a canal: o vermelho que ele zerou e segue 0 volta ao anterior (5)",
-            luz.pedidos[n:] == [{151: 5}], luz.pedidos[n:])
+    confere("apagao no meio: nada volta, o vermelho fica 0 e nada e escrito",
+            len(luz.pedidos) == n and luz.canal(151) == 0 and luz.canal(150) == 0 and luz.canal(154) == 0,
+            luz.pedidos[n:])
+    luz.aplicar({150: 0, 154: 10})
+    cli.post("/api/aparelhos/identificar", json={"luz": "T3", "confirmado": True}, headers=H)
+    luz.aplicar({151: 9})                   # so o vermelho mudou
+    cli.post("/api/aparelhos/identificar/apagar", headers=H)
+    confere("cena mudou so o vermelho: nada volta (150 e 154 seguem acesos)", luz.canal(151) == 9
+            and luz.canal(150) == 255 and luz.canal(154) == 77, luz.retrato())
 
     print("[9] outra luz apaga a primeira; o tempo apaga sozinho")
     luz.aplicar({150: 0, 154: 10, 241: 20})
