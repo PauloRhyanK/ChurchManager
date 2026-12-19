@@ -454,6 +454,19 @@ finally:
     ponte._config["_isolado"] = iso_antes
 conferir("nome do modo de treino", ap.NOMES_MODOS["simulacao"] == "Treino" and ap.NOMES_MODOS["ensaio_tecnico"] == "Ensaio de verdade")
 
+print("\n== construtor (resumo; o detalhe esta em _testar_apresentacao_construtor.py)")
+semluz = ap.editar_cue(repo.carregar(pid), "05", {"look": None})
+conferir("cena sem look é válida (mantém a luz)", ap.validar(semluz) == [] and semluz["cues"][-1]["look"] is None)
+semluz["cues"][-1]["look"] = "inexistente"
+conferir("look inexistente continua erro", any("look inexistente" in e for e in ap.validar(semluz)))
+novo_p = ap.editar_cue(repo.carregar(pid), "05", {"templo": {"T1": True}, "mesa": ["micpastor"], "transmissao": "iniciar_transmissao"})
+conferir("campos novos entram na cena e a transmissão ganha confirmação",
+         novo_p["cues"][-1]["templo"] == {"T1": True} and novo_p["cues"][-1]["confirmacoes"] == ["Confirmar: iniciar a transmissão"])
+conferir("pacote sem os campos novos não gera partes",
+         all(c["templo"] is None and c["mesa"] == [] and c["transmissao"] is None for c in repo.carregar(pid)["cues"]))
+conferir("projeto_novo é válido e criar grava v1", ap.validar(ap.projeto_novo("X")) == []
+         and repo.criar("Peça nova", "", "teste") == ("peca-nova", 1))
+
 real = os.environ.get("PONTE_PACOTE_REAL")
 if real and os.path.exists(real):
     print("\n== pacote real")
