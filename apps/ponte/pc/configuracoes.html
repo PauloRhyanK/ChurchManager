@@ -79,7 +79,7 @@ let acoesEdit = null;      // copia em edicao de operador.acoes_dos_momentos
 const SPOTIFY_DA_IGREJA = 'https://open.spotify.com/playlist/5QCrPwy3yw4zbJk5fOUeKq';
 function editorDeAcoes(c) {
   const v = acoesEdit || c.valor || {};
-  return C.momentos.map(m => {
+  return '<a class="bt peq" href="/etapas" style="display:inline-flex;align-items:center;margin-bottom:6px" title="Etapas do culto: o mesmo, numa tela própria">Abrir a tela de etapas</a>' + C.momentos.map(m => {
     // Lista (formato antigo) ou {antes_min, passos} (06/12/2026).
     const bruto = v[m.id];
     const lista = bruto && !Array.isArray(bruto) ? bruto.passos : bruto;
