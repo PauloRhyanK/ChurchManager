@@ -1,6 +1,8 @@
 /* Controle do beam HB 230 7R (/beam). Quem calcula os canais e a Ponte
-   (ponte/beam.py); esta tela pede em graus da AREA LIBERADA e desenha uma
-   previa. Cor e desenho de cada numero so aparecem depois que alguem os viu
+   (ponte/beam.py). Com as ZONAS ESCURAS marcadas (19/12/2026), o feixe anda
+   360 graus num mostrador visto de cima (centro = reto para o teto, borda =
+   deitado) e fecha sozinho ao passar pela plateia, pelo telao ou pela camera.
+   Sem zonas, vale a AREA LIBERADA de antes, com a previa do palco. Cor e desenho de cada numero so aparecem depois que alguem os viu
    no aparelho (Configurar > Conferir): ate la, vai o numero. */
 (function () {
   'use strict';
@@ -18,7 +20,14 @@
   const FORMAS = ['', pontos(1, 0, 5), pontos(3, 5, 2.6), estrela(5, 9, 4), estrela(6, 9, 3), pontos(6, 6, 2), estrela(4, 9, 2.5), estrela(8, 9, 5), pontos(8, 7, 1.6), 'M-9 -2H9V2H-9Z', 'M-8 -6H8V-3H-8ZM-8 -1H8V2H-8ZM-8 4H8V7H-8Z',
     estrela(3, 9, 4.5), estrela(12, 9, 6), pontos(5, 6, 2.6), 'M-2 -9H2V-2H9V2H2V9H-2V2H-9V-2H-2Z', estrela(7, 9, 2.5), pontos(10, 7, 1.3), estrela(3, 8, 1.5)];
   const ABAS = [['posicao', 'Posição'], ['filtros', 'Filtros'], ['movimento', 'Movimento'], ['efeitos', 'Efeitos']];
-  const MOVS = [['parado', 'Parado', 'M17 7v14M31 7v14'], ['circulo', 'Círculo', 'M24 3a11 11 0 1 1-.1 0'], ['pendulo', 'Pêndulo', 'M6 8Q24 30 42 8'], ['entre', 'Entre dois pontos', 'M8 14H40M34 8l6 6-6 6M14 8l-6 6 6 6']];
+  const MOVS = [['parado', 'Parado', 'M17 7v14M31 7v14'], ['circulo', 'Círculo', 'M24 3a11 11 0 1 1-.1 0'], ['pendulo', 'Pêndulo', 'M6 8Q24 30 42 8'], ['entre', 'Entre dois pontos', 'M8 14H40M34 8l6 6-6 6M14 8l-6 6 6 6'], ['trajeto', 'Caminho', 'M6 22L16 6L28 18L42 8']];
+  const FINS = [['repetir', 'Repetir'], ['vai', 'Vai e volta'], ['uma', 'Uma vez']];
+  const ZONAS_PASSOS = [['vertical', 'cima', 'Reto para o teto', 'O feixe em pé, apontando para o teto'],
+    ['plateia', 'esquerda', 'Plateia: borda esquerda', 'O canto da plateia mais à esquerda'], ['plateia', 'direita', 'Plateia: borda direita', 'O canto da plateia mais à direita'],
+    ['plateia', 'cabecas', 'Cabeças da última fila', 'Logo acima das cabeças do fundo'],
+    ['telao', 'canto1', 'Telão: um canto', 'Opcional'], ['telao', 'canto2', 'Telão: canto oposto', 'Opcional'],
+    ['camera', 'canto1', 'Câmera: um lado', 'Opcional'], ['camera', 'canto2', 'Câmera: outro lado', 'Opcional']];
+  const R_MAX = 1.3;          // o mostrador vai ate 117 graus a partir do teto
   const CONFERIR = {abrir: 'Abrir e força', girar: 'Girar e inclinar', fino: 'Ajuste fino', cores: '14 cores', gobos: '17 gobos', prisma: 'Prisma', frost: 'Frost'};
   const limitar = (v, a, b) => Math.max(a, Math.min(b, v));
   const espera = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -39,7 +48,7 @@
   const ic = (nome) => el('span', {html: I[nome], style: 'display:inline-flex'});
 
   let D = null;               // o ultimo retrato do servidor
-  let tela = 'controle';      // controle | area | configurar
+  let tela = 'controle';      // controle | zonas | area | configurar
   let aba = 'posicao';
   let editando = false;       // lapis das posicoes
   let mexeu = 0;              // quando a pessoa mexeu: o retrato nao passa por cima
@@ -85,11 +94,11 @@
     fila = {acao: 'mudar', corpo: {estado: Object.assign(antes.estado, estado), escuro: !!(escuro || antes.escuro)}};
     mandarFila();
   }
-  async function ler() {
+  async function ler(forcado) {
     try {
       const r = await fetch('/api/beam', {cache: 'no-store'}), j = await r.json();
       if (!r.ok) { faixa(j.nao_autorizado ? 'Este aparelho não está pareado. <a href="/parear">Parear</a>' : (j.erro || 'Sem acesso')); return; }
-      if (Date.now() - mexeu < 1500 || mandando || testando) return;
+      if (!forcado && (Date.now() - mexeu < 1500 || mandando || testando)) return;
       const mudou = JSON.stringify(j) !== JSON.stringify(D);
       D = j;
       if (mudou && !$('dlg').open) desenhar();
@@ -97,6 +106,20 @@
   }
 
   // -- pan/tilt <-> tela. Os lados foram marcados por quem olhava o palco ------------
+  // Mostrador (zonas): angulo = pan (170 = uma volta), raio = quanto deitou.
+  // Gira o desenho para a plateia ficar embaixo, do lado de quem olha.
+  const livre = () => !!(D && D.zonas);
+  const giro = () => { const pl = D.zonas.caixas.find((c) => c.nome === 'plateia'); return pl ? (pl.pan[0] + pl.pan[1] / 2) / 170 * 2 * Math.PI : 0; };
+  const polar = (p) => {
+    const a = p.pan / 170 * 2 * Math.PI - giro(), r = Math.min(R_MAX, Math.abs(p.tilt - D.zonas.vertical) / 85) / R_MAX;
+    return {x: .5 + .5 * r * Math.sin(a), y: .5 + .5 * r * Math.cos(a)};
+  };
+  const dePolar = (x, y) => {
+    const dx = x - .5, dy = y - .5, r = Math.min(1, Math.hypot(dx, dy) * 2) * R_MAX, z = D.zonas;
+    let pan = ((Math.atan2(dx, dy) + giro()) / (2 * Math.PI) * 170 % 170 + 170) % 170;
+    for (const v of [pan + 170, pan - 170]) if (v >= 0 && v <= 255 && Math.abs(v - D.estado.pan) < Math.abs(pan - D.estado.pan)) pan = v;    // o caminho curto
+    return {pan, tilt: limitar(z.vertical + z.lado * r * 85, 0, 255)};
+  };
   const paraTela = (p) => { const l = D.lados; return l ? {x: (p.pan - l.esquerda) / (l.direita - l.esquerda), y: (p.tilt - l.alto) / (l.baixo - l.alto)} : {x: .5, y: .5}; };
   const daTela = (x, y) => { const l = D.lados; return {pan: l.esquerda + limitar(x, 0, 1) * (l.direita - l.esquerda), tilt: l.alto + limitar(y, 0, 1) * (l.baixo - l.alto)}; };
   const perto = (a, b) => Math.abs(a.pan - b.pan) < .3 && Math.abs(a.tilt - b.tilt) < .3;
@@ -114,10 +137,34 @@
       const w = fase * 2 * Math.PI, g = 45 * e.tamanho / 100, gp = g * 255 / 540, gt = g * 255 / 270;
       if (e.mov === 'circulo') p = {pan: p.pan + gp * Math.cos(w), tilt: p.tilt + gt * Math.sin(w)};
       if (e.mov === 'pendulo') p.pan += gp * Math.sin(w);
+      if (e.mov === 'trajeto' && e.trajeto) p = noCaminho(e.trajeto, fase * 16);
       if (e.mov === 'entre' && e.de && e.ate) { const k = (1 - Math.cos(w)) / 2; p = {pan: e.de.pan + (e.ate.pan - e.de.pan) * k, tilt: e.de.tilt + (e.ate.tilt - e.de.tilt) * k}; }
     }
+    pontoBruto = p;
+    if (livre()) return polar(p);
     const t = paraTela(p);
     return {x: limitar(t.x, 0, 1), y: limitar(t.y, 0, 1)};
+  }
+  let pontoBruto = {pan: 0, tilt: 0};
+  const naZona = (p) => D.zonas.caixas.some((c) => ((p.pan - c.pan[0]) % 170 + 170) % 170 <= c.pan[1] && p.tilt >= Math.min(...c.tilt) && p.tilt <= Math.max(...c.tilt));
+  // A mesma conta de ponte/linha_tempo.py, so para a previa (comeca no ponto 1).
+  let relogioCaminho = 0, caminhoVisto = '';
+  function noCaminho(t, _) {
+    const chave = JSON.stringify(t);
+    if (chave !== caminhoVisto) { caminhoVisto = chave; relogioCaminho = performance.now(); }
+    const pts = t.pontos, n = pts.length, suave = (k) => k * k * (3 - 2 * k);
+    const ida = pts.map((q, i) => [i ? Math.max(.5, q.tempo) : 0, i, q.pausa || 0]);
+    let ciclo = [];
+    if (t.fim === 'repetir') ciclo = pts.map((q, i) => [Math.max(.5, q.tempo), i, q.pausa || 0]);
+    if (t.fim === 'vai') { for (let i = n - 2; i >= 0; i--) ciclo.push([Math.max(.5, pts[i + 1].tempo), i, pts[i].pausa || 0]); for (let i = 1; i < n; i++) ciclo.push([Math.max(.5, pts[i].tempo), i, pts[i].pausa || 0]); }
+    const andar = (lista, s, de) => { for (const [d, i, pausa] of lista) { if (s < d) { const k = suave(s / d), a = pts[de], b = pts[i]; return {pan: a.pan + (b.pan - a.pan) * k, tilt: a.tilt + (b.tilt - a.tilt) * k}; } s -= d; if (s < pausa) return pts[i]; s -= pausa; de = i; } return null; };
+    let s = (performance.now() - relogioCaminho) / 1000;
+    const r = andar(ida, s, 0);
+    if (r) return r;
+    const total = ciclo.reduce((a, x) => a + x[0] + x[2], 0);
+    if (!total) return pts[n - 1];
+    s -= ida.reduce((a, x) => a + x[0] + x[2], 0);
+    return andar(ciclo, s % total, n - 1) || pts[n - 1];
   }
   function desenharFeixe(agora) {
     requestAnimationFrame(desenharFeixe);
@@ -125,7 +172,15 @@
     if (!g || !D || tela !== 'controle') return;
     const dt = Math.min(.1, (agora - antes) / 1000); antes = agora;
     const parado = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const p = pontoAgora(parado ? 0 : dt), e = D.estado, o = D.aberto ? .15 + .85 * e.forca / 100 : 0, cor = corDe(e);
+    const p = pontoAgora(parado ? 0 : dt), e = D.estado, cor = corDe(e);
+    let o = D.aberto ? .15 + .85 * e.forca / 100 : 0;
+    if (livre()) {
+      const X = 10 + p.x * 180, Y = 10 + p.y * 180;
+      if (naZona(pontoBruto)) o = 0;          // o Motor fecha ali; a previa mostra igual
+      g.innerHTML = '<line x1="100" y1="100" x2="' + X + '" y2="' + Y + '" stroke="' + cor + '" stroke-width="2" opacity="' + (o ? .5 * o + .1 : .25) + '"/>' +
+        '<circle cx="' + X + '" cy="' + Y + '" r="9" fill="' + (o ? cor : 'none') + '" opacity="' + (o ? .9 : 1) + '" stroke="' + (o ? 'none' : '#C7CFDD') + '" stroke-width="2" stroke-dasharray="' + (o ? '' : '3 3') + '"/>';
+      return;
+    }
     const n = e.gobo_modo === 'roda' ? 1 + Math.floor(agora / 260) % 17 : e.gobo, d = n ? FORMAS[D.gobos[n]] : '';
     const treme = e.gobo_modo === 'tremendo' && n && !parado ? Math.sin(agora / 40) * 2 : 0;
     let h = '';
@@ -138,6 +193,23 @@
     g.innerHTML = h;
     const m = document.querySelector('.b-pad .mira');
     if (m && m.dataset.vivo) { m.style.left = 12 + p.x * 76 + '%'; m.style.top = 14 + p.y * 64 + '%'; m.style.background = D.aberto ? cor : 'transparent'; }
+  }
+  // O mostrador: um setor por zona escura (plateia em vermelho, telao em ambar, camera em cinza).
+  function mostrador() {
+    const z = D.zonas, ponto = (pan, tilt) => { const q = polar({pan, tilt}); return (10 + q.x * 180).toFixed(1) + ' ' + (10 + q.y * 180).toFixed(1); };
+    const cores = {plateia: ['#3A1216', '#FF8A8C', 'Plateia'], telao: ['#3D2A08', '#FFB224', 'Telão'], camera: ['#262D3B', '#A3ADBF', 'Câmera']};
+    let h = '<circle cx="100" cy="100" r="90" fill="#10151F" stroke="#33405A"/><circle cx="100" cy="100" r="' + (90 / R_MAX).toFixed(1) + '" fill="none" stroke="#33405A" stroke-dasharray="3 4"/>';
+    for (const c of z.caixas) {
+      const [ini, larg] = c.pan, [t0, t1] = c.tilt, n = Math.max(2, Math.ceil(larg / 6)), pontos = [];
+      const perto = Math.abs(t0 - z.vertical) < Math.abs(t1 - z.vertical) ? t0 : t1, longe = perto === t0 ? t1 : t0;
+      for (let i = 0; i <= n; i++) pontos.push(ponto(ini + larg * i / n, longe));
+      for (let i = n; i >= 0; i--) pontos.push(ponto(ini + larg * i / n, perto));
+      const [fundo, linha, nome] = cores[c.nome] || cores.camera, meio = polar({pan: ini + larg / 2, tilt: (perto + longe) / 2});
+      h += '<path d="M' + pontos.join('L') + 'Z" fill="' + fundo + '" stroke="' + linha + '" stroke-width="1.5"/>' +
+        '<text x="' + (10 + meio.x * 180).toFixed(1) + '" y="' + (14 + meio.y * 180).toFixed(1) + '" fill="' + linha + '" font-size="10" font-weight="700" text-anchor="middle">' + nome + '</text>';
+    }
+    h += '<circle cx="100" cy="100" r="3" fill="#5D677A"/><text x="100" y="92" fill="#5D677A" font-size="8" text-anchor="middle">teto</text><g id="feixe"></g>';
+    return '<svg class="b-dial" viewBox="0 0 200 200" role="img" aria-label="Mostrador do beam visto de cima. Arraste para apontar; as áreas coloridas ficam escuras.">' + h + '</svg>';
   }
   const PALCO = '<svg viewBox="0 0 390 170" role="img" aria-label="Prévia do feixe no palco"><polygon points="40,128 350,128 390,170 0,170" fill="#151C2C"/><rect x="130" y="28" width="130" height="74" fill="#26304A"/><rect x="186" y="104" width="20" height="34" fill="#3A4663"/><g id="feixe"></g>' +
     '<rect x="52" y="143" width="26" height="12" rx="3" fill="#8C97AB"/><circle cx="65" cy="140" r="8" fill="#C7CFDD"/><text x="65" y="167" text-anchor="middle" font-size="11" fill="#C7CFDD">Beam</text></svg>';
@@ -197,6 +269,10 @@
 
   // -- abas ---------------------------------------------------------------------------
   function abaPosicao() {
+    if (livre()) {
+      const lado = D.zonas.lado, fino = (x, y) => { mudar({pan: D.estado.pan + x * .5, tilt: D.estado.tilt + y * .5 * lado}); topo(); };
+      return [el('div', {class: 'b-linha'}, el('span', {class: 'cresce', texto: 'Ajuste fino'}), setas(fino)), ...listaPosicoes()];
+    }
     const pad = arrastavel(el('div', {class: 'b-pad', role: 'group', 'aria-label': 'Arraste para apontar o feixe'},
       el('div', {class: 'cerca', style: 'left:12%;right:12%;top:14%;bottom:22%'}, el('span', {texto: 'Área liberada'})),
       el('span', {class: 'fora', texto: 'Público: o feixe não entra aqui'}), el('span', {class: 'mira', 'data-vivo': '1'})), (x, y, inicio) => {
@@ -206,9 +282,11 @@
       topo();
     });
     const fino = (x, y) => { const l = D.lados; mudar({pan: D.estado.pan + x * .25 * Math.sign(l.direita - l.esquerda), tilt: D.estado.tilt + y * .25 * Math.sign(l.baixo - l.alto)}); topo(); };
+    return [pad, el('div', {class: 'b-linha'}, el('span', {class: 'cresce', texto: 'Ajuste fino'}), setas(fino)), ...listaPosicoes()];
+  }
+  function listaPosicoes() {
     const atual = posicaoAtual();
-    return [pad, el('div', {class: 'b-linha'}, el('span', {class: 'cresce', texto: 'Ajuste fino'}), setas(fino)),
-      el('div', {class: 'b-linha'}, el('span', {class: 'b-lab cresce', texto: editando ? 'Toque na posição para editar' : 'Posições salvas'}),
+    return [el('div', {class: 'b-linha'}, el('span', {class: 'b-lab cresce', texto: editando ? 'Toque na posição para editar' : 'Posições salvas'}),
         D.posicoes.length ? bt(ic(editando ? 'certo' : 'lapis'), () => { editando = !editando; desenhar(); }, {class: 'b-bt b-ic', 'aria-pressed': String(editando), title: editando ? 'Pronto' : 'Editar posições', 'aria-label': editando ? 'Pronto' : 'Editar posições'}) : null),
       el('div', {class: 'b-chips'}, D.posicoes.map((p) => bt(p.nome, () => editando ? editar('posicao', p) : agir('ir', {id: p.id}), {'aria-pressed': String(p === atual)})),
         bt([ic('mais'), 'Salvar esta'], () => novo('posicao'), {class: 'b-bt b-novo'}))];
@@ -240,7 +318,8 @@
     const e = D.estado, saida = [el('div', {class: 'b-movs'}, MOVS.map(([id, nome, d]) => bt([el('span', {html: '<svg width="48" height="28" viewBox="0 0 48 28" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="' + d + '"/></svg>'}), nome], () => {
       const m = {mov: id};
       if (id === 'entre' && (!e.de || !e.ate) && D.posicoes.length > 1) { m.de = D.posicoes[0]; m.ate = D.posicoes[1]; }
-      if (id === 'entre' && D.posicoes.length < 2) { avisar('Salve duas posições antes', true); return; }
+      if ((id === 'entre' || id === 'trajeto') && D.posicoes.length < 2) { avisar('Salve duas posições antes', true); return; }
+      if (id === 'trajeto' && !e.trajeto) m.trajeto = curto({fim: 'repetir', pontos: D.posicoes.slice(0, 3).map((p) => ({pan: p.pan, tilt: p.tilt, tempo: 3, pausa: 0}))});
       fase = 0; mudar(m); desenhar();
     }, {'aria-pressed': String(e.mov === id)})))];
     if (e.mov === 'entre') {
@@ -253,9 +332,38 @@
       };
       saida.push(el('div', {class: 'b-linha'}, el('span', {class: 'b-sub', texto: 'De'}), escolha('de', 'De'), el('span', {class: 'b-sub', texto: 'até'}), escolha('ate', 'Até')));
     }
-    if (e.mov !== 'parado') saida.push(el('section', {class: 'b-card'}, e.mov === 'entre' ? null : deslizador('Tamanho', e.tamanho, (v) => mudar({tamanho: v})), deslizador('Velocidade', e.velocidade, (v) => mudar({velocidade: v}))));
-    saida.push(el('p', {class: 'b-sub', texto: e.mov === 'entre' ? 'O feixe vai e volta entre os dois pontos, sem sair da área liberada.' : 'O movimento gira em volta da posição escolhida e nunca sai da área liberada.'}));
+    if (e.mov === 'trajeto' && e.trajeto) saida.push(...editorCaminho(e.trajeto));
+    if (e.mov !== 'parado' && e.mov !== 'trajeto') saida.push(el('section', {class: 'b-card'}, e.mov === 'entre' ? null : deslizador('Tamanho', e.tamanho, (v) => mudar({tamanho: v})), deslizador('Velocidade', e.velocidade, (v) => mudar({velocidade: v}))));
+    saida.push(el('p', {class: 'b-sub', texto: livre() ? 'Ao passar por uma área escura, o feixe fecha e abre do outro lado.' : e.mov === 'entre' ? 'O feixe vai e volta entre os dois pontos, sem sair da área liberada.' : 'O movimento gira em volta da posição escolhida e nunca sai da área liberada.'}));
     return saida;
+  }
+  // Com zonas (360 graus), cada ponto usa a volta do pan mais perto do ponto
+  // anterior: o feixe vira pelo lado curto em vez de dar quase uma volta.
+  function curto(t) {
+    if (!livre()) return t;
+    for (let i = 1; i < t.pontos.length; i++) {
+      const antes = t.pontos[i - 1].pan, q = t.pontos[i];
+      for (const v of [q.pan + 170, q.pan - 170]) if (v >= 0 && v <= 255 && Math.abs(v - antes) < Math.abs(q.pan - antes)) q.pan = v;
+    }
+    return t;
+  }
+  // Caminho: as posicoes salvas, uma depois da outra, com o tempo de ir e de parar.
+  function editorCaminho(t) {
+    const trocar = (f) => { const novo = JSON.parse(JSON.stringify(t)); f(novo); mudar({trajeto: curto(novo)}); desenhar(); };
+    const linhas = t.pontos.map((q, i) => {
+      const s = el('select', {class: 'b-sel', 'aria-label': 'Ponto ' + (i + 1), onchange: () => { const p = D.posicoes.find((x) => x.id === s.value); if (p) trocar((n) => Object.assign(n.pontos[i], {pan: p.pan, tilt: p.tilt})); }});
+      const atual = D.posicoes.find((p) => perto(p, q) || perto(p, {pan: q.pan - 170, tilt: q.tilt}) || perto(p, {pan: q.pan + 170, tilt: q.tilt}));
+      if (!atual) s.append(el('option', {value: '', texto: 'Posição ' + (i + 1), selected: true}));
+      D.posicoes.forEach((p) => s.append(el('option', {value: p.id, texto: p.nome, selected: p === atual})));
+      const passo = (campo, nome, d, min) => bt(d > 0 ? '+' : '−', () => trocar((n) => { n.pontos[i][campo] = limitar(Math.round(((n.pontos[i][campo] || 0) + d) * 2) / 2, min, 60); }), {class: 'b-bt b-ic', 'aria-label': (d > 0 ? 'Mais ' : 'Menos ') + nome, title: nome});
+      return el('div', {class: 'b-caminho'}, el('b', {texto: i + 1}), s,
+        el('span', {class: 'b-tempo', title: i ? 'Tempo para chegar' : 'Tempo para chegar ao primeiro'}, passo('tempo', 'tempo', -.5, .5), el('span', {texto: q.tempo + ' s'}), passo('tempo', 'tempo', .5, .5)),
+        el('span', {class: 'b-tempo', title: 'Tempo parado'}, passo('pausa', 'pausa', -.5, 0), el('span', {texto: '⏸ ' + (q.pausa || 0)}), passo('pausa', 'pausa', .5, 0)),
+        t.pontos.length > 2 ? bt('×', () => trocar((n) => n.pontos.splice(i, 1)), {class: 'b-bt b-ic', 'aria-label': 'Tirar o ponto ' + (i + 1), title: 'Tirar o ponto'}) : null);
+    });
+    return [el('section', {class: 'b-card'}, ...linhas,
+      t.pontos.length < 12 ? bt([ic('mais'), 'Ponto'], () => trocar((n) => { const p = D.posicoes[n.pontos.length % D.posicoes.length]; n.pontos.push({pan: p.pan, tilt: p.tilt, tempo: 3, pausa: 0}); }), {class: 'b-bt b-novo'}) : null,
+      segmentos('Quando acabar', FINS, t.fim, (v) => trocar((n) => { n.fim = v; })))];
   }
   function bola(e) {
     const c = e.cor_gira ? 'conic-gradient(#ff3b30,#ffd21f,#37d05b,#2f7bff,#a24bff,#ff3b30)' : e.cor === 0 ? '#fff' : D.cores[e.cor];
@@ -264,7 +372,7 @@
   function descrever(e) {
     const p = D.posicoes.find((x) => perto(x, e));
     return [e.gobo_modo === 'roda' ? 'gobos girando' : e.gobo ? 'gobo ' + e.gobo + (e.gobo_modo === 'tremendo' ? ' tremendo' : '') : null, e.prisma !== 'sem' ? 'prisma' + (e.prisma === 'girando' ? ' girando' : '') : null,
-      e.frost ? 'frost' : null, p ? p.nome : null, e.mov === 'parado' ? 'parado' : nomeMov(e.mov).toLowerCase(), e.forca + '%'].filter(Boolean).join(' · ');
+      e.frost ? 'frost' : null, p ? p.nome : null, e.mov === 'parado' ? 'parado' : e.mov === 'trajeto' && e.trajeto ? 'caminho de ' + e.trajeto.pontos.length + ' pontos' : nomeMov(e.mov).toLowerCase(), e.forca + '%'].filter(Boolean).join(' · ');
   }
   function abaEfeitos() {
     return [...D.efeitos.map((x) => el('div', {class: 'b-efeito' + (D.efeito === x.id ? ' no-ar' : '')}, bola(x.estado), el('div', {class: 'cresce', style: 'flex:1;min-width:0'}, el('b', {texto: x.nome}), el('p', {class: 'b-sub', texto: descrever(x.estado)})),
@@ -276,19 +384,26 @@
   // -- telas ----------------------------------------------------------------------------
   function topo() {
     const e = D.estado, p = posicaoAtual();
-    $('titulo').textContent = tela === 'area' ? 'Até onde o feixe pode ir' : tela === 'configurar' ? 'Beam HB 230 7R' : 'Beam';
-    $('resumo').textContent = tela !== 'controle' || !D.area ? '' : (p ? p.nome : 'Posição livre') + ' · ' + nomeMov(e.mov);
+    $('titulo').textContent = tela === 'area' ? 'Até onde o feixe pode ir' : tela === 'zonas' ? 'Zonas escuras' : tela === 'configurar' ? 'Beam HB 230 7R' : 'Beam';
+    $('resumo').textContent = tela !== 'controle' || !D.pronto ? '' : (p ? p.nome : 'Posição livre') + ' · ' + nomeMov(e.mov);
     $('chip').hidden = tela !== 'controle'; $('chip').textContent = D.aberto ? 'Aberto' : 'Fechado'; $('chip').className = 'b-chip' + (D.aberto ? ' aberto' : '');
     $('ir-config').hidden = tela !== 'controle';
     faixa(D.calibrando ? 'Calibração aberta em <a href="/calibrar">/calibrar</a>: termine lá antes' : D.simulacao ? 'Simulação: nada vai para as luzes' :
-      !D.tem_luz ? 'A luz está desligada neste PC' : D.som === 'antigo' ? 'Atualize o PC do som: até lá o feixe abre parado, sem movimento' : D.som === 'sem_contato' ? 'Sem contato com o PC do som: nada chega ao beam' : '');
+      !D.tem_luz ? 'A luz está desligada neste PC' : D.som === 'antigo' ? (livre() ? 'Atualize o PC do som: até lá o feixe fica fechado' : 'Atualize o PC do som: até lá o feixe abre parado, sem movimento') : D.som === 'sem_contato' ? 'Sem contato com o PC do som: nada chega ao beam' : '');
   }
   function vazio(texto, botao, fn) { return [el('section', {class: 'b-card', style: 'align-items:center;text-align:center;padding:28px 16px'}, el('p', {style: 'margin:0', texto}), bt(botao, fn, {class: 'b-bt b-verde', style: 'flex:none'}))]; }
   function telaControle() {
-    const pronto = D.ligado && D.area;
-    if (!$('feixe')) $('palco').innerHTML = PALCO;
+    const pronto = D.ligado && D.pronto, desenho = livre() ? 'dial:' + JSON.stringify(D.zonas) : 'palco';
+    if (!$('feixe') || $('palco').dataset.desenho !== desenho) {
+      $('palco').innerHTML = livre() ? mostrador() : PALCO; $('palco').dataset.desenho = desenho;
+      if (livre()) arrastavel($('palco').querySelector('svg'), (x, y, inicio) => {
+        const r = $('palco').querySelector('svg').getBoundingClientRect(), lado = Math.min(r.width, r.height);
+        const p = dePolar(.5 + (x - .5) * r.width / lado, .5 + (y - .5) * r.height / lado);
+        mudar(p, inicio && Math.hypot(p.pan - D.estado.pan, p.tilt - D.estado.tilt) > 8); topo();
+      });
+    }
     $('abas').replaceChildren(...ABAS.map(([id, n]) => el('button', {type: 'button', 'aria-pressed': String(aba === id), onclick: () => { aba = id; history.replaceState(null, '', '#' + id); desenhar(); }, texto: n})));
-    $('corpo').replaceChildren(...(!D.ligado ? vazio('O beam está desligado na Ponte.', 'Configurar', () => ir('configurar')) : !D.area ? vazio('Antes de usar, marque até onde o feixe pode ir.', 'Marcar a área', () => ir('area')) :
+    $('corpo').replaceChildren(...(!D.ligado ? vazio('O beam está desligado na Ponte.', 'Configurar', () => ir('configurar')) : !D.pronto ? vazio('Antes de usar, marque as zonas escuras: onde o feixe não pode passar aceso.', 'Marcar as zonas', () => ir('zonas')) :
       {posicao: abaPosicao, filtros: abaFiltros, movimento: abaMovimento, efeitos: abaEfeitos}[aba]()).filter(Boolean));
     $('rodape').replaceChildren(el('div', {}, deslizador('Força', D.estado.forca, (v) => mudar({forca: v}), !pronto),
       el('button', {type: 'button', class: 'b-grande' + (D.aberto ? ' fechar' : ''), disabled: !pronto && !D.aberto, texto: D.aberto ? 'Fechar o feixe' : 'Abrir o feixe', onclick: () => D.aberto ? agir('fechar') : agir('mudar', {aberto: true})})));
@@ -324,6 +439,43 @@
     }, {class: 'b-bt b-verde', disabled: n < 4})));
     por();
   }
+  // Zonas escuras: mesma mira fraca da area. Cada marca e onde a mira esta.
+  function telaZonas() {
+    $('palco').innerHTML = ''; $('palco').dataset.desenho = ''; $('abas').replaceChildren();
+    const pos = (v) => v / 255 * 100, m = D.marcas_zonas || {};
+    const ponto = el('span', {class: 'mira', style: 'background:rgba(255,255,255,.85)'});
+    const por = () => { ponto.style.left = pos(mira.pan) + '%'; ponto.style.top = pos(mira.tilt) + '%'; };
+    const andar = (pan, tilt) => { mira = {pan: limitar(pan, 0, 255), tilt: limitar(tilt, 0, 255)}; por(); mirarAgora(); };
+    const pad = arrastavel(el('div', {class: 'b-pad alto', role: 'group', 'aria-label': 'Arraste para levar o feixe'}, ponto), (x, y) => andar(x * 255, y * 255));
+    const feito = (z, b) => !!(m[z] && m[z][b]);
+    const proximo = ZONAS_PASSOS.find(([z, b]) => !feito(z, b));
+    const marcar = async (z, b) => {
+      fila = null; while (mandando) await espera(30);
+      await pedir('mirar', {pan: mira.pan, tilt: mira.tilt}, true);
+      const j = await pedir('marcar-zona', {zona: z, borda: b});
+      if (j) { D = j; avisar('Marcado'); desenhar(); }
+    };
+    const linhas = ZONAS_PASSOS.map(([z, b, nome, dica]) => {
+      const ok = feito(z, b), agora = proximo && proximo[0] === z && proximo[1] === b;
+      return el('div', {class: 'b-zona' + (ok ? ' ok' : agora ? ' agora' : '')}, el('span', {class: 'n', html: ok ? I.certo : ''}),
+        el('span', {class: 'cresce'}, el('b', {texto: nome}), el('span', {class: 'b-sub', texto: dica})),
+        bt(ok ? 'De novo' : 'Marcar', () => marcar(z, b), {class: 'b-bt' + (agora ? ' b-verde' : ''), style: 'flex:none'}));
+    });
+    const basta = feito('vertical', 'cima') && ['esquerda', 'direita', 'cabecas'].every((b) => feito('plateia', b));
+    $('corpo').replaceChildren(el('p', {class: 'b-faixa', style: 'margin:0;border-radius:10px;text-align:left', texto: 'Faça com o salão vazio. O feixe fica fraco, em 10%.'}),
+      pad, el('div', {class: 'b-linha'}, el('span', {class: 'cresce', texto: 'Andar devagar'}), setas((x, y) => andar(mira.pan + x, mira.tilt + y))),
+      el('section', {class: 'b-card', style: 'gap:6px'}, linhas),
+      el('p', {class: 'b-sub', texto: 'Depois de guardar, o feixe gira à vontade e fecha sozinho ao passar por essas áreas.'}));
+    $('rodape').replaceChildren(el('div', {class: 'lado'}, bt('Recomeçar', async () => {
+      for (const z of ['vertical', 'plateia', 'telao', 'camera']) await pedir('apagar-zona', {zona: z}, true);
+      await ler(true);
+    }), bt(basta ? 'Guardar zonas' : 'Falta a plateia', async () => {
+      fila = null; clearInterval(renovar); renovar = null;
+      while (mandando) await espera(30);
+      if (await agir('zonas')) { avisar('Zonas guardadas: 360° liberado'); aba = 'posicao'; ir('posicao'); } else comecarMira();
+    }, {class: 'b-bt b-verde', disabled: !basta})));
+    por();
+  }
   function comecarMira() { if (!renovar) { mirarAgora(); renovar = setInterval(mirarAgora, 2500); } }
   function pararMira() { if (renovar) { clearInterval(renovar); renovar = null; fila = null; pedir('sair-da-mira', {}, true); } }
 
@@ -336,9 +488,9 @@
       el('section', {class: 'b-card'}, el('div', {class: 'b-par'}, el('div', {}, el('b', {texto: 'Usar o beam'}), el('p', {class: 'b-sub', texto: 'Desligue quando devolver o aparelho'})),
         bt(D.ligado ? 'Ligado' : 'Desligado', () => agir('ligar', {ligar: !D.ligado}), {style: D.ligado ? 'background:var(--verde-fundo);border-color:var(--verde);color:var(--verde)' : null, 'aria-pressed': String(D.ligado)})),
       par('Endereço', '209 · 20 canais'), par('Este PC', D.simulacao ? 'Simulação' : 'Pronto', 'ok'), som ? par('PC do som', som[0], som[1]) : null,
-      D.ligado ? bt(D.area ? 'Refazer a área liberada' : 'Marcar a área liberada', () => ir('area')) : null),
+      D.ligado ? bt(D.zonas ? 'Refazer as zonas escuras' : 'Marcar as zonas escuras', () => ir('zonas')) : null),
       el('section', {class: 'b-card'}, el('div', {class: 'b-par'}, el('b', {texto: 'Conferir no aparelho'}), el('span', {class: 'b-sub', texto: feitos + ' de ' + D.itens_conferencia.length})),
-        el('p', {class: 'b-sub', texto: D.area ? 'Toque em Testar, olhe o beam e diga se funcionou. O feixe abre dentro da área liberada.' : 'Marque a área liberada antes de testar.'}),
+        el('p', {class: 'b-sub', texto: D.pronto ? 'Toque em Testar, olhe o beam e diga se funcionou. O feixe não abre nas zonas escuras.' : 'Marque as zonas escuras antes de testar.'}),
         D.itens_conferencia.map(linhaConferir)),
       el('section', {class: 'b-card'}, el('b', {class: 'b-linha'}, ic('trava'), 'Sempre bloqueados'), el('p', {class: 'b-sub', texto: 'Estrobo, reset, macros e ligar ou desligar a lâmpada. A lâmpada é só no menu do aparelho.'})));
   }
@@ -349,10 +501,12 @@
       return linha;
     }
     linha.append(el('div', {class: 'b-linha'}, el('span', {class: 'cresce', texto: CONFERIR[item]}), v ? el('b', {class: v === 'certo' ? 'ok' : 'alerta', texto: v === 'certo' ? '✓ Certo' : 'Não funcionou'}) : null,
-      bt(v ? 'De novo' : 'Testar', () => testar(item), {disabled: !D.ligado || !D.area || !!testando})));
+      bt(v ? 'De novo' : 'Testar', () => testar(item), {disabled: !D.ligado || !D.pronto || !!testando})));
     return linha;
   }
-  const centro = () => daTela(.5, .5);
+  // Com zonas: perto da primeira posicao salva (a "Alto", de costas para a plateia).
+  const centro = () => livre() ? (D.posicoes[0] ? {pan: D.posicoes[0].pan, tilt: D.posicoes[0].tilt} : {pan: 0, tilt: D.zonas.vertical + 25 * D.zonas.lado}) : daTela(.5, .5);
+  const desvio = (dx, dy) => { if (!livre()) return daTela(.5 + dx / 2, .5 + dy / 2); const c = centro(); return {pan: c.pan + dx * 15, tilt: c.tilt + dy * 10 * D.zonas.lado}; };
   const LIMPO = {cor: 0, cor_gira: false, gobo: 0, gobo_modo: 'fixo', prisma: 'sem', frost: false, mov: 'parado', forca: 60};
   async function testar(item) {
     const meu = testando = {item, roda: item === 'cores' ? 'cores' : item === 'gobos' ? 'gobos' : null, n: 1};
@@ -361,7 +515,7 @@
     if (!await passo(Object.assign({}, LIMPO, centro()), meu.roda ? 200 : 2500)) return;
     const c = centro(), passos = {
       abrir: [[{forca: 100}, 1200], [{forca: 25}, 1200], [{forca: 60}, 0]],
-      girar: [[daTela(0, .5), 2500], [daTela(1, .5), 3500], [daTela(.5, 0), 2500], [daTela(.5, 1), 2500], [c, 0]],
+      girar: [[desvio(-1, 0), 2500], [desvio(1, 0), 3500], [desvio(0, -1), 2500], [desvio(0, 1), 2500], [c, 0]],
       fino: Array.from({length: 12}, (_, i) => [{pan: c.pan + (i < 6 ? i : 12 - i) * .25}, 350]),
       prisma: [[{prisma: 'parado'}, 2500], [{prisma: 'girando'}, 0]],
       frost: [[{frost: true}, 2000], [{frost: false}, 2000], [{frost: true}, 0]]}[item];
@@ -390,14 +544,14 @@
   // -- navegacao ---------------------------------------------------------------------------
   function ir(nome) { if (location.hash === '#' + nome) rota(); else location.hash = nome; }
   function rota() {
-    const h = location.hash.slice(1), nova = h === 'area' || h === 'configurar' ? h : 'controle';
-    if (tela === 'area' && nova !== 'area') { pararMira(); marcas = {}; }
+    const h = location.hash.slice(1), nova = ['area', 'zonas', 'configurar'].includes(h) ? h : 'controle';
+    if ((tela === 'area' || tela === 'zonas') && nova !== tela) { pararMira(); marcas = {}; }
     if (testando && nova !== 'configurar') fimDoTeste();
     if (ABAS.some(([id]) => id === h)) aba = h;
     tela = nova;
     document.body.classList.toggle('controle', tela === 'controle');
     if (D) {
-      if (tela === 'area') {
+      if (tela === 'area' || tela === 'zonas') {
         if (!D.ligado) { ir('configurar'); return; }
         mira = {pan: D.estado.pan, tilt: D.estado.tilt}; comecarMira();
       }
@@ -405,15 +559,16 @@
     }
     window.scrollTo(0, 0);
   }
-  function desenhar() { if (!D) return; topo(); ({controle: telaControle, area: telaArea, configurar: telaConfigurar})[tela](); }
+  function desenhar() { if (!D) return; topo(); ({controle: telaControle, area: telaArea, zonas: telaZonas, configurar: telaConfigurar})[tela](); }
+  const mirando = () => tela === 'area' || tela === 'zonas';
 
   $('voltar').innerHTML = I.voltar; $('ir-config').innerHTML = I.ajuste;
   $('ir-config').onclick = () => ir('configurar');
   $('voltar').onclick = (ev) => { if (tela !== 'controle') { ev.preventDefault(); ir(aba); } };
   window.addEventListener('hashchange', rota);
   window.addEventListener('pagehide', () => { pararMira(); });
-  document.addEventListener('visibilitychange', () => { if (tela !== 'area') return; if (document.hidden) pararMira(); else if (D && D.ligado) comecarMira(); });
-  setInterval(() => { if (tela !== 'area') ler(); }, 2000);
+  document.addEventListener('visibilitychange', () => { if (!mirando()) return; if (document.hidden) pararMira(); else if (D && D.ligado) comecarMira(); });
+  setInterval(() => { if (!mirando()) ler(); }, 2000);
   requestAnimationFrame(desenharFeixe);
   ler().then(rota);
 })();

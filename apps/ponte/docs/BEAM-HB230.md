@@ -7,18 +7,29 @@ Moving head emprestado para o teatro, no chão do palco, à esquerda. Modo 20CH 
 
 1. Atualize **os dois PCs** (projeção e som).
 2. Em `/beam`, botão de ajustes: ligue **Usar o beam**.
-3. **Marcar a área liberada**: o feixe abre em 10%. Leve até cada limite e marque Esquerda,
-   Direita, Alto e Baixo, olhando para o palco. Sem a área, nada abre o beam.
+3. **Marcar as zonas escuras** (19/12/2026): o feixe abre em 10%. Marque o feixe **reto para o
+   teto**, as bordas esquerda e direita da plateia e as **cabeças da última fila**. Telão e
+   câmera (dois cantos cada) são opcionais. Sem a plateia marcada, nada abre o beam.
 4. **Conferir no aparelho**: cada item tem Testar. Em cores e gobos, toque no mais parecido com o
    que aparece; é isso que troca os números por cores e desenhos nas telas.
 5. Salve posições e efeitos. Os efeitos aparecem nas cenas do teatro e na Mesa de luz.
 
 ## Como se comporta
 
+- Com as zonas, o beam gira **360°**. A tela mostra um mostrador visto de cima: o centro é o feixe
+  em pé, a borda é o feixe deitado, a plateia fica embaixo em vermelho. Arraste para apontar.
+- Passando por uma zona escura (ou chegando perto), o feixe **fecha**, segue no escuro e abre do
+  outro lado. Parado dentro de uma zona, fica fechado.
+- O tilt fica sempre do lado das marcas: cada direção tem um valor só.
+- **Caminho** (aba Movimento): as posições salvas, uma depois da outra, com tempo de ir e de parar.
+  Salvo como efeito, entra no teatro e nos movimentos de `/movimentos`.
+- Sem zonas, vale a área liberada de antes (Esquerda, Direita, Alto, Baixo), como sempre.
+
 - Trocar de cena, efeito ou posição: fecha, anda no escuro e abre no lugar.
 - Cena sem beam, Parado, Apagar a luz e Ambiente seguro **fecham** o beam.
 - Movimentos do culto não mexem nele.
-- Se o PC do som ainda está na versão antiga, o feixe abre parado, sem movimento.
+- Se o PC do som ainda está na versão antiga, o feixe abre parado, sem movimento. Com zonas
+  escuras, o PC do som antigo deixa o feixe **fechado**.
 - Se a rede entre os PCs cai, o beam fica como estava, igual às outras luzes.
 - Ao religar a Ponte o beam volta fechado.
 

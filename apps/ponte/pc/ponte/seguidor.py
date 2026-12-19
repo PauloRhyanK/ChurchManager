@@ -187,7 +187,7 @@ class Seguidor:
                 cabecalhos = {k: str(v) for k, v in (self.apresentar() or {}).items() if v}
             except Exception:
                 cabecalhos = {}
-        requisicao = urllib.request.Request(self._url + "?sabe=estudio,seguir" + (",beam" if self._beam is not None else "") + (",mapa3" if mapa_luz.ativo() else ""), method="GET", headers=cabecalhos)
+        requisicao = urllib.request.Request(self._url + "?sabe=estudio,seguir,trajeto" + (",beam" if self._beam is not None else "") + (",mapa3" if mapa_luz.ativo() else ""), method="GET", headers=cabecalhos)
         with urllib.request.urlopen(requisicao, timeout=self._timeout) as resposta:
             return json.loads(resposta.read().decode("utf-8"))
 
@@ -221,7 +221,8 @@ class Seguidor:
         assinatura = (versao, corpo.get("modo"),
                       json.dumps(estudio, sort_keys=True) if estudio is not None else None,
                       seguir is not None,
-                      json.dumps(corpo.get("criados"), sort_keys=True) if corpo.get("criados") else None)
+                      json.dumps(corpo.get("criados"), sort_keys=True) if corpo.get("criados") else None,
+                      json.dumps(corpo.get("trajetos"), sort_keys=True) if corpo.get("trajetos") else None)
         if assinatura == self._visto:
             self._passar_seguir(seguir)
             return      # nada mudou; o caso comum, e sai barato
@@ -326,6 +327,13 @@ class Seguidor:
                 self._movimento.definir_criados(corpo["criados"], substituir=False)
             except Exception as erro:
                 self._aviso("[seguidor] movimento criado recusado: {}".format(erro))
+        # Cenas de movimento (/movimentos, 19/12/2026): chegam os alvos em
+        # pan/tilt por endereco; este motor confere com o config DESTA maquina.
+        if self._movimento is not None and corpo.get("trajetos") and hasattr(self._movimento, "definir_trajetos"):
+            try:
+                self._movimento.definir_trajetos(corpo["trajetos"], substituir=False)
+            except Exception as erro:
+                self._aviso("[seguidor] cena de movimento recusada: {}".format(erro))
         if self._movimento is not None and estudio is not None:
             # A especificacao que chega e conferida de novo AQUI, pelo motor
             # desta maquina: velocidade, raio e cerca de pan/tilt saem das

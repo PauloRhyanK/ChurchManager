@@ -67,7 +67,13 @@ dela. A luz mexida sozinha vence o grupo; mexer no grupo desfaz só o que mudou 
 - O ponto gravado é a posição real da sessão, nunca um número digitado.
 - `looks_salvas.yaml` fica com o mesmo hash: as cenas existentes ficam intactas.
 
-## Calibração assistida (`/calibrar`)
+## Calibração simples (`/calibrar`, 19/12/2026)
+
+`/calibrar` agora abre a calibração simples dos movimentos: 3 X no chão do palco por par de
+cabeças, cerca 64–192 (a faixa dos movimentos). Ver `MOVIMENTOS-FACEIS.md`. O assistente abaixo
+continua igual em **`/calibrar/avancado`**.
+
+## Calibração assistida (`/calibrar/avancado`)
 
 | Passo | O que se faz |
 |---|---|
@@ -78,7 +84,7 @@ dela. A luz mexida sozinha vence o grupo; mexer no grupo desfaz só o que mudou 
 | 4 | **Conferir.** Validação em marcas **diferentes** das do ajuste, com tolerância de 0,5 m |
 | 5 | **Guardar.** Leva os endereços e a calibração geométrica ao **rascunho**. Também exporta e importa as medições em JSON |
 
-Para usar no PC: abrir `/calibrar`, seguir os passos e, depois, ativar o rascunho em `/templo` › Modelo.
+Para usar no PC: abrir `/calibrar/avancado`, seguir os passos e, depois, ativar o rascunho em `/templo` › Modelo.
 
 A ferramenta experimental do pacote (`calibrar.html` + `app.py.patch`) foi revista e **não** foi
 copiada. Ela guardava as medidas no navegador e dependia dele para devolver a cena. Também
