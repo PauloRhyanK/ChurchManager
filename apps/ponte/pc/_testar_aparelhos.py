@@ -157,6 +157,13 @@ cad["modelos"]["ruim"] = {"id": "ruim", "nome": "Ruim", "categoria": "luz", "con
 confere("funcao desconhecida e faixa fora de 0-255", problemas_com(cad, "voar") and problemas_com(cad, "300"),
         validar(cad))
 cad = copy.deepcopy(semente())
+cad["luzes"] = [x for x in cad["luzes"] if x["id"] != "HB1"]
+cad["modelos"]["meu-beam"] = {"id": "meu-beam", "nome": "Meu Beam", "categoria": "luz", "confianca": "manual",
+                              "fonte": "teste", "protegido": False, "motor": "beam",
+                              "modos": {"2CH": [{"funcao": "forca"}, {"funcao": "reset"}]}}
+cad["luzes"].append({"id": "MB1", "modelo": "meu-beam", "modo": "2CH", "endereco": 300})
+confere("modelo do usuario com motor: problema", problemas_com(cad, "meu-beam", "motor"), validar(cad))
+cad = copy.deepcopy(semente())
 cad["grupos"].append({"id": "teto", "nome": "De novo"})
 confere("grupo repetido: problema", problemas_com(cad, "teto"), validar(cad))
 cad = com("T3", grupo="nao-existe")

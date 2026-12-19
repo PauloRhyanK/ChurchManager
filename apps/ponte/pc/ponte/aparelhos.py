@@ -176,6 +176,10 @@ def _validar_modelo(mid, m, problemas):
         return
     if m.get("id") != mid:
         problemas.append("O modelo {} traz o id {!r} por dentro.".format(mid, m.get("id")))
+    if "motor" in m:
+        # Motor proprio (o Beam) so existe no catalogo protegido: num modelo do
+        # usuario ele tiraria todas as travas da luz. Duplicar o HB tira o motor.
+        problemas.append("O modelo {} não pode ter motor: só os modelos do catálogo têm motor próprio.".format(mid))
     categoria = m.get("categoria")
     if categoria not in ("luz", "camera"):
         problemas.append("O modelo {} tem a categoria {!r}: use luz ou camera.".format(mid, categoria))
