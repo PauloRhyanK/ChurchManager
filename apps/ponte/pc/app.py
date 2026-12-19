@@ -77,6 +77,7 @@ from ponte import chegada as mod_chegada
 from ponte import cofre as mod_cofre
 from ponte import espelho as mod_espelho
 from ponte import luzes as mod_luzes
+from ponte import luzes_templo as mod_luzes_templo
 from ponte import mesa as mod_mesa
 from ponte import movimento as mod_movimento
 from ponte import seguidor as mod_seguidor
@@ -371,7 +372,26 @@ def montar_contexto(config):
     contexto["tecla_play_pause"] = None if SIMULAR else (
         lambda: mod_sistema.tecla_play_pause(bool(_config.get("_isolado"))))
     contexto["musica_ambiente"] = _musica_ambiente
+    # As luzes do templo (Tuya, liga/desliga; ponte/luzes_templo.py). Passo
+    # "templo" das cues e parte "templo" da cena do teatro usam so aplicar() e
+    # ids(). Falha ao montar nao pode derrubar o culto: vira None.
+    contexto["luzes_templo"] = _montar_luzes_templo(config)
     return contexto
+
+
+def _montar_luzes_templo(config):
+    """Simulacao/treino/isolado: driver SIMULADO (memoria), sem ler as
+    credenciais do Smart Life nem falar com a nuvem. Fora disso, o driver que o
+    luzes_templo.json do PC escolher."""
+    try:
+        simulado = bool(os.environ.get("PONTE_SIMULAR") == "1" or (config or {}).get("_isolado"))
+        if simulado:
+            return mod_luzes_templo.LuzesTemplo(
+                DADOS, fabrica_driver=lambda nome, conf: mod_luzes_templo.DriverSimulado())
+        return mod_luzes_templo.LuzesTemplo(DADOS)
+    except Exception as erro:
+        print("[aviso] luzes do templo desligadas: {}".format(erro))
+        return None
 
 
 def indexar_cues(config):
@@ -1678,6 +1698,148 @@ def api_beam_acao(acao):
     except OSError as erro:
         return jsonify({"erro": "não deu para gravar: {}".format(erro)}), 500
     return jsonify(_beam_retrato())
+
+
+# -- as luzes do templo (ponte/luzes_templo.py) --------------------------------
+
+
+@app.get("/luzes-templo")
+def pagina_luzes_templo():
+    return send_from_directory(RAIZ, "luzes-templo.html")
+
+
+@app.get("/luzes-templo.js")
+def luzes_templo_js():
+    return send_from_directory(RAIZ, "luzes-templo.js")
+
+
+@app.get("/luzes-templo.css")
+def luzes_templo_css():
+    return send_from_directory(RAIZ, "luzes-templo.css")
+
+
+def _templo_ou_409():
+    adaptador = _contexto.get("luzes_templo")
+    if adaptador is None:
+        return None, (jsonify({"erro": "as luzes do templo não estão disponíveis neste PC"}), 409)
+    return adaptador, None
+
+
+def _templo_retrato(adaptador):
+    luzes = adaptador.listar()
+    driver = getattr(adaptador, "driver_nome", None)
+    driver = driver() if callable(driver) else driver
+    config = dict(adaptador.retrato_config())
+    # A tela quer o "tem_segredo" no topo da config (o segredo nunca sai daqui).
+    config["tem_segredo"] = bool((config.get("tuya") or {}).get("tem_segredo", config.get("tem_segredo")))
+    return {"driver": driver, "configurado": any(l.get("configurada") for l in luzes),
+            "local": bool(_e_local()), "luzes": luzes, "config": config}
+
+
+def _templo_ok(resultado, ident=None):
+    """O 'ok' de uma resposta do adaptador: {"ok":..} ou {id: {"ok":..}}."""
+    if not isinstance(resultado, dict):
+        return bool(resultado)
+    if "ok" in resultado:
+        return bool(resultado["ok"])
+    itens = [resultado.get(ident)] if ident is not None else list(resultado.values())
+    return bool(itens) and all(isinstance(i, dict) and i.get("ok") for i in itens)
+
+
+@app.get("/api/luzes-templo")
+def api_luzes_templo():
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    adaptador, falha = _templo_ou_409()
+    if falha:
+        return falha
+    return jsonify(_templo_retrato(adaptador))
+
+
+@app.post("/api/luzes-templo/aplicar")
+def api_luzes_templo_aplicar():
+    barrado = _barrar_operador(True)
+    if barrado:
+        return barrado
+    adaptador, falha = _templo_ou_409()
+    if falha:
+        return falha
+    dados = request.get_json(silent=True)
+    pedido = dados.get("luzes") if isinstance(dados, dict) else None
+    if not isinstance(pedido, dict) or not pedido or not all(isinstance(v, bool) for v in pedido.values()):
+        return jsonify({"erro": "mande as luzes assim: {\"T1\": true, \"T2\": false}"}), 400
+    conhecidas = {str(i) for i in adaptador.ids()}
+    desconhecidas = [str(i) for i in pedido if str(i) not in conhecidas]
+    if desconhecidas:
+        return jsonify({"erro": "luz desconhecida: {}".format(", ".join(desconhecidas))}), 400
+    resultado = adaptador.aplicar({str(i): v for i, v in pedido.items()})
+    resultado = resultado if isinstance(resultado, dict) else {}
+    falhas = [i for i in pedido if not _templo_ok(resultado, str(i))]
+    resumo = ", ".join("{} {}".format(i, "ligada" if v else "desligada") for i, v in pedido.items())
+    _anotar("Luzes do templo: " + resumo, not falhas,
+            "" if not falhas else "falhou: " + ", ".join(str(i) for i in falhas), _autor())
+    # Como o modulo: {id: {"ok", "detalhe"}}.
+    return jsonify(resultado)
+
+
+@app.post("/api/luzes-templo/config")
+def api_luzes_templo_config():
+    barrado = _barrar_nao_local()
+    if barrado:
+        return barrado
+    adaptador, falha = _templo_ou_409()
+    if falha:
+        return falha
+    dados = request.get_json(silent=True)
+    if not isinstance(dados, dict):
+        return jsonify({"erro": "pedido sem dados"}), 400
+    # O modulo nunca levanta: devolve {"ok", "erro", "config"}.
+    gravou = adaptador.salvar_config(dados)
+    if isinstance(gravou, dict) and gravou.get("ok") is False:
+        return jsonify({"erro": gravou.get("erro") or "não deu para salvar"}), 400
+    # Nada do segredo vai para o historico.
+    _anotar("Luzes do templo: ligação ao Smart Life atualizada", True, "", _autor())
+    return jsonify(_templo_retrato(adaptador))
+
+
+@app.post("/api/luzes-templo/descobrir")
+def api_luzes_templo_descobrir():
+    barrado = _barrar_nao_local()
+    if barrado:
+        return barrado
+    adaptador, falha = _templo_ou_409()
+    if falha:
+        return falha
+    dispositivos = adaptador.descobrir()
+    # O modulo nunca levanta: lista vazia + o motivo em ultimo_erro (texto sem segredo).
+    erro = getattr(adaptador, "ultimo_erro", None)
+    if not dispositivos and erro:
+        return jsonify({"erro": erro, "dispositivos": []}), 400
+    return jsonify({"dispositivos": dispositivos})
+
+
+@app.post("/api/luzes-templo/<ident>/testar")
+def api_luzes_templo_testar(ident):
+    barrado = _barrar_operador(True)
+    if barrado:
+        return barrado
+    adaptador, falha = _templo_ou_409()
+    if falha:
+        return falha
+    if str(ident) not in {str(i) for i in adaptador.ids()}:
+        return jsonify({"erro": "luz desconhecida: {}".format(ident)}), 404
+    dados = request.get_json(silent=True)
+    ligada = (dados or {}).get("ligada") if isinstance(dados, dict) else None
+    if not isinstance(ligada, bool):
+        return jsonify({"erro": "diga se é para ligar (true) ou desligar (false)"}), 400
+    resultado = adaptador.testar(str(ident), ligada)
+    ok = _templo_ok(resultado, str(ident))
+    detalhe = resultado.get("detalhe") if isinstance(resultado, dict) else ""
+    if isinstance(resultado, dict) and "detalhe" not in resultado:
+        detalhe = (resultado.get(str(ident)) or {}).get("detalhe", "") if isinstance(resultado.get(str(ident)), dict) else ""
+    _anotar("Teste da luz do templo {} ({})".format(ident, "ligar" if ligada else "desligar"), ok, str(detalhe or "")[:160], _autor())
+    return jsonify(resultado if isinstance(resultado, dict) else {"ok": ok})
 
 
 @app.get("/estudio")
@@ -9513,6 +9675,81 @@ class _AdaptadoresReais:
         _beam_fechar()
         return {"estado": "enviado", "detalhe": "cena {} (sem retorno do Art-Net)".format(nome)}
 
+    def templo(self, estado, ctx):
+        """Luzes do templo (liga/desliga, Smart Life) da cena: {id: bool}. So
+        as citadas mudam. Sem o modulo das luzes, nada acontece."""
+        luzes = _contexto.get("luzes_templo")
+        if luzes is None:
+            return {"estado": "indisponivel", "detalhe": "luzes do templo não configuradas neste PC"}
+        if not estado:
+            return {"estado": "ok", "detalhe": "luzes do templo: manter"}
+        try:
+            r = luzes.aplicar({str(k): bool(v) for k, v in estado.items()}) or {}
+        except Exception as erro:
+            return {"estado": "erro", "detalhe": "luzes do templo: {}".format(str(erro)[:120])}
+        itens = {k: dict(v) if isinstance(v, dict) else {"ok": bool(v), "detalhe": ""} for k, v in r.items()}
+        ruins = [k for k, v in itens.items() if not v.get("ok")]
+        if ruins:
+            motivo = "; ".join("{}: {}".format(k, str(itens[k].get("detalhe") or "sem resposta")[:60]) for k in ruins[:3])
+            return {"estado": "erro", "itens": itens,
+                    "detalhe": "{} de {} luzes sem resposta ({})".format(len(ruins), len(itens), motivo)}
+        return {"estado": "enviado", "itens": itens, "detalhe": "{} luzes do templo comandadas".format(len(itens))}
+
+    def mesa(self, ids, ctx):
+        """Acoes de mesa do estudio de som, pelo MESMO caminho dos momentos do
+        culto (`_som_executar_acao`): so as liberadas em som.operador_acoes e
+        so passando pela guarda de escrita da X32 (allowlist, lease, leitura
+        de volta). Nada novo fala com a mesa."""
+        itens, ruins, bloqueadas = {}, 0, 0
+        for ident in ids or []:
+            estado, detalhe = _som_executar_acao(str(ident), str(ctx.get("autor") or "apresentação"))
+            if estado == "ok":
+                itens[str(ident)] = {"estado": "enviado", "detalhe": detalhe}
+            elif estado == "pulado":
+                itens[str(ident)] = {"estado": "bloqueado", "detalhe": detalhe}
+                bloqueadas += 1
+            else:
+                itens[str(ident)] = {"estado": "erro", "detalhe": detalhe}
+                ruins += 1
+        if not itens:
+            return {"estado": "ok", "detalhe": "mesa de som: manter"}
+        if ruins:
+            estado_geral = "erro"
+        elif bloqueadas == len(itens):
+            estado_geral = "bloqueado"
+        else:
+            estado_geral = "enviado"
+        detalhe = "; ".join(v["detalhe"] for v in itens.values())[:240]
+        return {"estado": estado_geral, "itens": itens, "detalhe": detalhe}
+
+    def transmissao(self, acao, ctx):
+        """Transmissao/gravacao pelo OBS ja conectado, com as mesmas
+        salvaguardas dos botoes do /operador (canal certo do YouTube; guardar o
+        arquivo da gravacao). Entrar duas vezes e "ja estava assim"
+        (JA_ESTAVA em ponte/cues.py)."""
+        tipo = _APRES_TRANSMISSAO.get(str(acao or ""))
+        if tipo is None:
+            return {"estado": "erro", "detalhe": "ação de transmissão desconhecida: {}".format(acao)}
+        if _contexto.get("obs") is None:
+            return {"estado": "indisponivel", "detalhe": "a transmissão está desligada neste PC (OBS)"}
+        try:
+            resultados, recusa = _rodar_com_salvaguardas([{"obs": {"requestType": tipo}}], "Apresentação")
+        except Exception as erro:
+            return {"estado": "erro", "detalhe": "OBS: {}".format(str(erro)[:140])}
+        if recusa is not None:
+            return {"estado": "bloqueado", "detalhe": str(recusa[0].get("erro") or "recusado")[:200]}
+        r = (resultados or [{}])[0]
+        if r.get("estado") == "erro":
+            return {"estado": "erro", "detalhe": str(r.get("detalhe") or "o OBS recusou")[:200]}
+        if r.get("estado") == "pulado":
+            return {"estado": "indisponivel", "detalhe": str(r.get("detalhe") or "OBS desligado")[:200]}
+        _pedir_estado_ja()
+        return {"estado": "enviado", "detalhe": str(r.get("detalhe") or tipo)[:200]}
+
+
+_APRES_TRANSMISSAO = {"iniciar_transmissao": "StartStream", "parar_transmissao": "StopStream",
+                      "iniciar_gravacao": "StartRecord", "parar_gravacao": "StopRecord"}
+
 
 def _apres_adaptadores(modo):
     if modo == "simulacao" or SIMULAR or _config.get("_isolado"):
@@ -9723,10 +9960,17 @@ def pagina_apresentacao_tecnica():
     return send_from_directory(RAIZ, "apresentacao-tecnica.html")
 
 
+@app.get("/apresentacao/montar")
+def pagina_apresentacao_montar():
+    resposta = send_from_directory(RAIZ, "apresentacao-montar.html")
+    resposta.headers["Cache-Control"] = "no-cache"
+    return resposta
+
+
 @app.get("/apresentacao-<parte>.<ext>")
 @app.get("/apresentacao.<ext>")
 def apresentacao_estatico(ext, parte=None):
-    if ext not in ("css", "js") or (parte is not None and parte not in ("tocador", "tecnica", "editar")):
+    if ext not in ("css", "js") or (parte is not None and parte not in ("tocador", "tecnica", "editar", "montar")):
         return jsonify({"erro": "não encontrado"}), 404
     nome = "apresentacao{}.{}".format("-" + parte if parte else "", ext)
     resposta = send_from_directory(RAIZ, nome)
@@ -9777,6 +10021,225 @@ def api_apresentacao_importar():
                     "erros": mod_apresentacao.validar(projeto)})
 
 
+# -- construtor de apresentacao (criar do zero, cenas novas, audio) -------------
+#
+# As edicoes do construtor vao no RASCUNHO, como as do modo Editar. Com a sessao
+# aberta valem as mesmas regras do modo Editar (so o operador, nunca ao vivo) e
+# a sessao passa a seguir o rascunho; sem sessao, qualquer aparelho que possa
+# comandar monta (o ao vivo so roda a versao aprovada, nunca o rascunho).
+
+_APRES_AUDIOS = tuple(e for e in mod_apresentacao.EXTENSOES if e in (".mp3", ".wav", ".m4a", ".ogg"))
+_apres_feitos = collections.OrderedDict()
+_apres_feitos_tranca = threading.Lock()
+
+
+def _apres_ja_feito(pid, acao, req_id):
+    """Pedido repetido por falha de rede (mesmo `req_id`): devolve a resposta
+    de antes em vez de fazer de novo. None quando e novo ou sem `req_id`."""
+    if not req_id:
+        return None
+    with _apres_feitos_tranca:
+        return _apres_feitos.get((pid, acao, str(req_id)[:64]))
+
+
+def _apres_lembrar(pid, acao, req_id, corpo):
+    if req_id:
+        with _apres_feitos_tranca:
+            _apres_feitos[(pid, acao, str(req_id)[:64])] = corpo
+            while len(_apres_feitos) > 200:
+                _apres_feitos.popitem(last=False)
+    return corpo
+
+
+def _apres_luzes_templo():
+    """[{id, nome}] das luzes do templo (frente A); vazio se o modulo nao existe."""
+    luzes = _contexto.get("luzes_templo")
+    if luzes is None:
+        return []
+    try:
+        if hasattr(luzes, "listar"):
+            return [{"id": str(l["id"]), "nome": str(l.get("nome") or l["id"])} for l in luzes.listar()]
+        return [{"id": str(i), "nome": str(i)} for i in luzes.ids()]
+    except Exception:
+        return []
+
+
+def _apres_acoes_som():
+    """Acoes de mesa do estudio de som (neste PC ou no PC do som): [{id, nome,
+    liberada}]. `liberada` = pode ir numa cena (som.operador_acoes). Vazio se o
+    estudio esta desligado ou fora do ar."""
+    try:
+        corpo, codigo = _som_pedir("GET", "acoes", autor=_autor(), timeout=3.0)
+    except Exception:
+        return []
+    if codigo != 200 or not isinstance(corpo, dict) or corpo.get("ok") is False:
+        return []
+    liberadas = set(_som_acoes_do_operador())
+    return [{"id": str(a["id"]), "nome": str(a.get("nome") or a["id"]), "liberada": str(a["id"]) in liberadas}
+            for a in corpo.get("acoes") or [] if isinstance(a, dict) and a.get("id")]
+
+
+def _apres_contexto(projeto):
+    motor = _contexto.get("movimento")
+    modos = [{"id": m["id"], "nome": m["nome"]} for m in (motor.catalogo() if motor else []) if not m.get("perigoso")]
+    projecoes = sorted({c.get("projecao") for c in projeto.get("cues") or [] if c.get("projecao") not in (None, "", "manter")}
+                       | set(((projeto.get("mapeamento") or {}).get("projecao") or {}).keys()))
+    return {"looks": projeto.get("looks") or {}, "movimentos": projeto.get("movimentos") or {},
+            "assets": projeto.get("assets") or {}, "projecoes": projecoes,
+            "modos_ponte": modos, "cenas_luz": sorted((_contexto.get("looks") or {}).keys()),
+            "acoes_som": _apres_acoes_som(), "luzes_templo": _apres_luzes_templo(),
+            "mics": [int(m["id"]) for m in projeto.get("mics") or []]}
+
+
+def _apres_opcoes(projeto):
+    contexto = _apres_contexto(projeto)
+    corpo = mod_apresentacao.opcoes(projeto, contexto)
+    # a marca `liberada` vem do app (som.operador_acoes), nao do projeto
+    liberada = {a["id"]: a["liberada"] for a in contexto["acoes_som"]}
+    corpo["acoes_som"] = [dict(a, liberada=liberada.get(a.get("id"), False)) for a in corpo.get("acoes_som") or []]
+    corpo["modos_ponte"] = contexto["modos_ponte"]       # movimentos novos: escolher um modo da Ponte
+    return corpo
+
+
+def _apres_validar_campos_novos(campos):
+    """templo e mesa so com ids que existem neste PC (quando da para saber)."""
+    campos = campos or {}
+    templo = campos.get("templo")
+    if isinstance(templo, dict):
+        conhecidas = {l["id"] for l in _apres_luzes_templo()}
+        if conhecidas and any(str(k) not in conhecidas for k in templo):
+            raise mod_apresentacao.ErroApresentacao("luz do templo desconhecida: {}".format(
+                ", ".join(sorted(str(k) for k in templo if str(k) not in conhecidas))))
+    mesa = campos.get("mesa")
+    if isinstance(mesa, list):
+        conhecidas = {a["id"] for a in _apres_acoes_som()}
+        if conhecidas and any(str(i) not in conhecidas for i in mesa):
+            raise mod_apresentacao.ErroApresentacao("ação de mesa desconhecida: {}".format(
+                ", ".join(sorted(str(i) for i in mesa if str(i) not in conhecidas))))
+
+
+def _apres_editar_rascunho(pid, dados, autor, rotulo, fn):
+    """`fn(rascunho) -> (projeto novo, cena em foco, extras)`. Grava no rascunho
+    e, com a sessao aberta, faz a sessao seguir o rascunho (vale do proximo GO)."""
+    repo = _apres["repo"]
+    sessao = _apres_sessao(pid)
+    op = _apres_operador(dados)
+    aberta = bool(sessao.estado and sessao.estado.get("aberta"))
+    if aberta:
+        sessao.exigir_edicao(op)
+    projeto, foco, extras = fn(repo.rascunho(pid))
+    repo.salvar_rascunho(pid, projeto)
+    corpo = {"foco": foco, "rascunho": projeto,
+             "pendencias": mod_apresentacao.pendencias(projeto, _config.get("grupos_de_luz") or {},
+                                                       _apres_calibracao_validada())}
+    corpo.update(extras or {})
+    if aberta:
+        corpo["estado_sessao"] = sessao.usar_projeto(projeto, op, autor, {"op": rotulo, "cue": foco, "foco": foco})
+    else:
+        sessao.registrar("edicao", rotulo, origem=autor, cue=foco, detalhe={"op": rotulo, "foco": foco})
+    return corpo
+
+
+def _apres_audio_enviar(pid, dados, autor):
+    """Envio de um audio (multipart, campo `arquivo`) para o projeto: grava em
+    arquivos/audio/, confere o sha256 e registra o asset no rascunho."""
+    arquivo = request.files.get("arquivo") or request.files.get("audio")
+    if arquivo is None:
+        raise mod_apresentacao.ErroApresentacao("envie o áudio no campo arquivo")
+    original = os.path.basename(str(arquivo.filename or "").replace("\\", "/"))
+    base_nome, ext = os.path.splitext(original)
+    ext = ext.lower()
+    if ext not in _APRES_AUDIOS:
+        raise mod_apresentacao.ErroApresentacao("formato não aceito: use {}".format(", ".join(_APRES_AUDIOS)))
+    repo = _apres["repo"]
+    pasta = os.path.join(repo.pasta(pid), "arquivos", "audio")
+    os.makedirs(pasta, exist_ok=True)
+    tmp = os.path.join(pasta, ".envio-{}.tmp".format(os.urandom(6).hex()))
+    h, total = hashlib.sha256(), 0
+    try:
+        with open(tmp, "wb") as saida:
+            for bloco in iter(lambda: arquivo.stream.read(1 << 20), b""):
+                total += len(bloco)
+                if total > mod_apresentacao.TAMANHO_MAXIMO_PACOTE:
+                    raise mod_apresentacao.ErroApresentacao("arquivo grande demais")
+                h.update(bloco)
+                saida.write(bloco)
+        if total == 0:
+            raise mod_apresentacao.ErroApresentacao("o arquivo está vazio")
+        duracao = None
+        if ext == ".wav":
+            try:
+                import wave
+                with wave.open(tmp, "rb") as w:
+                    duracao = round(w.getnframes() / float(w.getframerate()), 2)
+            except Exception:
+                duracao = None
+        if duracao is None and dados.get("duracao_s") not in (None, ""):
+            try:
+                duracao = max(0.0, min(6 * 3600.0, round(float(dados["duracao_s"]), 2)))
+            except (TypeError, ValueError):
+                duracao = None
+        rotulo = str(dados.get("rotulo") or "").strip()[:80] or base_nome.strip()[:80] or "Áudio"
+        sha = h.hexdigest()
+        resultado = {}
+
+        def aplicar(projeto):
+            assets = projeto.get("assets") or {}
+            ident = str(dados.get("asset_id") or "").strip()
+            if ident and ident not in assets:
+                raise mod_apresentacao.ErroApresentacao("o áudio {} não existe neste projeto".format(ident), 404)
+            if not ident:
+                raiz = mod_apresentacao.slug(rotulo) or "audio"
+                ident, n = raiz, 2
+                while ident in assets:
+                    ident, n = "{}-{}".format(raiz, n), n + 1
+            relativo = "audio/{}{}".format(re.sub(r"[^A-Za-z0-9_-]", "_", ident), ext)
+            novo = mod_apresentacao.definir_asset(projeto, ident, rotulo, relativo, sha, duracao)
+            os.replace(tmp, os.path.join(repo.pasta(pid), "arquivos", relativo))
+            resultado.update({"asset": novo["assets"][ident], "bytes": total})
+            return novo, None, {"asset": novo["assets"][ident]}
+
+        corpo = _apres_editar_rascunho(pid, dados, autor, "audio-enviar", aplicar)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    _apres_sessao(pid).registrar("audio", "enviado", origem=autor, resultado="ok", depois={
+        "asset": resultado["asset"]["id"], "arquivo": original, "sha256": sha, "bytes": total})
+    _anotar("Apresentação: áudio enviado", True, "{} — {}".format(pid, original), "apresentacao")
+    return corpo
+
+
+@app.post("/api/apresentacao/criar")
+def api_apresentacao_criar():
+    barrado = _barrar_nao_local()
+    if barrado:
+        return barrado
+    dados = request.get_json(silent=True) or {}
+    nome = str(dados.get("nome") or "").strip()[:80]
+    if not nome:
+        return jsonify({"erro": "dê um nome à apresentação"}), 400
+    antes = _apres_ja_feito("", "criar", dados.get("req_id"))
+    if antes is not None:
+        return jsonify(antes)
+    try:
+        pid, versao = _apres["repo"].criar(nome, str(dados.get("local") or "").strip()[:80], _autor())
+    except mod_apresentacao.ErroApresentacao as erro:
+        return _apres_erro(erro)
+    _anotar("Apresentação criada", True, "{} — versão {}".format(nome, versao), "apresentacao")
+    return jsonify(_apres_lembrar("", "criar", dados.get("req_id"), {"id": pid, "versao": versao}))
+
+
+@app.get("/api/apresentacao/<pid>/opcoes")
+def api_apresentacao_opcoes(pid):
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    try:
+        return jsonify(_apres_opcoes(_apres["repo"].rascunho(pid)))
+    except mod_apresentacao.ErroApresentacao as erro:
+        return _apres_erro(erro)
+
+
 @app.get("/api/apresentacao/<pid>")
 def api_apresentacao_projeto(pid):
     barrado = _barrar_operador(False)
@@ -9825,8 +10288,14 @@ def api_apresentacao_arquivo(pid, asset):
     if barrado:
         return barrado
     try:
-        projeto = _apres["repo"].carregar(pid)
-        caminho = _apres["repo"].caminho_asset(pid, (projeto.get("assets") or {}).get(asset))
+        # A sessao aberta (que segue o rascunho) ou o rascunho: um audio recem
+        # enviado ainda nao esta em nenhuma versao salva e o tocador precisa dele.
+        sessao = _apres["sessoes"].get(pid)
+        projeto = sessao.projeto if sessao is not None and sessao.estado and sessao.projeto else _apres["repo"].rascunho(pid)
+        a = (projeto.get("assets") or {}).get(asset)
+        if a is None:
+            a = (_apres["repo"].carregar(pid).get("assets") or {}).get(asset)
+        caminho = _apres["repo"].caminho_asset(pid, a)
     except mod_apresentacao.ErroApresentacao as erro:
         return _apres_erro(erro)
     if caminho is None:
@@ -9854,6 +10323,8 @@ def api_apresentacao_acao(pid, acao):
     """Comandos do painel GO. Escrita: aparelho que pode comandar + marca do
     painel. O operador ativo e o aparelho que assumiu (`operador_id`)."""
     dados = request.get_json(silent=True) or {}
+    if not dados and request.form:                  # audio-enviar vai em multipart
+        dados = request.form.to_dict()
     if acao in ("versao", "aprovar", "rascunho"):
         barrado = _barrar_nao_local()
     else:
@@ -9924,15 +10395,85 @@ def api_apresentacao_acao(pid, acao):
         if acao == "tocador":
             return jsonify(sessao.relato_do_tocador(str(dados.get("id") or "")[:64], dados))
         if acao == "editar":
-            # Modo Editar da tela do GO: so o operador, nunca ao vivo; grava no
-            # rascunho e a sessao passa a seguir o rascunho (vale do proximo GO).
-            repo = _apres["repo"]
-            sessao.exigir_edicao(op)
-            projeto, foco = mod_apresentacao.aplicar_edicao(repo.rascunho(pid), str(dados.get("op") or ""), dados)
-            repo.salvar_rascunho(pid, projeto)
-            retrato = sessao.usar_projeto(projeto, op, autor, {"op": dados.get("op"), "cue": dados.get("cue"),
-                                                                "foco": foco})
-            return jsonify({"foco": foco, "estado_sessao": retrato})
+            # Modo Editar da tela do GO e construtor: grava no rascunho. Com a
+            # sessao aberta so o operador edita (nunca ao vivo) e a sessao passa
+            # a seguir o rascunho (vale do proximo GO); sem sessao, monta direto.
+            if dados.get("op") == "campos":
+                _apres_validar_campos_novos(dados.get("campos"))
+
+            def aplicar(projeto):
+                novo, foco = mod_apresentacao.aplicar_edicao(projeto, str(dados.get("op") or ""), dados)
+                return novo, foco, None
+            return jsonify(_apres_editar_rascunho(pid, dados, autor, dados.get("op"), aplicar))
+        if acao == "cena-nova":
+            repetido = _apres_ja_feito(pid, acao, dados.get("req_id"))
+            if repetido is not None:
+                return jsonify(dict(repetido, repetido=True))
+
+            def aplicar(projeto):
+                antes = {c["id"] for c in projeto["cues"]}
+                apos = str(dados.get("cue") or dados.get("apos") or "") or None
+                novo = mod_apresentacao.nova_cena(projeto, apos_id=apos, nome=str(dados.get("nome") or "").strip() or None)
+                if isinstance(novo, tuple):
+                    novo = novo[0]
+                criadas = [c["id"] for c in novo["cues"] if c["id"] not in antes]
+                return novo, (criadas[0] if criadas else None), None
+            corpo = _apres_editar_rascunho(pid, dados, autor, "cena-nova", aplicar)
+            _anotar("Apresentação: cena nova", True, "{} — {}".format(pid, corpo.get("foco")), "apresentacao")
+            _apres_lembrar(pid, acao, dados.get("req_id"), {"foco": corpo["foco"], "id": corpo["foco"]})
+            return jsonify(dict(corpo, id=corpo["foco"]))
+        if acao == "look-salvar":
+            repetido = _apres_ja_feito(pid, acao, dados.get("req_id"))
+            if repetido is not None:
+                return jsonify(dict(repetido, repetido=True))
+
+            def aplicar(projeto):
+                luz = dados.get("luz")
+                if not isinstance(luz, dict):
+                    raise mod_apresentacao.ErroApresentacao("envie a luz no campo luz")
+                novo, lid = mod_apresentacao.salvar_look(projeto, str(dados.get("id") or "").strip(),
+                                                         str(dados.get("nome") or ""), luz)
+                cue = str(dados.get("cue") or "").strip()
+                if cue:                      # usar esta luz nessa cena
+                    novo = mod_apresentacao.editar_cue(novo, cue, {"look": lid})
+                return novo, cue or None, {"look": lid}
+            corpo = _apres_editar_rascunho(pid, dados, autor, "look-salvar", aplicar)
+            _anotar("Apresentação: luz salva", True, "{} — {}".format(pid, corpo.get("look") or corpo.get("foco")), "apresentacao")
+            _apres_lembrar(pid, acao, dados.get("req_id"), {"foco": corpo["foco"], "look": corpo.get("look")})
+            return jsonify(corpo)
+        if acao == "audio-enviar":
+            repetido = _apres_ja_feito(pid, acao, dados.get("req_id"))
+            if repetido is not None:
+                return jsonify(dict(repetido, repetido=True))
+            corpo = _apres_audio_enviar(pid, dados, autor)
+            _apres_lembrar(pid, acao, dados.get("req_id"), {"asset": corpo.get("asset")})
+            return jsonify(corpo)
+        if acao == "movimento-escolher":
+            cue = str(dados.get("cue") or "")
+            movimento = str(dados.get("movimento") or "") or None
+
+            modo = str(dados.get("modo_ponte") or "").strip() or None
+
+            def aplicar(projeto):
+                if modo:
+                    # Movimento novo a partir de um modo do motor da Ponte. Nasce
+                    # SEM aprovacao: so anda depois que a equipe tecnica aprova
+                    # (tela tecnica), com calibracao validada e fora do Treino.
+                    catalogo = {m["id"]: m for m in (_contexto["movimento"].catalogo() if _contexto.get("movimento") else [])}
+                    if modo not in catalogo:
+                        raise mod_apresentacao.ErroApresentacao("modo de movimento {} não existe na Ponte".format(modo))
+                    if catalogo[modo].get("perigoso"):
+                        raise mod_apresentacao.ErroApresentacao("o teatro não usa estrobo nem modo marcado como perigoso")
+                    projeto = copy.deepcopy(projeto)
+                    ident = "P_" + re.sub(r"[^A-Za-z0-9]", "_", modo)
+                    projeto.setdefault("movimentos", {}).setdefault(ident, {
+                        "id": ident, "nome": catalogo[modo]["nome"], "modo_ponte": modo, "aprovado": False,
+                        "requires_calibration": True, "fallback": "fachos estáticos"})
+                    return mod_apresentacao.editar_cue(projeto, cue, {"movimento": ident}), cue, {"movimento": ident}
+                if movimento and movimento not in (projeto.get("movimentos") or {}):
+                    raise mod_apresentacao.ErroApresentacao("movimento {} não existe neste projeto".format(movimento), 404)
+                return mod_apresentacao.editar_cue(projeto, cue, {"movimento": movimento}), cue, None
+            return jsonify(_apres_editar_rascunho(pid, dados, autor, "movimento-escolher", aplicar))
         if acao == "previa-luz":
             return jsonify(sessao.previa_luz(str(dados.get("cue") or ""), dados.get("luz") or {}, op, autor))
         if acao == "concluir":
@@ -9979,6 +10520,7 @@ def _apres_editar(pid, dados, autor):
         repo.descartar_rascunho(pid)
         return {"rascunho": repo.rascunho(pid)}
     if op == "editar":
+        _apres_validar_campos_novos(dados.get("campos"))
         projeto = mod_apresentacao.editar_cue(projeto, str(dados.get("cue")), dados.get("campos") or {})
     elif op == "mover":
         projeto = mod_apresentacao.mover_cue(projeto, str(dados.get("cue")), dados.get("direcao"))

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ponte · Luzes do templo</title>
+<link rel="stylesheet" href="/operador.css">
+<link rel="stylesheet" href="/luzes-templo.css">
+</head>
+<body>
+<header class="l-topo">
+  <a class="l-bt l-ic" id="voltar" href="/operador" title="Voltar" aria-label="Voltar"></a>
+  <div class="l-tit"><h1>Luzes do templo</h1><span id="resumo"></span></div>
+  <span class="l-chip" id="chip" hidden></span>
+</header>
+<div id="faixa" class="l-faixa" role="status" hidden></div>
+<main id="corpo">
+  <section class="l-atalhos" id="atalhos" aria-label="Atalhos"></section>
+  <section class="l-grade" id="grade" aria-label="Luzes"><p class="l-vazio" id="carregando">Carregando…</p></section>
+  <details class="l-conf" id="conf" hidden>
+    <summary id="conf-sum"></summary>
+    <form id="conf-form" class="l-form" autocomplete="off">
+      <div class="l-campos">
+        <label class="l-campo"><span>Região</span>
+          <select id="f-regiao"><option value="us">us · Américas</option><option value="eu">eu · Europa</option><option value="cn">cn · China</option><option value="in">in · Índia</option></select></label>
+        <label class="l-campo"><span>Access ID</span><input id="f-id" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <label class="l-campo"><span>Access Secret</span><input id="f-segredo" type="password" autocomplete="new-password"></label>
+        <label class="l-campo"><span>UID</span><input id="f-uid" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      </div>
+      <div class="l-linha">
+        <button type="button" class="l-bt" id="bt-procurar"></button>
+        <span class="l-nota" id="achados-nota"></span>
+      </div>
+      <div class="l-mapa" id="mapa"></div>
+      <div class="l-linha"><button type="submit" class="l-bt l-forte" id="bt-salvar"></button></div>
+    </form>
+  </details>
+</main>
+<div id="aviso" class="l-aviso" role="status" aria-live="polite" hidden></div>
+<script src="/luzes-templo.js"></script>
+</body>
+</html>

@@ -88,7 +88,7 @@
     const corte = ((look.cortina || {}).intensidade_pct) || 0;
     const zonas = ZONAS.filter(([z]) => ((look.zonas || {})[z] || 0) > 0).map(([z, n]) => n + ' ' + look.zonas[z] + '%');
     return {cor: cssDe((look.barras || {}).rgbw_0_255), texto: 'Fundo ' + (PALETA[b.cor] ? PALETA[b.cor].nome.toLowerCase() : '') + ' ' + b.forca + '% · cortina ' + corte + '%' + (zonas.length ? ' · ' + zonas.join(', ') : '') + (look.beam ? ' · com beam' : ''),
-      propria: c.look.endsWith('-luz')};
+      propria: (c.look || '').endsWith('-luz')};
   }
   function resumoSom(c) {
     const a = c.audio || {};
@@ -329,7 +329,7 @@
     }
     if (semAparelho.length) corpo.append(el('div', {class: 'area-off', title: 'A equipe técnica liga essas áreas no mapeamento da área técnica.',
       text: 'Sem aparelho ligado (não acendem): ' + semAparelho.join(', ') + '.'}));
-    corpo.append(el('p', {class: 'suave pequeno', text: c.look.endsWith('-luz') ? 'Esta luz é só desta cena.' : 'Ao guardar, esta cena ganha uma luz só dela; as outras cenas não mudam.'}));
+    corpo.append(el('p', {class: 'suave pequeno', text: (c.look || '').endsWith('-luz') ? 'Esta luz é só desta cena.' : 'Ao guardar, esta cena ganha uma luz só dela; as outras cenas não mudam.'}));
 
     const guardar = el('button', {class: 'btn primario', type: 'button', text: 'Guardar nesta cena'});
     guardar.disabled = !Object.keys(mud).length;

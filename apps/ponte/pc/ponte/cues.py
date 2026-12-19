@@ -25,6 +25,7 @@ ROTULOS = {
     "midia": "Telão (mídia)",
     "abrir_painel": "Painel",
     "musica": "Música ambiente",
+    "templo": "Luzes do templo",
 }
 
 PAINEIS = ("movimento", "palavra", "plano")
@@ -77,6 +78,8 @@ def _um_passo(numero, tipo, dados, contexto, nome_da_cue=""):
             return _passo_abrir_painel(numero, rotulo, dados)
         if tipo == "musica":
             return _passo_musica(numero, rotulo, dados, contexto)
+        if tipo == "templo":
+            return _passo_templo(numero, rotulo, dados, contexto)
         return _resultado(
             numero, rotulo, "erro", "tipo de passo desconhecido: {}".format(tipo)
         )
@@ -317,6 +320,38 @@ def _passo_musica(numero, rotulo, dados, contexto):
         # antigo ou do toque no momento.
         estado["dia"] = time.strftime("%Y-%m-%d")
     return _resultado(numero, rotulo, "ok" if ok else "erro", texto)
+
+
+def _passo_templo(numero, rotulo, dados, contexto):
+    """Liga/desliga as luzes do templo (Tuya, ponte/luzes_templo.py). Dados:
+    {"T1": true, "T2": false} (so as citadas mudam) ou "todas_ligadas" /
+    "todas_desligadas". `luzes_templo` (aplicar(estado), ids()) vem do app.py;
+    sem ele o passo e pulado com aviso, e a cue segue."""
+    adaptador = contexto.get("luzes_templo")
+    if adaptador is None:
+        return _resultado(numero, rotulo, "pulado", "sem luzes do templo neste PC")
+    if isinstance(dados, str):
+        texto = dados.strip()
+        if texto not in ("todas_ligadas", "todas_desligadas"):
+            return _resultado(numero, rotulo, "erro", "passo templo mal escrito: {}".format(texto))
+        ids = [str(i) for i in (adaptador.ids() or [])]
+        if not ids:
+            return _resultado(numero, rotulo, "pulado", "nenhuma luz do templo cadastrada")
+        estado = {i: texto == "todas_ligadas" for i in ids}
+    elif isinstance(dados, dict):
+        estado = {str(k): v for k, v in dados.items() if isinstance(v, bool)}
+        if not estado:
+            return _resultado(numero, rotulo, "erro", "passo templo sem nenhuma luz (use true ou false)")
+    else:
+        return _resultado(numero, rotulo, "erro", "passo templo mal escrito")
+    resposta = adaptador.aplicar(estado)
+    resposta = resposta if isinstance(resposta, dict) else {}
+    falhas = [i for i in estado if not (resposta.get(i) or {}).get("ok")]
+    resumo = ", ".join("{} {}".format(i, "ligada" if v else "desligada") for i, v in estado.items())
+    if falhas:
+        motivos = "; ".join("{}: {}".format(i, (resposta.get(i) or {}).get("detalhe") or "sem resposta") for i in falhas)
+        return _resultado(numero, rotulo, "erro", "{} de {} luzes falharam ({})".format(len(falhas), len(estado), motivos))
+    return _resultado(numero, rotulo, "ok", resumo)
 
 
 def _passo_luzes(numero, rotulo, dados, contexto):
