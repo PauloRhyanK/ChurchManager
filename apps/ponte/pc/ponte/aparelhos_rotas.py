@@ -17,9 +17,9 @@ Nao existe rota de "desligar o cadastro": voltar e "Voltar a uma versao" (a
 versao vira rascunho, depois Ativar) ou ativar a semente, que e o v3.
 
 Identificar (spec §6): uma luz de cada vez. Guarda os valores no ar dos
-canais que escreve (todos os da luz, menos pan/tilt) e, ao vencer o tempo ou em "Apagar agora", devolve canal a
-canal so os que ainda tem o valor do Identificar. Um canal que a cena, a mesa
-ou um apagao mudou no meio fica como esta.
+canais que escreve (todos os da luz, menos pan/tilt) e, ao vencer o tempo ou em "Apagar agora", devolve tudo
+so se TODOS esses canais ainda tem o valor do Identificar. Se a cena, a mesa
+ou um apagao mudou qualquer um deles no meio, nao mexe em nada.
 """
 
 import threading
@@ -201,9 +201,14 @@ def criar(repo, raiz, barrar, aplicar_ativo, luz, simulando, calibrando, som_sab
         if not aceso or cliente is None:
             return {}
         no_ar = _no_ar(cliente)
-        # Canal a canal: so o que ainda tem o valor do Identificar. O que ja
-        # tinha esse valor antes nao precisa de escrita.
-        volta = {c: guardado[c] for c, v in aceso.items() if no_ar.get(c, 0) == v and guardado[c] != v}
+        # Tudo ou nada: so devolve se TODOS os canais ainda tem o valor do
+        # Identificar. Um canal mudado (cena, mesa, apagao) diz que alguem
+        # mexeu na luz depois; um 0 nao diz quem escreveu, e devolver o resto
+        # reacenderia a cena antiga por cima. O que ja tinha o valor antes nao
+        # precisa de escrita.
+        if any(no_ar.get(c, 0) != v for c, v in aceso.items()):
+            return {}
+        volta = {c: guardado[c] for c, v in aceso.items() if guardado[c] != v}
         if volta:
             cliente.aplicar(volta)
         return volta
