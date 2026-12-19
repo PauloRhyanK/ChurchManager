@@ -282,11 +282,13 @@ if TEM_CV:
 
     r = cliente.get("/api/seguir").get_json()
     conferir("o seguir esta disponivel", r["disponivel"] and r["detector"] == "teste", r)
-    conferir("as luzes sao as do teto", [l["endereco"] for l in r["luzes"]] == [113, 129, 145], r["luzes"])
+    conferir("as luzes sao as do teto", [l["endereco"] for l in r["luzes"]] == [113, 129, 145, 161, 177, 193], r["luzes"])
     rast.passo()
     r = cliente.get("/api/seguir").get_json()
     conferir("depois de uma foto, acha a pessoa", len(r["pessoas"]) == 1, r["pessoas"])
     conferir("e tem imagem marcada para a tela", rast.imagem()[0][:2] == b"\xff\xd8")
+    # A simulacao isolada recusa o quadro (503); aqui o teste e justamente o quadro.
+    isolado = ponte._config.pop("_isolado", None)
     conferir("sem calibrar, a luz nao recebe alvo", "seguir" not in cliente.get("/api/luz/quadro").get_json())
     conferir("com uma pessoa so, ela vira o alvo sozinha", rast.alvo.situacao() == "seguindo")
     rast.soltar()
@@ -296,7 +298,7 @@ if TEM_CV:
     resp = cliente.post("/api/seguir/mirar", json={"endereco": 113, "pan": 90, "tilt": 120})
     canais = ponte._contexto["luzes"].retrato()["canais"]
     conferir("mirar mexe so o pan e o tilt daquela luz", resp.status_code == 200
-             and canais.get("113") == 90 and canais.get("114") == 120, (resp.get_json(), canais))
+             and canais.get("113") == 90 and canais.get("115") == 120, (resp.get_json(), canais))
     conferir("e calibrar desliga o Seguir", not rast.seguindo
              and json.load(open(ponte.CAMINHO_SEGUIR_LIGADO))["ligado"] is False)
     conferir("mirar em luz de fora do grupo recusa",
@@ -326,6 +328,8 @@ if TEM_CV:
     conferir("perdeu a pessoa: o alvo fica onde estava", quadro["seguir"]["alvos"]["113"] == alvo_antes)
     conferir("desliga o seguir", cliente.post("/api/seguir/ligar", json={"ligar": False}).get_json()["seguindo"] is False)
     conferir("e o quadro deixa de levar o alvo", "seguir" not in cliente.get("/api/luz/quadro").get_json())
+    if isolado is not None:
+        ponte._config["_isolado"] = isolado
 
     print("\nApp: o painel recebe a imagem em fluxo")
     resp = cliente.get("/api/painel/video", buffered=False)
