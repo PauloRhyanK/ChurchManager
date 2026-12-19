@@ -379,7 +379,7 @@ function desenharMenu(d) {
   m += '<a href="' + (local ? '/aqui' : '/chegada') + '">Chegada: preparar o culto</a>';
   if (local) {
     m += '<a href="/letras">Letras do dia</a><a href="/youtube">Transmissão no YouTube</a>' +
-      '<a href="/cenas">Montar uma cena de luz</a><a href="/estudio">Estúdio de luz: testar ideias</a>' +
+      '<a href="/cenas">Montar uma cena de luz</a><a href="/movimentos">Movimentos das cabeças (3D)</a>' +
       '<a href="/baixar">Baixar o projeto para outro PC</a>';
     if ((d.ordens || []).length) {
       m += '<label>Ordem do culto de hoje<select id="troca-ordem">' + d.ordens.map(o =>

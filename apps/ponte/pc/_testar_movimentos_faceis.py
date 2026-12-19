@@ -283,6 +283,19 @@ conferir("beam: obturador so 0 ou 105", {x[beam.OBTURADOR] for x in QUADROS_BEAM
 conferir("beam: canais 222-228 (reset, lampada, velocidades) em zero", all(not any(x[13:]) for x in QUADROS_BEAM))
 conferir("beam: outros caminhos nao escrevem 209-228", beam.proteger({209: 255, 224: 50, 228: 9, 100: 7}) == {209: 0, 224: 0, 228: 0, 100: 7})
 
+print("\n11. Tela: o 3D do templo e os pares com endereco")
+import app as ponte   # noqa: E402
+cli = ponte.app.test_client()
+ponte._config["grupos_de_luz"] = GRUPOS          # o mapa v3, como o PC sobe
+j = cli.get("/api/movimentos").get_json()
+conferir("cada par leva os enderecos (o 3D acha as cabecas)", [u["bases"] for u in j["unidades"]] == [[113, 193], [129, 145], [161, 177]], j["unidades"])
+m = cli.get("/api/movimentos/templo").get_json()["modelo"]
+vinculos = {e.get("vinculo") for e in m["equipamentos"]}
+conferir("modelo do templo com palco e as 6 cabecas", any(e["tipo"] == "palco" for e in m["elementos"]) and {"dmx-113", "dmx-193", "dmx-129", "dmx-145", "dmx-161", "dmx-177"} <= vinculos)
+conferir("fora do PC e sem parear: barrado", cli.get("/api/movimentos/templo", environ_base={"REMOTE_ADDR": "192.168.0.77"}).status_code == 403)
+for pagina in ("/movimentos", "/templo-render.js", "/movimentos.js"):
+    conferir("abre " + pagina, cli.get(pagina).status_code == 200)
+
 print("\n" + "-" * 58)
 print("FALHAS: {}".format(len(FALHAS)))
 sys.exit(1 if FALHAS else 0)
