@@ -92,7 +92,25 @@ def _tipos_dos_momentos(valor):
     return saida
 
 
-TIPOS_DE_PASSO = ("camera", "luz", "telao", "letras", "agenda", "abrir", "cronometro", "pix", "som", "templo")
+TIPOS_DE_PASSO = ("camera", "luz", "telao", "letras", "agenda", "abrir", "cronometro", "pix", "som", "templo", "ptz")
+# "ptz": a camera PTZ do teto (ponte/camera_ptz.py). "camera" aqui e a CENA do
+# OBS (nome antigo da tela); no motor, o passo da PTZ e que se chama "camera".
+ACOES_PTZ = ("seguir", "parar", "preset", "preset_seguir")
+
+
+def _passo_ptz(p):
+    acao = str(p.get("acao") or "")
+    if acao not in ACOES_PTZ:
+        raise ValueError("câmera PTZ: seguir, parar ou ir a uma posição")
+    limpo = {"tipo": "ptz", "acao": acao}
+    if acao.startswith("preset"):
+        try:
+            limpo["preset"] = int(p.get("preset"))
+        except (TypeError, ValueError):
+            limpo["preset"] = 0
+        if not 1 <= limpo["preset"] <= 128:
+            raise ValueError("câmera PTZ: posição de 1 a 128")
+    return limpo
 # "templo": luzes do templo (Tuya, ponte/luzes_templo.py); ids como T1..T8.
 _ID_TEMPLO = re.compile(r"^[A-Za-z0-9_\-]{1,20}$")
 TEMPLO_TODAS = ("todas_ligadas", "todas_desligadas")
@@ -198,6 +216,8 @@ def _acoes_dos_momentos(valor):
                 limpos.append({"tipo": "som", "acao": ident})
             elif p["tipo"] == "templo":
                 limpos.append({"tipo": "templo", "luzes": _luzes_do_templo(p.get("luzes"))})
+            elif p["tipo"] == "ptz":
+                limpos.append(_passo_ptz(p))
             else:
                 if not str(p.get("cena") or "").strip() or not str(p.get("fonte") or "").strip():
                     raise ValueError("letras na transmissão: cena e fonte do OBS")
@@ -272,6 +292,14 @@ def tela_da_cue(passos):
                 tela.append({"tipo": "templo", "luzes": _luzes_do_templo(dados)})
             except ValueError:
                 perdidos += 1
+        elif tipo == "camera" and isinstance(dados, dict):
+            if "preset" in dados:
+                acao = "preset_seguir" if dados.get("seguir") is True else "preset"
+                tela.append({"tipo": "ptz", "acao": acao, "preset": dados.get("preset")})
+            elif dados.get("seguir") in (True, False):
+                tela.append({"tipo": "ptz", "acao": "seguir" if dados["seguir"] else "parar"})
+            else:
+                perdidos += 1
         elif tipo == "holyrics" and isinstance(dados, dict):
             acao, carga = dados.get("action"), dados.get("payload") or {}
             if acao == "CloseCurrentPresentation":
@@ -318,6 +346,13 @@ def passos_da_cue(passos):
             saida.append({"som": {"acao": p["acao"]}})
         elif p["tipo"] == "templo":
             saida.append({"templo": p["luzes"]})
+        elif p["tipo"] == "ptz":
+            if p["acao"] == "seguir":
+                saida.append({"camera": {"seguir": True}})
+            elif p["acao"] == "parar":
+                saida.append({"camera": {"seguir": False}})
+            else:
+                saida.append({"camera": {"preset": p["preset"], "seguir": p["acao"] == "preset_seguir"}})
         else:
             saida.append({"obs_fonte": {"cena": p["cena"], "fonte": p["fonte"], "visivel": p["visivel"]}})
     return saida

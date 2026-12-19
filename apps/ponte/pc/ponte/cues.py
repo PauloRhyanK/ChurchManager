@@ -26,6 +26,7 @@ ROTULOS = {
     "abrir_painel": "Painel",
     "musica": "Música ambiente",
     "templo": "Luzes do templo",
+    "camera": "Câmera PTZ",
 }
 
 PAINEIS = ("movimento", "palavra", "plano")
@@ -80,6 +81,8 @@ def _um_passo(numero, tipo, dados, contexto, nome_da_cue=""):
             return _passo_musica(numero, rotulo, dados, contexto)
         if tipo == "templo":
             return _passo_templo(numero, rotulo, dados, contexto)
+        if tipo == "camera":
+            return _passo_camera(numero, rotulo, dados, contexto)
         return _resultado(
             numero, rotulo, "erro", "tipo de passo desconhecido: {}".format(tipo)
         )
@@ -320,6 +323,38 @@ def _passo_musica(numero, rotulo, dados, contexto):
         # antigo ou do toque no momento.
         estado["dia"] = time.strftime("%Y-%m-%d")
     return _resultado(numero, rotulo, "ok" if ok else "erro", texto)
+
+
+def _passo_camera(numero, rotulo, dados, contexto):
+    """A camera PTZ (ponte/camera_ptz.py). Dados, no config.yaml:
+        camera: {seguir: true}            liga o seguir o pastor
+        camera: {seguir: false}           desliga (a camera fica onde esta)
+        camera: {preset: 3}               vai a posicao 3 (e desliga o seguir)
+        camera: {preset: 2, seguir: true} vai a 2 e, de la, segue
+    `camera` (disponivel(), seguir(bool), preset(n)) vem do app.py."""
+    camera = contexto.get("camera")
+    if camera is None or not camera.disponivel():
+        return _resultado(numero, rotulo, "pulado", "sem câmera PTZ neste PC")
+    if not isinstance(dados, dict) or not ("seguir" in dados or "preset" in dados):
+        return _resultado(numero, rotulo, "erro", "passo camera mal escrito (use seguir e/ou preset)")
+    feito = []
+    if "preset" in dados:
+        try:
+            preset = int(dados["preset"])
+        except (TypeError, ValueError):
+            preset = 0
+        if not 1 <= preset <= 128:
+            return _resultado(numero, rotulo, "erro", "preset da câmera vai de 1 a 128")
+        camera.seguir(False)
+        camera.preset(preset)
+        feito.append("posição {}".format(preset))
+    if dados.get("seguir") is True:
+        camera.seguir(True)
+        feito.append("seguindo o pastor")
+    elif dados.get("seguir") is False and "preset" not in dados:
+        camera.seguir(False)
+        feito.append("parou de seguir")
+    return _resultado(numero, rotulo, "ok", ", ".join(feito))
 
 
 def _passo_templo(numero, rotulo, dados, contexto):
