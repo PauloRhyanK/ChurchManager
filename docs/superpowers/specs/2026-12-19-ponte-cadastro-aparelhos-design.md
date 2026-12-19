@@ -81,9 +81,27 @@ Um modelo tem `id`, `nome`, `categoria` (`luz` ou `camera`), `confianca`
   canais dele são só do `MotorBeam`. Hoje é só o HB 230 7R, e o cadastro
   aceita no máximo uma luz com esse modelo.
 
-Uma câmera tem `propriedades`: `tipo` (`fixa`/`ptz`), `zoom` (texto),
-`ligacao` (`hdmi`/`sdi`/`ndi`/`usb`) e `controle` (`nenhum`/`visca`/`onvif`/`ndi`,
-só informativo nesta etapa).
+**Câmera (pedido de 19/12/2026: modelos de câmera feitos a partir do
+documento).** Uma câmera usa o mesmo formato de modelo:
+
+- `recursos` diz o que ela tem: `pan`, `tilt`, `zoom`, `foco`, `iris`,
+  `presets` (quantos) e `tally`;
+- `ligacao` (`hdmi`/`sdi`/`ndi`/`usb`/`rede`) e `protocolo`
+  (`nenhum`/`dmx`/`visca`/`onvif`/`ndi`);
+- **mapa de canais:** quando o manual traz uma tabela de canais ou de
+  comandos, o modelo ganha `modos` com a lista de canais, como numa luz. A
+  função vem de uma lista própria de câmera: `pan`, `pan_fino`, `tilt`,
+  `tilt_fino`, `zoom`, `foco`, `iris`, `velocidade`, `chamar_preset`,
+  `gravar_preset`, `reset`, `sem_uso`. Valem as mesmas travas: `reset`,
+  `gravar_preset` e `sem_uso` ficam sempre 0;
+- câmera com `protocolo: "dmx"` ganha endereço e entra no **mapa 1–512**
+  igual a uma luz, com os mesmos conflitos;
+- os modelos das câmeras da igreja eu crio a partir do documento que o dono
+  mandar, e eles entram protegidos no catálogo embutido. A tela também deixa
+  criar um modelo à mão, como nas luzes.
+
+Nesta etapa a Ponte não comanda a câmera: o modelo serve para cadastrar,
+desenhar o mapa de canais e reservar os endereços.
 
 ### 3.2 Catálogo embutido (protegido)
 
@@ -97,6 +115,7 @@ Vem do código (`ponte/aparelhos_catalogo.py`), tirado do catálogo v3:
 | `hb-230-7r` | HB 230 7R (Beam) | 20CH e 16CH, `motor: "beam"` | manual + testado |
 | `pls-propar` | PLS Super ProPar (cortina) | 9CH: força, estrobo, programa, velocidade, R G B W Âmbar | medido |
 | `camera-generica` | Câmera (modelo a preencher) | — | — |
+| (a criar) | As câmeras da igreja | do documento do dono | manual |
 
 Quando uma atualização corrige um modelo protegido (por exemplo, a frente
 depois de medida), o cadastro passa a usar a versão nova. A revisão ao ativar
@@ -222,8 +241,12 @@ Rota `/aparelhos`, link no menu da luz. Tudo segue o protótipo.
 - **Voltar a uma versão** traz a versão como rascunho.
 
 **Câmeras**
-- Cartões com modelo, Fixa/PTZ, zoom, ligação, fonte no OBS e "posicionar
-  no desenho".
+- Cartões com nome, modelo (em botões), fonte no OBS e "posicionar no
+  desenho".
+- Ao escolher o modelo, o cartão mostra o que ela tem (PTZ, zoom, presets,
+  ligação) e o mapa de canais dela.
+- Câmera DMX: endereço com − e +, o primeiro livre sugerido, e ela aparece
+  no mapa 1–512.
 - Frase fixa: "A Ponte ainda não comanda câmeras."
 
 **Modelos**
@@ -304,7 +327,8 @@ câmera sem modelo, e PC do som que não conhece o cadastro.
 
 ## 10. Fora do escopo
 
-- Controle de câmeras (PTZ, VISCA, ONVIF, NDI).
+- Controle de câmeras (mover, zoom, chamar preset por VISCA, ONVIF, NDI ou DMX). Fica
+  para a próxima etapa, já em cima dos modelos e do mapa de canais deste cadastro.
 - Mais de um universo DMX.
 - Importar arquivos de fabricante (GDTF, QLC+, Open Fixture Library).
 - Reescrever cenas antigas quando uma luz muda de endereço: a revisão avisa,
@@ -318,7 +342,7 @@ câmera sem modelo, e PC do som que não conhece o cadastro.
 2. **Travas:** depois de `usar()`, `seguro()` zera reset, programa, lâmpada,
    estrobo e a faixa 135–239 nos endereços do cadastro, inclusive de uma luz
    movida para 281. Também deixa de travar o endereço antigo dela.
-3. **Validação:** conflito, passar do 512, grupo misturado, dois Beams,
+3. **Validação:** conflito (também entre luz e câmera DMX), passar do 512, grupo misturado, dois Beams,
    modo inexistente e canal destravado indevidamente.
 4. **Rascunho, ativar e versões:** ativar inválido é recusado e o ativo não
    muda. Voltar a uma versão gera um rascunho.
