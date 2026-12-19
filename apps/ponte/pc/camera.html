@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Ponte · Câmera PTZ</title>
+<style>
+  :root { --fundo: #111418; --cartao: #1b2027; --borda: #2c333d; --texto: #e8ecf1; --suave: #9aa5b1; --verde: #46c46e; --ambar: #f0a53a; --vermelho: #e5534b; --azul: #4c9be8; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fundo); color: var(--texto); font: 15px/1.4 system-ui, "Segoe UI", sans-serif; }
+  .tela { max-width: 980px; margin: 0 auto; padding: 16px; display: grid; gap: 14px; }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 20px; margin: 0; flex: 1; }
+  a { color: var(--azul); }
+  .cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: 10px; padding: 14px; }
+  .video { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; cursor: crosshair; }
+  .video img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .video .sem { position: absolute; inset: 0; display: grid; place-items: center; color: var(--suave); text-align: center; padding: 20px; }
+  .linha { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .estado { font-weight: 600; }
+  .estado.seguindo { color: var(--verde); } .estado.perdido, .estado.pausado, .estado.ninguem { color: var(--ambar); } .estado.erro { color: var(--vermelho); }
+  button { font: inherit; color: var(--texto); background: #262d36; border: 1px solid var(--borda); border-radius: 8px; padding: 9px 14px; cursor: pointer; }
+  button:hover { border-color: #46515e; }
+  button[aria-pressed="true"] { background: #1f4d2e; border-color: var(--verde); }
+  button.forte { background: #20406a; border-color: var(--azul); }
+  button:disabled { opacity: .5; cursor: default; }
+  .presets { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; }
+  .presets button { padding: 12px 0; font-size: 17px; font-weight: 600; }
+  .salvando .presets button { border-color: var(--ambar); }
+  .nota { color: var(--suave); font-size: 13px; }
+  .aviso { min-height: 20px; color: var(--ambar); }
+  @media (max-width: 560px) { .presets { grid-template-columns: repeat(4, 1fr); } }
+</style>
+</head>
+<body>
+<!--
+  A camera PTZ do teto: seguir o pastor e as posicoes salvas (presets).
+  Quem decide e a ponte (ponte/camera_ptz.py); esta tela so pede e mostra.
+  Tocar numa pessoa da imagem escolhe quem a camera segue.
+-->
+<div class="tela" id="tela">
+  <header>
+    <h1>Câmera PTZ</h1>
+    <a href="/">Painel</a>
+  </header>
+
+  <section class="cartao">
+    <div class="video" id="video" title="Toque numa pessoa para a câmera seguir ela">
+      <img id="foto" alt="Imagem da câmera, com as pessoas marcadas">
+      <div class="sem" id="sem">Abrindo a imagem da câmera…</div>
+    </div>
+    <div class="linha" style="margin-top:12px">
+      <button type="button" id="seguir" aria-pressed="false">Câmera segue o pastor</button>
+      <span class="estado" id="estado"></span>
+    </div>
+    <p class="nota">Ligado, a câmera pega quem está mais perto do centro. Para trocar, toque na pessoa na imagem.
+      Cinza: pessoas que a câmera vê. Verde: quem ela segue. A cruz laranja é onde a cabeça fica.
+      Se alguém mexer no joystick, o seguir espera 6 segundos e recomeça por quem estiver no centro.</p>
+  </section>
+
+  <section class="cartao" id="cartao-presets">
+    <div class="linha" style="margin-bottom:10px">
+      <strong style="flex:1">Posições salvas</strong>
+      <button type="button" id="salvar" aria-pressed="false" title="Ligue e toque num número para guardar ali a posição de agora">Salvar a posição de agora…</button>
+    </div>
+    <div class="presets" id="presets"></div>
+    <p class="nota" id="nota-presets">Toque num número para a câmera ir até lá (isso desliga o seguir). São as mesmas posições do joystick e do controle remoto.</p>
+  </section>
+
+  <div class="aviso" id="aviso" role="status"></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let E = null, salvando = false;
+
+const FRASES = {
+  desligado: 'Desligado',
+  ninguem: 'Procurando alguém no centro da imagem…',
+  seguindo: 'Seguindo',
+  perdido: 'Perdi a pessoa: a câmera ficou onde estava',
+  pausado: 'Joystick mexeu: esperando um pouco',
+  erro: 'Problema',
+};
+
+async function chamar(url, corpo) {
+  const r = await fetch(url, corpo === undefined ? {cache: 'no-store'} :
+    {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(corpo)});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.erro || ('erro ' + r.status));
+  return d;
+}
+function avisar(texto) { $('aviso').textContent = texto || ''; }
+
+async function atualizar() {
+  try { E = await chamar('/api/camera'); } catch (e) { E = {disponivel: false, motivo: 'sem resposta da Ponte'}; }
+  desenhar();
+}
+function desenhar() {
+  const ok = E && E.disponivel;
+  $('seguir').disabled = !ok;
+  document.querySelectorAll('#presets button, #salvar').forEach(b => b.disabled = !ok);
+  if (!ok) { $('estado').textContent = (E && E.motivo) || ''; $('estado').className = 'estado erro'; $('sem').hidden = false; $('sem').textContent = (E && E.motivo) || ''; return; }
+  const ligado = E.estado !== 'desligado';
+  $('seguir').setAttribute('aria-pressed', ligado ? 'true' : 'false');
+  $('seguir').textContent = ligado ? 'Parar de seguir' : 'Câmera segue o pastor';
+  $('estado').textContent = (FRASES[E.estado] || E.estado) + (E.estado === 'erro' && E.erro ? ': ' + E.erro : '') +
+    (E.pessoas != null && ok ? ' · ' + E.pessoas + (E.pessoas === 1 ? ' pessoa' : ' pessoas') + ' na imagem' : '');
+  $('estado').className = 'estado ' + E.estado;
+  if (!$('foto').src) $('foto').src = '/api/camera/video?t=' + Date.now();
+  // Fluxo MJPEG: o navegador nem sempre avisa "carregou"; o tamanho da foto avisa.
+  if ($('foto').naturalWidth > 0) $('sem').hidden = true;
+}
+
+$('foto').addEventListener('load', () => { $('sem').hidden = true; });
+$('foto').addEventListener('error', () => { $('sem').hidden = false; $('sem').textContent = 'Sem imagem da câmera. Tentando de novo…';
+  setTimeout(() => { $('foto').src = '/api/camera/video?t=' + Date.now(); }, 3000); });
+
+$('video').addEventListener('click', async ev => {
+  const img = $('foto'), caixa = img.getBoundingClientRect();
+  if (!img.naturalWidth) return;
+  // A imagem fica "contida" no quadro: descontar as faixas pretas.
+  const escala = Math.min(caixa.width / img.naturalWidth, caixa.height / img.naturalHeight);
+  const w = img.naturalWidth * escala, h = img.naturalHeight * escala;
+  const x = (ev.clientX - caixa.left - (caixa.width - w) / 2) / w;
+  const y = (ev.clientY - caixa.top - (caixa.height - h) / 2) / h;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+  try {
+    if (E && E.estado === 'desligado') await chamar('/api/camera/seguir', {ligar: true});
+    await chamar('/api/camera/escolher', {x, y});
+    avisar('Seguindo a pessoa escolhida.');
+  } catch (e) { avisar(e.message); }
+  atualizar();
+});
+
+$('seguir').addEventListener('click', async () => {
+  try { await chamar('/api/camera/seguir', {ligar: !(E && E.estado !== 'desligado')}); avisar(''); }
+  catch (e) { avisar(e.message); }
+  atualizar();
+});
+
+$('salvar').addEventListener('click', () => {
+  salvando = !salvando;
+  $('salvar').setAttribute('aria-pressed', salvando ? 'true' : 'false');
+  $('cartao-presets').classList.toggle('salvando', salvando);
+  $('nota-presets').textContent = salvando ? 'Toque no número onde guardar a posição de agora (substitui o que estava lá).'
+    : 'Toque num número para a câmera ir até lá (isso desliga o seguir). São as mesmas posições do joystick e do controle remoto.';
+});
+
+for (let n = 1; n <= 8; n++) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.textContent = n;
+  b.addEventListener('click', async () => {
+    try {
+      if (salvando) {
+        if (!confirm('Guardar a posição de agora no número ' + n + '? O que estava lá é substituído.')) return;
+        await chamar('/api/camera/preset', {numero: n, salvar: true});
+        avisar('Posição ' + n + ' salva.');
+        $('salvar').click();
+      } else {
+        await chamar('/api/camera/preset', {numero: n});
+        avisar('Indo para a posição ' + n + '.');
+      }
+    } catch (e) { avisar(e.message); }
+    atualizar();
+  });
+  $('presets').appendChild(b);
+}
+
+atualizar();
+setInterval(atualizar, 1000);
+</script>
+</body>
+</html>

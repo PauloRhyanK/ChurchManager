@@ -402,4 +402,5 @@ DO_PAINEL = (
     "louvor_tirar", "louvor_voltar", "louvor_slide", "louvor_parte",
     "modo_luz", "luz_suave", "movimento_salvar", "movimento_apagar", "movimento_previa", "luz_esconder", "luz_teatro", "luz_cena_excluir", "luz_renomear",
     "pregador_link", "musico_link", "live", "visibilidade",
+    "camera_seguir",        # camera PTZ seguindo o pastor (ponte/camera_ptz.py)
 )

@@ -868,6 +868,23 @@ function desenharTransmissao(d) {
   if (t.preparada && c.cortar) {
     h += botao('Pôr no ar: ' + esc(t.preparada), {tipo: 'cortar'}, {classe: 'bt forte'});
   }
+  // CAMERA PTZ seguindo o pastor. Um botao so, liga e desliga; desligado de
+  // fabrica e depois de reiniciar (no teatro nao pode). Detalhes em /camera.
+  const cam = t.camera;
+  if (cam) {
+    const ligada = cam.estado !== 'desligado';
+    const link = local ? ' <a href="/camera">abrir</a>' : '';
+    const frase = {
+      erro: 'Câmera com problema: ' + esc(cam.motivo || 'motivo desconhecido'),
+      ninguem: 'Câmera procurando o pastor' + link,
+      perdido: 'Câmera parada: perdi o pastor' + link,
+      pausado: 'Joystick mexeu: o seguir espera um pouco',
+      seguindo: 'Câmera seguindo o pastor' + link,
+    }[cam.estado] || '';
+    h += '<span class="linha">' + (frase ? '<span class="seguindo">' + frase + '</span>' : '') +
+      botao(ligada ? 'Parar de seguir' : 'Câmera segue o pastor', {tipo: 'camera_seguir', ligar: !ligada},
+        {classe: 'bt pequeno', apertado: ligada}) + '</span>';
+  }
   if ((t.audios || []).length) h += '<div class="empilha" style="gap:8px">' + t.audios.map(htmlAudio).join('') + '</div>';
   const n = t.numeros || {}, q = n.qualidade || {};
   const corQ = {Boa: 'verde', Oscilando: 'ambar', Ruim: 'vermelho', Reconectando: 'vermelho'}[q.palavra] || '';
