@@ -264,20 +264,20 @@ with tempfile.TemporaryDirectory() as pasta:
     falsa.online["dev5"] = False
     conferir("online False aparece", {l["id"]: l for l in x.listar()}["T5"]["online"] is False)
 
-print("\n5. Luz sem device_id: a configurar")
+print("\n5. Luz sem device_id: vaga vazia (fora da lista de operar), a configurar")
 with tempfile.TemporaryDirectory() as pasta:
     falsa = FalsaTuya()
     x = montar(pasta, falsa)
     x.salvar_config({"driver": "tuya_nuvem", "tuya": {"client_id": "abc123", "client_secret": SEGREDO}})
     ls = x.listar()
-    conferir("configurada False e sem erro", all(l["configurada"] is False and l["erro"] is None and l["ligada"] is None
-                                                 for l in ls), ls[0])
+    conferir("vagas vazias ficam fora de listar() e de ids()", ls == [] and x.ids() == [], ls)
+    conferir("...mas a config ainda mostra as 8 vagas", len(x.retrato_config()["luzes"]) == 8)
     r = x.aplicar({"T1": True})
     conferir("aplicar: ok False 'a configurar'", r == {"T1": {"ok": False, "detalhe": "a configurar"}}, r)
     conferir("sem device_id nao chama a Tuya", falsa.chamadas == [], len(falsa.chamadas))
     x.salvar_config({"luzes": [{"id": "T1", "device_id": "dev1"}]})
     conferir("depois de configurar, funciona", x.aplicar({"T1": True})["T1"]["ok"] is True and
-             x.listar()[0]["configurada"] is True and x.listar()[1]["configurada"] is False)
+             [l["id"] for l in x.listar()] == ["T1"] and x.listar()[0]["configurada"] is True and x.ids() == ["T1"])
     x2 = lt.LuzesTemplo(tempfile.mkdtemp(), fabrica_driver=lambda nome, cfg: lt.DriverTuyaNuvem(
         cfg["tuya"], sessao=FalsaTuya()))
     x2.salvar_config({"driver": "tuya_nuvem", "luzes": [{"id": "T1", "device_id": "d1"}]})

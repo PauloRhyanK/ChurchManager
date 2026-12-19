@@ -10,8 +10,25 @@ Wi-Fi, todos no app Smart Life. So ligam e desligam.
     luzes.salvar_config(dados)        # {"ok": bool, "erro": str|None, "config": retrato}
     luzes.testar("T1", True)          # {"ok", "detalhe"}
     luzes.retrato_config()            # a config SEM o segredo (so "tem_segredo")
-    luzes.ids()                       # ["T1", ..., "T8"]
+    luzes.ids()                       # ["T1", ..., "T7"]  (so as vagas com aparelho)
     luzes.driver_nome                 # "simulado" | "tuya_nuvem"
+    luzes.retrato_grupos()            # {"grupos": [...], "cenas": [...]}
+    luzes.salvar_grupos({"grupos": [...], "cenas": [...]})   # {"ok", "erro", "grupos", "cenas"}
+    luzes.estado_da_cena("louvor")    # {"T1": True, ...} ou None (cena nao existe)
+    luzes.aplicar_cena("louvor")      # {"ok", "erro", "nome", "luzes": {id: {"ok", "detalhe"}}}
+    luzes.cena_valendo(lista)         # id da cena que bate com o estado real, ou None
+
+Vaga vazia: luz sem device_id. Fica fora de ids(), de listar() e de "todas" (a
+tela de configurar ve as 8 vagas pelo retrato_config). Excecao: driver simulado
+sem NENHUMA vaga com aparelho (PC novo, treino): ai as 8 contam, para dar o que
+treinar.
+
+Grupos e cenas (no mesmo luzes_templo.json):
+    "grupos": [{"id": "amarelas", "nome": "Amarelas", "luzes": ["T1", "T2", "T3"]}]
+    "cenas":  [{"id": "louvor", "nome": "Louvor", "grupos": {"amarelas": true, "brancas": false}}]
+true = acende, false = apaga, grupo ausente = nao mexe. Uma luz em dois grupos
+da mesma cena, um acendendo e outro apagando: acende vence. Sem nada salvo,
+nenhum grupo e nenhuma cena (o codigo nao inventa grupos).
 
 Regras:
   - Nenhum metodo publico levanta excecao: o erro vira texto por luz.
@@ -59,6 +76,10 @@ TOKEN_INVALIDO = (1010, 1011)          # "token invalid" / "token expired"
 COMANDO_NAO_SUPORTADO = (2008,)
 MARGEM_TOKEN = 60.0                    # renova 1 min antes de vencer
 LUZES_PADRAO = 8
+MAX_GRUPOS = 12
+MAX_CENAS = 16
+LIMITE_NOME_GRUPO = 30
+_RE_SLUG = re.compile(r"^[a-z0-9_\-]{1,24}$")
 _RE_ID_LUZ = re.compile(r"^T[1-9][0-9]?$")
 _RE_DEVICE = re.compile(r"^[A-Za-z0-9_\-]{1,64}$")
 _RE_CHAVE = re.compile(r"^[A-Za-z0-9_\-]{1,128}$")
@@ -343,6 +364,8 @@ def _config_padrao():
         "tuya": {"regiao": "us", "client_id": "", "client_secret": "", "uid": ""},
         "luzes": [{"id": "T{}".format(i), "nome": "Luz {}".format(i), "device_id": ""}
                   for i in range(1, LUZES_PADRAO + 1)],
+        "grupos": [],
+        "cenas": [],
     }
 
 
@@ -394,7 +417,104 @@ def _fundir(base, dados):
                     return cfg, "device_id inválido na luz {}".format(item["id"])
                 atual["device_id"] = dev
         cfg["luzes"] = sorted(por_id.values(), key=lambda l: int(l["id"][1:]))
+    if "grupos" in dados:
+        grupos, erro = _validar_grupos(dados["grupos"], {l["id"] for l in cfg["luzes"]})
+        if erro:
+            return cfg, erro
+        cfg["grupos"] = grupos
+    ids_grupos = {g["id"] for g in cfg.get("grupos") or []}
+    if "cenas" in dados:
+        cenas, erro = _validar_cenas(dados["cenas"], ids_grupos)
+        if erro:
+            return cfg, erro
+        cfg["cenas"] = cenas
+    else:
+        # Grupo apagado sem mandar as cenas: a cena perde so aquele grupo (e some se ficar vazia).
+        restantes = []
+        for cena in cfg.get("cenas") or []:
+            cena["grupos"] = {k: v for k, v in cena["grupos"].items() if k in ids_grupos}
+            if cena["grupos"]:
+                restantes.append(cena)
+        cfg["cenas"] = restantes
     return cfg, None
+
+
+def _nome_curto(valor):
+    return _texto(valor, LIMITE_NOME_GRUPO)
+
+
+def _validar_grupos(valor, luzes_conhecidas):
+    """[{id, nome, luzes}] -> (lista limpa, erro)."""
+    if not isinstance(valor, list):
+        return None, "grupos: lista inválida"
+    if len(valor) > MAX_GRUPOS:
+        return None, "até {} grupos".format(MAX_GRUPOS)
+    limpos, vistos = [], set()
+    for item in valor:
+        if not isinstance(item, dict):
+            return None, "grupo inválido"
+        ident = str(item.get("id") or "")
+        if not _RE_SLUG.match(ident):
+            return None, "id de grupo inválido (letras minúsculas, números, - ou _, até 24)"
+        if ident in vistos:
+            return None, "grupo repetido: {}".format(ident)
+        vistos.add(ident)
+        nome = _nome_curto(item.get("nome"))
+        if not nome:
+            return None, "dê um nome a cada grupo"
+        luzes = item.get("luzes")
+        if not isinstance(luzes, list):
+            return None, "luzes do grupo “{}” inválidas".format(nome)
+        escolhidas = []
+        for luz in luzes:
+            luz = str(luz)
+            if luz not in luzes_conhecidas:
+                return None, "luz desconhecida no grupo “{}”: {}".format(nome, luz[:12])
+            if luz not in escolhidas:
+                escolhidas.append(luz)
+        if not escolhidas:
+            return None, "o grupo “{}” não tem nenhuma luz".format(nome)
+        escolhidas.sort(key=lambda i: int(i[1:]))
+        limpos.append({"id": ident, "nome": nome, "luzes": escolhidas})
+    return limpos, None
+
+
+def _validar_cenas(valor, grupos_conhecidos):
+    """[{id, nome, grupos: {grupo: bool}}] -> (lista limpa, erro). null = nao mexe."""
+    if not isinstance(valor, list):
+        return None, "cenas: lista inválida"
+    if len(valor) > MAX_CENAS:
+        return None, "até {} cenas".format(MAX_CENAS)
+    limpas, vistos = [], set()
+    for item in valor:
+        if not isinstance(item, dict):
+            return None, "cena inválida"
+        ident = str(item.get("id") or "")
+        if not _RE_SLUG.match(ident):
+            return None, "id de cena inválido (letras minúsculas, números, - ou _, até 24)"
+        if ident in vistos:
+            return None, "cena repetida: {}".format(ident)
+        vistos.add(ident)
+        nome = _nome_curto(item.get("nome"))
+        if not nome:
+            return None, "dê um nome a cada cena"
+        grupos = item.get("grupos")
+        if not isinstance(grupos, dict):
+            return None, "grupos da cena “{}” inválidos".format(nome)
+        escolha = {}
+        for gid, ligar in grupos.items():
+            gid = str(gid)
+            if gid not in grupos_conhecidos:
+                return None, "a cena “{}” usa um grupo que não existe: {}".format(nome, gid[:24])
+            if ligar is None:
+                continue
+            if not isinstance(ligar, bool):
+                return None, "na cena “{}”, cada grupo acende, apaga ou não mexe".format(nome)
+            escolha[gid] = ligar
+        if not escolha:
+            return None, "a cena “{}” não mexe em nenhum grupo".format(nome)
+        limpas.append({"id": ident, "nome": nome, "grupos": escolha})
+    return limpas, None
 
 
 def _ler_arquivo(caminho):
@@ -440,6 +560,11 @@ class LuzesTemplo:
             salvo = _ler_arquivo(self._caminho)
             if salvo is not None:
                 cfg, erro = _fundir(_config_padrao(), salvo)
+                if erro and isinstance(salvo, dict) and ("grupos" in salvo or "cenas" in salvo):
+                    # Grupo/cena estragado nao pode levar junto a ligacao ao Smart Life.
+                    log.warning("grupos/cenas de luzes_templo.json ignorados: %s", erro)
+                    sem = {k: v for k, v in salvo.items() if k not in ("grupos", "cenas")}
+                    cfg, erro = _fundir(_config_padrao(), sem)
                 if not erro:
                     self._config = cfg
                 else:
@@ -471,8 +596,27 @@ class LuzesTemplo:
         return self._ultimo_erro
 
     def ids(self):
+        """As luzes de operar: so as vagas com aparelho (ver _vazia)."""
         with self._trava:
-            return [l["id"] for l in self._config["luzes"]]
+            return [l["id"] for l in self._operaveis()]
+
+    def _operaveis(self):
+        """Copias das vagas que nao estao vazias, na ordem T1, T2..."""
+        with self._trava:
+            luzes = [dict(l) for l in self._config["luzes"]]
+        alguma = any(l["device_id"] for l in luzes)
+        return [l for l in luzes if not self._vazia(l, alguma)]
+
+    def _vazia(self, luz, alguma_com_device=None):
+        """Vaga sem aparelho. No simulado sem nenhum aparelho (PC novo, treino), nenhuma e vazia."""
+        if luz.get("device_id"):
+            return False
+        if self._exige_device():
+            return True
+        if alguma_com_device is None:
+            with self._trava:
+                alguma_com_device = any(l["device_id"] for l in self._config["luzes"])
+        return bool(alguma_com_device)
 
     def _luz(self, id_luz):
         with self._trava:
@@ -489,7 +633,7 @@ class LuzesTemplo:
         return luz["device_id"] or "sim-" + luz["id"]
 
     def _configurada(self, luz):
-        return bool(luz["device_id"]) or not self._exige_device()
+        return not self._vazia(luz)
 
     def _msg(self, exc):
         """Texto seguro de uma falha. ErroLuz ja vem limpo; o resto vira generico."""
@@ -534,9 +678,7 @@ class LuzesTemplo:
                 saida["erro"] = self._msg(exc)
             return saida
         try:
-            with self._trava:
-                luzes = [dict(l) for l in self._config["luzes"]]
-            return self._em_paralelo(uma, luzes)
+            return self._em_paralelo(uma, self._operaveis())
         except Exception:  # noqa: BLE001
             return []
 
@@ -581,20 +723,96 @@ class LuzesTemplo:
             self._ultimo_erro = self._msg(exc)
             return []
 
-    def salvar_config(self, dados):
+    def _gravar(self, dados):
+        """Funde e grava (atomico). Devolve o erro (texto) ou None."""
         try:
             with self._trava:
                 novo, erro = _fundir(self._config, dados)
                 if erro:
                     self._ultimo_erro = erro
-                    return {"ok": False, "erro": erro, "config": self.retrato_config()}
+                    return erro
                 _gravar_atomico(self._caminho, novo)
                 trocou = (novo["driver"] != self._config["driver"] or novo["tuya"] != self._config["tuya"])
                 self._config = novo
                 if trocou:
                     self._driver = self._criar_driver()
                 self._ultimo_erro = None
-                return {"ok": True, "erro": None, "config": self.retrato_config()}
+                return None
         except Exception:  # noqa: BLE001
             self._ultimo_erro = "não foi possível salvar a configuração"
-            return {"ok": False, "erro": self._ultimo_erro, "config": self.retrato_config()}
+            return self._ultimo_erro
+
+    def salvar_config(self, dados):
+        erro = self._gravar(dados)
+        return {"ok": erro is None, "erro": erro, "config": self.retrato_config()}
+
+    # -- grupos e cenas
+    def retrato_grupos(self):
+        try:
+            with self._trava:
+                return json.loads(json.dumps({"grupos": self._config.get("grupos") or [],
+                                              "cenas": self._config.get("cenas") or []}))
+        except Exception:  # noqa: BLE001
+            return {"grupos": [], "cenas": []}
+
+    def salvar_grupos(self, dados):
+        """So "grupos" e "cenas" (o resto da config nao muda por aqui)."""
+        if not isinstance(dados, dict) or not ("grupos" in dados or "cenas" in dados):
+            erro = "mande os grupos e as cenas"
+        else:
+            erro = self._gravar({k: dados[k] for k in ("grupos", "cenas") if k in dados})
+        saida = self.retrato_grupos()
+        saida.update({"ok": erro is None, "erro": erro})
+        return saida
+
+    def _cena(self, id_cena):
+        with self._trava:
+            for c in self._config.get("cenas") or []:
+                if c["id"] == str(id_cena):
+                    return json.loads(json.dumps(c))
+        return None
+
+    def estado_da_cena(self, id_cena):
+        """{luz: bool} que a cena pede (so luzes de operar), ou None se a cena nao existe."""
+        try:
+            cena = self._cena(id_cena)
+            if cena is None:
+                return None
+            with self._trava:
+                grupos = {g["id"]: list(g["luzes"]) for g in self._config.get("grupos") or []}
+            operaveis = self.ids()
+            estado = {}
+            for gid, ligar in cena["grupos"].items():
+                for luz in grupos.get(gid, []):
+                    if luz in operaveis:
+                        estado[luz] = estado.get(luz, False) or bool(ligar)   # acende vence
+            return {i: estado[i] for i in operaveis if i in estado}
+        except Exception:  # noqa: BLE001
+            return None
+
+    def cena_valendo(self, luzes=None):
+        """Id da cena cujo pedido bate com o estado real (a que mexe em mais luzes), ou None."""
+        try:
+            luzes = self.listar() if luzes is None else luzes
+            real = {str(l.get("id")): l.get("ligada") for l in luzes if isinstance(l, dict)}
+            melhor, tamanho = None, 0
+            for cena in self.retrato_grupos()["cenas"]:
+                estado = self.estado_da_cena(cena["id"]) or {}
+                if estado and len(estado) > tamanho and all(real.get(i) is v for i, v in estado.items()):
+                    melhor, tamanho = cena["id"], len(estado)
+            return melhor
+        except Exception:  # noqa: BLE001
+            return None
+
+    def aplicar_cena(self, id_cena):
+        cena = self._cena(id_cena)
+        if cena is None:
+            return {"ok": False, "erro": "cena {} não existe".format(str(id_cena)[:24]), "nome": "", "luzes": {}}
+        estado = self.estado_da_cena(id_cena) or {}
+        if not estado:
+            return {"ok": False, "erro": "a cena “{}” não tem luzes para mexer".format(cena["nome"]),
+                    "nome": cena["nome"], "luzes": {}}
+        resultado = self.aplicar(estado)
+        ruins = [i for i in estado if not (resultado.get(i) or {}).get("ok")]
+        return {"ok": not ruins, "erro": None if not ruins else "não respondeu: " + ", ".join(ruins),
+                "nome": cena["nome"], "luzes": resultado}
