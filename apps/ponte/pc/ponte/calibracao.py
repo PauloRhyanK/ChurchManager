@@ -225,6 +225,37 @@ class Sessao:
             self._dados["batimento"] = self._agora()
         return self.retrato()
 
+    def mover_juntos(self, enderecos, dpan=0, dtilt=0, id_comando=None):
+        """O par anda junto (calibracao simples, /calibrar): a posicao sai do
+        PRIMEIRO endereco e todos recebem a mesma. Mesmas regras de mover():
+        passo pequeno, dentro da cerca, comando repetido nao anda de novo."""
+        self._parar_tarefa()
+        with self._tranca:
+            enderecos = [self._conferir(e) for e in enderecos or []]
+            if not enderecos:
+                raise ErroCalibracao("nenhuma cabeça escolhida")
+            if self._ja_visto(id_comando):
+                return self.retrato()
+            dpan, dtilt = int(dpan), int(dtilt)
+            if abs(dpan) > PASSO_MAX or abs(dtilt) > PASSO_MAX:
+                raise ErroCalibracao("passo grande demais (máximo {})".format(PASSO_MAX))
+            atual = self._dados["posicoes"][enderecos[0]]
+            novo = {}
+            for eixo, d in (("pan", dpan), ("tilt", dtilt)):
+                lo, hi = self._dados["cerca"][eixo]
+                cur = atual[eixo]
+                if cur < lo:
+                    v = min(hi, cur + d) if d > 0 else cur
+                elif cur > hi:
+                    v = max(lo, cur + d) if d < 0 else cur
+                else:
+                    v = _limitar(cur + d, (lo, hi))
+                novo[eixo] = v
+            for e in enderecos:
+                self._escrever(e, novo["pan"], novo["tilt"])
+            self._dados["batimento"] = self._agora()
+        return self.retrato()
+
     def ir_para(self, endereco, pan, tilt, id_comando=None):
         """Vai em RAMPA ate o ponto (dentro da cerca), numa thread que o
         botao parar interrompe."""

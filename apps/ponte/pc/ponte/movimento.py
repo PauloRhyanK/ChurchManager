@@ -34,8 +34,11 @@ cue do culto pode escolher um modo. Ver `perigoso` nos modos.
 """
 
 import math
+import re
 import threading
 import time
+
+from . import linha_tempo
 
 
 class ErroMovimento(Exception):
@@ -133,6 +136,50 @@ def validar_criado(criado, grupos):
     return {"nome": nome, "pecas": limpas, "efeitos": efeitos}
 
 
+# -- CENAS DE MOVIMENTO (19/12/2026, ponte/trajetos.py) -------------------------
+# Pontos com tempo. Do PC principal chegam os alvos JA em pan/tilt, por
+# endereco; aqui so entra endereco de cabeca movel DESTE config, e tudo fica
+# na faixa segura. Tempos limitados em ponte/linha_tempo.py.
+
+
+def validar_trajeto(spec, grupos):
+    """{nome, fim, usos, pontos: [{tempo, pausa, alvos: {base: [pan, tilt]}}]}
+    -> {nome, usos, efeitos}. Endereco que nao e cabeca daqui fica de fora."""
+    if not isinstance(spec, dict):
+        raise ErroMovimento("movimento mal escrito")
+    nome = str(spec.get("nome") or "").strip()[:30] or "Movimento"
+    pontos = spec.get("pontos") if isinstance(spec.get("pontos"), list) else []
+    if not 1 <= len(pontos) <= linha_tempo.PONTOS_MAX:
+        raise ErroMovimento("de 1 a {} pontos".format(linha_tempo.PONTOS_MAX))
+    fim = spec.get("fim") if spec.get("fim") in linha_tempo.FINS else "uma"
+    tp = linha_tempo.tempos([p if isinstance(p, dict) else {} for p in pontos])
+    efeitos = []
+    for nome_g, g in grupos.items():
+        if g.get("pan") is None or g.get("tilt") is None:
+            continue
+        alvos = {}
+        for base in g["bases"]:
+            serie = []
+            for p in pontos:
+                v = ((p if isinstance(p, dict) else {}).get("alvos") or {}).get(str(base))
+                if not isinstance(v, (list, tuple)) or len(v) != 2:
+                    serie = None
+                    break
+                pan, tilt = (linha_tempo.numero(x, 0, 255, None) for x in v)
+                if pan is None or tilt is None:
+                    serie = None
+                    break
+                serie.append((pan, tilt))
+            if serie:
+                alvos[base] = serie
+        if alvos:
+            efeitos.append(dict(FAIXA_SEGURA, grupo=nome_g, tipo="trajeto", fim=fim, tp=tp, alvos=alvos))
+    if not efeitos:
+        raise ErroMovimento("nenhuma cabeça móvel deste PC está no movimento")
+    usos = [u for u in ("culto", "teatro") if u in (spec.get("usos") or [])]
+    return {"nome": nome, "usos": usos, "efeitos": efeitos}
+
+
 class Movimento:
     """Guarda os modos e sabe aplicar o modo atual sobre um quadro.
 
@@ -144,6 +191,8 @@ class Movimento:
         self._grupos = self._validar_grupos(grupos or {})
         self._modos = self._validar_modos(modos or {})
         self._atual = None
+        self._t0 = None             # quando o modo atual comecou (cenas de movimento)
+        self._decorrido = 0.0
         # A animacao do Estudio de luz (/estudio). None = nao ha. Ver o fim
         # deste arquivo. Enquanto ninguem usa o estudio, isto fica None e o
         # motor se comporta exatamente como antes de o estudio existir.
@@ -243,6 +292,49 @@ class Movimento:
                 saida[parte] = {"nome": m["nome"], "pecas": m["pecas"]}
         return saida
 
+    def definir_trajetos(self, trajetos, substituir=True):
+        """As cenas de movimento, {"t_<id>": spec}. Montadas AQUI, com os
+        grupos desta maquina; o que nao der e ignorado."""
+        novos = {}
+        for ident, spec in (trajetos or {}).items():
+            ident = str(ident)
+            if not re.match(r"^t_[0-9a-f]{8}$", ident):
+                continue
+            try:
+                limpo = validar_trajeto(spec, self._grupos)
+            except ErroMovimento:
+                continue
+            novos[ident] = {"nome": limpo["nome"], "descricao": "cena de movimento", "energia": 40, "perigoso": False,
+                            "efeitos": limpo["efeitos"], "trajeto": True, "usos": limpo["usos"], "spec": spec}
+        with self._lock:
+            for ident, m in novos.items():
+                velho = self._modos.get(ident)
+                if ident == self._atual and velho is not None and velho.get("spec") != m["spec"]:
+                    self._t0 = None     # a mesma cena pedida de novo (ou mudada): recomeca
+            if substituir:
+                for ident in [k for k, m in self._modos.items() if m.get("trajeto")]:
+                    if ident not in novos and ident == self._atual:
+                        self._atual = None
+                    self._modos.pop(ident, None)
+            self._modos.update(novos)
+        return sorted(novos)
+
+    def recomecar_trajeto(self, ident):
+        """Pedir de novo a cena que ja esta no ar: volta ao primeiro ponto, aqui
+        e no PC do som (a "vez" muda e ele ve a cena como nova)."""
+        with self._lock:
+            m = self._modos.get(str(ident))
+            if not m or not m.get("trajeto"):
+                return
+            m["spec"] = dict(m["spec"], vez=int(m["spec"].get("vez") or 0) + 1)
+            if self._atual == str(ident):
+                self._t0 = None
+
+    def trajetos_em_uso(self, nome):
+        """{id: spec} da cena de movimento no ar: vai no fio ao PC do som."""
+        m = self._modos.get(str(nome or ""))
+        return {str(nome): m["spec"]} if m and m.get("trajeto") else {}
+
     def canais_de_cabeca(self):
         """Os canais (indice 0-511) de pan e tilt: o freio das cabecas usa."""
         saida = []
@@ -274,6 +366,8 @@ class Movimento:
                 "perigoso": m["perigoso"],
                 "criado": bool(m.get("criado")),
                 "pecas": m.get("pecas") or [],
+                "trajeto": bool(m.get("trajeto")),
+                "usos": list(m.get("usos") or ("culto", "teatro")),
             }
             for chave, m in self._modos.items() if chave != "c__previa"
         ]
@@ -376,6 +470,7 @@ class Movimento:
             with self._lock:
                 antes = self._assinatura()
                 self._atual = None
+                self._t0 = None
                 # "Parado" para TUDO, inclusive o que o estudio deixou
                 # rodando: e o botao de abortar, e nao pode sobrar movimento.
                 self._estudio = None
@@ -390,11 +485,15 @@ class Movimento:
             raise ErroMovimento("nao existe o modo {!r}".format(chave))
         if len(partes) > 1 and any(self._modos[p]["perigoso"] for p in partes):
             raise ErroMovimento("o estrobo nao soma com outro movimento")
+        if len(partes) > 1 and any(self._modos[p].get("trajeto") for p in partes):
+            raise ErroMovimento("cena de movimento nao soma com outro movimento")
         if len(partes) > 4:
             raise ErroMovimento("no maximo 4 movimentos somados")
         chave = "+".join(dict.fromkeys(partes))
         with self._lock:
             antes = self._assinatura()
+            if chave != self._atual:
+                self._t0 = None     # a cena de movimento comeca do primeiro ponto
             self._atual = chave
             self._estudio = None    # modo do culto e estudio nao se somam
             self._seguir = None
@@ -492,6 +591,10 @@ class Movimento:
                 return self._aplicar_seguir(quadro, t)
             return self._aplicar_estudio(quadro, t)
         efeitos = [e for parte in chave.split("+") for e in self._modos[parte]["efeitos"]]
+        with self._lock:
+            if self._t0 is None:
+                self._t0 = t
+            self._decorrido = t - self._t0
         for efeito in efeitos:
             try:
                 self._um_efeito(quadro, t, efeito)
@@ -506,6 +609,9 @@ class Movimento:
         if not grupo:
             return
         tipo = str(efeito.get("tipo") or "")
+        if tipo == "trajeto":
+            self._trajeto(quadro, grupo, efeito)
+            return
         periodo = float(efeito.get("periodo") or 0)
         if periodo <= 0:
             return
@@ -613,6 +719,21 @@ class Movimento:
             # O limite existe para o facho nao subir ate a camera nem varrer o
             # rosto das pessoas. E um cerco, nao uma sugestao.
             quadro[canal - 1] = max(0, min(255, max(lo, min(hi, int(round(valor))))))
+
+    def _trajeto(self, quadro, grupo, efeito):
+        """Uma cena de movimento: cada cabeca entre os pontos dela. A ida ao
+        primeiro ponto parte de onde a CENA deixou a cabeca."""
+        de, ate, k = linha_tempo.onde(efeito["tp"], efeito["fim"], self._decorrido)
+        for base, serie in efeito["alvos"].items():
+            if ate < 0:
+                continue
+            if de < 0:
+                pan0, tilt0 = self._centro(quadro, grupo, base, {})
+            else:
+                pan0, tilt0 = serie[de]
+            pan1, tilt1 = serie[ate]
+            self._escrever_posicao(quadro, grupo, base, linha_tempo.misturar(pan0, pan1, k),
+                                   linha_tempo.misturar(tilt0, tilt1, k), efeito)
 
     def _circulo(self, quadro, grupo, base, fase, efeito, indice):
         centro_pan, centro_tilt = self._centro(quadro, grupo, base, efeito)

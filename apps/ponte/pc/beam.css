@@ -86,3 +86,17 @@ body { font-size: 15px; }
   body.controle > #corpo { grid-column: 2; grid-row: 4; overflow: auto; scrollbar-width: thin; }
   body.controle > #rodape { grid-column: 2; grid-row: 5; }
 }
+/* Mostrador 360 graus (com zonas escuras) e marcacao das zonas, 19/12/2026. */
+#palco svg.b-dial { max-height: 34vh; padding: 8px 0; touch-action: none; cursor: crosshair; }
+.b-zona { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.b-zona + .b-zona { border-top: 1px solid var(--borda); }
+.b-zona .cresce { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.b-zona .n { width: 26px; height: 26px; flex: none; border-radius: 50%; border: 2px solid var(--borda-forte); display: grid; place-items: center; }
+.b-zona.ok .n { border-color: var(--verde); background: var(--verde); color: #04170D; }
+.b-zona.agora .n { border-color: var(--verde); }
+.b-caminho { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.b-caminho > b { width: 22px; text-align: center; }
+.b-caminho .b-sel { min-width: 110px; }
+.b-tempo { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; }
+.b-tempo > span { min-width: 34px; text-align: center; }
+.b-tempo .b-ic { width: 32px; min-height: 32px; }
