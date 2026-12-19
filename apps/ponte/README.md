@@ -27,6 +27,11 @@ Cada luz tem o endereço dela e se ajusta sozinha em `/templo` e no Estúdio. A 
 e o `config.yaml` antigos ao abrir. **Antes de atualizar a igreja**, leia
 [docs/MAPA-DMX-V3.md](docs/MAPA-DMX-V3.md).
 
+## Cadastro de aparelhos (`/aparelhos`)
+
+Cadastra cada luz por modelo, modo e endereço e gera os grupos e travas. Sem cadastro ativo, vale o mapa v3.
+Ver [docs/APARELHOS.md](docs/APARELHOS.md).
+
 ## Beam HB 230 7R (`/beam`)
 
 Posição, filtros, movimento e efeitos do moving head do teatro, com área liberada e
