@@ -21,6 +21,7 @@ aparelho em 16/12/2026: obturador 105 abre, os dois dimmers juntos, pan e tilt.
 Cor, gobo, prisma, frost e os canais finos vem do manual.
 """
 
+import collections
 import copy
 import json
 import math
@@ -30,6 +31,8 @@ import threading
 import time
 import uuid
 
+from . import linha_tempo
+
 BASE = 209
 CANAIS = 20            # os 4 ultimos sao velocidades: 0 = rapido, quem dosa e este motor
 CORES = 14
@@ -37,7 +40,7 @@ GOBOS = 17
 COR, OBTURADOR, DIMMER, GOBO, PRISMA, PRISMA_GIRO, _NULO, FROST, DIMMER2, PAN, PAN_FINO, TILT, TILT_FINO = range(13)
 ABERTO = 105            # 104-107 = aberto. Fora disso ha estrobo: so 0 e 105 saem daqui
 
-MOVIMENTOS = ("parado", "circulo", "pendulo", "entre")
+MOVIMENTOS = ("parado", "circulo", "pendulo", "entre", "trajeto")
 GOBO_MODOS = ("fixo", "tremendo", "roda")
 PRISMAS = ("sem", "parado", "girando")
 FORCA_DE_MIRA = 10      # % maxima enquanto se marca a area
@@ -51,6 +54,20 @@ SALTO = 5.0             # unidades: acima disso a troca e no escuro
 GRAUS_PAN = 540.0 / 255.0
 GRAUS_TILT = 270.0 / 255.0
 GRAUS_MAX = 45.0        # raio do movimento com tamanho 100%
+
+# ZONAS ESCURAS (19/12/2026). No lugar da caixa fixa: o feixe anda os 540
+# graus de pan, e o tilt so de um lado da vertical (assim cada direcao tem um
+# valor so e nada escapa pela outra volta). Aberto, ele NUNCA fica numa zona
+# escura: entrando nela, o obturador fecha e a cabeca segue no escuro;
+# saindo, reabre. A cabeca fisica atrasa um pouco em relacao ao que se manda,
+# entao vale o caminho dos ultimos ATRASO segundos e um pouco a frente.
+VOLTA_PAN = 255.0 * 360.0 / 540.0      # 170 unidades = uma volta
+MARGEM = 4.0                            # unidades de folga em volta de cada zona
+ATRASO = 0.5
+ANTECIPA = 0.3
+ZONAS = {"vertical": ("cima",), "plateia": ("esquerda", "direita", "cabecas"),
+         "telao": ("canto1", "canto2"), "camera": ("canto1", "canto2")}
+OPCIONAIS = ("telao", "camera")
 
 # config `beam: {canais_livres: true}` devolve os canais 209-228 a mesa, para
 # o dia em que o beam for embora e outro aparelho ocupar esses enderecos.
@@ -110,8 +127,103 @@ def dentro(p, area, folga=0.01):
     return all(area[k][0] - folga <= p[k] <= area[k][1] + folga for k in ("pan", "tilt"))
 
 
+def _ponto_zona(p):
+    q = _ponto(p)
+    return None if q is None else {"pan": round(q["pan"], 1), "tilt": round(q["tilt"], 1)}
+
+
+def _arco(a, b, contendo=None):
+    """[inicio, largura] do arco de pan entre a e b (modulo uma volta): o que
+    contem `contendo`, ou o mais curto."""
+    w = (b - a) % VOLTA_PAN
+    if contendo is not None:
+        dentro = (contendo - a) % VOLTA_PAN <= w
+        inicio, largura = (a, w) if dentro else (b, VOLTA_PAN - w)
+    else:
+        inicio, largura = (a, w) if w <= VOLTA_PAN / 2 else (b, VOLTA_PAN - w)
+    return [round((inicio - MARGEM) % VOLTA_PAN, 2), round(largura + 2 * MARGEM, 2)]
+
+
+def montar_zonas(marcas):
+    """As marcas da tela -> {vertical, lado, caixas}. ErroBeam se faltar algo."""
+    m = marcas if isinstance(marcas, dict) else {}
+    pega = lambda z, k: _ponto_zona((m.get(z) or {}).get(k))
+    cima = pega("vertical", "cima")
+    if cima is None:
+        raise ErroBeam("marque antes o feixe reto para cima")
+    pl = {k: pega("plateia", k) for k in ZONAS["plateia"]}
+    if None in pl.values():
+        raise ErroBeam("marque as três bordas da plateia")
+    tv = cima["tilt"]
+    lado = 1 if pl["cabecas"]["tilt"] > tv else -1
+    if abs(pl["cabecas"]["tilt"] - tv) < 3:
+        raise ErroBeam("as cabeças ficaram retas para cima: marque de novo")
+
+    def do_lado(p):
+        # O mesmo ponto pelo outro lado da vertical: meia volta de pan.
+        if (p["tilt"] - tv) * lado < 0:
+            return {"pan": p["pan"] + VOLTA_PAN / 2, "tilt": 2 * tv - p["tilt"]}
+        return p
+    pl = {k: do_lado(v) for k, v in pl.items()}
+    fim = 255.0 if lado > 0 else 0.0
+    caixas = [{"nome": "plateia", "pan": _arco(pl["esquerda"]["pan"], pl["direita"]["pan"], pl["cabecas"]["pan"]),
+               "tilt": sorted([round(pl["cabecas"]["tilt"] - lado * MARGEM, 2), fim])}]
+    for nome in OPCIONAIS:
+        cantos = [pega(nome, k) for k in ZONAS[nome]]
+        if None in cantos:
+            continue
+        c1, c2 = (do_lado(c) for c in cantos)
+        caixas.append({"nome": nome, "pan": _arco(c1["pan"], c2["pan"]),
+                       "tilt": [round(max(0.0, min(c1["tilt"], c2["tilt"]) - MARGEM), 2), round(min(255.0, max(c1["tilt"], c2["tilt"]) + MARGEM), 2)]})
+    return {"vertical": round(tv, 2), "lado": lado, "caixas": caixas}
+
+
+def ler_zonas(z):
+    """As zonas que chegam pelo fio, conferidas de novo. None = sem zonas."""
+    try:
+        tv, lado = float(z["vertical"]), int(z["lado"])
+        caixas = [{"nome": str(c["nome"]), "pan": [float(c["pan"][0]), float(c["pan"][1])],
+                   "tilt": sorted([float(c["tilt"][0]), float(c["tilt"][1])])} for c in z["caixas"]][:6]
+    except (TypeError, ValueError, KeyError, IndexError):
+        return None
+    numeros = [tv] + [x for c in caixas for x in c["pan"] + c["tilt"]]
+    if lado not in (-1, 1) or not 0 <= tv <= 255 or not all(math.isfinite(x) for x in numeros):
+        return None
+    if not any(c["nome"] == "plateia" for c in caixas):
+        return None
+    return {"vertical": tv, "lado": lado, "caixas": caixas}
+
+
+def na_zona(p, zonas):
+    """O nome da zona escura onde o feixe estaria em p, ou None."""
+    for c in zonas["caixas"]:
+        if (p["pan"] - c["pan"][0]) % VOLTA_PAN <= c["pan"][1] and c["tilt"][0] <= p["tilt"] <= c["tilt"][1]:
+            return c["nome"]
+    return None
+
+
+def no_lado(p, zonas):
+    """O tilt fica do lado de la da vertical (o das marcas)."""
+    tv = zonas["vertical"]
+    tilt = max(tv, p["tilt"]) if zonas["lado"] > 0 else min(tv, p["tilt"])
+    return {"pan": p["pan"], "tilt": tilt}
+
+
+def ler_trajeto(t):
+    """{fim, pontos: [{pan, tilt, tempo, pausa}]} limpo, ou None."""
+    if not isinstance(t, dict) or not isinstance(t.get("pontos"), list):
+        return None
+    pts = [p for p in t["pontos"] if _ponto(p)][:linha_tempo.PONTOS_MAX]
+    if len(pts) < 2:
+        return None
+    tp = linha_tempo.tempos(pts)
+    return {"fim": t.get("fim") if t.get("fim") in linha_tempo.FINS else "repetir",
+            "pontos": [dict(_ponto(p), tempo=round(a, 1), pausa=round(b, 1)) for p, (a, b) in zip(pts, tp)]}
+
+
 PADRAO = {"pan": 128.0, "tilt": 128.0, "forca": 80, "cor": 0, "cor_gira": False, "gobo": 0, "gobo_modo": "fixo",
-          "prisma": "sem", "frost": False, "mov": "parado", "tamanho": 40, "velocidade": 30, "de": None, "ate": None}
+          "prisma": "sem", "frost": False, "mov": "parado", "tamanho": 40, "velocidade": 30, "de": None, "ate": None,
+          "trajeto": None}
 
 
 def normalizar(bruto, partir=None):
@@ -134,6 +246,10 @@ def normalizar(bruto, partir=None):
     for k in ("de", "ate"):
         if k in b:
             e[k] = _ponto(b[k])
+    if "trajeto" in b:
+        e["trajeto"] = ler_trajeto(b["trajeto"])
+    if e["mov"] == "trajeto" and e["trajeto"] is None:
+        e["mov"] = "parado"
     return {k: e[k] for k in PADRAO}
 
 
@@ -175,6 +291,8 @@ class MotorBeam:
         self._saida = [0] * CANAIS
         self._mira_ate = 0.0
         self._fim = None            # desligando: fecha e so depois zera
+        self._decorrido = 0.0       # tempo dentro do movimento por pontos
+        self._rastro = collections.deque()   # (instante, posicao) dos ultimos ATRASO s
 
     def definir(self, pedido):
         """O pedido do Controle, ou None (beam desligado). Pode repetir."""
@@ -186,7 +304,7 @@ class MotorBeam:
                 return
             d = {"estado": normalizar(pedido["estado"]), "aberto": pedido.get("aberto") is True,
                  "area": ler_area(pedido.get("area")), "mirar": pedido.get("mirar") is True,
-                 "troca": pedido.get("troca")}
+                 "troca": pedido.get("troca"), "zonas": ler_zonas(pedido.get("zonas"))}
             if d["mirar"]:
                 self._mira_ate = agora + PRAZO_DA_MIRA
                 d["estado"]["mov"] = "parado"
@@ -196,8 +314,9 @@ class MotorBeam:
                 self._fim = None
                 if self._pos is None:
                     self._escuro(agora)
-            elif d["estado"]["mov"] != self._d["estado"]["mov"]:
-                self._fase = self._amp = 0.0
+            elif (d["estado"]["mov"] != self._d["estado"]["mov"] or d["estado"]["trajeto"] != self._d["estado"]["trajeto"]
+                  or (d["estado"]["mov"] == "trajeto" and d["troca"] != self._d["troca"])):
+                self._fase = self._amp = self._decorrido = 0.0
             self._d = d
 
     def ativo(self):
@@ -213,6 +332,12 @@ class MotorBeam:
         centro = {"pan": e["pan"], "tilt": e["tilt"]}
         if e["mov"] == "parado":
             return centro
+        if e["mov"] == "trajeto":
+            self._decorrido += dt
+            pts = e["trajeto"]["pontos"]
+            de, ate, k = linha_tempo.onde(linha_tempo.tempos(pts), e["trajeto"]["fim"], self._decorrido, do_inicio=False)
+            de = ate if de < 0 else de
+            return {c: linha_tempo.misturar(pts[de][c], pts[ate][c], k) for c in ("pan", "tilt")}
         self._amp = min(1.0, self._amp + dt / 2.0)
         periodo = 16.0 - 12.5 * e["velocidade"] / 100.0
         self._fase = (self._fase + dt / periodo) % 1.0
@@ -250,18 +375,22 @@ class MotorBeam:
                 return list(self._saida)
             d, e = self._d, self._d["estado"]
             mirando = d["mirar"] and agora < self._mira_ate
-            pode_abrir = d["aberto"] and (mirando or (d["area"] is not None and not d["mirar"]))
+            livre = d["zonas"] is not None and not d["mirar"]      # zonas escuras no lugar da caixa
+            pode_abrir = d["aberto"] and (mirando or ((d["area"] is not None or livre) and not d["mirar"]))
             no_escuro = self._anda_em is not None or self._abre_em is not None
 
             # o lugar para onde ir, sempre dentro da area (menos ao marca-la)
             congelado = no_escuro and e["mov"] != "parado"
             alvo = self._alvo(e, 0.0 if congelado else dt)
-            if d["area"] is not None and not d["mirar"]:
+            if livre:
+                alvo = no_lado(alvo, d["zonas"])
+            elif d["area"] is not None and not d["mirar"]:
                 alvo = na_area(alvo, d["area"])
 
             # trocar de lugar (cena, efeito, posicao salva) e no escuro
             longe = self._pos is None or math.hypot(alvo["pan"] - self._pos["pan"], alvo["tilt"] - self._pos["tilt"]) > SALTO
-            fora = self._pos is not None and d["area"] is not None and not d["mirar"] and not dentro(self._pos, d["area"])
+            fora = (self._pos is not None and d["area"] is not None and not d["mirar"] and not livre
+                    and not dentro(self._pos, d["area"]))
             if d["troca"] != self._troca:
                 self._troca = d["troca"]
                 if longe:
@@ -286,6 +415,14 @@ class MotorBeam:
             else:
                 self._pos = dict(alvo)
             aberto = pode_abrir and self._anda_em is None and self._abre_em is None
+            if self._anda_em is not None or self._abre_em is not None:
+                self._rastro.clear()            # andou no escuro: o caminho de antes nao vale
+            elif self._pos is not None:
+                self._rastro.append((agora, dict(self._pos)))
+            while self._rastro and agora - self._rastro[0][0] > ATRASO:
+                self._rastro.popleft()
+            if aberto and livre and self._perto_de_zona(alvo, d["zonas"]):
+                aberto = False
 
             s = canais_do_efeito(e)
             if aberto:
@@ -299,6 +436,19 @@ class MotorBeam:
                 s[grosso], s[fino] = v >> 8, v & 255
             self._saida = s
             return list(s)
+
+    def _perto_de_zona(self, alvo, zonas):
+        """A cabeca esta, esteve ha pouco ou vai estar ja numa zona escura?"""
+        if self._pos is None:
+            return True
+        pontos = [p for _, p in self._rastro] + [self._pos]
+        dp, dt = alvo["pan"] - self._pos["pan"], alvo["tilt"] - self._pos["tilt"]
+        dist = math.hypot(dp, dt)
+        if dist > 0:
+            passo = min(dist, VEL_ABERTO * ANTECIPA)
+            for f in (0.5, 1.0):
+                pontos.append({"pan": self._pos["pan"] + dp / dist * passo * f, "tilt": self._pos["tilt"] + dt / dist * passo * f})
+        return any(na_zona(p, zonas) for p in pontos)
 
     def retrato(self):
         with self._tranca:
@@ -347,7 +497,8 @@ class Controle:
         self.aberto = False
         self.efeito = None
         self.d = {"ligado": False, "area": None, "lados": None, "posicoes": [], "efeitos": [],
-                  "cores": {}, "gobos": {}, "conferencia": {}, "estado": dict(PADRAO)}
+                  "cores": {}, "gobos": {}, "conferencia": {}, "estado": dict(PADRAO), "marcas_zonas": {}}
+        self.zonas = None
         try:
             with open(caminho, encoding="utf-8") as arq:
                 lido = json.load(arq)
@@ -356,6 +507,10 @@ class Controle:
         except (OSError, ValueError):
             pass
         self._ler_lados(self.d["lados"])
+        try:
+            self.zonas = montar_zonas(self.d["marcas_zonas"])
+        except ErroBeam:
+            self.zonas = None
         self.d["estado"] = normalizar(self.d["estado"])
         self.d["efeitos"] = [dict(x, estado=normalizar(x.get("estado"))) for x in self.d["efeitos"]
                              if isinstance(x, dict) and x.get("id") and x.get("nome")]
@@ -383,9 +538,17 @@ class Controle:
             if not self.d["ligado"]:
                 return None
             mirar = self._mira_ate > 0
-            return {"estado": dict(self.d["estado"]), "area": copy.deepcopy(self.d["area"]), "troca": self._troca,
-                    "mirar": mirar, "aberto": self.aberto and (self.mirando() if mirar else self.d["area"] is not None),
-                    "agil": self._t() - self._mexido < 10.0}
+            pronto = self.d["area"] is not None or self.zonas is not None
+            fio = {"estado": copy.deepcopy(self.d["estado"]), "area": copy.deepcopy(self.d["area"]), "troca": self._troca,
+                   "mirar": mirar, "aberto": self.aberto and (self.mirando() if mirar else pronto),
+                   "agil": self._t() - self._mexido < 10.0}
+            if self.zonas is not None:
+                fio["zonas"] = copy.deepcopy(self.zonas)
+            return fio
+
+    def pronto(self):
+        """Ha area ou zonas escuras: o feixe pode abrir."""
+        return self.d["area"] is not None or self.zonas is not None
 
     def _avisar(self):
         if self._motor is not None:
@@ -400,12 +563,14 @@ class Controle:
     def _exigir(self, area=True):
         if not self.d["ligado"]:
             raise ErroBeam("o beam está desligado: ligue em Beam › Configurar")
-        if area and self.d["area"] is None:
-            raise ErroBeam("marque antes a área liberada, com o salão vazio")
+        if area and not self.pronto():
+            raise ErroBeam("marque antes as zonas escuras, com o salão vazio")
 
     def _por(self, mudancas, escuro):
         self.d["estado"] = normalizar(mudancas, self.d["estado"])
-        if self.d["area"] is not None and not self.mirando():
+        if self.zonas is not None and not self.mirando():
+            self.d["estado"].update(no_lado(self.d["estado"], self.zonas))
+        elif self.d["area"] is not None and not self.mirando():
             self.d["estado"].update(na_area(self.d["estado"], self.d["area"]))
         self._mexido = self._t()
         if escuro:
@@ -564,6 +729,43 @@ class Controle:
             self.sair_da_mira()
             self._gravar()
 
+    # -- zonas escuras (no lugar da area) --------------------------------------------
+    def marcar_zona(self, zona, borda):
+        """Guarda onde a MIRA esta agora como uma borda da zona."""
+        with self._tranca:
+            self._exigir(area=False)
+            if borda not in ZONAS.get(zona, ()):
+                raise ErroBeam("borda desconhecida")
+            if not self.mirando():
+                raise ErroBeam("a mira fechou: leve o feixe de novo antes de marcar")
+            e = self.d["estado"]
+            self.d["marcas_zonas"].setdefault(zona, {})[borda] = {"pan": round(e["pan"], 1), "tilt": round(e["tilt"], 1)}
+            self._gravar()
+
+    def apagar_zona(self, zona):
+        with self._tranca:
+            if zona not in ZONAS:
+                raise ErroBeam("zona desconhecida")
+            self.d["marcas_zonas"].pop(zona, None)
+            if zona in OPCIONAIS and self.zonas is not None:
+                self.zonas = montar_zonas(self.d["marcas_zonas"])
+                self._avisar()
+            self._gravar()
+
+    def guardar_zonas(self):
+        """Confere as marcas e passa a valer. Pan e tilt inteiros a partir daqui."""
+        with self._tranca:
+            self.zonas = montar_zonas(self.d["marcas_zonas"])
+            if not self.d["posicoes"]:
+                pl = next(c for c in self.zonas["caixas"] if c["nome"] == "plateia")
+                pan = (pl["pan"][0] + pl["pan"][1] / 2 + VOLTA_PAN / 2) % VOLTA_PAN      # de costas para a plateia
+                tilt = self.zonas["vertical"] + self.zonas["lado"] * 25
+                self.d["posicoes"].append({"id": uuid.uuid4().hex[:8], "nome": "Alto", "pan": round(pan, 1),
+                                           "tilt": round(max(0.0, min(255.0, tilt)), 1)})
+            self._mira_ate = max(self._mira_ate, 1e-9)
+            self.sair_da_mira()
+            self._gravar()
+
     # -- conferencia no aparelho --------------------------------------------------
     def conferir(self, item, certo):
         with self._tranca:
@@ -602,7 +804,7 @@ class Controle:
     def resumo(self):
         """O pouco que as outras telas precisam (mesa e teatro)."""
         with self._tranca:
-            return {"ligado": self.d["ligado"], "area": self.d["area"] is not None, "aberto": self.aberto, "efeito": self.efeito,
+            return {"ligado": self.d["ligado"], "area": self.pronto(), "aberto": self.aberto, "efeito": self.efeito,
                     "cor": self.cor_de(self.d["estado"]), "forca": self.d["estado"]["forca"],
                     "efeitos": [{"id": x["id"], "nome": x["nome"], "cor": self.cor_de(x["estado"]),
                                  "forca": x["estado"]["forca"]} for x in self.d["efeitos"]]}
@@ -610,6 +812,7 @@ class Controle:
     def retrato(self):
         with self._tranca:
             return dict(copy.deepcopy(self.d), aberto=self.aberto, efeito=self.efeito, mirando=self.mirando(),
+                        pronto=self.pronto(), zonas=copy.deepcopy(self.zonas), zonas_bordas={k: list(v) for k, v in ZONAS.items()},
                         efeitos=[dict(x, cor=self.cor_de(x["estado"]), forca=x["estado"]["forca"]) for x in self.d["efeitos"]],
                         itens_conferencia=list(CONFERENCIA))
 

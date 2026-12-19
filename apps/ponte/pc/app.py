@@ -49,6 +49,8 @@ from ponte import qr as mod_qr
 from ponte import preparadas as mod_preparadas
 from ponte import adaptador_luz as mod_adaptador_luz
 from ponte import calibracao as mod_calibracao
+from ponte import linha_tempo as mod_linha_tempo
+from ponte import trajetos as mod_trajetos
 from ponte import geometria_luz as mod_geometria_luz
 from ponte import luz_virtual as mod_luz_virtual
 from ponte import sistema as mod_sistema
@@ -284,6 +286,8 @@ def montar_contexto(config):
         contexto["movimento"].definir_suave(_luz_suave_gravada())
         # Os movimentos criados pela tela (06/12/2026).
         contexto["movimento"].definir_criados(_movimentos_criados_gravados())
+        # As cenas de movimento (/movimentos, 19/12/2026).
+        contexto["movimento"].definir_trajetos(_trajetos_para_motor(config.get("grupos_de_luz") or {}))
     except Exception as erro:
         print("[aviso] movimento desligado: {}".format(erro))
         contexto["movimento"] = None
@@ -1447,6 +1451,9 @@ def luz_quadro():
     criados = motor.criados_em_uso(corpo["modo"]) if motor else {}
     if criados:
         corpo["criados"] = criados
+    trajetos_no_ar = motor.trajetos_em_uso(corpo["modo"]) if motor else {}
+    if trajetos_no_ar:
+        corpo["trajetos"] = trajetos_no_ar  # a cena de movimento, ja em pan/tilt por endereco
     _estudio_no_quadro(corpo, motor)    # so acrescenta algo com o estudio em uso
     seguir = motor.seguir() if motor else None
     if seguir is not None:
@@ -1457,7 +1464,7 @@ def luz_quadro():
         if quem not in ("127.0.0.1", "::1") and not _estudio_visto["mapa3"]:
             # PC do som na versao antiga: ele mexeria nos enderecos de antes.
             corpo["modo"] = "parado"
-            for chave in ("estudio", "seguir", "criados"):
+            for chave in ("estudio", "seguir", "criados", "trajetos"):
                 corpo.pop(chave, None)
     return jsonify(corpo)
 
@@ -1474,7 +1481,7 @@ def luz_modo(nome):
     if motor is None:
         return jsonify({"erro": "o motor de movimento nao carregou"}), 400
     try:
-        escolhido = motor.escolher(None if nome == "parado" else nome)
+        escolhido = _escolher_modo(nome)
     except mod_movimento.ErroMovimento as erro:
         return jsonify({"erro": str(erro)}), 404
     _seguir_cede()
@@ -1553,7 +1560,7 @@ def luz_remover_look(nome):
 # Por isso a animacao NAO vai no campo "modo" do quadro: vai numa chave nova,
 # "estudio", que a versao antiga ignora. Para ela o modo segue "parado" e a
 # luz fica quieta, na cor certa. Ver ponte/seguidor.py.
-_estudio_visto = {"em": None, "sabe": False, "seguir": False, "beam": False, "mapa3": False}
+_estudio_visto = {"em": None, "sabe": False, "seguir": False, "beam": False, "mapa3": False, "trajeto": False}
 
 
 def _som_com_mapa_antigo():
@@ -1572,6 +1579,7 @@ def _estudio_no_quadro(corpo, motor):
         _estudio_visto["seguir"] = "seguir" in sabe
         _estudio_visto["beam"] = "beam" in sabe
         _estudio_visto["mapa3"] = "mapa3" in sabe
+        _estudio_visto["trajeto"] = "trajeto" in sabe
     espec = motor.estudio() if motor else None
     if espec is not None:
         corpo["estudio"] = espec
@@ -1652,7 +1660,10 @@ def _beam_retrato():
     controle = _contexto["beam"]
     agente = hasattr(_contexto.get("luzes"), "retrato")
     recente = _estudio_visto["em"] is not None and time.time() - _estudio_visto["em"] < 10
-    som = None if not agente else ("sem_contato" if not recente else "pronto" if _estudio_visto["beam"] else "antigo")
+    # Com zonas escuras, o PC do som precisa entender o fio novo (vem junto
+    # com as cenas de movimento, "trajeto"); o antigo so deixa o feixe fechado.
+    novo = _estudio_visto["beam"] and (controle.zonas is None or _estudio_visto["trajeto"])
+    som = None if not agente else ("sem_contato" if not recente else "pronto" if novo else "antigo")
     return dict(controle.retrato(), som=som, tem_luz=_contexto.get("luzes") is not None,
                 simulacao=bool(SIMULAR or _config.get("_isolado")), calibrando=_sessao_calibracao().ativa())
 
@@ -1707,6 +1718,13 @@ def api_beam_acao(acao):
         elif acao == "area":
             controle.guardar_area(dados.get("lados"))
             _anotar("Beam: área liberada marcada", True, "", _autor())
+        elif acao == "marcar-zona":
+            controle.marcar_zona(str(dados.get("zona") or ""), str(dados.get("borda") or ""))
+        elif acao == "apagar-zona":
+            controle.apagar_zona(str(dados.get("zona") or ""))
+        elif acao == "zonas":
+            controle.guardar_zonas()
+            _anotar("Beam: zonas escuras marcadas (livre 360°)", True, "", _autor())
         elif acao == "conferir":
             controle.conferir(dados.get("item"), dados.get("certo"))
         elif acao == "rotular":
@@ -1718,6 +1736,260 @@ def api_beam_acao(acao):
     except OSError as erro:
         return jsonify({"erro": "não deu para gravar: {}".format(erro)}), 500
     return jsonify(_beam_retrato())
+
+
+# -- cenas de movimento (/movimentos) e calibracao simples (/calibrar) ---------------
+#
+# Quem opera toca no desenho do palco e diz o tempo entre os pontos; aqui isso
+# vira pan/tilt por endereco (ponte/trajetos.py) e um modo "t_<id>" do motor.
+# O modo vai ao PC do som na chave "trajetos" do /api/luz/quadro, como os
+# movimentos criados. Um PC do som antigo nao conhece o modo e fica parado.
+_trajetos = {"cenas": None, "marcas": None}
+
+
+def _cenas_mov():
+    if _trajetos["cenas"] is None:
+        _trajetos["cenas"] = mod_trajetos.Cenas(os.path.join(DADOS, "_trajetos.json"))
+    return _trajetos["cenas"]
+
+
+def _marcas_palco():
+    if _trajetos["marcas"] is None:
+        _trajetos["marcas"] = mod_trajetos.Marcas(os.path.join(DADOS, "_marcas_palco.json"))
+    return _trajetos["marcas"]
+
+
+def _unidades_moveis(grupos=None):
+    return mod_trajetos.unidades(grupos if grupos is not None else (_config.get("grupos_de_luz") or {}))
+
+
+def _trajetos_para_motor(grupos=None, extra=None):
+    """{"t_<id>": modo} de todas as cenas salvas (e da que se testa agora)."""
+    us = _unidades_moveis(grupos)
+    saida = {}
+    for c in _cenas_mov().todas() + ([extra] if extra else []):
+        modo, _ = mod_trajetos.modo_de(c, us, _marcas_palco())
+        if modo["pontos"]:
+            saida["t_" + c["id"]] = modo
+    return saida
+
+
+def _registrar_trajetos(extra=None):
+    motor = _contexto.get("movimento")
+    if motor is not None:
+        motor.definir_trajetos(_trajetos_para_motor(extra=extra))
+
+
+def _escolher_modo(nome):
+    """Escolhe um modo do motor. Uma cena de movimento pedida de novo
+    recomeca, e o beam dela (se houver) entra junto."""
+    motor = _contexto["movimento"]
+    nome = None if nome in (None, "", "parado") else str(nome)
+    if nome and nome.startswith("t_") and motor.atual() == nome:
+        motor.recomecar_trajeto(nome)
+    escolhido = motor.escolher(nome)
+    if nome and nome.startswith("t_"):
+        cena = _cenas_mov().achar(nome[2:])
+        controle = _contexto.get("beam")
+        if cena and cena.get("beam") and controle is not None and controle.d["ligado"] and not _sessao_calibracao().ativa():
+            efeito = controle.efeito_de(cena["beam"]) or {}
+            motivo = _beam_pedido({"efeito": cena["beam"], "forca": (efeito.get("estado") or {}).get("forca")})
+            if motivo:
+                _anotar("Beam não abriu no movimento " + cena["nome"], False, motivo, "ponte")
+    return escolhido
+
+
+def _reenviar_luz():
+    cliente = _contexto.get("luzes")
+    if cliente is not None:
+        try:
+            cliente.reenviar()
+        except Exception:
+            pass
+
+
+def _movimentos_retrato():
+    us = _unidades_moveis()
+    marcas = _marcas_palco()
+    motor = _contexto.get("movimento")
+    controle = _contexto.get("beam")
+    cenas = []
+    for c in _cenas_mov().todas():
+        _, estimadas = mod_trajetos.modo_de(c, us, marcas)
+        tp = mod_linha_tempo.tempos(c["pontos"])
+        cenas.append(dict(c, estimadas=estimadas, duracao=mod_linha_tempo.duracao(tp, c["fim"]) if tp else 0))
+    agente = hasattr(_contexto.get("luzes"), "retrato")
+    recente = _estudio_visto["em"] is not None and time.time() - _estudio_visto["em"] < 10
+    return {"cenas": cenas, "no_ar": (motor.atual() if motor else None),
+            "unidades": [{"id": u["id"], "nome": u["nome"], "calibrada": marcas.pronta(u["id"])} for u in us],
+            "beam": {"ligado": bool(controle and controle.d["ligado"]),
+                     "efeitos": [{"id": x["id"], "nome": x["nome"]} for x in (controle.d["efeitos"] if controle else [])]},
+            "marcas": {k: list(v) for k, v in mod_trajetos.MARCAS.items()},
+            "som": None if not agente else ("sem_contato" if not recente else "pronto" if _estudio_visto["trajeto"] else "antigo"),
+            "simulacao": bool(SIMULAR or _config.get("_isolado")), "tem_luz": _contexto.get("luzes") is not None,
+            "calibrando": _sessao_calibracao().ativa(), "limites": {"tempo": [mod_linha_tempo.TEMPO_MIN, mod_linha_tempo.TEMPO_MAX],
+                                                                   "pontos": mod_linha_tempo.PONTOS_MAX}}
+
+
+@app.get("/movimentos")
+def pagina_movimentos():
+    return send_from_directory(RAIZ, "movimentos.html")
+
+
+@app.get("/movimentos.js")
+def movimentos_js():
+    return send_from_directory(RAIZ, "movimentos.js")
+
+
+@app.get("/movimentos.css")
+def movimentos_css():
+    return send_from_directory(RAIZ, "movimentos.css")
+
+
+@app.get("/api/movimentos")
+def api_movimentos():
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    return jsonify(_movimentos_retrato())
+
+
+@app.post("/api/movimentos/<acao>")
+def api_movimentos_acao(acao):
+    barrado = _barrar_operador(True)
+    if barrado:
+        return barrado
+    motor = _contexto.get("movimento")
+    if motor is None:
+        return jsonify({"erro": "o motor de movimento não carregou"}), 409
+    dados = request.get_json(silent=True)
+    dados = dados if isinstance(dados, dict) else {}
+    ids_beam = {x["id"] for x in (_contexto["beam"].d["efeitos"] if _contexto.get("beam") else [])}
+    ids_unidades = {u["id"] for u in _unidades_moveis()}
+    try:
+        if acao in ("tocar", "testar") and _sessao_calibracao().ativa():
+            return jsonify({"erro": "calibração aberta em /calibrar: termine lá antes"}), 409
+        if acao == "salvar":
+            cena = _cenas_mov().salvar(dados.get("cena"), ids_unidades, ids_beam)
+            testando = motor.atual() == "t_ffffffff"
+            _registrar_trajetos()
+            if testando:                  # o teste que estava no palco segue, agora com o nome
+                motor.escolher("t_" + cena["id"])
+            _anotar("Movimento salvo: " + cena["nome"], True, "", _autor())
+            return jsonify(dict(_movimentos_retrato(), salvo=cena["id"]))
+        if acao == "apagar":
+            ident = str(dados.get("id") or "")
+            if motor.atual() == "t_" + ident:
+                motor.escolher(None)
+                _reenviar_luz()
+            _cenas_mov().apagar(ident)
+            _registrar_trajetos()
+        elif acao == "tocar":
+            ident = str(dados.get("id") or "")
+            if _cenas_mov().achar(ident) is None:
+                return jsonify({"erro": "esse movimento não existe mais"}), 404
+            _registrar_trajetos()
+            _escolher_modo("t_" + ident)
+            _seguir_cede()
+            _reenviar_luz()
+            _anotar("Movimento no ar: " + _cenas_mov().achar(ident)["nome"], True, "", _autor())
+        elif acao == "testar":
+            # O que esta na tela, sem salvar: entra como "ffffffff" ate ser salvo.
+            bruto = dict(dados.get("cena") or {}, nome=(dados.get("cena") or {}).get("nome") or "Teste", usos=["culto"])
+            cena = dict(mod_trajetos.normalizar(bruto, ids_unidades, ids_beam), id="ffffffff")
+            _registrar_trajetos(extra=cena)
+            if motor.atual() == "t_ffffffff":
+                motor.recomecar_trajeto("t_ffffffff")
+            motor.escolher("t_ffffffff")
+            _seguir_cede()
+            _reenviar_luz()
+        elif acao == "parar":
+            motor.escolher(None)
+            if _contexto.get("beam") is not None:
+                _contexto["beam"].parar_movimento()
+            _reenviar_luz()
+        else:
+            return jsonify({"erro": "não sei fazer isso"}), 400
+    except (mod_trajetos.ErroTrajeto, mod_movimento.ErroMovimento) as erro:
+        return jsonify({"erro": str(erro)}), 400
+    except OSError as erro:
+        return jsonify({"erro": "não deu para gravar: {}".format(erro)}), 500
+    return jsonify(_movimentos_retrato())
+
+
+CERCA_SIMPLES = {"pan": [64, 192], "tilt": [64, 192]}      # a faixa segura dos movimentos
+
+
+@app.get("/calibrar/avancado")
+def pagina_calibrar_avancado():
+    return send_from_directory(RAIZ, "calibrar.html")
+
+
+@app.get("/calibrar-palco.js")
+def calibrar_palco_js():
+    return send_from_directory(RAIZ, "calibrar-palco.js")
+
+
+@app.get("/api/marcas-palco")
+def api_marcas_palco():
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    marcas = _marcas_palco().retrato()
+    return jsonify({"unidades": [dict(u, marcas=sorted((marcas.get(u["id"]) or {}).keys()), calibrada=_marcas_palco().pronta(u["id"]))
+                                 for u in _unidades_moveis()],
+                    "marcas": {k: list(v) for k, v in mod_trajetos.MARCAS.items()},
+                    "sessao": _sessao_calibracao().retrato(), "bloqueio": _bloqueio_da_calibracao(),
+                    "simulacao": bool(SIMULAR or _config.get("_isolado")), "pode_mudar": bool(getattr(g, "local", False))})
+
+
+@app.post("/api/marcas-palco/<acao>")
+def api_marcas_palco_acao(acao):
+    """So no PC local, como a calibracao de sempre: a sessao (ponte/calibracao.py)
+    guarda a cena de antes e a devolve sozinha."""
+    barrado = _barrar_nao_local()
+    if barrado:
+        return barrado
+    dados = request.get_json(silent=True)
+    dados = dados if isinstance(dados, dict) else {}
+    sessao = _sessao_calibracao()
+    unidade = next((u for u in _unidades_moveis() if u["id"] == str(dados.get("unidade") or "")), None)
+    try:
+        if acao == "iniciar":
+            ok = dados.get("confirmado") is True
+            sessao.iniciar({c: ok for c in mod_calibracao.CONFIRMACOES}, CERCA_SIMPLES)
+        elif acao == "terminar":
+            sessao.terminar("terminada pela tela")
+        elif acao == "batimento":
+            sessao.batimento()
+        elif acao == "mover":
+            if unidade is None:
+                return jsonify({"erro": "escolha o par"}), 400
+            sessao.mover_juntos(unidade["bases"], dados.get("dpan") or 0, dados.get("dtilt") or 0, dados.get("id_comando"))
+        elif acao == "marcar":
+            if unidade is None:
+                return jsonify({"erro": "escolha o par"}), 400
+            retrato = sessao.retrato()
+            pos = (retrato.get("posicoes") or {}).get(str(unidade["bases"][0])) if retrato.get("ativa") else None
+            if pos is None:
+                return jsonify({"erro": "abra a calibração e mire antes de marcar"}), 409
+            # O ponto e a POSICAO REAL da sessao, nunca um numero digitado.
+            _marcas_palco().marcar(unidade["id"], str(dados.get("marca") or ""), pos["pan"], pos["tilt"])
+            _registrar_trajetos()
+            if _marcas_palco().pronta(unidade["id"]):
+                _anotar("Par " + unidade["id"] + " calibrado no palco", True, retrato.get("origem") or "", "calibração")
+        elif acao == "apagar":
+            if unidade is None:
+                return jsonify({"erro": "escolha o par"}), 400
+            _marcas_palco().apagar(unidade["id"])
+            _registrar_trajetos()
+        else:
+            return jsonify({"erro": "não sei fazer isso"}), 400
+    except (mod_calibracao.ErroCalibracao, mod_trajetos.ErroTrajeto) as erro:
+        return jsonify({"erro": str(erro)}), 409
+    except OSError as erro:
+        return jsonify({"erro": "não deu para gravar: {}".format(erro)}), 500
+    return api_marcas_palco()
 
 
 # -- as luzes do templo (ponte/luzes_templo.py) --------------------------------
@@ -2896,7 +3168,7 @@ def aqui_imagem():
 # viaja se alguem escrever o nome dele abaixo.
 PACOTE = (
     "app.py", "requirements.txt", "INSTALAR.md",
-    "painel.html", "ao-vivo.html", "ao-vivo.css", "ao-vivo.js", "operador.html", "operador.css", "operador.js", "letra.js", "letra.css", "conteudo.html", "conteudo.js", "parear.html", "historico.html", "configuracoes.html", "templo.html", "templo.js", "templo-render.js", "templo.css", "beam.html", "beam.js", "beam.css", "calibrar.html", "calibrar.js", "guia-impresso.html", "pregador.html", "musico.html", "louvor.html", "luzes.html", "cenas.html", "youtube.html",
+    "painel.html", "ao-vivo.html", "ao-vivo.css", "ao-vivo.js", "operador.html", "operador.css", "operador.js", "letra.js", "letra.css", "conteudo.html", "conteudo.js", "parear.html", "historico.html", "configuracoes.html", "templo.html", "templo.js", "templo-render.js", "templo.css", "beam.html", "beam.js", "beam.css", "calibrar.html", "calibrar.js", "calibrar-palco.html", "calibrar-palco.js", "movimentos.html", "movimentos.js", "movimentos.css", "guia-impresso.html", "pregador.html", "musico.html", "louvor.html", "luzes.html", "cenas.html", "youtube.html",
     "chegada.html", "aqui.html", "letras.html", "guia.js", "guia.css",
     "estudio.html", "camera.html",
     "chegada.yaml", "looks_salvas.yaml", "patch.yaml",
@@ -3376,7 +3648,7 @@ def _retrato_do_painel():
             "modos": [{"id": m["id"], "nome": _luz_nomes_proprios()["modos"].get(m["id"]) or m["nome"], "descricao": m["descricao"],
                        "criado": m.get("criado", False), "pecas": m.get("pecas", []),
                        "oculto": m["id"] in ocultas["modos"]}
-                      for m in (motor.catalogo() if motor else []) if not m["perigoso"]],
+                      for m in (motor.catalogo() if motor else []) if not m["perigoso"] and "culto" in m.get("usos", ["culto"])],
             "pecas": {"grupos": motor.grupos_para_pecas() if motor else [],
                       "tipos": [{"id": k, "nome": v["nome"], "mexe": v["mexe"]} for k, v in mod_movimento.PECAS.items()]},
         }
@@ -5888,7 +6160,9 @@ def _medicoes():
 
 @app.get("/calibrar")
 def pagina_calibrar():
-    return send_from_directory(RAIZ, "calibrar.html")
+    # 19/12/2026: a calibracao simples (3 marcas por par). O assistente
+    # completo do modelo do templo continua em /calibrar/avancado.
+    return send_from_directory(RAIZ, "calibrar-palco.html")
 
 
 @app.get("/calibrar.js")
@@ -9836,7 +10110,7 @@ class _AdaptadoresReais:
         if mov["modo_ponte"] in perigosos:
             return {"estado": "bloqueado", "detalhe": "modo perigoso (estrobo) nunca roda no teatro"}
         try:
-            motor.escolher(mov["modo_ponte"])
+            _escolher_modo(mov["modo_ponte"])
         except mod_movimento.ErroMovimento as erro:
             return {"estado": "erro", "detalhe": str(erro)}
         return {"estado": "enviado", "detalhe": "{} → modo {}".format(mov["id"], mov["modo_ponte"])}
@@ -10318,7 +10592,8 @@ def _apres_acoes_som():
 
 def _apres_contexto(projeto):
     motor = _contexto.get("movimento")
-    modos = [{"id": m["id"], "nome": m["nome"]} for m in (motor.catalogo() if motor else []) if not m.get("perigoso")]
+    modos = [{"id": m["id"], "nome": m["nome"]} for m in (motor.catalogo() if motor else [])
+             if not m.get("perigoso") and "teatro" in m.get("usos", ["teatro"])]
     projecoes = sorted({c.get("projecao") for c in projeto.get("cues") or [] if c.get("projecao") not in (None, "", "manter")}
                        | set(((projeto.get("mapeamento") or {}).get("projecao") or {}).keys()))
     return {"looks": projeto.get("looks") or {}, "movimentos": projeto.get("movimentos") or {},
@@ -10703,9 +10978,11 @@ def api_apresentacao_acao(pid, acao):
                         raise mod_apresentacao.ErroApresentacao("o teatro não usa estrobo nem modo marcado como perigoso")
                     projeto = copy.deepcopy(projeto)
                     ident = "P_" + re.sub(r"[^A-Za-z0-9]", "_", modo)
+                    # Cena de movimento: os pontos foram escolhidos e testados no
+                    # palco pela equipe (/movimentos); nao depende do modelo do templo.
                     projeto.setdefault("movimentos", {}).setdefault(ident, {
                         "id": ident, "nome": catalogo[modo]["nome"], "modo_ponte": modo, "aprovado": False,
-                        "requires_calibration": True, "fallback": "fachos estáticos"})
+                        "requires_calibration": not catalogo[modo].get("trajeto"), "fallback": "fachos estáticos"})
                     return mod_apresentacao.editar_cue(projeto, cue, {"movimento": ident}), cue, {"movimento": ident}
                 if movimento and movimento not in (projeto.get("movimentos") or {}):
                     raise mod_apresentacao.ErroApresentacao("movimento {} não existe neste projeto".format(movimento), 404)
