@@ -1687,6 +1687,19 @@ function desenharTransmissao(p, o) {
         {tipo: 'obs_cortar'}, 'bt-transicao' + (previa && !igual ? ' pronta' : ''),
         (!previa || igual ? ' disabled' : '') + ' title="Passa a prévia para o ar com a transição do OBS"');
     }
+    // CAMERA PTZ seguindo o pastor (19/12/2026). Liga e desliga; vem desligada
+    // e nao religa sozinha ao reiniciar (no teatro nao pode). Detalhes em /camera.
+    const cam = t.camera;
+    if (cam) {
+      const ligada = cam.estado !== 'desligado';
+      const val = {desligado: 'desligada', ninguem: 'procurando', seguindo: 'seguindo', perdido: 'perdeu a pessoa',
+        pausado: 'joystick: esperando', erro: 'com problema'}[cam.estado] || cam.estado;
+      const sub = cam.estado === 'erro' ? esc(cam.motivo || '') : '<a href="/camera" target="_blank" rel="noopener">abrir a câmera</a>';
+      saidas += '<div class="saida' + (ligada ? ' ativa-cam' : '') + '"><div class="topo-s"><span class="rot">Seguir o pastor</span><span class="val">' +
+        esc(val) + '</span></div><div class="sub">' + sub + '</div>' +
+        botao(ligada ? 'Parar' : 'Seguir', {tipo: 'camera_seguir', ligar: !ligada}, ligada ? '' : 'forte',
+          ' title="' + (ligada ? 'A câmera para de seguir e fica onde está' : 'A câmera PTZ segue quem estiver mais perto do centro da imagem') + '"') + '</div>';
+    }
   }
   const auds = (t && t.audios) || [];
   const audH = auds.map(a => '<div class="aud-linha"><span>' + esc(a.nome) + '</span><div class="barra-aud ' +

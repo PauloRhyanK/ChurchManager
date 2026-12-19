@@ -41,6 +41,7 @@
     luz: {sigla: 'LUZ', nome: 'Luz do palco', dica: 'Uma cena de luz salva', cor: 'c-am'},
     templo: {sigla: 'TPL', nome: 'Luzes do templo', dica: 'Liga e desliga as luzes do Smart Life', cor: 'c-am'},
     camera: {sigla: 'CAM', nome: 'Câmera', dica: 'Cena do OBS na prévia ou no ar', cor: 'c-az'},
+    ptz: {sigla: 'PTZ', nome: 'Câmera do teto', dica: 'Seguir o pastor, parar ou ir a uma posição salva', cor: 'c-az'},
     telao: {sigla: 'TEL', nome: 'Telão', dica: 'Mostra, tela preta ou fecha', cor: 'c-vd'},
     letras: {sigla: 'LET', nome: 'Letras', dica: 'Letras na transmissão (fonte do OBS)', cor: 'c-vd'},
     cronometro: {sigla: 'REL', nome: 'Contagem', dica: 'Contagem do Holyrics até uma hora', cor: 'c-vd'},
@@ -139,6 +140,9 @@
       const e = String(p.endereco || '');
       const sp = /spotify/.test(e);
       t = (p.tocar ? 'Abre e toca ' : 'Abre ') + (e === SPOTIFY_DA_IGREJA || e === 'spotify:playlist:5QCrPwy3yw4zbJk5fOUeKq' ? 'a playlist da igreja' : sp ? 'no Spotify' : e.replace(/^https:\/\//, ''));
+    } else if (p.tipo === 'ptz') {
+      t = {seguir: 'Segue o pastor', parar: 'Para de seguir', preset: 'Vai à posição ' + (p.preset || '?'),
+        preset_seguir: 'Vai à posição ' + (p.preset || '?') + ' e segue'}[p.acao] || '?';
     } else if (p.tipo === 'templo') {
       if (p.luzes === 'todas_ligadas') t = 'Todas acesas';
       else if (p.luzes === 'todas_desligadas') t = 'Todas apagadas';
@@ -167,6 +171,7 @@
     if (tipo === 'cronometro') return {tipo, ate: 'culto'};
     if (tipo === 'som') return {tipo, acao: (SOM.acoes[0] || {}).id || ''};
     if (tipo === 'templo') return {tipo, luzes: 'todas_ligadas'};
+    if (tipo === 'ptz') return {tipo, acao: 'seguir'};
     return {tipo: 'letras', cena: cenasObs()[0] || '', fonte: 'Letras - Holyrics', visivel: true};
   }
   // As mesmas regras de ajustes._acoes_dos_momentos, para avisar antes de salvar.
@@ -179,6 +184,7 @@
     if (p.tipo === 'cronometro' && p.ate !== 'culto' && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(p.ate || ''))) return 'Escolha a hora da contagem.';
     if (p.tipo === 'som' && !/^[a-z0-9]{1,32}$/.test(String(p.acao || ''))) return 'Escolha a ação da mesa.';
     if (p.tipo === 'templo' && typeof p.luzes !== 'string' && !Object.keys(p.luzes || {}).length) return 'Escolha ao menos uma luz.';
+    if (p.tipo === 'ptz' && String(p.acao || '').startsWith('preset') && !(p.preset >= 1 && p.preset <= 128)) return 'Posição da câmera: de 1 a 128.';
     if (p.desfazer_min && !(p.desfazer_min >= 1 && p.desfazer_min <= 120)) return 'Desfazer: de 1 a 120 minutos.';
     return '';
   }
@@ -341,6 +347,13 @@
         : el('p', {class: 'e-nota', texto: SOM.motivo || 'Sem estúdio de som: nenhuma ação de mesa liberada.'}));
     } else if (p.tipo === 'templo') {
       add(...camposTemplo(p));
+    } else if (p.tipo === 'ptz') {
+      add(seg([['seguir', 'Seguir o pastor'], ['parar', 'Parar'], ['preset', 'Ir à posição'], ['preset_seguir', 'Posição e seguir']], p.acao,
+        (v) => { p.acao = v; if (v.startsWith('preset')) p.preset = p.preset || 1; else delete p.preset; }, 'ptz'));
+      if (String(p.acao || '').startsWith('preset')) {
+        add(campo('Posição salva (1 a 128)', el('input', {type: 'number', min: '1', max: '128', inputmode: 'numeric', valor: String(p.preset || 1), 'data-foco': 'preset',
+          oninput: (ev) => { p.preset = parseInt(ev.target.value, 10) || 0; if (rascunho) rascunho.erro = ''; }}), 'As posições se salvam na tela da câmera.'));
+      }
     }
     if (DESFAZ.includes(p.tipo)) {
       add(campo('Desfazer depois de (min)', el('input', {type: 'number', min: '0', max: '120', inputmode: 'numeric', valor: p.desfazer_min ? String(p.desfazer_min) : '', placeholder: 'não desfaz',
