@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ponte · Configurar luzes do templo</title>
+<link rel="stylesheet" href="/luzes-templo.css">
+</head>
+<body>
+<header class="t-topo">
+  <a class="t-bt t-ic t-transp" id="voltar" href="/configuracoes" title="Voltar às Configurações" aria-label="Voltar às Configurações"></a>
+  <div class="t-tit"><small>Configurações</small><h1>Luzes do templo</h1></div>
+  <a class="t-bt t-ic t-transp" id="operar" href="/luzes-templo" title="Abrir a tela de operar" aria-label="Operar as luzes"></a>
+  <button type="button" class="t-bt t-forte t-salvar" id="salvar" title="Salvar grupos, cenas e ligação">Salvar</button>
+</header>
+<div id="faixa" class="t-faixa" role="status" hidden></div>
+<main class="t-corpo">
+  <section class="t-bloco" id="ligacao" aria-labelledby="tit-ligacao">
+    <div class="t-bl-cab">
+      <h2 id="tit-ligacao"><span id="ic-nuvem" style="display:inline-flex"></span>Ligação ao Smart Life</h2>
+      <span class="t-etiqueta" id="estado-ligacao"></span>
+      <button type="button" class="t-bt" id="alterar" aria-expanded="false" aria-controls="ligacao-corpo">Alterar</button>
+    </div>
+    <form class="t-bl-corpo" id="ligacao-corpo" autocomplete="off" hidden>
+      <div class="t-campos">
+        <label class="t-campo"><span>Região</span>
+          <select id="f-regiao"><option value="us">us · Américas</option><option value="eu">eu · Europa</option><option value="cn">cn · China</option><option value="in">in · Índia</option></select></label>
+        <label class="t-campo"><span>Access ID</span><input id="f-id" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <label class="t-campo"><span>Access Secret</span><input id="f-segredo" type="password" autocomplete="new-password"></label>
+        <label class="t-campo"><span>UID</span><input id="f-uid" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      </div>
+      <div class="t-linha">
+        <button type="button" class="t-bt" id="procurar" title="Listar os aparelhos da conta Smart Life"></button>
+        <span class="t-nota" id="achados-nota"></span>
+      </div>
+      <div class="t-vagas" id="vagas" aria-label="Vagas das luzes"></div>
+      <p class="t-nota">Vaga sem aparelho fica fora da tela de operar.</p>
+    </form>
+  </section>
+
+  <section class="t-bloco" id="grupos" aria-labelledby="tit-grupos">
+    <div class="t-bl-cab"><h2 id="tit-grupos">Grupos</h2></div>
+    <div class="t-bl-corpo">
+      <div class="t-g-lista" id="lista-grupos"></div>
+      <div class="t-linha"><button type="button" class="t-bt t-tracejado" id="novo-grupo"></button></div>
+    </div>
+  </section>
+
+  <section class="t-bloco" id="cenas" aria-labelledby="tit-cenas">
+    <div class="t-bl-cab"><h2 id="tit-cenas">Cenas</h2></div>
+    <div class="t-bl-corpo">
+      <div class="t-tab-rola" id="tabela-cenas"></div>
+      <div class="t-linha"><button type="button" class="t-bt t-tracejado" id="nova-cena"></button></div>
+    </div>
+  </section>
+</main>
+<div id="aviso" class="t-aviso" role="status" aria-live="polite" hidden></div>
+<script src="/luzes-templo-configurar.js"></script>
+</body>
+</html>

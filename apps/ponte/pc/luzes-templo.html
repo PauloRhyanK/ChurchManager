@@ -4,39 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ponte · Luzes do templo</title>
-<link rel="stylesheet" href="/operador.css">
 <link rel="stylesheet" href="/luzes-templo.css">
 </head>
 <body>
-<header class="l-topo">
-  <a class="l-bt l-ic" id="voltar" href="/operador" title="Voltar" aria-label="Voltar"></a>
-  <div class="l-tit"><h1>Luzes do templo</h1><span id="resumo"></span></div>
-  <span class="l-chip" id="chip" hidden></span>
+<header class="t-topo">
+  <a class="t-bt t-ic t-transp" id="voltar" href="/operador" title="Voltar ao painel" aria-label="Voltar ao painel"></a>
+  <div class="t-tit"><h1>Luzes do templo</h1><span id="resumo">Carregando…</span></div>
+  <a class="t-bt t-ic t-transp" id="configurar" href="/luzes-templo/configurar" title="Configurar grupos, cenas e ligação" aria-label="Configurar"></a>
 </header>
-<div id="faixa" class="l-faixa" role="status" hidden></div>
-<main id="corpo">
-  <section class="l-atalhos" id="atalhos" aria-label="Atalhos"></section>
-  <section class="l-grade" id="grade" aria-label="Luzes"><p class="l-vazio" id="carregando">Carregando…</p></section>
-  <details class="l-conf" id="conf" hidden>
-    <summary id="conf-sum"></summary>
-    <form id="conf-form" class="l-form" autocomplete="off">
-      <div class="l-campos">
-        <label class="l-campo"><span>Região</span>
-          <select id="f-regiao"><option value="us">us · Américas</option><option value="eu">eu · Europa</option><option value="cn">cn · China</option><option value="in">in · Índia</option></select></label>
-        <label class="l-campo"><span>Access ID</span><input id="f-id" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-        <label class="l-campo"><span>Access Secret</span><input id="f-segredo" type="password" autocomplete="new-password"></label>
-        <label class="l-campo"><span>UID</span><input id="f-uid" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-      </div>
-      <div class="l-linha">
-        <button type="button" class="l-bt" id="bt-procurar"></button>
-        <span class="l-nota" id="achados-nota"></span>
-      </div>
-      <div class="l-mapa" id="mapa"></div>
-      <div class="l-linha"><button type="submit" class="l-bt l-forte" id="bt-salvar"></button></div>
-    </form>
-  </details>
+<div id="faixa" class="t-faixa" role="status" hidden></div>
+<main id="corpo" class="t-corpo">
+  <section id="sec-cenas" aria-labelledby="tit-cenas" hidden>
+    <div class="t-sec-cab"><h2 id="tit-cenas">Cenas</h2><a class="t-link" id="criar-cenas" href="/luzes-templo/configurar#cenas" hidden>Criar cenas</a></div>
+    <div class="t-cenas" id="cenas"></div>
+  </section>
+  <section id="sec-grupos" aria-labelledby="tit-grupos" hidden>
+    <div class="t-sec-cab"><h2 id="tit-grupos">Grupos</h2><a class="t-link" id="criar-grupos" href="/luzes-templo/configurar#grupos" hidden>Criar grupos</a></div>
+    <div id="grupos" class="t-grupos"></div>
+  </section>
+  <p class="t-vazio" id="vazio" hidden></p>
 </main>
-<div id="aviso" class="l-aviso" role="status" aria-live="polite" hidden></div>
+<div id="aviso" class="t-aviso" role="status" aria-live="polite" hidden></div>
 <script src="/luzes-templo.js"></script>
 </body>
 </html>

@@ -359,13 +359,31 @@ def _passo_camera(numero, rotulo, dados, contexto):
 
 def _passo_templo(numero, rotulo, dados, contexto):
     """Liga/desliga as luzes do templo (Tuya, ponte/luzes_templo.py). Dados:
-    {"T1": true, "T2": false} (so as citadas mudam) ou "todas_ligadas" /
-    "todas_desligadas". `luzes_templo` (aplicar(estado), ids()) vem do app.py;
+    {"T1": true, "T2": false} (so as citadas mudam), "todas_ligadas" /
+    "todas_desligadas" ou {"cena": "louvor"} (uma cena salva na tela das luzes).
+    `luzes_templo` (aplicar(estado), ids(), estado_da_cena(id)) vem do app.py;
     sem ele o passo e pulado com aviso, e a cue segue."""
     adaptador = contexto.get("luzes_templo")
     if adaptador is None:
         return _resultado(numero, rotulo, "pulado", "sem luzes do templo neste PC")
-    if isinstance(dados, str):
+    prefixo = ""
+    if isinstance(dados, dict) and isinstance(dados.get("cena"), str):
+        ident = dados["cena"].strip()
+        if not hasattr(adaptador, "estado_da_cena"):
+            return _resultado(numero, rotulo, "erro", "este PC não tem cenas das luzes do templo")
+        estado = adaptador.estado_da_cena(ident)
+        if estado is None:
+            return _resultado(numero, rotulo, "erro", "cena {} não existe".format(ident or "(vazia)"))
+        nome = ident
+        try:
+            nome = next((c.get("nome") or ident for c in (adaptador.retrato_grupos() or {}).get("cenas") or []
+                         if c.get("id") == ident), ident)
+        except Exception:
+            pass
+        if not estado:
+            return _resultado(numero, rotulo, "pulado", "a cena “{}” não tem luzes para mexer".format(nome))
+        prefixo = "cena “{}”: ".format(nome)
+    elif isinstance(dados, str):
         texto = dados.strip()
         if texto not in ("todas_ligadas", "todas_desligadas"):
             return _resultado(numero, rotulo, "erro", "passo templo mal escrito: {}".format(texto))
@@ -385,8 +403,8 @@ def _passo_templo(numero, rotulo, dados, contexto):
     resumo = ", ".join("{} {}".format(i, "ligada" if v else "desligada") for i, v in estado.items())
     if falhas:
         motivos = "; ".join("{}: {}".format(i, (resposta.get(i) or {}).get("detalhe") or "sem resposta") for i in falhas)
-        return _resultado(numero, rotulo, "erro", "{} de {} luzes falharam ({})".format(len(falhas), len(estado), motivos))
-    return _resultado(numero, rotulo, "ok", resumo)
+        return _resultado(numero, rotulo, "erro", prefixo + "{} de {} luzes falharam ({})".format(len(falhas), len(estado), motivos))
+    return _resultado(numero, rotulo, "ok", prefixo + resumo)
 
 
 def _passo_luzes(numero, rotulo, dados, contexto):
