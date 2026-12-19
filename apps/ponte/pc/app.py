@@ -77,6 +77,7 @@ from ponte import chegada as mod_chegada
 from ponte import cofre as mod_cofre
 from ponte import espelho as mod_espelho
 from ponte import luzes as mod_luzes
+from ponte import luzes_templo as mod_luzes_templo
 from ponte import mesa as mod_mesa
 from ponte import movimento as mod_movimento
 from ponte import seguidor as mod_seguidor
@@ -371,7 +372,26 @@ def montar_contexto(config):
     contexto["tecla_play_pause"] = None if SIMULAR else (
         lambda: mod_sistema.tecla_play_pause(bool(_config.get("_isolado"))))
     contexto["musica_ambiente"] = _musica_ambiente
+    # As luzes do templo (Tuya, liga/desliga; ponte/luzes_templo.py). Passo
+    # "templo" das cues e parte "templo" da cena do teatro usam so aplicar() e
+    # ids(). Falha ao montar nao pode derrubar o culto: vira None.
+    contexto["luzes_templo"] = _montar_luzes_templo(config)
     return contexto
+
+
+def _montar_luzes_templo(config):
+    """Simulacao/treino/isolado: driver SIMULADO (memoria), sem ler as
+    credenciais do Smart Life nem falar com a nuvem. Fora disso, o driver que o
+    luzes_templo.json do PC escolher."""
+    try:
+        simulado = bool(os.environ.get("PONTE_SIMULAR") == "1" or (config or {}).get("_isolado"))
+        if simulado:
+            return mod_luzes_templo.LuzesTemplo(
+                DADOS, fabrica_driver=lambda nome, conf: mod_luzes_templo.DriverSimulado())
+        return mod_luzes_templo.LuzesTemplo(DADOS)
+    except Exception as erro:
+        print("[aviso] luzes do templo desligadas: {}".format(erro))
+        return None
 
 
 def indexar_cues(config):
@@ -1678,6 +1698,148 @@ def api_beam_acao(acao):
     except OSError as erro:
         return jsonify({"erro": "não deu para gravar: {}".format(erro)}), 500
     return jsonify(_beam_retrato())
+
+
+# -- as luzes do templo (ponte/luzes_templo.py) --------------------------------
+
+
+@app.get("/luzes-templo")
+def pagina_luzes_templo():
+    return send_from_directory(RAIZ, "luzes-templo.html")
+
+
+@app.get("/luzes-templo.js")
+def luzes_templo_js():
+    return send_from_directory(RAIZ, "luzes-templo.js")
+
+
+@app.get("/luzes-templo.css")
+def luzes_templo_css():
+    return send_from_directory(RAIZ, "luzes-templo.css")
+
+
+def _templo_ou_409():
+    adaptador = _contexto.get("luzes_templo")
+    if adaptador is None:
+        return None, (jsonify({"erro": "as luzes do templo não estão disponíveis neste PC"}), 409)
+    return adaptador, None
+
+
+def _templo_retrato(adaptador):
+    luzes = adaptador.listar()
+    driver = getattr(adaptador, "driver_nome", None)
+    driver = driver() if callable(driver) else driver
+    config = dict(adaptador.retrato_config())
+    # A tela quer o "tem_segredo" no topo da config (o segredo nunca sai daqui).
+    config["tem_segredo"] = bool((config.get("tuya") or {}).get("tem_segredo", config.get("tem_segredo")))
+    return {"driver": driver, "configurado": any(l.get("configurada") for l in luzes),
+            "local": bool(_e_local()), "luzes": luzes, "config": config}
+
+
+def _templo_ok(resultado, ident=None):
+    """O 'ok' de uma resposta do adaptador: {"ok":..} ou {id: {"ok":..}}."""
+    if not isinstance(resultado, dict):
+        return bool(resultado)
+    if "ok" in resultado:
+        return bool(resultado["ok"])
+    itens = [resultado.get(ident)] if ident is not None else list(resultado.values())
+    return bool(itens) and all(isinstance(i, dict) and i.get("ok") for i in itens)
+
+
+@app.get("/api/luzes-templo")
+def api_luzes_templo():
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    adaptador, falha = _templo_ou_409()
+    if falha:
+        return falha
+    return jsonify(_templo_retrato(adaptador))
+
+
+@app.post("/api/luzes-templo/aplicar")
+def api_luzes_templo_aplicar():
+    barrado = _barrar_operador(True)
+    if barrado:
+        return barrado
+    adaptador, falha = _templo_ou_409()
+    if falha:
+        return falha
+    dados = request.get_json(silent=True)
+    pedido = dados.get("luzes") if isinstance(dados, dict) else None
+    if not isinstance(pedido, dict) or not pedido or not all(isinstance(v, bool) for v in pedido.values()):
+        return jsonify({"erro": "mande as luzes assim: {\"T1\": true, \"T2\": false}"}), 400
+    conhecidas = {str(i) for i in adaptador.ids()}
+    desconhecidas = [str(i) for i in pedido if str(i) not in conhecidas]
+    if desconhecidas:
+        return jsonify({"erro": "luz desconhecida: {}".format(", ".join(desconhecidas))}), 400
+    resultado = adaptador.aplicar({str(i): v for i, v in pedido.items()})
+    resultado = resultado if isinstance(resultado, dict) else {}
+    falhas = [i for i in pedido if not _templo_ok(resultado, str(i))]
+    resumo = ", ".join("{} {}".format(i, "ligada" if v else "desligada") for i, v in pedido.items())
+    _anotar("Luzes do templo: " + resumo, not falhas,
+            "" if not falhas else "falhou: " + ", ".join(str(i) for i in falhas), _autor())
+    # Como o modulo: {id: {"ok", "detalhe"}}.
+    return jsonify(resultado)
+
+
+@app.post("/api/luzes-templo/config")
+def api_luzes_templo_config():
+    barrado = _barrar_nao_local()
+    if barrado:
+        return barrado
+    adaptador, falha = _templo_ou_409()
+    if falha:
+        return falha
+    dados = request.get_json(silent=True)
+    if not isinstance(dados, dict):
+        return jsonify({"erro": "pedido sem dados"}), 400
+    # O modulo nunca levanta: devolve {"ok", "erro", "config"}.
+    gravou = adaptador.salvar_config(dados)
+    if isinstance(gravou, dict) and gravou.get("ok") is False:
+        return jsonify({"erro": gravou.get("erro") or "não deu para salvar"}), 400
+    # Nada do segredo vai para o historico.
+    _anotar("Luzes do templo: ligação ao Smart Life atualizada", True, "", _autor())
+    return jsonify(_templo_retrato(adaptador))
+
+
+@app.post("/api/luzes-templo/descobrir")
+def api_luzes_templo_descobrir():
+    barrado = _barrar_nao_local()
+    if barrado:
+        return barrado
+    adaptador, falha = _templo_ou_409()
+    if falha:
+        return falha
+    dispositivos = adaptador.descobrir()
+    # O modulo nunca levanta: lista vazia + o motivo em ultimo_erro (texto sem segredo).
+    erro = getattr(adaptador, "ultimo_erro", None)
+    if not dispositivos and erro:
+        return jsonify({"erro": erro, "dispositivos": []}), 400
+    return jsonify({"dispositivos": dispositivos})
+
+
+@app.post("/api/luzes-templo/<ident>/testar")
+def api_luzes_templo_testar(ident):
+    barrado = _barrar_operador(True)
+    if barrado:
+        return barrado
+    adaptador, falha = _templo_ou_409()
+    if falha:
+        return falha
+    if str(ident) not in {str(i) for i in adaptador.ids()}:
+        return jsonify({"erro": "luz desconhecida: {}".format(ident)}), 404
+    dados = request.get_json(silent=True)
+    ligada = (dados or {}).get("ligada") if isinstance(dados, dict) else None
+    if not isinstance(ligada, bool):
+        return jsonify({"erro": "diga se é para ligar (true) ou desligar (false)"}), 400
+    resultado = adaptador.testar(str(ident), ligada)
+    ok = _templo_ok(resultado, str(ident))
+    detalhe = resultado.get("detalhe") if isinstance(resultado, dict) else ""
+    if isinstance(resultado, dict) and "detalhe" not in resultado:
+        detalhe = (resultado.get(str(ident)) or {}).get("detalhe", "") if isinstance(resultado.get(str(ident)), dict) else ""
+    _anotar("Teste da luz do templo {} ({})".format(ident, "ligar" if ligada else "desligar"), ok, str(detalhe or "")[:160], _autor())
+    return jsonify(resultado if isinstance(resultado, dict) else {"ok": ok})
 
 
 @app.get("/estudio")
