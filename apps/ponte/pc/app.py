@@ -1821,7 +1821,7 @@ def _movimentos_retrato():
     agente = hasattr(_contexto.get("luzes"), "retrato")
     recente = _estudio_visto["em"] is not None and time.time() - _estudio_visto["em"] < 10
     return {"cenas": cenas, "no_ar": (motor.atual() if motor else None),
-            "unidades": [{"id": u["id"], "nome": u["nome"], "calibrada": marcas.pronta(u["id"])} for u in us],
+            "unidades": [{"id": u["id"], "nome": u["nome"], "bases": u["bases"], "calibrada": marcas.pronta(u["id"])} for u in us],
             "beam": {"ligado": bool(controle and controle.d["ligado"]),
                      "efeitos": [{"id": x["id"], "nome": x["nome"]} for x in (controle.d["efeitos"] if controle else [])]},
             "marcas": {k: list(v) for k, v in mod_trajetos.MARCAS.items()},
@@ -1852,6 +1852,18 @@ def api_movimentos():
     if barrado:
         return barrado
     return jsonify(_movimentos_retrato())
+
+
+@app.get("/api/movimentos/templo")
+def api_movimentos_templo():
+    """O modelo do templo (so para o desenho 3D da tela de movimentos). Uma
+    vez ao abrir o editor; a lista de 2,5 em 2,5 s nao leva isto."""
+    barrado = _barrar_operador(False)
+    if barrado:
+        return barrado
+    _semear_modelo_da_igreja()
+    m = _templo.rascunho() or {}      # o mesmo desenho que a Mesa de luz mostra
+    return jsonify({"modelo": {k: m.get(k) for k in ("dimensoes", "elementos", "equipamentos", "tipos_de_equipamento")}})
 
 
 @app.post("/api/movimentos/<acao>")
