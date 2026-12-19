@@ -860,3 +860,13 @@ body.plano-aberto:not(.foco) #telao, body.plano-aberto.foco-prep #telao { displa
 /* Telas estreitas: o foco tambem vira uma coluna (as regras do foco, mais
    abaixo no arquivo, prendiam duas colunas e a projecao sumia a 375 px). */
 @media (max-width: 1100px) { body.foco .grade, body.foco-prep .grade { grid-template-columns: 1fr; } }
+
+/* Culto x Teatro nas cenas de luz (19/12/2026) */
+.luz-rot-linha { display: flex; align-items: center; gap: 10px; }
+.luz-visao { display: inline-flex; gap: 2px; margin-left: auto; padding: 2px; border: 1px solid var(--borda); border-radius: 8px; text-transform: none; letter-spacing: 0; }
+.luz-visao button { min-height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--suave); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.luz-visao button[aria-pressed="true"] { background: var(--azul); color: #fff; }
+.org-filtro { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; }
+.org-filtro input { flex: 1 1 140px; min-width: 0; }
+.org-filtro .bt svg { width: 14px; height: 14px; vertical-align: -2px; }
+.bt.teatro-on { color: var(--ambar); border-color: var(--ambar); }

@@ -1150,7 +1150,7 @@ function desenharEscolhaVaga() {
         : '<p class="nota">Nenhum' + (v.tipo === 'video' ? ' vídeo' : 'a imagem') + ' na pasta de mídia do Holyrics.</p>');
     }
   } else if (v.tipo === 'luz') {
-    const cenas = ((p.luz || {}).cenas || []).filter(c => !c.oculta);
+    const cenas = ((p.luz || {}).cenas || []).filter(c => !c.oculta && !c.teatro);
     h = cenas.length ? '<ul class="lista-escolha">' + cenas.map(c => opcao(c.id, c.nome, '', IC_PLANO.luz)).join('') + '</ul>' : '<p class="nota">A luz está desligada neste PC.</p>';
   } else if (v.tipo === 'slides') {
     const pastas = o.pastas_palavra || [];
@@ -1748,14 +1748,21 @@ document.addEventListener('visibilitychange', cuidarDaImagem);
 // -- luz -----------------------------------------------------------------------
 
 let luzAntes = '', luzNoPalco = null;
+// Culto ou Teatro (19/12/2026): as cenas marcadas do teatro so aparecem na aba Teatro.
+let luzVisao = localStorage.getItem('ponte-luz-visao') === 'teatro' ? 'teatro' : 'culto';
 function desenharLuz(p, o) {
   const l = p.luz;
   let h;
   if (!l) h = '<p class="nota">A luz está desligada neste PC (luzes.driver: nenhum).</p>';
   else {
     // Escondidas (Organizar) nao aparecem, a nao ser a que esta no ar agora.
-    const vis = (l.cenas || []).filter(c => !c.oculta || l.cena === c.id);
-    h = '<div class="luz-rot">Cena</div><div class="luz-cenas" role="group" aria-label="Cenas de luz">' + vis.map(c => {
+    const doTeatro = (l.cenas || []).filter(c => c.teatro).length;
+    const visao = doTeatro ? luzVisao : 'culto';
+    const vis = (l.cenas || []).filter(c => (!c.oculta && !!c.teatro === (visao === 'teatro')) || l.cena === c.id);
+    const abas = doTeatro ? '<span class="luz-visao" role="group" aria-label="Cenas do culto ou do teatro">' +
+      '<button type="button" data-luz-visao="culto" aria-pressed="' + (visao === 'culto') + '" title="Cenas do culto">Culto</button>' +
+      '<button type="button" data-luz-visao="teatro" aria-pressed="' + (visao === 'teatro') + '" title="Cenas da apresentação (teatro)">Teatro · ' + doTeatro + '</button></span>' : '';
+    h = '<div class="luz-rot luz-rot-linha">Cena' + abas + '</div><div class="luz-cenas" role="group" aria-label="Cenas de luz">' + vis.map(c => {
       const cores = coresDaCena(o, c).slice(0, 6);
       return '<button type="button" class="luz-card' + (l.cena === c.id ? ' atual' : '') + '" data-a="' + acao({tipo: 'luz_cena', cena: c.id}) + '"' +
         (l.cena === c.id ? ' aria-current="true"' : '') + '><span class="amostra">' +
@@ -1763,7 +1770,7 @@ function desenharLuz(p, o) {
         '</span><span class="rot">' + esc(c.nome) + '</span></button>';
     }).join('') + '<button type="button" class="luz-card apagar' + (l.cena === 'apagar' ? ' atual' : '') + '" data-a="' + acao({tipo: 'luz_apagar'}) +
       '" title="Apagar todas as luzes"><span class="rot">Apagar</span></button></div>';
-    if (!vis.length) h += '<p class="nota">Todas as cenas estão escondidas. Use a engrenagem para mostrar.</p>';
+    if (!vis.length) h += '<p class="nota">' + (visao === 'teatro' ? 'Nenhuma cena do teatro à mostra.' : 'Todas as cenas estão escondidas. Use a engrenagem para mostrar.') + '</p>';
   }
   h += htmlAjustesDeLuz(p, o);
   if (h !== luzAntes) { luzAntes = h; $('luzes').innerHTML = h; }
@@ -2664,32 +2671,64 @@ document.addEventListener('click', ev => {
 // mesa, movimento criado). As do config.yaml so escondem.
 const OLHO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 const OLHO_FECHADO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4M6.1 6.1C3.5 7.8 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.9-2"/></svg>';
+const MASCARA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5c5 2 11 2 16 0v6c0 5-3.6 9-8 9s-8-4-8-9z"/><path d="M8.5 11h2M13.5 11h2M9 15.5c1.8 1.3 4.2 1.3 6 0"/></svg>';
 const LIXEIRA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
 function linhaOrganizar(qual, item, escondido, podeExcluir, porQue) {
   return '<li class="org-item' + (escondido ? ' escondido' : '') + '"><span class="nome">' + esc(item.nome) + (escondido ? ' <small>escondido</small>' : '') + '</span>' +
     '<button type="button" class="bt peq bt-ic" data-org-renomear="' + esc(item.id) + '" data-qual="' + qual + '" data-nome="' + esc(item.nome) +
       '" title="Renomear" aria-label="Renomear ' + esc(item.nome) + '">' + IC.lapis + '</button>' +
+    (qual === 'cena' ? botao(MASCARA, {tipo: 'luz_teatro', id: item.id, teatro: !item.teatro}, 'peq bt-ic' + (item.teatro ? ' teatro-on' : ''),
+      ' aria-pressed="' + !!item.teatro + '" title="' + (item.teatro ? 'Do teatro: toque para voltar ao culto' : 'Do culto: toque para mandar ao teatro') + '" aria-label="' + (item.teatro ? 'Voltar ao culto: ' : 'Mandar ao teatro: ') + esc(item.nome) + '"') : '') +
     botao(escondido ? OLHO_FECHADO : OLHO, {tipo: 'luz_esconder', qual, id: item.id, esconder: !escondido}, 'peq bt-ic',
       ' title="' + (escondido ? 'Mostrar no painel' : 'Esconder do painel') + '" aria-label="' + (escondido ? 'Mostrar ' : 'Esconder ') + esc(item.nome) + '"') +
     (podeExcluir ? '<button type="button" class="bt peq bt-ic perigo" data-org-excluir="' + esc(item.id) + '" data-qual="' + qual + '" data-nome="' + esc(item.nome) +
       '" title="Excluir" aria-label="Excluir ' + esc(item.nome) + '">' + LIXEIRA + '</button>'
       : '<span class="bt-ic-vazio" title="' + esc(porQue) + '"></span>') + '</li>';
 }
+let orgFiltro = '', orgUltimo = '';
 function desenharOrganizarLuz() {
   const l = D && D.painel.luz;
   if (!l) return;
+  const f = orgFiltro.trim().toLowerCase();
+  const cenas = (l.cenas || []).filter(c => !f || (c.nome + ' ' + c.id).toLowerCase().includes(f));
   const html = '<form method="dialog"><h3>Organizar luz</h3>' +
-    '<p class="nota">O lápis renomeia (os momentos continuam funcionando). O olho mostra ou esconde no painel. A lixeira exclui de vez (só cena salva na mesa e movimento criado aqui).</p>' +
-    '<div class="org-colunas"><div><div class="luz-rot">Cenas</div><ul class="org-lista">' +
-    (l.cenas || []).map(c => linhaOrganizar('cena', c, c.oculta, c.salva, 'Vem do config.yaml: só dá para esconder')).join('') + '</ul></div>' +
+    '<p class="nota">A máscara manda a cena para o teatro (sai do painel do culto). O lápis renomeia. O olho mostra ou esconde. A lixeira exclui de vez (só cena salva na mesa e movimento criado aqui).</p>' +
+    '<div class="org-colunas"><div><div class="luz-rot">Cenas</div>' +
+    '<div class="org-filtro"><input id="org-filtro" type="search" placeholder="Filtrar (ex.: cena, ato)" aria-label="Filtrar cenas" value="' + esc(orgFiltro) + '">' +
+    (cenas.length ? botao(MASCARA + ' Teatro', {tipo: 'luz_teatro', ids: cenas.map(c => c.id), teatro: true}, 'peq', ' title="Mandar as ' + cenas.length + ' cenas da lista para o teatro"') +
+      botao('Culto', {tipo: 'luz_teatro', ids: cenas.map(c => c.id), teatro: false}, 'peq', ' title="Voltar as ' + cenas.length + ' cenas da lista para o culto"') : '') +
+    '</div><ul class="org-lista">' +
+    cenas.map(c => linhaOrganizar('cena', c, c.oculta, c.salva, 'Vem do config.yaml: só dá para esconder')).join('') + '</ul></div>' +
     '<div><div class="luz-rot">Movimentos</div><ul class="org-lista">' +
     (l.modos || []).map(m => linhaOrganizar('modo', m, m.oculto, m.criado, 'Movimento pronto: só dá para esconder')).join('') + '</ul></div></div>' +
     '<div class="linha-botoes"><span style="flex:1"></span><button class="bt forte" value="ok">Pronto</button></div></form>';
   const d = $('dlg-luz-org');
-  if (d && d.open) { if (d.innerHTML !== html) d.innerHTML = html; return; }
+  // Compara com o ultimo HTML gerado (o innerHTML do navegador reescreve o SVG e
+  // nunca bate): sem isso o filtro perdia o cursor a cada consulta.
+  if (d && d.open) {
+    if (orgUltimo !== html) {
+      const foco = document.activeElement && document.activeElement.id === 'org-filtro';
+      d.innerHTML = orgUltimo = html;
+      if (foco) { const i = $('org-filtro'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+    }
+    return;
+  }
+  orgUltimo = html;
   janela('dlg-luz-org', html).classList.add('janela-larga');
 }
 $('bt-luz-organizar').addEventListener('click', desenharOrganizarLuz);
+document.addEventListener('input', ev => {
+  if (ev.target.id !== 'org-filtro') return;
+  orgFiltro = ev.target.value;
+  desenharOrganizarLuz();
+});
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-luz-visao]');
+  if (!b) return;
+  luzVisao = b.dataset.luzVisao;
+  localStorage.setItem('ponte-luz-visao', luzVisao);
+  if (D) desenhar();
+});
 document.addEventListener('click', async ev => {
   const r = ev.target.closest('[data-org-renomear]');
   if (!r) return;
