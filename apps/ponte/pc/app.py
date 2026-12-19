@@ -4539,6 +4539,22 @@ def _camera_ou_erro():
     return camera, None
 
 
+# Nomes das posicoes da camera (19/12/2026): a camera so guarda o numero; o
+# nome ("Pulpito", "Altar") fica aqui, para a tela e as etapas mostrarem.
+CAMINHO_CAMERA_NOMES = os.path.join(DADOS, "_camera_posicoes.json")
+POSICOES_NA_TELA = 8
+
+
+def _nomes_da_camera():
+    try:
+        with open(CAMINHO_CAMERA_NOMES, "r", encoding="utf-8") as arq:
+            bruto = json.load(arq) or {}
+        return {str(k): str(v)[:30] for k, v in bruto.items()
+                if str(k).isdigit() and 1 <= int(k) <= 128 and str(v).strip()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
 @app.get("/camera")
 def pagina_camera():
     return send_from_directory(RAIZ, "camera.html")
@@ -4548,9 +4564,30 @@ def pagina_camera():
 def camera_estado():
     camera, falha = _camera_ou_erro()
     if falha:
-        return jsonify({"disponivel": False, "motivo": falha[0].get_json()["erro"]})
+        return jsonify({"disponivel": False, "motivo": falha[0].get_json()["erro"], "nomes": _nomes_da_camera()})
     camera.olhar()
-    return jsonify(dict(camera.retrato(), disponivel=True))
+    return jsonify(dict(camera.retrato(), disponivel=True, nomes=_nomes_da_camera()))
+
+
+@app.post("/api/camera/nome")
+def camera_nome():
+    """{"numero": 1-8, "nome": "Púlpito"}. Nome vazio apaga."""
+    corpo = request.get_json(silent=True) or {}
+    try:
+        numero = int(corpo.get("numero"))
+        if not 1 <= numero <= POSICOES_NA_TELA:
+            raise ValueError
+    except (TypeError, ValueError):
+        return jsonify({"erro": "posição de 1 a {}".format(POSICOES_NA_TELA)}), 400
+    nome = " ".join(str(corpo.get("nome") or "").split())[:30]
+    nomes = _nomes_da_camera()
+    if nome:
+        nomes[str(numero)] = nome
+    else:
+        nomes.pop(str(numero), None)
+    with open(CAMINHO_CAMERA_NOMES, "w", encoding="utf-8") as arq:
+        json.dump(nomes, arq, ensure_ascii=False)
+    return jsonify({"ok": True, "nomes": nomes})
 
 
 @app.get("/api/camera/video")
