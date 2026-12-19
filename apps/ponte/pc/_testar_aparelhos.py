@@ -61,4 +61,150 @@ for g, modelo, modo in (("cortina", "pls-propar", "9CH"), ("teto", "st-710", "14
     confere("rotulos de " + modelo + " = mapa_luz.ROTULOS[" + g + "]", r == mapa_luz.ROTULOS[g], r)
 confere("camera-generica sem modos", "modos" not in MODELOS["camera-generica"])
 
+
+print("[2] ouro")
+import copy  # noqa: E402
+
+from ponte import beam  # noqa: E402
+from ponte.aparelhos import (FORMATO, avisos, derivar, largura, mudancas, ocupacao, primeiro_livre,  # noqa: E402
+                             semente, validar)
+
+d = derivar(semente())
+confere("FORMATO = 1", FORMATO == 1 and semente()["formato"] == 1)
+confere("mesmos grupos que mapa_luz.GRUPOS", set(d["grupos"]) == set(mapa_luz.GRUPOS), sorted(d["grupos"]))
+for g, dados in mapa_luz.GRUPOS.items():
+    gerado = d["grupos"].get(g, {})
+    for chave in sorted(set(dados) | set(gerado)):
+        confere("grupo " + g + " chave " + chave, gerado.get(chave) == dados.get(chave),
+                (gerado.get(chave), dados.get(chave)))
+confere("grupos == mapa_luz.GRUPOS", d["grupos"] == mapa_luz.GRUPOS)
+confere("tamanho == mapa_luz.TAMANHO", d["tamanho"] == mapa_luz.TAMANHO, d["tamanho"])
+travas = {b + o for g, os_ in mapa_luz.TRAVAS.items() for b in mapa_luz.GRUPOS[g]["bases"] for o in os_}
+confere("sempre_zero == mapa_luz.TRAVAS", set(d["sempre_zero"]) == travas,
+        sorted(set(d["sempre_zero"]) ^ travas))
+confere("sem repetir em sempre_zero", len(d["sempre_zero"]) == len(set(d["sempre_zero"])))
+confere("estrobos da cortina", set(d["estrobos"]) == {242, 252, 262, 272}, d["estrobos"])
+confere("proibidos: obturadores do teto 135-239",
+        d["proibidos"] == {c: [[135, 239]] for c in (118, 134, 150, 166, 182, 198)}, d["proibidos"])
+esperados = mapa_luz.rotulos()
+confere("rotulos == mapa_luz.rotulos()", d["rotulos"] == esperados,
+        sorted((c, d["rotulos"].get(c), esperados.get(c)) for c in set(d["rotulos"]) | set(esperados)
+               if d["rotulos"].get(c) != esperados.get(c))[:5])
+confere("beam em 209 com 20 canais", d["beam"] == {"base": beam.BASE, "canais": beam.CANAIS} == {"base": 209, "canais": 20},
+        d["beam"])
+confere("validar(semente()) == []", validar(semente()) == [], validar(semente()))
+v = {x["equipamento"]: x for x in d["vinculos"]}
+confere("vinculo teto-3 = dmx-145 da T3",
+        v.get("teto-3") == {"id": "dmx-145", "adaptador": "dmx", "universo": 1, "endereco": 145, "nome": "T3",
+                            "equipamento": "teto-3"}, v.get("teto-3"))
+confere("vinculos: 19 luzes com equipamento (o HB1 nao tem)", len(d["vinculos"]) == 19, len(d["vinculos"]))
+confere("hash e sha1 e estavel", len(d["hash"]) == 40 and derivar(semente())["hash"] == d["hash"], d["hash"])
+cam = semente()["cameras"][0]
+confere("camera cam-1 na semente",
+        cam["id"] == "cam-1" and cam["modelo"] == "ptz-4k-conference" and cam["rede"] == {"ip": "192.168.1.189",
+                                                                                          "porta": 8000}
+        and cam["fonte_obs"] == "Blackmagic - Camera" and cam["equipamento"] == "camera-1", cam)
+confere("semente nao muda o catalogo", copy.deepcopy(MODELOS) == MODELOS and derivar(semente()) == d)
+confere("avisos da semente citam o modelo a medir", any("sog-h200rgb" in a or "SOG-H200RGB" in a for a in avisos(semente())),
+        avisos(semente()))
+
+
+def luz_de(cad, lid):
+    return next(x for x in cad["luzes"] if x["id"] == lid)
+
+
+def com(lid, **mudar):
+    cad = copy.deepcopy(semente())
+    luz_de(cad, lid).update(mudar)
+    return cad
+
+
+def problemas_com(cad, *partes):
+    return [p for p in validar(cad) if all(t in p for t in partes)]
+
+
+print("[3] validacao")
+cad = com("T3", endereco=140)
+confere("T3 em 140: conflito com T2", problemas_com(cad, "T2", "T3"), validar(cad))
+cad = com("T3", endereco=500)
+confere("T3 em 500: passa do 512", problemas_com(cad, "passa do 512"), validar(cad))
+cad = com("C1", endereco=215)
+confere("C1 em 215: conflito com o HB1", problemas_com(cad, "C1", "HB1"), validar(cad))
+cad = com("T3", modelo="st-710", modo="9CH")
+confere("T3 no 9CH: grupo teto misturado", problemas_com(cad, "grupo teto"), validar(cad))
+cad = copy.deepcopy(semente())
+cad["luzes"].append({"id": "HB2", "modelo": "hb-230-7r", "modo": "20CH", "endereco": 300, "grupo": "beam"})
+confere("dois Beams: problema", problemas_com(cad, "HB2") or problemas_com(cad, "Beam"), validar(cad))
+cad = com("T3", modo="30CH")
+confere("modo 30CH: problema", problemas_com(cad, "30CH"), validar(cad))
+cad = copy.deepcopy(semente())
+cad["modelos"]["meu-mov"] = {"id": "meu-mov", "nome": "Meu móvel", "categoria": "luz", "confianca": "manual",
+                             "fonte": "teste", "protegido": False,
+                             "modos": {"2CH": [{"funcao": "forca"}, {"funcao": "reset", "sempre_zero": False}]}}
+cad["luzes"].append({"id": "M1", "modelo": "meu-mov", "modo": "2CH", "endereco": 300})
+confere("modelo do usuario valido", validar(cad) == [], validar(cad))
+confere("reset com sempre_zero false continua travado", 301 in derivar(cad)["sempre_zero"], derivar(cad)["sempre_zero"])
+confere("rotulo do reset sem rotulo: reset (travado)", derivar(cad)["rotulos"].get(301) == "M1 reset (travado)",
+        derivar(cad)["rotulos"].get(301))
+del cad["modelos"]["meu-mov"]
+confere("luz com modelo do usuario ausente: problema", problemas_com(cad, "M1", "meu-mov"), validar(cad))
+cad = copy.deepcopy(semente())
+cad["modelos"]["st-710"] = dict(copy.deepcopy(MODELOS["st-710"]), protegido=False)
+confere("modelo do usuario com id de um protegido: problema", problemas_com(cad, "st-710"), validar(cad))
+cad = copy.deepcopy(semente())
+cad["modelos"]["ruim"] = {"id": "ruim", "nome": "Ruim", "categoria": "luz", "confianca": "manual", "fonte": "teste",
+                          "protegido": False, "modos": {"1CH": [{"funcao": "voar", "proibido": [[0, 300]]}]}}
+confere("funcao desconhecida e faixa fora de 0-255", problemas_com(cad, "voar") and problemas_com(cad, "300"),
+        validar(cad))
+cad = copy.deepcopy(semente())
+cad["grupos"].append({"id": "teto", "nome": "De novo"})
+confere("grupo repetido: problema", problemas_com(cad, "teto"), validar(cad))
+cad = com("T3", grupo="nao-existe")
+confere("luz num grupo que nao existe: problema", problemas_com(cad, "T3", "nao-existe"), validar(cad))
+cad = com("T3", id="T2")
+confere("id de luz repetido: problema", problemas_com(cad, "T2"), validar(cad))
+confere("formato desconhecido: problema", validar({"formato": 99}) != [], validar({"formato": 99}))
+confere("lixo nao derruba validar", validar({"formato": 1, "luzes": [None, 3, {"id": 5}], "grupos": "x"}) != [])
+minha = copy.deepcopy(MODELOS["pls-propar"])
+minha.update(id="minha-par", nome="Minha PAR", protegido=False)
+minha["modos"]["9CH"].append({"funcao": "sem_uso"})
+cad = copy.deepcopy(semente())
+cad["modelos"]["minha-par"] = minha
+luz_de(cad, "C1")["modelo"] = "minha-par"
+confere("minha-par com 10 canais: largura 10", largura(cad, luz_de(cad, "C1")) == 10, largura(cad, luz_de(cad, "C1")))
+confere("minha-par: catalogo intacto", len(MODELOS["pls-propar"]["modos"]["9CH"]) == 9)
+confere("C1 em 241 com 10 canais nao bate na C2", not problemas_com(cad, "C1", "C2"), validar(cad))
+luz_de(cad, "C1")["endereco"] = 242
+confere("C1 em 242 com 10 canais bate na C2 em 251", problemas_com(cad, "C1", "C2"), validar(cad))
+confere("ocupacao do 251 tem C1 e C2", sorted(ocupacao(cad).get(251, [])) == ["C1", "C2"], ocupacao(cad).get(251))
+
+print("[4] movida")
+movida = com("T3", endereco=281)
+confere("movida e valida", validar(movida) == [], validar(movida))
+dm = derivar(movida)
+confere("150 (obturador antigo da T3) saiu dos proibidos", 150 not in dm["proibidos"])
+confere("286 (obturador novo da T3) e proibido 135-239", dm["proibidos"].get(286) == [[135, 239]], dm["proibidos"])
+confere("294 (reset da T3, +13) sempre 0", 294 in dm["sempre_zero"] and 158 not in dm["sempre_zero"])
+confere("T3 no grupo teto em 281", dm["grupos"]["teto"]["bases"] == [113, 129, 281, 161, 177, 193],
+        dm["grupos"]["teto"]["bases"])
+confere("rotulo do 281 e T3 pan", dm["rotulos"].get(281) == "T3 pan" and 145 not in dm["rotulos"])
+confere("hash muda com a luz movida", dm["hash"] != d["hash"])
+confere("primeiro_livre(semente(), 14) == 280", primeiro_livre(semente(), 14) == 280, primeiro_livre(semente(), 14))
+confere("primeiro_livre de 4 canais cabe no 108 (a F6 vai ate o 107)", primeiro_livre(semente(), 4) == 108,
+        primeiro_livre(semente(), 4))
+confere("primeiro_livre ignorando a T3 cabe no 143 (a T2 vai ate o 142)",
+        primeiro_livre(semente(), 14, ignorar="T3") == 143,
+        primeiro_livre(semente(), 14, ignorar="T3"))
+confere("primeiro_livre sem lugar: None", primeiro_livre(semente(), 300) is None)
+linhas = mudancas(semente(), movida)
+confere("mudancas: T3: endereço 145 → 281", "T3: endereço 145 → 281" in linhas, linhas)
+confere("mudancas: refaça a calibração de T3", any("refaça a calibração de T3" in x for x in linhas), linhas)
+confere("mudancas: movimento no ar vai parar", any("movimento no ar vai parar" in x for x in linhas), linhas)
+confere("mudancas: sem cadastro ativo compara com a semente", mudancas(None, semente()) == [], mudancas(None, semente()))
+renomeado = copy.deepcopy(semente())
+next(g for g in renomeado["grupos"] if g["id"] == "teto")["nome"] = "Cabeças"
+linhas = mudancas(semente(), renomeado)
+confere("so o nome do grupo: nao para o movimento",
+        linhas and not any("movimento no ar vai parar" in x for x in linhas), linhas)
+
 sys.exit(1 if falhas else 0)
