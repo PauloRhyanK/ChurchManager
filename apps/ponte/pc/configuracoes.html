@@ -67,6 +67,8 @@ const H = {'Content-Type': 'application/json', 'X-Ponte-Operador': '1'};
 let C = null, mudancas = {};
 // Acoes de mesa do estudio de som, para o passo "som" das acoes dos momentos.
 let SOM = {acoes: [], motivo: ''};
+// Luzes do templo (Tuya), para o passo "templo": [{id, nome}].
+let TEMPLO = {luzes: [], motivo: ''};
 function perguntar(t, x) { return new Promise(r => { const d = $('dlg'); $('dlg-t').textContent = t; $('dlg-x').textContent = x; d.returnValue = ''; d.onclose = () => r(d.returnValue === 'sim'); d.showModal(); }); }
 async function post(url, corpo) { const r = await fetch(url, {method: 'POST', headers: H, body: JSON.stringify(corpo || {})}); let j = {}; try { j = await r.json(); } catch (e) {} return {status: r.status, j}; }
 
@@ -93,7 +95,7 @@ function editorDeAcoes(c) {
       (antes ? '<input type="number" min="1" max="240" data-ap-antes="' + m.id + '" value="' + antes + '" style="width:70px"> <span class="nota">min antes</span>' : '') + '</div>';
     h += lista.map((p, n) => '<div class="linha-botoes" style="margin-top:4px">' +
       '<select data-ap="' + m.id + '" data-n="' + n + '" data-k="tipo" style="width:auto">' + [['camera', 'Câmera'], ['luz', 'Luz'], ['telao', 'Telão'], ['letras', 'Letras na transmissão'], ['pix', 'Pix no telão'],
-          ['agenda', 'Agenda no projetor'], ['abrir', 'Abrir no PC (Spotify, página)'], ['cronometro', 'Cronômetro do Holyrics'], ['som', 'Som (ação de mesa)']]
+          ['agenda', 'Agenda no projetor'], ['abrir', 'Abrir no PC (Spotify, página)'], ['cronometro', 'Cronômetro do Holyrics'], ['som', 'Som (ação de mesa)'], ['templo', 'Luzes do templo']]
         .map(([k, r]) => '<option value="' + k + '"' + (p.tipo === k ? ' selected' : '') + '>' + r + '</option>').join('') + '</select>' + camposDoPasso(m.id, n, p) +
       '<span class="nota" style="margin-left:6px">' + (DESFAZ.includes(p.tipo) ? 'desfazer depois de <input type="number" min="0" max="120" data-ap="' + m.id + '" data-n="' + n + '" data-k="desfazer_min" value="' + (p.desfazer_min || '') + '" placeholder="—" style="width:56px"> min' : '') + '</span>' +
       '<button class="bt peq" data-ap-tira="' + m.id + '" data-n="' + n + '">✕</button></div>').join('') +
@@ -125,6 +127,22 @@ function camposDoPasso(mid, n, p) {
       (lista.length ? '' : '<option value="">(sem estúdio de som)</option>') +
       lista.map(o => '<option value="' + esc(o.id) + '"' + (o.id === p.acao ? ' selected' : '') + '>' + esc(o.nome) + '</option>').join('') + '</select>';
   }
+  if (p.tipo === 'templo') {
+    // Ou todas ligadas/desligadas, ou luz por luz (nao mexer / ligar / desligar).
+    const todas = typeof p.luzes === 'string' ? p.luzes : '';
+    const mapa = (p.luzes && typeof p.luzes === 'object') ? p.luzes : {};
+    const lista = TEMPLO.luzes.slice();
+    Object.keys(mapa).forEach(i => { if (!lista.some(l => l.id === i)) lista.push({id: i, nome: i + ' (não achada agora)'}); });
+    let h = '<select ' + a + ' data-k="modo" style="width:auto" title="' + esc(TEMPLO.motivo || 'Luzes do templo (Smart Life): ligar ou desligar') + '">' +
+      [['', 'escolher luzes'], ['todas_ligadas', 'todas ligadas'], ['todas_desligadas', 'todas desligadas']]
+        .map(([k, r]) => '<option value="' + k + '"' + (todas === k ? ' selected' : '') + '>' + r + '</option>').join('') + '</select>';
+    if (!todas) {
+      h += lista.length ? lista.map(l => '<label class="nota" style="white-space:nowrap">' + esc(l.nome || l.id) + ' <select ' + a + ' data-k="luz:' + esc(l.id) + '" style="width:auto">' +
+        [['', 'não mexer'], ['1', 'ligar'], ['0', 'desligar']].map(([k, r]) => '<option value="' + k + '"' + ((mapa[l.id] === true ? '1' : mapa[l.id] === false ? '0' : '') === k ? ' selected' : '') + '>' + r + '</option>').join('') +
+        '</select></label>').join(' ') : '<span class="nota">' + esc(TEMPLO.motivo || 'nenhuma luz do templo cadastrada') + '</span>';
+    }
+    return h;
+  }
   if (p.tipo === 'cronometro') return '<input type="text" ' + a + ' data-k="ate" value="' + esc(p.ate || '') + '" placeholder="18:00 ou culto" style="width:110px"> <span class="nota">até esta hora (“culto” = a hora do culto de hoje)</span>';
   return '<select ' + a + ' data-k="cena" style="width:auto">' + opcoes(C.cenas_obs.length ? C.cenas_obs : [p.cena || ''], p.cena) + '</select>' +
     '<input type="text" ' + a + ' data-k="fonte" value="' + esc(p.fonte || '') + '" placeholder="fonte do OBS" style="width:150px">' +
@@ -139,6 +157,7 @@ function passoPadrao(tipo) {
   if (tipo === 'abrir') return {tipo, endereco: '', tocar: false};
   if (tipo === 'cronometro') return {tipo, ate: 'culto'};
   if (tipo === 'som') return {tipo, acao: (SOM.acoes[0] || {}).id || ''};
+  if (tipo === 'templo') return {tipo, luzes: 'todas_ligadas'};
   return {tipo: 'letras', cena: C.cenas_obs[0] || '', fonte: 'Letras - Holyrics', visivel: true};
 }
 function mudouAcoes() { mudancas['operador.acoes_dos_momentos'] = acoesEdit; desenharCampos(); $('msg').textContent = 'Ações mudadas: salve para valer'; }
@@ -186,6 +205,12 @@ document.addEventListener('change', ev => {
   const p = lista[Number(el.dataset.n)];
   if (el.dataset.k === 'desfazer_min') { const n = parseInt(el.value, 10); if (n > 0) p.desfazer_min = Math.min(120, n); else delete p.desfazer_min; mudouAcoes(); return; }
   if (el.dataset.k === 'tipo') lista[Number(el.dataset.n)] = passoPadrao(el.value);
+  else if (el.dataset.k === 'modo') p.luzes = el.value || {};
+  else if (el.dataset.k.startsWith('luz:')) {
+    const mapa = (p.luzes && typeof p.luzes === 'object') ? p.luzes : (p.luzes = {});
+    const luz = el.dataset.k.slice(4);
+    if (el.value === '') delete mapa[luz]; else mapa[luz] = el.value === '1';
+  }
   else p[el.dataset.k] = ['visivel', 'ligar', 'tocar'].includes(el.dataset.k) ? el.value === '1' : el.value;
   mudouAcoes();
 }, true);
@@ -332,6 +357,16 @@ async function carregar() {
   C = j; desenharCampos();
   carregarAparelhos();
   carregarSom();
+  carregarTemplo();
+}
+
+async function carregarTemplo() {
+  try {
+    const r = await fetch('/api/luzes-templo', {cache: 'no-store'});
+    const j = await r.json();
+    TEMPLO = {luzes: (j.luzes || []).map(l => ({id: l.id, nome: l.nome || l.id})), motivo: r.ok ? '' : (j.erro || '')};
+  } catch (e) { TEMPLO = {luzes: [], motivo: 'Luzes do templo sem resposta'}; }
+  if (C) desenharCampos();
 }
 
 async function carregarSom() {
