@@ -159,11 +159,15 @@ class Relogio:
         return self.t
 
 
+QUADROS_BEAM = []      # tudo o que o beam mandou nos testes (conferido no fim)
+
+
 def rodar(r, mb, seg_, passo=1 / 30.0):
     q = []
     for _ in range(int(round(seg_ / passo))):
         r.t += passo
         q.append(mb.canais())
+    QUADROS_BEAM.extend(q)
     return q
 
 
@@ -253,6 +257,31 @@ except calibracao.ErroCalibracao:
     conferir("passo grande recusado", True)
 sessao.terminar("teste")
 conferir("terminar devolve a cena", aplicados[-1] == {113: 100, 115: 100, 193: 140, 195: 140})
+
+print("\n10. Travas: reset, lampada e estrobo nao mudam")
+# Cabecas: com a cena cheia de valores em TODOS os canais (inclusive reset,
+# lampada e estrobo), o movimento por pontos so muda pan e tilt.
+permitidos = set()
+for u in us:
+    g = GRUPOS[u["grupo"]]
+    for b in u["bases"]:
+        for k in ("pan", "tilt"):
+            permitidos.update({b - 1 + g[k], b + g[k]})       # grosso e fino
+cheio = bytearray((7 * i + 3) % 256 or 1 for i in range(512))
+mt = movimento.Movimento(GRUPOS, {})
+mt.definir_trajetos({"t_" + c["id"]: dict(modo, fim="repetir")})
+mt.escolher("t_" + c["id"])
+mudou = set()
+for i in range(400):
+    out = mt.aplicar(bytearray(cheio), 1000.0 + i * 0.1)
+    mudou.update(k for k in range(512) if out[k] != cheio[k])
+conferir("cabecas: so pan e tilt mudam", mudou and mudou <= permitidos, sorted(mudou - permitidos))
+# Beam: so 0 ou 105 no obturador (o resto da faixa e estrobo) e nada nos
+# canais especiais/reset/lampada (224) e nas velocidades.
+conferir("beam rodou nos testes", len(QUADROS_BEAM) > 300, len(QUADROS_BEAM))
+conferir("beam: obturador so 0 ou 105", {x[beam.OBTURADOR] for x in QUADROS_BEAM} <= {0, beam.ABERTO})
+conferir("beam: canais 222-228 (reset, lampada, velocidades) em zero", all(not any(x[13:]) for x in QUADROS_BEAM))
+conferir("beam: outros caminhos nao escrevem 209-228", beam.proteger({209: 255, 224: 50, 228: 9, 100: 7}) == {209: 0, 224: 0, 228: 0, 100: 7})
 
 print("\n" + "-" * 58)
 print("FALHAS: {}".format(len(FALHAS)))
