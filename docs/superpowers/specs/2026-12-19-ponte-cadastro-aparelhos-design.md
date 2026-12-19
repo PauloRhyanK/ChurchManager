@@ -94,6 +94,10 @@ documento).** Uma câmera usa o mesmo formato de modelo:
   `tilt_fino`, `zoom`, `foco`, `iris`, `velocidade`, `chamar_preset`,
   `gravar_preset`, `reset`, `sem_uso`. Valem as mesmas travas: `reset`,
   `gravar_preset` e `sem_uso` ficam sempre 0;
+- câmera de rede (ONVIF, VISCA sobre IP) não tem canais DMX: o "mapa" dela
+  é a lista de `controles`, cada um com função, faixa e observação (ex.: pan
+  de -1 a 1, tilt de -0,33 a 1, zoom de 0 a 1, preset de 1 a 128, Home). A
+  luz da câmera no cadastro guarda o endereço de rede (IP e porta);
 - câmera com `protocolo: "dmx"` ganha endereço e entra no **mapa 1–512**
   igual a uma luz, com os mesmos conflitos;
 - os modelos das câmeras da igreja eu crio a partir do documento que o dono
@@ -115,7 +119,7 @@ Vem do código (`ponte/aparelhos_catalogo.py`), tirado do catálogo v3:
 | `hb-230-7r` | HB 230 7R (Beam) | 20CH e 16CH, `motor: "beam"` | manual + testado |
 | `pls-propar` | PLS Super ProPar (cortina) | 9CH: força, estrobo, programa, velocidade, R G B W Âmbar | medido |
 | `camera-generica` | Câmera (modelo a preencher) | — | — |
-| (a criar) | As câmeras da igreja | do documento do dono | manual |
+| `ptz-4k-conference` | "4K Conference Camera" (PTZ do teto, OEM genérica, firmware V252) | ONVIF sem senha na porta 8000: pan -1..1, tilt -0,33..1, zoom 0..1, foco e exposição AUTO/MANUAL, 128 presets + Home; vídeo SDI (placa NEOiD → "Blackmagic - Camera" no OBS) e RTSP `:554/stream/main` e `/sub` por TCP; manias: `AbsoluteMove` só sem `<Speed>`, `ContinuousMove` só para com `Stop` | conferido na rede em 19/12 (`cameras-ponte.md`) |
 
 Quando uma atualização corrige um modelo protegido (por exemplo, a frente
 depois de medida), o cadastro passa a usar a versão nova. A revisão ao ativar
@@ -247,7 +251,9 @@ Rota `/aparelhos`, link no menu da luz. Tudo segue o protótipo.
   ligação) e o mapa de canais dela.
 - Câmera DMX: endereço com − e +, o primeiro livre sugerido, e ela aparece
   no mapa 1–512.
-- Frase fixa: "A Ponte ainda não comanda câmeras."
+- Sem tela de presets nem botões de mover: isso já existe fora do git (§10).
+- A semente cadastra a PTZ do teto: modelo `ptz-4k-conference`,
+  192.168.1.189:8000, fonte no OBS "Blackmagic - Camera".
 
 **Modelos**
 - Lista com "N luzes usam".
@@ -327,8 +333,12 @@ câmera sem modelo, e PC do som que não conhece o cadastro.
 
 ## 10. Fora do escopo
 
-- Controle de câmeras (mover, zoom, chamar preset por VISCA, ONVIF, NDI ou DMX). Fica
-  para a próxima etapa, já em cima dos modelos e do mapa de canais deste cadastro.
+- Controle de câmeras (mover, zoom, presets). **Já existe um controle ONVIF da
+  PTZ**, feito direto no PC da igreja e ainda fora do git: a tela `/camera`
+  (posições 1 a 8), o bloco no `/operador`, a ação "Câmera PTZ" nos momentos
+  e o "seguir o pastor". Este cadastro não repete nada disso. Quando esse
+  código entrar no git, ele pode ler IP, porta e faixas da câmera daqui, em
+  vez de tê-los fixos.
 - Mais de um universo DMX.
 - Importar arquivos de fabricante (GDTF, QLC+, Open Fixture Library).
 - Reescrever cenas antigas quando uma luz muda de endereço: a revisão avisa,
