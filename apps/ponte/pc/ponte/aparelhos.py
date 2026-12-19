@@ -724,13 +724,16 @@ def limpar_corpo(corpo):
 
 IDENTIFICAR_COR = 77        # 30% de 255
 IDENTIFICAR_FORCA = 255
+# Ficam com o valor no ar: o Identificar nao move a cabeca.
+IDENTIFICAR_MANTEM = frozenset({"pan", "pan_fino", "tilt", "tilt_fino", "vel_pan_tilt"})
 
 
 def sobreposicao(cad, lid):
     """Os canais que acendem a luz `lid` para identificar: forca 255,
-    obturador no `aberto`, branco 77 (sem branco: R, G e B 77). O resto da
-    luz, pan e tilt inclusive, nao entra. Canal sempre 0, valor numa faixa
-    proibida ou travado no mapa em uso (mapa_luz.seguro) fica de fora.
+    obturador no `aberto`, branco 77 (sem branco: R, G e B 77) e todo o
+    resto da luz em 0. Pan, tilt (e os finos) e a velocidade do pan/tilt nao
+    entram: ficam como estao no ar. Canal sempre 0 ou valor numa faixa
+    proibida sai 0, e tudo passa por mapa_luz.seguro().
 
     None: a luz nao existe. ErroCadastro: a luz nao pode ser identificada
     assim (o Beam, que tem o "conferir" da tela dele, ou modelo/modo/endereco
@@ -754,6 +757,8 @@ def sobreposicao(cad, lid):
         if not isinstance(c, dict) or not 1 <= canal <= ULTIMO_CANAL:
             continue
         funcao = c.get("funcao")
+        if funcao in IDENTIFICAR_MANTEM:
+            continue
         if funcao == "forca":
             valor = IDENTIFICAR_FORCA
         elif funcao == "obturador":
@@ -761,13 +766,11 @@ def sobreposicao(cad, lid):
         elif funcao in cores:
             valor = IDENTIFICAR_COR
         else:
-            continue
+            valor = 0
         proibido = c.get("proibido") if isinstance(c.get("proibido"), list) else []
         if c.get("sempre_zero") is True or any(_faixa_ok(f) and f[0] <= valor <= f[1] for f in proibido):
-            continue
-        valor = mapa_luz.seguro(canal, valor)
-        if valor:
-            saida[canal] = valor
+            valor = 0
+        saida[canal] = mapa_luz.seguro(canal, valor)
     return saida
 
 

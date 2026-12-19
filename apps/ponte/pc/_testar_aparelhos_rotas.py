@@ -153,8 +153,9 @@ try:
             and cli2.delete("/api/aparelhos/rascunho").status_code == 403
             and cli2.post("/api/aparelhos/identificar", json={"luz": "T3", "confirmado": True}).status_code == 403
             and cli2.post("/api/aparelhos/identificar/apagar").status_code == 403
-            and cli2.get("/api/aparelhos/ativo").status_code == 403
             and cli2.get("/api/aparelhos/versoes").status_code == 403)
+    confere("GET /ativo nao passa pela barreira (o PC do som sempre le)",
+            cli2.get("/api/aparelhos/ativo").status_code == 404 and est2["barrar"].count(False) == 2, est2["barrar"])
     confere("e nada mudou", not repo2.tem_rascunho())
 
     print("[4] ativar")
@@ -222,9 +223,11 @@ try:
     est["cal"] = False
     r = cli.post("/api/aparelhos/identificar", json={"luz": "T3", "confirmado": True}, headers=H)
     confere("T3: 200", r.status_code == 200, r.get_json())
-    confere("sobreposicao: 150 = 255 (obturador aberto) e 154 = 77 (branco)",
-            luz.pedidos == [{150: 255, 154: 77}], luz.pedidos)
-    confere("pan, tilt e o resto ficam", luz.canal(145) == 40 and luz.canal(146) == 50 and luz.canal(151) == 5)
+    confere("sobreposicao: 150 = 255 (obturador aberto), 154 = 77 (branco), o resto da luz em 0",
+            luz.pedidos == [{150: 255, 151: 0, 152: 0, 153: 0, 154: 77, 155: 0, 156: 0, 157: 0, 158: 0}],
+            luz.pedidos)
+    confere("o vermelho (151) vai a 0; pan, tilt e finos ficam",
+            luz.canal(151) == 0 and luz.canal(145) == 40 and luz.canal(146) == 50, luz.retrato())
     timer = aparelhos_rotas._estado_identificar(cli.application)["timer"]
     confere("Timer de 20 s, daemon", timer is not None and timer.daemon and timer.interval == 20, timer)
     r = cli.post("/api/aparelhos/identificar/apagar", headers=H)
@@ -232,8 +235,9 @@ try:
             and luz.canal(154) == 10 and luz.canal(151) == 5, luz.retrato())
     confere("e o timer foi cancelado", not timer.is_alive() or timer.finished.is_set())
     r = cli.post("/api/aparelhos/identificar/apagar", headers=H)
-    confere("apagar sem nada aceso: 200 e nao escreve", r.status_code == 200 and luz.pedidos[-1] == {150: 0, 154: 10},
-            luz.pedidos)
+    confere("a volta escreveu so o que mudou", luz.pedidos[-1] == {150: 0, 151: 5, 154: 10}, luz.pedidos[-1])
+    n = len(luz.pedidos)
+    confere("apagar sem nada aceso: 200 e nao escreve", r.status_code == 200 and len(luz.pedidos) == n, luz.pedidos[n:])
 
     print("[8] cena trocada no meio (Review Focus 3)")
     cli.post("/api/aparelhos/identificar", json={"luz": "T3", "confirmado": True}, headers=H)
@@ -245,20 +249,25 @@ try:
     luz.aplicar({150: 0, 154: 0})           # apagao no meio
     n = len(luz.pedidos)
     cli.post("/api/aparelhos/identificar/apagar", headers=H)
-    confere("apagao no meio: nao reacende nada", len(luz.pedidos) == n and luz.canal(150) == 0 and luz.canal(154) == 0,
-            luz.pedidos[n:])
+    confere("apagao no meio: o que o Identificar acendeu fica apagado", luz.canal(150) == 0 and luz.canal(154) == 0,
+            luz.retrato())
+    confere("regra canal a canal: o vermelho que ele zerou e segue 0 volta ao anterior (5)",
+            luz.pedidos[n:] == [{151: 5}], luz.pedidos[n:])
 
     print("[9] outra luz apaga a primeira; o tempo apaga sozinho")
     luz.aplicar({150: 0, 154: 10, 241: 20})
     cli.post("/api/aparelhos/identificar", json={"luz": "T3", "confirmado": True}, headers=H)
     r = cli.post("/api/aparelhos/identificar", json={"luz": "C1", "confirmado": True}, headers=H)
     confere("C1: T3 volta antes", r.status_code == 200 and luz.canal(150) == 0 and luz.canal(154) == 10, luz.retrato())
-    confere("C1 (cortina, forca e branco): 241 = 255 e 248 = 77",
-            luz.canal(241) == 255 and luz.canal(248) == 77 and luz.canal(242) == 0, luz.retrato())
+    confere("C1 (cortina): forca 255, branco 77 e o resto em 0",
+            luz.pedidos[-1] == {241: 255, 242: 0, 243: 0, 244: 0, 245: 0, 246: 0, 247: 0, 248: 77, 249: 0},
+            luz.pedidos[-1])
     cli.post("/api/aparelhos/identificar/apagar", headers=H)
     confere("C1 volta", luz.canal(241) == 20 and luz.canal(248) == 0)
     r = cli.post("/api/aparelhos/identificar", json={"luz": "FR1", "confirmado": True}, headers=H)
-    confere("frente: so o branco (+3) a 77", r.status_code == 200 and luz.pedidos[-1] == {4: 77}, luz.pedidos[-1])
+    frente = {c: 77 if c == 4 else 0 for c in range(1, 17)}
+    confere("frente: branco (+3) a 77 e o resto em 0", r.status_code == 200 and luz.pedidos[-1] == frente,
+            luz.pedidos[-1])
     cli.post("/api/aparelhos/identificar/apagar", headers=H)
     c = corpo(sem)
     c["modelos"] = {"rgb": {"id": "rgb", "nome": "RGB", "categoria": "luz", "modos": {
@@ -266,8 +275,8 @@ try:
     c["luzes"].append({"id": "X1", "modelo": "rgb", "modo": "4CH", "endereco": 300})
     cli.put("/api/aparelhos/rascunho", json=c, headers=H)
     r = cli.post("/api/aparelhos/identificar", json={"luz": "X1", "confirmado": True}, headers=H)
-    confere("sem branco: R, G e B a 77, reset fica", r.status_code == 200
-            and luz.pedidos[-1] == {300: 77, 301: 77, 302: 77}, luz.pedidos[-1])
+    confere("sem branco: R, G e B a 77 e o reset em 0", r.status_code == 200
+            and luz.pedidos[-1] == {300: 77, 301: 77, 302: 77, 303: 0}, luz.pedidos[-1])
     aparelhos_rotas.SEGUNDOS_IDENTIFICAR = 0.05
     cli.post("/api/aparelhos/identificar", json={"luz": "T3", "confirmado": True}, headers=H)
     confere("X1 voltou", luz.canal(300) == 0)
@@ -283,6 +292,8 @@ try:
     ponte._config["_isolado"] = False
     web = ponte.app.test_client()
     confere("rota registrada no app", web.get("/api/aparelhos").status_code == 200)
+    confere("de fora, sem parear, /api/aparelhos e recusado",
+            web.get("/api/aparelhos", environ_base={"REMOTE_ADDR": "10.1.1.1"}).status_code == 403)
 
     def quadro(sabe):
         return web.get("/api/luz/quadro?sabe=" + sabe, environ_base={"REMOTE_ADDR": "10.0.0.9"}).get_json()
@@ -292,6 +303,9 @@ try:
     web.put("/api/aparelhos/rascunho", json=corpo(movida(sem, "T3", 281)), headers=H)
     r = web.post("/api/aparelhos/ativar", json={"confirmado": True}, headers=H)
     confere("ativar a T3 em 281 no app: 200", r.status_code == 200, r.get_json())
+    r = web.get("/api/aparelhos/ativo", environ_base={"REMOTE_ADDR": "10.1.1.1"})
+    confere("de fora, sem parear, GET /ativo: 200 (Ruling 12)", r.status_code == 200 and r.get_json()["versao"] == 1,
+            r.status_code)
     confere("_config: teto bases[2] == 281", ponte._config["grupos_de_luz"]["teto"]["bases"][2] == 281,
             ponte._config["grupos_de_luz"]["teto"]["bases"])
     confere("_config_base tambem (ajustes nao desfazem)",
