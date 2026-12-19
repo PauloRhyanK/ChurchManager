@@ -832,10 +832,17 @@
     const opcoes = S.funcoes.luz;
     partes.push(el('div', {}, (Array.isArray(canais) ? canais : []).map((c, i) => {
       if (prot) return linhaCanal('+' + i, c);
+      c = c && typeof c === 'object' ? c : {};
+      // Canal travado (sempre_zero explicito ou funcao sempre 0) nao muda de funcao:
+      // trocar e voltar tiraria a trava. So o sem_uso muda (canal novo nasce assim).
+      const fixo = travado(c) && c.funcao !== 'sem_uso';
       const select = el('select', {class: 'ap-in', 'aria-label': 'Função do canal +' + i, 'data-chave': 'func-' + id + '-' + mmodo + '-' + i, style: 'min-height:44px',
+        disabled: fixo, title: fixo ? 'Canal travado: não muda' : null,
         onchange: (ev) => {
-          // Funcao nova: o rotulo e a nota eram da antiga. A faixa proibida fica (seguranca).
+          if (fixo) { desenhar(); return; }
+          // Funcao nova: o rotulo e a nota eram da antiga. A faixa proibida e a trava ficam (seguranca).
           const novo = {funcao: ev.target.value};
+          if (c.sempre_zero === true) novo.sempre_zero = true;
           if (Array.isArray(c.proibido)) novo.proibido = copia(c.proibido);
           if (Number.isInteger(c.aberto) && novo.funcao === 'obturador') novo.aberto = c.aberto;
           C.modelos[id].modos[mmodo][i] = novo; mudou();
