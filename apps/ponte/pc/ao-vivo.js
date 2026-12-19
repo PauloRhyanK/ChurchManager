@@ -248,7 +248,7 @@ function desenharMenu(d) {
     m += '<a href="/letras">Letras do dia</a><a href="/louvor">Marcar o tempo das músicas</a>' +
       '<a href="/youtube">Transmissão no YouTube</a>' +
       '<a href="https://ponte.igrejaparaiso.com.br/miniatura" target="_blank" rel="noopener">Imagem da live (no site)</a>' +
-      '<a href="/cenas">Montar uma cena de luz</a><a href="/estudio">Estúdio de luz: testar ideias</a>' +
+      '<a href="/cenas">Montar uma cena de luz</a><a href="/movimentos">Movimentos das cabeças (3D)</a>' +
       '<a href="/seguir">Luz do teto seguindo alguém</a>' +
       '<a href="/baixar">Baixar o projeto para outro PC</a>';
     if ((d.ordens || []).length) {

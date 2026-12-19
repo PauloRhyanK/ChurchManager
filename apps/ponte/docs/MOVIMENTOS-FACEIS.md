@@ -12,9 +12,18 @@ palco → pan/tilt), `pc/ponte/linha_tempo.py` (a conta do tempo) e no efeito `t
    com as setas até os 3 X no chão do palco (centro, canto esquerdo, canto direito) e toque em
    ✓. "Parar e devolver a luz" devolve a cena de antes. O assistente antigo, por cabeça, fica em
    `/calibrar/avancado`.
-3. `/movimentos` › **+**: escolha os pares, toque no palco para pôr os pontos, ajuste o tempo de
-   chegar e o tempo parado de cada um, e o fim (Uma vez, Repetir, Vai e volta). Marque Culto e/ou
-   Teatro. **Testar** põe no palco sem salvar; **Salvar** guarda.
+3. `/movimentos` › **+**: o editor mostra o templo em 3D (o mesmo desenho da Mesa de luz,
+   `templo-render.js`, com o modelo de `GET /api/movimentos/templo`). Escolha os pares, toque no
+   chão do palco para pôr os pontos (arraste para mudar), ajuste o tempo de chegar e o tempo
+   parado de cada um, e o fim (Uma vez, Repetir, Vai e volta). Marque Culto e/ou Teatro. O play e a
+   barra da prévia fazem os fachos andarem no 3D, sem mexer nas luzes. **Testar** põe no palco sem
+   salvar; **Salvar** guarda. No PC o 3D fica à esquerda e o painel à direita; no celular o 3D fica
+   em cima (vista "De cima" por padrão) e o painel em três abas: Pontos, Luzes, Fim e uso.
+   - Os pontos são 0..1 no retângulo do elemento `palco` do modelo, o mesmo sistema das 3 marcas.
+   - Cada par acha as suas cabeças no desenho pelo `vinculo` `dmx-<endereço>` do modelo.
+   - O "+" de movimentos do painel, os links do Estúdio antigo e o bloco Movimentos da aba Cabeças
+     da Mesa levam para cá. Na aba Cabeças continua a direção da cena (mirar as cabeças), que não
+     é movimento. O Seguir continua como estava.
 4. O movimento aparece no painel do culto (se marcado Culto) e nas opções de movimento do teatro
    (se marcado Teatro). Pedir o mesmo movimento de novo recomeça do primeiro ponto.
 

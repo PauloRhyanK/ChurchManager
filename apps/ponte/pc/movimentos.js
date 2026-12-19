@@ -34,7 +34,7 @@
   const bt = (conteudo, fn, props) => el('button', Object.assign({type: 'button', class: 'm-bt', onclick: fn}, props), ...[].concat(conteudo));
   const ic = (nome) => el('span', {html: I[nome], style: 'display:inline-flex'});
 
-  let D = null, tela = 'lista', filtro = 'todos', R = null, sel = 0, previa = null;
+  let D = null, tela = 'lista', filtro = 'todos', R = null, sel = 0;
 
   // -- servidor ------------------------------------------------------------------
   let avisoTimer = null;
@@ -81,61 +81,153 @@
   }
   const duracao = (pts) => pts.reduce((a, p) => a + Math.max(.5, +p.tempo || 0) + Math.max(0, +p.pausa || 0), 0);
 
-  // -- desenho do palco ----------------------------------------------------------------
-  const paraTela = (x, y) => { const e = CHAO.esq[0] + (CHAO.esq[1] - CHAO.esq[0]) * y, d = CHAO.dir[0] + (CHAO.dir[1] - CHAO.dir[0]) * y; return [e + (d - e) * x, CHAO.fundo + (CHAO.frente - CHAO.fundo) * y]; };
-  const daTela = (X, Y) => { const y = limitar((Y - CHAO.fundo) / (CHAO.frente - CHAO.fundo), 0, 1), e = CHAO.esq[0] + (CHAO.esq[1] - CHAO.esq[0]) * y, d = CHAO.dir[0] + (CHAO.dir[1] - CHAO.dir[0]) * y; return [limitar((X - e) / (d - e), 0, 1), y]; };
-  function desenhoPalco() {
-    const pts = R.pontos.map((p) => paraTela(p.x, p.y));
-    let h = '<rect width="358" height="232" fill="#10151F"/><rect x="114" y="24" width="130" height="38" rx="3" fill="#161D2A" stroke="#33405A"/>' +
-      '<text x="179" y="47" fill="#A3ADBF" font-size="11" text-anchor="middle">Telão</text><polygon points="24,198 334,198 290,74 68,74" fill="#141B27" stroke="#33405A"/>';
-    for (const [x, y] of Object.values(D.marcas)) { const [X, Y] = paraTela(x, y); h += '<path d="M' + (X - 5) + ' ' + (Y - 4) + 'L' + (X + 5) + ' ' + (Y + 4) + 'M' + (X + 5) + ' ' + (Y - 4) + 'L' + (X - 5) + ' ' + (Y + 4) + '" stroke="#33405A" stroke-width="2"/>'; }
-    const ativas = new Set(R.luzes);
-    D.unidades.forEach((u, i) => { const x = 40 + i * (278 / Math.max(1, D.unidades.length - 1)); h += '<circle cx="' + x + '" cy="12" r="5" fill="' + (ativas.has(u.id) ? '#5B8CFF' : '#33405A') + '"/><text x="' + (x + 9) + '" y="15" fill="#A3ADBF" font-size="9">' + u.nome + '</text>'; });
-    if (pts.length > 1) h += '<polyline points="' + pts.map((p) => p.join(',')).join(' ') + '" fill="none" stroke="#5B8CFF" stroke-width="2" stroke-dasharray="5 5" stroke-linejoin="round"/>';
-    pts.forEach(([X, Y], i) => {
-      const on = i === sel;
-      if (on) h += '<circle cx="' + X + '" cy="' + Y + '" r="17" fill="none" stroke="#5B8CFF" stroke-opacity=".45" stroke-width="2"/>';
-      h += '<circle cx="' + X + '" cy="' + Y + '" r="11" fill="' + (on ? '#5B8CFF' : '#10151F') + '" stroke="#5B8CFF" stroke-width="2"/><text x="' + X + '" y="' + (Y + 4) + '" fill="' + (on ? '#08101F' : '#EEF1F6') + '" font-size="12" font-weight="700" text-anchor="middle">' + (i + 1) + '</text>';
-    });
-    h += '<g id="previa"></g><rect x="0" y="206" width="358" height="26" fill="#3A1216"/><text x="179" y="223" fill="#FF8A8C" font-size="11" font-weight="600" text-anchor="middle">Plateia · a luz não entra</text>';
-    return h;
+  // -- o palco em 3D (TemploRender, o mesmo desenho da Mesa de luz) ---------------
+  // Os pontos da cena sao 0..1 no retangulo do palco: x da esquerda para a
+  // direita olhando da plateia, y do fundo para a frente. As 3 marcas do
+  // /calibrar estao nesse mesmo sistema, entao o que se ve no 3D e o que a
+  // conta do servidor usa.
+  const P3 = {M: null, canvas: null, render: null, raiz: null, naTela: [], vista: null, t: 0, tocando: false, antes: 0, aba: 'pontos'};
+  function retanguloDoPalco() {
+    const d = P3.M.dimensoes, p = (P3.M.elementos || []).find((e) => e.tipo === 'palco');
+    return p ? {x: +p.x, y: +p.y, w: +p.largura, h: +p.profundidade, z: (+p.z || 0) + (+p.altura || 0)} : {x: 0, y: 0, w: d.largura, h: Math.min(d.profundidade, 6), z: 0};
   }
-  function palco() {
-    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    s.setAttribute('viewBox', '0 0 358 232'); s.setAttribute('class', 'm-palco'); s.setAttribute('role', 'img');
-    s.setAttribute('aria-label', 'Palco visto da plateia. Toque para pôr um ponto; arraste um ponto para mudar.');
-    s.innerHTML = desenhoPalco();
+  const emMetros = (x, y) => { const r = retanguloDoPalco(); return {x: r.x + x * r.w, y: r.y + y * r.h}; };
+  function doChao(sx, sy) {
+    const r = retanguloDoPalco(), q = P3.render.noChao(sx, sy, r.z);
+    if (!q) return null;
+    const x = (q.x - r.x) / r.w, y = (q.y - r.y) / r.h;
+    if (x < -0.08 || x > 1.08 || y < -0.08 || y > 1.12) return null;     // fora do palco
+    return [limitar(x, 0, 1), limitar(y, 0, 1)];
+  }
+  function equipamentosDe(idUnidade) {
+    const u = D.unidades.find((x) => x.id === idUnidade);
+    if (!u || !P3.M) return [];
+    return (P3.M.equipamentos || []).filter((e) => (u.bases || []).some((b) => e.vinculo === 'dmx-' + b)).map((e) => e.id);
+  }
+  // [primeira passada, um ciclo] em segundos: as mesmas contas de onde().
+  function tempos() {
+    const tp = R.pontos.map((p) => [Math.max(.5, +p.tempo || 0), Math.max(0, +p.pausa || 0)]), n = tp.length;
+    if (!n) return [0, 0];
+    const ida = tp.reduce((a, x, i) => a + (i ? x[0] : 0) + x[1], 0);
+    let ciclo = 0;
+    if (n > 1 && R.fim === 'repetir') ciclo = tp.reduce((a, x) => a + x[0] + x[1], 0);
+    if (n > 1 && R.fim === 'vai') { for (let i = n - 2; i >= 0; i--) ciclo += tp[i + 1][0] + tp[i][1]; for (let i = 1; i < n; i++) ciclo += tp[i][0] + tp[i][1]; }
+    return [ida, ciclo];
+  }
+  function cicloDaPrevia() { const [ida, ciclo] = tempos(); return ciclo ? ida + ciclo : ida + 1; }
+  function posicaoAgora() {
+    if (!R.pontos.length) return null;
+    if (!P3.tocando && P3.t === 0) return R.pontos[sel] || R.pontos[0];
+    const [de, ate, k] = onde(R.pontos, R.fim, P3.t), a = R.pontos[de], b = R.pontos[ate];
+    return {x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k};
+  }
+  function desenhar3d() {
+    if (!P3.render || !P3.M) return;
+    const alvo = posicaoAgora(), E = {};
+    D.unidades.forEach((u) => {
+      const on = R.luzes.includes(u.id);
+      equipamentosDe(u.id).forEach((id) => { E[id] = on ? {cor: '#dce6ff', intensidade: 75, alvo: alvo ? emMetros(alvo.x, alvo.y) : null} : {intensidade: 0}; });
+    });
+    P3.render.estado(E).selecao([].concat(...R.luzes.map(equipamentosDe)));
+    P3.render.marcas(Object.entries(D.marcas).map(([nome, [x, y]]) => Object.assign(emMetros(x, y), {nome: {centro: 'Centro', esquerda: 'Esquerda', direita: 'Direita'}[nome] || nome})));
+    P3.render.desenhar();
+    const b = document.getElementById('previa-tempo'), r = document.getElementById('previa-barra'), total = cicloDaPrevia();
+    if (b) b.textContent = P3.tocando || P3.t ? P3.t.toFixed(1).replace('.', ',') + ' s' : (R.pontos.length ? 'Ponto ' + (sel + 1) : 'Sem pontos');
+    if (r && total) r.value = String(Math.round(P3.t / total * 1000));
+  }
+  // Por cima do templo: o caminho tracejado e os pontos numerados, no chao do palco.
+  function sobreposicao(ctx, _R, proj) {
+    if (!R) return;
+    const z = retanguloDoPalco().z, tela = R.pontos.map((p) => { const m = emMetros(p.x, p.y); return proj(m.x, m.y, z); });
+    P3.naTela = tela;
+    ctx.save();
+    if (tela.length > 1 && tela.every(Boolean)) {
+      ctx.setLineDash([6, 6]); ctx.strokeStyle = '#5B8CFF'; ctx.lineWidth = 2; ctx.lineJoin = 'round';
+      ctx.beginPath(); tela.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]));
+      if (R.fim === 'repetir') ctx.lineTo(tela[0][0], tela[0][1]);
+      ctx.stroke(); ctx.setLineDash([]);
+    }
+    tela.forEach((q, i) => {
+      if (!q) return;
+      const on = i === sel;
+      if (on) { ctx.beginPath(); ctx.arc(q[0], q[1], 18, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(91,140,255,.5)'; ctx.lineWidth = 2; ctx.stroke(); }
+      ctx.beginPath(); ctx.arc(q[0], q[1], 12, 0, Math.PI * 2); ctx.fillStyle = on ? '#5B8CFF' : '#10151F'; ctx.fill();
+      ctx.strokeStyle = '#5B8CFF'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = on ? '#08101F' : '#EEF1F6'; ctx.font = '700 12px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(i + 1), q[0], q[1] + 0.5);
+    });
+    ctx.restore();
+  }
+  function escolherVista(v) {
+    P3.vista = v; P3.render.vista(v);
+    if (v === 'superior') {      // de cima: o palco ocupa a largura (o templo inteiro fica pequeno demais)
+      const d = P3.M.dimensoes, w = P3.canvas.clientWidth || 360, h = P3.canvas.clientHeight || 240;
+      const base = Math.min((w - 48) / d.largura, (h - 48) / d.profundidade), quer = Math.min((w - 48) / d.largura, (h - 48) / retanguloDoPalco().h / 1.25);
+      P3.render.zoom(Math.max(1, quer / base));
+    }
+    document.querySelectorAll('#m-vistas button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === v)));
+    desenhar3d();
+  }
+  function passoDaPrevia(agora) {
+    if (!P3.tocando) return;
+    const total = cicloDaPrevia();
+    P3.t += Math.min(0.1, (agora - P3.antes) / 1000); P3.antes = agora;
+    if (P3.t >= total) { const ciclo = tempos()[1]; if (!ciclo) { P3.t = total; tocar(false); } else P3.t -= ciclo; }
+    desenhar3d();
+    if (P3.tocando) requestAnimationFrame(passoDaPrevia);
+  }
+  function tocar(sim) {
+    P3.tocando = sim && R.pontos.length > 0;
+    if (P3.tocando) { if (P3.t >= cicloDaPrevia() - 0.05) P3.t = 0; P3.antes = performance.now(); requestAnimationFrame(passoDaPrevia); }
+    const b = document.getElementById('previa-tocar');
+    if (b) { b.innerHTML = I[P3.tocando ? 'pausa' : 'tocar']; b.setAttribute('aria-label', P3.tocando ? 'Pausar a prévia' : 'Prévia no 3D'); b.title = b.getAttribute('aria-label'); }
+    desenhar3d();
+  }
+  function palco3d() {
+    if (P3.raiz) return P3.raiz;
+    P3.canvas = el('canvas', {class: 'm-3d-tela', role: 'img', 'aria-label': 'Templo em 3D. Toque no chão do palco para pôr um ponto; arraste um ponto para mudar.'});
+    const vistas = el('div', {class: 'm-vistas', id: 'm-vistas', role: 'group', 'aria-label': 'Vista'},
+      [['palco', 'Palco 3D'], ['superior', 'De cima']].map(([v, n]) => el('button', {type: 'button', 'data-v': v, 'aria-pressed': 'false', texto: n, onclick: () => escolherVista(v)})));
+    const barra = el('input', {type: 'range', id: 'previa-barra', min: 0, max: 1000, value: 0, 'aria-label': 'Linha do tempo da prévia',
+      oninput: (ev) => { tocar(false); P3.t = +ev.target.value / 1000 * cicloDaPrevia(); desenhar3d(); }});
+    P3.raiz = el('section', {class: 'm-3d', 'aria-label': 'Palco'},
+      el('div', {class: 'm-3d-quadro'}, P3.canvas, vistas),
+      el('p', {class: 'm-dica m-3d-dica'}, ic('dedo'), 'Toque no chão do palco para pôr um ponto · arraste para mudar'),
+      el('div', {class: 'm-previa'}, bt(ic('tocar'), () => tocar(!P3.tocando), {class: 'm-bt m-ic m-verde-cont', id: 'previa-tocar', title: 'Prévia no 3D', 'aria-label': 'Prévia no 3D'}),
+        barra, el('span', {id: 'previa-tempo', class: 'm-previa-tempo'})));
+    P3.render = TemploRender.criar(P3.canvas, {vista: 'palco', interativo: false, rotulos: true, cadeiras: false, aposDesenhar: sobreposicao});
     let arrastando = null;
-    const aqui = (ev) => { const r = s.getBoundingClientRect(); return [(ev.clientX - r.left) / r.width * 358, (ev.clientY - r.top) / r.height * 232]; };
-    s.addEventListener('pointerdown', (ev) => {
-      const [X, Y] = aqui(ev);
-      if (Y > 204 || Y < 60) return;
-      const perto = R.pontos.findIndex((p) => { const [a, b] = paraTela(p.x, p.y); return Math.hypot(a - X, b - Y) < 16; });
+    const aqui = (ev) => { const r = P3.canvas.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
+    P3.canvas.addEventListener('pointerdown', (ev) => {
+      if (!P3.M) return;
+      const [sx, sy] = aqui(ev);
+      const perto = P3.naTela.findIndex((q) => q && Math.hypot(q[0] - sx, q[1] - sy) < 18);
+      tocar(false); P3.t = 0;
       if (perto >= 0) { sel = perto; arrastando = perto; }
       else {
+        const xy = doChao(sx, sy);
+        if (!xy) return;
         if (R.pontos.length >= D.limites.pontos) { avisar('No máximo ' + D.limites.pontos + ' pontos', true); return; }
-        const [x, y] = daTela(X, Y);
-        R.pontos.splice(sel + 1, 0, {x, y, tempo: 3, pausa: 0}); sel = Math.min(sel + 1, R.pontos.length - 1); if (R.pontos.length === 1) sel = 0;
+        R.pontos.splice(sel + 1, 0, {x: xy[0], y: xy[1], tempo: 3, pausa: 0});
+        sel = R.pontos.length === 1 ? 0 : Math.min(sel + 1, R.pontos.length - 1);
         arrastando = sel;
       }
-      s.setPointerCapture(ev.pointerId); s.innerHTML = desenhoPalco();
+      P3.canvas.setPointerCapture(ev.pointerId); desenhar3d();
     });
-    s.addEventListener('pointermove', (ev) => {
-      if (arrastando == null || !s.hasPointerCapture(ev.pointerId)) return;
-      const [x, y] = daTela(...aqui(ev)); Object.assign(R.pontos[arrastando], {x, y}); s.innerHTML = desenhoPalco();
+    P3.canvas.addEventListener('pointermove', (ev) => {
+      if (arrastando == null || !P3.canvas.hasPointerCapture(ev.pointerId)) return;
+      const xy = doChao(...aqui(ev));
+      if (xy) { R.pontos[arrastando].x = xy[0]; R.pontos[arrastando].y = xy[1]; desenhar3d(); }
     });
-    s.addEventListener('pointerup', () => { if (arrastando != null) { arrastando = null; montar(); } });
-    return s;
-  }
-  function animarPrevia(agora) {
-    if (!previa) return;
-    const g = document.getElementById('previa');
-    if (!g || !R.pontos.length) { previa = null; return; }
-    const t = (agora - previa) / 1000, [de, ate, k] = onde(R.pontos, R.fim, t), a = R.pontos[de], b = R.pontos[ate];
-    const [X, Y] = paraTela(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k);
-    g.innerHTML = '<circle cx="' + X + '" cy="' + Y + '" r="20" fill="rgba(47,209,128,.22)"/><circle cx="' + X + '" cy="' + Y + '" r="7" fill="#2FD180"/>';
-    if (R.fim === 'uma' && t > duracao(R.pontos) + 1) { previa = null; g.innerHTML = ''; return; }
-    requestAnimationFrame(animarPrevia);
+    P3.canvas.addEventListener('pointerup', () => { if (arrastando != null) { arrastando = null; montar(); } });
+    P3.canvas.addEventListener('wheel', (ev) => { ev.preventDefault(); P3.render.zoom(ev.deltaY < 0 ? 1.1 : 1 / 1.1); }, {passive: false});
+    new ResizeObserver(() => { if (P3.M && P3.vista === 'superior') escolherVista('superior'); else desenhar3d(); }).observe(P3.canvas);
+    fetch('/api/movimentos/templo', {cache: 'no-store'}).then((r) => r.json()).then((j) => {
+      if (!j.modelo || !j.modelo.dimensoes) { avisar('Sem o desenho do templo', true); return; }
+      P3.M = j.modelo; P3.render.modelo(P3.M);
+      escolherVista(matchMedia('(min-width: 900px)').matches ? 'palco' : 'superior');
+    }).catch(() => avisar('Sem o desenho do templo', true));
+    return P3.raiz;
   }
 
   // -- lista -----------------------------------------------------------------------------
@@ -182,7 +274,7 @@
   function abrir(c) {
     R = c ? JSON.parse(JSON.stringify({id: c.id, nome: c.nome, luzes: c.luzes, beam: c.beam, pontos: c.pontos, fim: c.fim, usos: c.usos}))
       : {id: null, nome: '', luzes: D.unidades.map((u) => u.id), beam: null, pontos: [], fim: 'uma', usos: ['culto']};
-    sel = 0; previa = null; tela = 'montar'; history.pushState({}, '', '#montar'); desenhar();
+    sel = 0; P3.t = 0; P3.tocando = false; P3.aba = 'pontos'; tela = 'montar'; history.pushState({}, '', '#montar'); desenhar();
   }
   function passo(rotulo, icone, valor, fn) {
     return el('div', {class: 'm-passo', title: rotulo}, el('span', {html: I[icone], style: 'display:inline-flex;color:#A3ADBF', role: 'img', 'aria-label': rotulo}),
@@ -209,24 +301,28 @@
     });
     const p = R.pontos[sel];
     const mudar = (campo, d) => { p[campo] = limitar(Math.round((p[campo] + d) * 2) / 2, campo === 'tempo' ? D.limites.tempo[0] : 0, 60); montar(); };
-    $('corpo').replaceChildren(...[
-      el('div', {class: 'm-chips'}, unidades, beam),
-      faltam.length ? el('p', {class: 'm-dica', style: 'color:#FFC75A', html: 'Sem calibração (' + faltam.join(', ') + '): posição aproximada. <a href="/calibrar" style="color:#fff">Calibrar</a>'}) : null,
-      palco(),
-      el('p', {class: 'm-dica'}, ic('dedo'), R.pontos.length ? 'Toque no palco para pôr um ponto · arraste para mudar' : 'Toque no palco para pôr o primeiro ponto'),
-      R.pontos.length ? el('div', {class: 'm-linha-tempo'}, linha) : null,
-      p ? el('section', {class: 'm-ponto', 'aria-label': 'Ponto escolhido'},
-        el('div', {class: 'cab'}, el('b', {texto: 'Ponto ' + (sel + 1)}), el('span', {style: 'flex:1'}),
-          bt(ic('lixo'), () => { R.pontos.splice(sel, 1); sel = Math.max(0, sel - 1); montar(); }, {class: 'm-bt m-ic', style: 'min-height:36px;width:36px;color:#FF8A8C', title: 'Apagar o ponto', 'aria-label': 'Apagar o ponto'})),
-        el('div', {class: 'm-passos'}, passo(sel ? 'Tempo para chegar aqui' : 'Tempo para chegar ao primeiro ponto', 'chegar', p.tempo, (d) => mudar('tempo', d)), passo('Tempo parado aqui', 'relogio', p.pausa, (d) => mudar('pausa', d)))) : null,
-      el('div', {class: 'm-seg', role: 'radiogroup', 'aria-label': 'Quando acabar'}, FINS.map(([id, n]) => el('button', {type: 'button', role: 'radio', 'aria-checked': String(R.fim === id), texto: n, onclick: () => { R.fim = id; montar(); }}))),
-      el('div', {class: 'm-chips'}, USOS.map(([id, n]) => { const on = R.usos.includes(id); return bt(n, () => { R.usos = on ? R.usos.filter((x) => x !== id) : R.usos.concat(id); montar(); },
-        {class: 'm-chip', 'aria-pressed': String(on), style: 'flex:1;justify-content:center' + (on && id === 'teatro' ? ';border-color:var(--ambar);background:var(--ambar-fundo);color:var(--ambar)' : '')}); }))].filter(Boolean));
+    const secao = (aba, ...filhos) => el('div', {class: 'm-sec', 'data-aba': aba}, ...filhos);
+    const abas = el('div', {class: 'm-seg m-abas', role: 'tablist', 'aria-label': 'Partes'}, [['pontos', 'Pontos'], ['luzes', 'Luzes'], ['fim', 'Fim e uso']].map(([id, n]) =>
+      el('button', {type: 'button', role: 'tab', 'aria-selected': String(P3.aba === id), 'aria-pressed': String(P3.aba === id), texto: n, onclick: () => { P3.aba = id; montar(); }})));
+    const painel = el('div', {class: 'm-painel', 'data-aba': P3.aba}, abas,
+      secao('luzes', el('div', {class: 'm-rotulo', texto: 'Luzes'}), el('div', {class: 'm-chips'}, unidades, beam),
+        faltam.length ? el('p', {class: 'm-dica', style: 'color:#FFC75A', html: 'Sem calibração (' + faltam.join(', ') + '): posição aproximada. <a href="/calibrar" style="color:#fff">Calibrar</a>'}) : null),
+      secao('pontos', el('div', {class: 'm-rotulo', texto: 'Pontos'}),
+        R.pontos.length ? el('div', {class: 'm-linha-tempo'}, linha) : el('p', {class: 'm-dica', texto: 'Toque no chão do palco, no desenho, para pôr o primeiro ponto.'}),
+        p ? el('section', {class: 'm-ponto', 'aria-label': 'Ponto escolhido'},
+          el('div', {class: 'cab'}, el('b', {texto: 'Ponto ' + (sel + 1)}), el('span', {style: 'flex:1'}),
+            bt(ic('lixo'), () => { R.pontos.splice(sel, 1); sel = Math.max(0, sel - 1); montar(); }, {class: 'm-bt m-ic', style: 'min-height:36px;width:36px;color:#FF8A8C', title: 'Apagar o ponto', 'aria-label': 'Apagar o ponto'})),
+          el('div', {class: 'm-passos'}, passo(sel ? 'Tempo para chegar aqui' : 'Tempo para chegar ao primeiro ponto', 'chegar', p.tempo, (d) => mudar('tempo', d)), passo('Tempo parado aqui', 'relogio', p.pausa, (d) => mudar('pausa', d)))) : null),
+      secao('fim', el('div', {class: 'm-rotulo', texto: 'Quando acabar · onde usar'}),
+        el('div', {class: 'm-seg', role: 'radiogroup', 'aria-label': 'Quando acabar'}, FINS.map(([id, n]) => el('button', {type: 'button', role: 'radio', 'aria-checked': String(R.fim === id), texto: n, onclick: () => { R.fim = id; montar(); }}))),
+        el('div', {class: 'm-chips'}, USOS.map(([id, n]) => { const on = R.usos.includes(id); return bt(n, () => { R.usos = on ? R.usos.filter((x) => x !== id) : R.usos.concat(id); montar(); },
+          {class: 'm-chip', 'aria-pressed': String(on), style: 'flex:1;justify-content:center' + (on && id === 'teatro' ? ';border-color:var(--ambar);background:var(--ambar-fundo);color:var(--ambar)' : '')}); }))));
+    document.body.classList.add('editando');
+    $('corpo').replaceChildren(palco3d(), painel);
     $('rodape').replaceChildren(
-      bt(ic('olho'), () => { previa = performance.now(); requestAnimationFrame(animarPrevia); }, {class: 'm-bt m-ic', title: 'Prévia no desenho', 'aria-label': 'Prévia no desenho', disabled: !R.pontos.length}),
-      bt([ic('tocar'), 'Testar'], testar, {class: 'm-bt m-ambar cresce', disabled: !R.pontos.length}),
+      bt([ic('tocar'), 'Testar'], testar, {class: 'm-bt m-ambar cresce', disabled: !R.pontos.length, title: 'Testar no palco (pede confirmação)'}),
       bt('Salvar', salvar, {class: 'm-bt m-azul cresce'}));
-    if (previa) requestAnimationFrame(animarPrevia);
+    desenhar3d();
   }
   function cenaDaTela() { return {id: R.id, nome: R.nome.trim(), luzes: R.luzes, beam: R.beam, pontos: R.pontos, fim: R.fim, usos: R.usos}; }
   function confirmar(titulo, texto, sim, classe) {
@@ -251,7 +347,7 @@
     if (!await confirmar('Apagar “' + R.nome + '”?', 'As cenas do teatro que usam este movimento ficam sem ele.', 'Apagar', 'm-perigo')) return;
     if (await pedir('apagar', {id: R.id})) { avisar('Apagado'); voltarLista(); }
   }
-  function voltarLista() { tela = 'lista'; previa = null; if (location.hash) history.replaceState({}, '', location.pathname); desenhar(); }
+  function voltarLista() { tela = 'lista'; tocar(false); document.body.classList.remove('editando'); if (location.hash) history.replaceState({}, '', location.pathname); desenhar(); }
 
   function avisoDoTopo() {
     faixa(D.calibrando ? 'Calibração aberta em <a href="/calibrar">/calibrar</a>: termine lá antes' : D.simulacao ? 'Simulação: nada vai para as luzes' :

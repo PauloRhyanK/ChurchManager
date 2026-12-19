@@ -427,7 +427,9 @@ function htmlCabecas() {
       (m0.alvo ? '<p class="nota">Mira em x ' + m0.alvo.x + ' m, y ' + m0.alvo.y + ' m <button type="button" class="bt peq" id="sem-mira">Tirar mira</button></p>' : '') +
       (refs.some(id => INT[id]) ? '<button type="button" class="bt peq" id="desfazer-sel">Voltar estas cabeças ao que a cena tinha</button>' : '') + '</div>';
   }
-  return h + htmlMovimentos();
+  // Os movimentos agora se montam no /movimentos, sobre este mesmo 3D (19/12/2026).
+  return h + '<div class="bloco"><div class="cab"><span class="titulo-area">Movimentos</span>' +
+    '<a class="bt peq" href="/movimentos">Abrir Movimentos</a></div><p class="nota">Pontos no palco e tempo entre eles, com prévia no 3D.</p></div>';
 }
 
 function htmlMovimentos() {

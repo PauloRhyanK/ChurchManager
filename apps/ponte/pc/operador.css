@@ -685,6 +685,7 @@ body.foco .retorno { flex: 1 1 0; min-height: 0; }
 .luz-mov .seg:hover { color: var(--texto); background: color-mix(in srgb, var(--azul) 8%, transparent); }
 .luz-mov .seg.ligado { background: var(--azul); color: #fff; }
 .luz-mov .seg-mais { flex: 0 0 42px; border-right: 0; font-size: 18px; }
+.luz-mov a.seg { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; box-sizing: border-box; }
 .luz-opcoes { display: flex; gap: 16px; margin-top: 7px; color: var(--suave); font-size: 12px; }
 .luz-opcoes label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
 .luz-opcoes input { accent-color: var(--azul); }
