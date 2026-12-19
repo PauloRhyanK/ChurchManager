@@ -342,7 +342,7 @@
       else if (a.acao === 'fade_stop') et.append(el('span', {class: 'etiqueta'}, icone('parar'), 'Para o áudio com fade'));
       else if (a.acao === 'hold_end') et.append(el('span', {class: 'etiqueta'}, icone('som'), 'Deixa ' + a.asset + ' terminar'));
       et.append(el('span', {class: 'etiqueta'}, icone('mic'), cue.mics_abertos.length ? 'MIC ' + cue.mics_abertos.join(', ') : 'MICs do teatro fechados'));
-      et.append(el('span', {class: 'etiqueta'}, icone('luz'), 'Luz: ' + (((projeto.looks[cue.look] || {}).nome) || cue.look)));
+      et.append(el('span', {class: 'etiqueta'}, icone('luz'), 'Luz: ' + (cue.look ? (((projeto.looks[cue.look] || {}).nome) || cue.look) : 'mantém a de antes')));
       if (cue.movimento) et.append(el('span', {class: 'etiqueta alerta', title: (req.movimento && req.movimento.motivo) || ''}, icone('mov'), cue.movimento + (req.movimento && !req.movimento.liberado ? ' bloqueado' : '')));
       if (cue.projecao && cue.projecao !== 'manter') et.append(el('span', {class: 'etiqueta'}, icone('tela'), 'Telão: ' + cue.projecao));
       if (cue.observacao) et.append(el('span', {class: 'etiqueta', title: cue.observacao}, cue.observacao.length > 70 ? cue.observacao.slice(0, 68) + '…' : cue.observacao));
@@ -440,7 +440,7 @@
     if (!req.alvo) return;
     // O GO muda a cena direto. So abre a janela num salto com audio
     // tocando, para escolher entre manter e parar.
-    if (req.decidir_audio_ativo) abrirConfirmacao(req); else dispararGo(req.alvo, {});
+    if (req.decidir_audio_ativo || req.confirmar_transmissao) abrirConfirmacao(req); else dispararGo(req.alvo, {});
   }
 
   function abrirConfirmacao(req) {
@@ -453,6 +453,12 @@
     for (const c of req.confirmacoes || []) {
       const cx = el('input', {type: 'checkbox'}); caixas.push(cx);
       corpo.append(el('label', {class: 'requisito'}, cx, c));
+    }
+    if (req.confirmar_transmissao) {
+      const cx = el('input', {type: 'checkbox'}); caixas.push(cx);
+      const pergunta = {iniciar_transmissao: 'Iniciar a transmissão?', parar_transmissao: 'Parar a transmissão?',
+        iniciar_gravacao: 'Iniciar a gravação?', parar_gravacao: 'Parar a gravação?'}[req.transmissao || req.confirmar_transmissao] || 'Mexer na transmissão?';
+      corpo.append(el('label', {class: 'requisito'}, cx, pergunta + ' (vai para o público)'));
     }
     if (req.midia_indisponivel) {
       const cx = el('input', {type: 'checkbox'}); caixas.push(cx);
@@ -473,7 +479,7 @@
     for (const c of caixas) c.addEventListener('change', atualizarOk);
     atualizarOk();
     ok.textContent = 'GO ' + req.alvo;
-    ok.onclick = () => { fecharModal(); if (req.confirmacoes && req.confirmacoes.length) decisoes.confirmado = true; dispararGo(req.alvo, decisoes); };
+    ok.onclick = () => { fecharModal(); if ((req.confirmacoes && req.confirmacoes.length) || req.confirmar_transmissao) decisoes.confirmado = true; dispararGo(req.alvo, decisoes); };
     $('modal').hidden = false;
   }
   function fecharModal() { $('modal').hidden = true; }

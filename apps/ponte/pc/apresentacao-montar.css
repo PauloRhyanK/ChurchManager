@@ -1,0 +1,66 @@
+/* Construtor de apresentacao. Usa o kit de apresentacao.css (cores, botoes,
+   modal, gaveta, paineis da luz). Celular primeiro; alvos de toque de 48 px. */
+body.montar { min-height: 100dvh; }
+@media (min-width: 900px) { body.montar { height: auto; overflow: visible; } }
+
+.salvo { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 99px; background: var(--area-2); color: var(--suave); white-space: nowrap; }
+.salvo.salvo { color: var(--verde); background: var(--verde-fundo); }
+.salvo.erro { color: var(--vermelho); background: var(--vermelho-fundo); }
+.selo.simulacao { background: var(--azul-fundo); color: var(--azul); }
+
+.montar-lista, .montar-editor { width: 100%; max-width: 760px; margin: 0 auto; padding: 12px; padding-bottom: max(24px, env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; gap: 12px; }
+.barra-acoes, .barra-topo-editor { display: flex; flex-wrap: wrap; gap: 8px; }
+.barra-topo-editor { position: sticky; top: 0; z-index: 5; padding: 8px 0; background: var(--fundo); }
+.barra-acoes .btn, .barra-topo-editor .btn { flex: 1 1 auto; text-decoration: none; color: var(--texto); }
+.barra-acoes .btn.primario { color: #04170d; }
+.barra-topo-editor .btn svg, .barra-acoes .btn svg, .cena-corpo .btn svg, .bloco-m h4 svg { width: 20px; height: 20px; }
+#lista-pecas { display: flex; flex-direction: column; gap: 10px; }
+.peca { flex-direction: row; align-items: center; justify-content: space-between; }
+.peca-topo { min-width: 0; }
+.peca-topo strong { overflow-wrap: anywhere; }
+
+/* cartoes de cena */
+.cenas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.cena { background: var(--area); border: 1px solid var(--borda); border-radius: var(--raio); overflow: hidden; }
+.cena.sub { margin-left: 16px; }
+.cena.aberta { border-color: var(--azul); }
+.cena-cab { width: 100%; min-height: 56px; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: center; text-align: left;
+  padding: 8px 12px; background: none; border: 0; color: var(--texto); }
+.cena-cab:hover { background: var(--area-2); }
+.cena-cab .cue-id { grid-row: 1; font-size: 17px; }
+.cena-nome { font-weight: 700; font-size: 16px; overflow-wrap: anywhere; }
+.chips { grid-column: 2; display: flex; flex-wrap: wrap; gap: 4px; }
+.chips:empty { display: none; }
+.chips .etiqueta { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cena-corpo { display: flex; flex-direction: column; gap: 12px; padding: 4px 12px 14px; }
+.cena-corpo .ed-topo { margin-top: 4px; }
+
+.bloco-m { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--borda); border-radius: 12px; background: var(--area-2); }
+.bloco-m h4 { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.linha-controle { display: flex; align-items: center; gap: 8px; }
+.linha-controle .amostra { flex: 0 0 28px; height: 28px; }
+.linha-controle select { flex: 1 1 auto; min-width: 0; }
+.montar select { min-height: 48px; width: 100%; padding: 0 10px; border-radius: 10px; border: 1px solid var(--borda-forte); background: var(--area); color: var(--texto); }
+.btn.grande-ic { flex: 1 1 0; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+@media (min-width: 560px) { .seg { grid-template-columns: repeat(4, 1fr); } }
+.seg .btn { padding: 0 8px; font-size: 14px; }
+.seg .btn.marcado { border-color: var(--verde); background: var(--verde-fundo); color: var(--verde); }
+.pronta small { color: var(--suave); font-size: 11px; margin-left: 2px; }
+.pronta.templo .ponto { background: transparent; }
+.pronta.templo.liga { border-color: var(--ambar); background: var(--ambar-fundo); color: var(--ambar); }
+.pronta.templo.liga .ponto { background: var(--ambar); }
+.pronta.templo.desliga { border-color: var(--fraco); background: var(--fundo); color: var(--suave); }
+.pronta.templo.desliga .ponto { background: var(--fraco); }
+.aviso-bloco { display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--ambar); }
+.aviso-bloco svg { width: 16px; height: 16px; }
+.ed-acoes.grande .btn { flex: 1 1 200px; }
+.ed-acoes.grande .btn.aviso { color: var(--ambar); }
+.cena-corpo .ed-acoes:last-child .btn { flex: 1 1 0; }
+#btn-primeira { align-self: flex-start; }
+
+/* modal de nova apresentacao */
+.campo-rot { display: flex; flex-direction: column; gap: 4px; color: var(--suave); font-size: 13px; font-weight: 600; }
+.campo-rot input { min-height: 48px; font-size: 17px; background: var(--area-2); border: 1px solid var(--borda); border-radius: 10px; padding: 0 12px; color: var(--texto); }
+.cenas[inert] { opacity: .6; }
