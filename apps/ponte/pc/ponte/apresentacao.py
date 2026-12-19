@@ -1828,7 +1828,11 @@ def mover_cue_para(projeto, cue_id, posicao):
     return p
 
 
-CAMPOS_DO_PAINEL = ("nome", "gatilho", "mics_abertos", "projecao", "confirmacoes", "templo", "mesa", "transmissao")
+CAMPOS_DO_PAINEL = ("nome", "gatilho", "look", "mics_abertos", "projecao", "confirmacoes", "templo", "mesa",
+                    "transmissao")
+# Nome de telao novo criado pelo construtor: entra no mapa sem arquivo (a area
+# tecnica escolhe o video/imagem; sem escolha o GO avisa "trocar a mao").
+_NOME_DE_TELAO = re.compile(r"^[a-z0-9][a-z0-9_\-]{0,39}$")
 
 
 def aplicar_edicao(projeto, op, dados):
@@ -1836,10 +1840,20 @@ def aplicar_edicao(projeto, op, dados):
     cue = str(dados.get("cue") or "")
     if op == "campos":
         campos = {k: v for k, v in (dados.get("campos") or {}).items() if k in CAMPOS_DO_PAINEL}
+        if "look" in campos:
+            # vazio = manter a luz de antes; senao precisa ser uma luz do projeto
+            campos["look"] = str(campos["look"]).strip() if campos["look"] else None
+            if campos["look"] and campos["look"] not in (projeto.get("looks") or {}):
+                raise ErroApresentacao("essa luz não existe neste projeto")
         if "projecao" in campos:
-            permitidas = {"manter"} | set(((projeto.get("mapeamento") or {}).get("projecao") or {}).keys())
-            if str(campos["projecao"]) not in permitidas:
-                raise ErroApresentacao("opção de telão desconhecida")
+            nome = str(campos["projecao"] or "manter").strip()
+            mapa = ((projeto.get("mapeamento") or {}).get("projecao") or {})
+            if nome != "manter" and nome not in mapa:
+                if not _NOME_DE_TELAO.match(nome):
+                    raise ErroApresentacao("nome de telão: use letras minúsculas, números, _ e -")
+                projeto = copy.deepcopy(projeto)
+                projeto.setdefault("mapeamento", {}).setdefault("projecao", {})[nome] = None
+            campos["projecao"] = nome
         if "nome" in campos and not str(campos["nome"]).strip():
             raise ErroApresentacao("a cena precisa de um nome")
         return editar_cue(projeto, cue, campos), cue
