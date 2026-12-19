@@ -97,6 +97,9 @@ def criar(repo, raiz, barrar, aplicar_ativo, luz, simulando, calibrando, som_sab
             "mudancas": [] if problemas else mod.mudancas(ativo, rascunho),
             "som_desatualizado": sabe is False,
             "simulacao": bool(simulando()),
+            # Para a tela: a lista de funcoes vem daqui, nao de uma copia no JS.
+            "funcoes": {"luz": list(mod.FUNCOES_LUZ), "camera": list(mod.FUNCOES_CAMERA),
+                        "sempre_zero": sorted(mod.SEMPRE_ZERO_POR_NATUREZA), "nomes": mod.NOMES_FUNCAO},
         })
 
     @bp.get("/api/aparelhos/ativo")

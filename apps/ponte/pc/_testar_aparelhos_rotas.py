@@ -100,6 +100,21 @@ try:
             "st-710" in d.get("catalogo", {}) and d.get("problemas") == [], d.get("problemas"))
     confere("ocupacao: canal 145 e do T3", d.get("ocupacao", {}).get("145") == ["T3"], d.get("ocupacao", {}).get("145"))
     confere("leitura passa pela barreira sem escrita", est["barrar"] == [False], est["barrar"])
+    f = d.get("funcoes", {})
+    confere("funcoes para a tela: lista do catalogo e as sempre 0",
+            f.get("luz") == list(aparelhos.FUNCOES_LUZ) and "reset" in f.get("sempre_zero", [])
+            and f.get("nomes", {}).get("forca") == "força", f)
+
+    print("[1b] A tela /aparelhos")
+    r = cli.get("/aparelhos")
+    pagina = r.get_data(as_text=True)
+    confere("GET /aparelhos: 200 e a pagina chama aparelhos.js",
+            r.status_code == 200 and "/aparelhos.js" in pagina and "/operador.css" in pagina, r.status_code)
+    r.close()
+    for arquivo in ("/aparelhos.js", "/aparelhos.css"):
+        r = cli.get(arquivo)
+        confere("GET {}: 200".format(arquivo), r.status_code == 200, r.status_code)
+        r.close()
 
     print("[2] PUT /api/aparelhos/rascunho")
     sem = aparelhos.semente()
