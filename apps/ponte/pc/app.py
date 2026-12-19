@@ -347,6 +347,11 @@ def montar_contexto(config):
                 intervalo=float(conf_seg.get("intervalo", 0.25)),
                 saneamento=conf_seg.get("saneamento") or {},
                 beam=contexto["beam_motor"],
+                # Segue o cadastro de aparelhos do principal (spec §4.3): guarda
+                # a copia e aplica como o Ativar daqui. Copia recusada: False.
+                aparelhos=__import__("types").SimpleNamespace(
+                    hash=mod_mapa_luz.hash_em_uso,
+                    receber=lambda cad: bool(_aparelhos.guardar_copia(cad) and (_aplicar_ativo(cad) or True))),
             )
             # Se apresenta ao principal (nome, papel, versao), como os outros pedidos.
             contexto["seguidor"].apresentar = lambda: {

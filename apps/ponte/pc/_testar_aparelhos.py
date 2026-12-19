@@ -590,4 +590,174 @@ finally:
     mapa_luz.adaptar_config({})
 
 
+print("[8] pc do som")
+import http.server  # noqa: E402
+import threading  # noqa: E402
+import time  # noqa: E402
+
+from ponte import seguidor as mod_seguidor  # noqa: E402
+
+# O principal falso: o quadro diz o hash do cadastro dele, e /api/aparelhos/ativo
+# devolve o cadastro (ou um corpo torto). Conta cada pedido.
+principal = {"hash": None, "ativo": b"", "pedidos": [], "cabecalhos": []}
+
+
+class Principal(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_GET(self):
+        principal["pedidos"].append(self.path)
+        principal["cabecalhos"].append((self.path, self.headers.get("X-Ponte-Papel")))
+        if self.path.startswith("/api/luz/quadro"):
+            corpo = {"versao": 1, "modo": "parado", "canais": {"286": 180}, "mapa": mapa_luz.VERSAO}
+            if principal["hash"] is not None:
+                corpo["aparelhos"] = {"versao": 2, "hash": principal["hash"]}
+            dados = json.dumps(corpo).encode("utf-8")
+        elif self.path == "/api/aparelhos/ativo":
+            dados = principal["ativo"]
+        else:
+            self.send_response(404)
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(dados)))
+        self.end_headers()
+        self.wfile.write(dados)
+
+
+class Cliente:
+    def __init__(self):
+        self.quadros = []
+
+    def aplicar(self, quadro):
+        self.quadros.append(dict(quadro))
+
+
+def ativos():
+    return sum(1 for p in principal["pedidos"] if p == "/api/aparelhos/ativo")
+
+
+def esperar(condicao, limite=3.0):
+    fim = time.time() + limite
+    while time.time() < fim:
+        if condicao():
+            return True
+        time.sleep(0.02)
+    return condicao()
+
+
+servidor = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Principal)
+threading.Thread(target=servidor.serve_forever, daemon=True).start()
+url = "http://127.0.0.1:{}".format(servidor.server_address[1])
+pasta_som = tempfile.mkdtemp(prefix="aparelhos-som-")
+seg = None
+try:
+    mapa_luz.usar(None)
+    beam.usar_endereco(209, 20)
+    rep_som = Repositorio(pasta_som)
+    cfg_som = config_v3()
+    recebidos = []
+
+    def receber(cad):
+        recebidos.append(cad)
+        return rep_som.guardar_copia(cad) and (aparelhos.aplicar(cfg_som, cad) is not None)
+
+    receptor = type("Receptor", (), {"hash": staticmethod(mapa_luz.hash_em_uso),
+                                     "receber": staticmethod(receber)})()
+    avisos_som = []
+    cliente = Cliente()
+
+    # Sem aparelhos: o pedido nao diz "aparelhos" (o PC do som antigo).
+    sem = mod_seguidor.Seguidor(url, Cliente(), intervalo=0.05, aviso=avisos_som.append)
+    principal["hash"] = dm["hash"]
+    sem._aplicar(sem._buscar())
+    confere("seguidor sem aparelhos: a URL nao tem aparelhos",
+            principal["pedidos"] and "aparelhos" not in principal["pedidos"][-1], principal["pedidos"][-1:])
+    confere("seguidor sem aparelhos: nao busca o cadastro", ativos() == 0)
+    del principal["pedidos"][:]
+
+    # Hash novo: busca uma vez, guarda a copia e aplica. As travas seguem a luz.
+    principal["ativo"] = json.dumps(movida).encode("utf-8")
+    seg = mod_seguidor.Seguidor(url, cliente, intervalo=0.05, aviso=avisos_som.append, aparelhos=receptor)
+    seg.apresentar = lambda: {"X-Ponte-Papel": "som"}
+    seg.comecar()
+    confere("hash novo: aplica o cadastro do principal", esperar(lambda: mapa_luz.hash_em_uso() == dm["hash"]),
+            (mapa_luz.hash_em_uso(), avisos_som))
+    confere("com aparelhos: o pedido do quadro diz aparelhos",
+            any(p.startswith("/api/luz/quadro") and "aparelhos" in p for p in principal["pedidos"]),
+            principal["pedidos"][:3])
+    confere("depois disso, seguro(286, 180) == 0", mapa_luz.seguro(286, 180) == 0, mapa_luz.seguro(286, 180))
+    confere("a copia ficou gravada como ativa no PC do som",
+            rep_som.ativo() is not None and derivar(rep_som.ativo())["hash"] == dm["hash"])
+    confere("o grupo teto do PC do som segue o cadastro (T3 em 281)",
+            cfg_som["grupos_de_luz"]["teto"]["bases"][2] == 281, cfg_som["grupos_de_luz"]["teto"]["bases"])
+    confere("a busca do cadastro leva os mesmos cabecalhos do quadro",
+            ("/api/aparelhos/ativo", "som") in principal["cabecalhos"], principal["cabecalhos"][:4])
+    quadros_antes = len(cliente.quadros)
+    confere("a cena entra de novo com as travas novas", esperar(lambda: len(cliente.quadros) >= 2),
+            len(cliente.quadros))
+
+    # Mesmo hash: nao busca de novo.
+    time.sleep(0.4)
+    confere("mesmo hash: busca so uma vez", ativos() == 1, ativos())
+    confere("mesmo hash: a cena nao fica reaplicando", len(cliente.quadros) <= quadros_antes + 1,
+            (quadros_antes, len(cliente.quadros)))
+
+    # JSON torto: nao aplica, nao levanta, a luz segue e o aviso sai uma vez.
+    seg.parar()
+    seg = None
+    mapa_luz.usar(None)
+    torto = mod_seguidor.Seguidor(url, cliente, intervalo=0.05, aviso=avisos_som.append, aparelhos=receptor)
+    principal["ativo"] = b"{torto"
+    del principal["pedidos"][:]
+    del avisos_som[:]
+    del recebidos[:]
+    for _ in range(5):
+        corpo = torto._buscar()
+        torto._aplicar(corpo)
+        torto._seguir_cadastro(corpo)
+    confere("JSON torto: nao aplica", mapa_luz.hash_em_uso() is None and not recebidos)
+    confere("JSON torto: tenta uma vez so (de novo em 30 s)", ativos() == 1, ativos())
+    avisos_cad = [a for a in avisos_som if "cadastro" in a]
+    confere("JSON torto: um aviso em pt-BR", len(avisos_cad) == 1, avisos_som)
+    confere("JSON torto: a luz segue com as travas de agora", len(cliente.quadros) >= 1)
+
+    # Passados 30 s, tenta o mesmo hash de novo; agora o principal acertou.
+    principal["ativo"] = json.dumps(movida).encode("utf-8")
+    torto._aparelhos_falhou = (torto._aparelhos_falhou[0], torto._aparelhos_falhou[1] - 31)
+    corpo = torto._buscar()
+    torto._aplicar(corpo)
+    torto._seguir_cadastro(corpo)
+    confere("depois de 30 s: tenta de novo e aplica", mapa_luz.hash_em_uso() == dm["hash"] and ativos() == 2,
+            (mapa_luz.hash_em_uso(), ativos()))
+
+    # Cadastro recusado (formato desconhecido): receber devolve False, nada muda.
+    mapa_luz.usar(None)
+    principal["hash"] = "outro"
+    principal["ativo"] = json.dumps(dict(movida, formato=99)).encode("utf-8")
+    del avisos_som[:]
+    recusa = mod_seguidor.Seguidor(url, Cliente(), intervalo=0.05, aviso=avisos_som.append, aparelhos=receptor)
+    corpo = recusa._buscar()
+    recusa._aplicar(corpo)
+    recusa._seguir_cadastro(corpo)
+    confere("cadastro recusado: nada muda e avisa", mapa_luz.hash_em_uso() is None
+            and any("cadastro" in a for a in avisos_som), avisos_som)
+
+    # Principal fora do ar na busca: a luz continua, nada levanta.
+    principal["hash"] = "mais-um"
+    longe = mod_seguidor.Seguidor(url, Cliente(), aviso=avisos_som.append, aparelhos=receptor)
+    longe._url = "http://127.0.0.1:1/api/luz/quadro"
+    longe._seguir_cadastro({"aparelhos": {"versao": 3, "hash": "mais-um"}})
+    confere("principal fora do ar: nao levanta e nada muda", mapa_luz.hash_em_uso() is None)
+finally:
+    if seg is not None:
+        seg.parar()
+    servidor.shutdown()
+    shutil.rmtree(pasta_som, ignore_errors=True)
+    mapa_luz.usar(None)
+    beam.usar_endereco(209, 20)
+
+
 sys.exit(1 if falhas else 0)
