@@ -88,3 +88,34 @@ svg.mini { width: 64px; height: 48px; }
 .m-seta svg { width: 30px; height: 8px; }
 .m-pt svg, .m-mais svg, .m-ic svg { width: 20px; height: 20px; }
 .m-cruz svg { width: 24px; height: 24px; }
+/* editor com o templo em 3D: celular empilhado (3D em cima, abas embaixo);
+   PC com o 3D a esquerda e o painel a direita */
+.m-3d { display: flex; flex-direction: column; gap: 8px; }
+.m-3d-quadro { position: relative; border-radius: 12px; overflow: hidden; border: 1px solid var(--borda); background: #05070b; }
+.m-3d-tela { display: block; width: 100%; aspect-ratio: 4 / 3; touch-action: none; cursor: crosshair; }
+.m-vistas { position: absolute; top: 8px; right: 8px; display: flex; gap: 2px; padding: 3px; background: rgba(16, 21, 31, .92); border: 1px solid var(--borda); border-radius: 10px; }
+.m-vistas button { font: inherit; font-size: 12px; font-weight: 600; min-height: 34px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: #A3ADBF; cursor: pointer; }
+.m-vistas button[aria-pressed=true] { background: var(--azul-fundo); color: var(--texto); }
+.m-3d-dica { margin: 0 2px; }
+.m-previa { display: flex; align-items: center; gap: 10px; }
+.m-previa input[type=range] { flex: 1; min-width: 0; accent-color: var(--verde); }
+.m-previa-tempo { font-size: 12px; color: #A3ADBF; min-width: 64px; text-align: right; white-space: nowrap; }
+.m-verde-cont { border-radius: 50%; border-color: var(--verde); background: var(--verde-fundo); color: var(--verde); }
+.m-painel { display: flex; flex-direction: column; gap: 12px; }
+.m-sec { display: flex; flex-direction: column; gap: 8px; }
+.m-rotulo { font-size: 12px; font-weight: 700; color: #A3ADBF; }
+@media (max-width: 899px) {
+  .m-painel .m-rotulo { display: none; }
+  .m-painel[data-aba=pontos] .m-sec:not([data-aba=pontos]), .m-painel[data-aba=luzes] .m-sec:not([data-aba=luzes]), .m-painel[data-aba=fim] .m-sec:not([data-aba=fim]) { display: none; }
+}
+@media (min-width: 900px) {
+  .m-abas { display: none; }
+  body.editando { height: 100vh; height: 100dvh; overflow: hidden; }
+  body.editando #corpo { max-width: none; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 0; padding: 0; align-items: stretch; }
+  body.editando .m-3d { padding: 8px 16px 12px; border-right: 1px solid var(--borda); min-height: 0; box-sizing: border-box; }
+  body.editando .m-painel { overflow-y: auto; min-height: 0; }
+  body.editando .m-3d-quadro { flex: 1; min-height: 0; }
+  body.editando .m-3d-tela { height: 100%; aspect-ratio: auto; }
+  body.editando .m-painel { padding: 8px 16px 96px; }
+  body.editando .m-rodape { position: fixed; right: 0; bottom: 0; width: 400px; box-sizing: border-box; }
+}
