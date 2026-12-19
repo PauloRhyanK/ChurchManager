@@ -324,6 +324,15 @@ agir({"tipo": "luz_esconder", "qual": "cena", "id": "louvor", "esconder": False}
 conferir("mostra de novo", "louvor" not in ponte._luz_ocultas()["cenas"])
 codigo, corpo = agir({"tipo": "luz_esconder", "qual": "modo", "id": "parado", "esconder": True})
 conferir("Parado nao se esconde", codigo == 400, corpo)
+print("\nCenas do teatro (19/12/2026)")
+codigo, corpo = agir({"tipo": "luz_teatro", "ids": ["louvor", "nao-existe"], "teatro": True})
+conferir("manda cena para o teatro (ignora a que nao existe)", codigo == 200 and ponte._luz_teatro() == {"louvor"}, corpo)
+conferir("sai da escolha do culto", "louvor" not in ponte._cenas_luz_do_culto())
+conferir("mas fica se um momento ja usa", "louvor" in ponte._cenas_luz_do_culto({"louvor"}))
+codigo, corpo = agir({"tipo": "luz_teatro", "id": "nao-existe", "teatro": True})
+conferir("cena desconhecida e recusada", codigo == 400, corpo)
+agir({"tipo": "luz_teatro", "id": "louvor", "teatro": False})
+conferir("volta para o culto", "louvor" not in ponte._luz_teatro() and "louvor" in ponte._cenas_luz_do_culto())
 so_config = [n for n in (ponte._config.get("looks") or {}) if str(n) not in ponte._cenas_salvas_na_mesa()]
 if so_config:
     codigo, corpo = agir({"tipo": "luz_cena_excluir", "id": str(so_config[0])})

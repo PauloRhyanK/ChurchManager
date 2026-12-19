@@ -1718,6 +1718,25 @@ def luzes_templo_css():
     return send_from_directory(RAIZ, "luzes-templo.css")
 
 
+# -- etapas do culto (/etapas): as acoes de cada momento, numa tela propria ------
+# Usa as rotas que ja existem: GET/POST /api/configuracoes e /api/operador/acao.
+
+
+@app.get("/etapas")
+def pagina_etapas():
+    return send_from_directory(RAIZ, "etapas.html")
+
+
+@app.get("/etapas.js")
+def etapas_js():
+    return send_from_directory(RAIZ, "etapas.js")
+
+
+@app.get("/etapas.css")
+def etapas_css():
+    return send_from_directory(RAIZ, "etapas.css")
+
+
 def _templo_ou_409():
     adaptador = _contexto.get("luzes_templo")
     if adaptador is None:
@@ -3323,10 +3342,11 @@ def _retrato_do_painel():
     if _contexto.get("luzes") is not None:
         motor = _contexto.get("movimento")
         nomes = [str(n) for n in (_contexto.get("looks") or {}) if str(n) != "apagar"]
-        ocultas, salvas = _luz_ocultas(), _cenas_salvas_na_mesa()
+        ocultas, salvas, teatro = _luz_ocultas(), _cenas_salvas_na_mesa(), _luz_teatro()
         luz = {
             "cena": _cena_de_luz_atual(),
-            "cenas": [{"id": n, "nome": _nome_de_luz(n), "oculta": n in ocultas["cenas"], "salva": n in salvas}
+            "cenas": [{"id": n, "nome": _nome_de_luz(n), "oculta": n in ocultas["cenas"], "salva": n in salvas,
+                       "teatro": n in teatro}
                       for n in sorted(nomes)],
             "modo": (motor.atual() if motor else None) or "parado",
             "suave": bool(motor.suave()) if motor else False,
@@ -3474,6 +3494,35 @@ def _definir_luz_oculta(qual, ident, esconder):
     dados[qual] = lista
     with open(CAMINHO_LUZ_OCULTAS, "w", encoding="utf-8") as arq:
         json.dump(dados, arq)
+
+
+# Cenas do teatro (19/12/2026): cena marcada "teatro" sai do painel do culto e
+# da escolha das acoes dos momentos, mas continua funcionando (momento que ja
+# usa continua usando). O painel mostra as do teatro so quando pedem.
+CAMINHO_LUZ_TEATRO = os.path.join(DADOS, "_luz_teatro.json")
+
+
+def _luz_teatro():
+    try:
+        with open(CAMINHO_LUZ_TEATRO, "r", encoding="utf-8") as arq:
+            return set(str(x) for x in (json.load(arq) or {}).get("cenas") or [])
+    except (OSError, ValueError, AttributeError):
+        return set()
+
+
+def _definir_luz_teatro(idents, teatro):
+    atuais = _luz_teatro()
+    atuais = (atuais | set(idents)) if teatro else (atuais - set(idents))
+    with open(CAMINHO_LUZ_TEATRO, "w", encoding="utf-8") as arq:
+        json.dump({"cenas": sorted(atuais)}, arq, ensure_ascii=False)
+
+
+def _cenas_luz_do_culto(usadas=()):
+    """As cenas para escolher no culto: todas menos as do teatro (a nao ser
+    as que ja estao em uso, para a escolha atual nao sumir)."""
+    teatro, usadas = _luz_teatro(), set(str(u) for u in usadas)
+    return sorted(str(n) for n in (_contexto.get("looks") or {})
+                  if str(n) != "apagar" and (str(n) not in teatro or str(n) in usadas))
 
 
 # Nomes proprios de cena e de movimento (so o rotulo; o id continua o mesmo, entao
@@ -3688,6 +3737,18 @@ def _acao_do_painel(dados, origem):
             _definir_luz_oculta(qual, ident, esconder)
             titulo = ("Escondido do painel: " if esconder else "De volta ao painel: ") + ident
             resultado = {"ok": True, "titulo": titulo, "detalhe": "tudo certo"}
+        elif tipo == "luz_teatro":
+            # Uma cena (id) ou varias (ids) de uma vez: Organizar > marcar do teatro.
+            pedidas = dados.get("ids") if isinstance(dados.get("ids"), list) else [dados.get("id")]
+            looks = _contexto.get("looks") or {}
+            idents = [str(x).strip() for x in pedidas[:300] if str(x or "").strip() in looks and str(x).strip() != "apagar"]
+            if not idents:
+                return {"erro": "escolha uma cena"}, 400
+            teatro = bool(dados.get("teatro"))
+            _definir_luz_teatro(idents, teatro)
+            qtd = "{} cenas".format(len(idents)) if len(idents) > 1 else idents[0]
+            titulo = ("Do teatro: " if teatro else "De volta ao culto: ") + qtd
+            resultado = {"ok": True, "titulo": titulo, "detalhe": "tudo certo"}
         elif tipo == "luz_renomear":
             qual = {"cena": "cenas", "modo": "modos"}.get(str(dados.get("qual") or ""))
             ident = str(dados.get("id") or "").strip()
@@ -3711,6 +3772,7 @@ def _acao_do_painel(dados, origem):
             except mod_mesa.ErroMesa:
                 pass
             _definir_luz_oculta("cenas", ident, False)
+            _definir_luz_teatro([ident], False)
             titulo = "Cena excluída: " + ident
             resultado = {"ok": True, "titulo": titulo, "detalhe": "tudo certo"}
         elif tipo in ("movimento_salvar", "movimento_apagar", "movimento_previa"):
@@ -5287,8 +5349,17 @@ def api_configuracoes():
                     "momentos": [{"id": m["id"], "nome": m["nome"]} for m in (ordem.get("momentos") or [])],
                     "tipos": list(mod_ajustes.TIPOS_DE_MOMENTO),
                     "cenas_obs": list(((_estado.get("obs") or {}).get("cenas")) or []),
-                    "cenas_luz": sorted(str(n) for n in (_contexto.get("looks") or {}) if str(n) != "apagar"),
+                    "cenas_luz": _cenas_luz_do_culto(_cenas_usadas_nos_momentos(ordem)),
                     "acoes_atuais": {m["id"]: _acoes_atuais_do_momento(m["id"]) for m in (ordem.get("momentos") or [])}})
+
+
+def _cenas_usadas_nos_momentos(ordem):
+    usadas = set()
+    for m in ordem.get("momentos") or []:
+        for p in _acoes_atuais_do_momento(m["id"])["passos_tela"] or []:
+            if isinstance(p, dict) and p.get("tipo") == "luz" and p.get("cena"):
+                usadas.add(str(p["cena"]))
+    return usadas
 
 
 def _acoes_atuais_do_momento(ident):

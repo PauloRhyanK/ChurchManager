@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ponte · Etapas do culto</title>
+<link rel="stylesheet" href="/operador.css">
+<link rel="stylesheet" href="/etapas.css">
+</head>
+<body>
+<header class="e-topo">
+  <a class="e-bt e-ic e-transp" id="voltar" href="/operador" title="Voltar ao operador" aria-label="Voltar ao operador"></a>
+  <div class="e-tit"><h1>Etapas do culto</h1><span>Cada etapa faz tudo de uma vez quando o operador toca nela</span></div>
+  <span class="e-nota" id="msg" role="status" aria-live="polite"></span>
+  <button type="button" class="e-bt e-forte" id="salvar" disabled>Salvar</button>
+</header>
+<div id="faixa" class="e-faixa" role="status" hidden></div>
+<main id="corpo">
+  <section class="e-lista" id="lista" aria-label="Lista de etapas"><p class="e-vazio">Carregando…</p></section>
+  <section class="e-etapa" id="etapa" aria-label="Etapa aberta" hidden></section>
+</main>
+<div id="aviso" class="e-aviso" role="status" aria-live="polite" hidden></div>
+<script src="/etapas.js"></script>
+</body>
+</html>
