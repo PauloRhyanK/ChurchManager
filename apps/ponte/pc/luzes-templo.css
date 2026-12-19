@@ -38,7 +38,7 @@ body { font-size: 15px; }
 .semresp .l-bola { border-color: var(--vermelho); }
 .semresp .l-sit { color: #FF8A8B; }
 .l-acoes { display: flex; gap: 8px; }
-.l-acoes .l-bt { flex: 1; padding: 0 6px; }
+.l-acoes .l-bt { flex: 1; min-width: 0; padding: 0 6px; overflow: hidden; }
 .l-acoes .l-bt.l-ic { flex: none; }
 .l-conf { background: var(--area); border: 1px solid var(--borda); border-radius: 12px; }
 .l-conf summary { min-height: 48px; padding: 0 14px; display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 700; list-style: none; }
@@ -60,6 +60,6 @@ body { font-size: 15px; }
   .l-campos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .l-lin > div { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
-@media (min-width: 1000px) { .l-grade { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (min-width: 1300px) { .l-grade { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .l-bt svg { flex: none; }
 .l-atalhos svg { width: 26px; height: 26px; }
