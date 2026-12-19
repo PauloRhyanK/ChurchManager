@@ -321,5 +321,106 @@ try:
 finally:
     shutil.rmtree(pasta, ignore_errors=True)
 
+print("[6] em uso")
+from ponte import templo  # noqa: E402
+
+v3_rotulos = mapa_luz.rotulos()
+confere("sem cadastro: grupos_em_uso() e GRUPOS", mapa_luz.grupos_em_uso() is mapa_luz.GRUPOS)
+confere("sem cadastro: hash_em_uso() None", mapa_luz.hash_em_uso() is None)
+confere("sem cadastro e sem v3: nada trava (como hoje)",
+        not mapa_luz.ativo() and mapa_luz.seguro(150, 180) == 180 and mapa_luz.seguro(210, 50) == 0)
+try:
+    mapa_luz.usar(dm)
+    confere("cadastro em uso liga ativo()", mapa_luz.ativo())
+    confere("seguro(150, 180) == 180: o canal antigo da T3 nao e obturador de ninguem",
+            mapa_luz.seguro(150, 180) == 180, mapa_luz.seguro(150, 180))
+    confere("seguro(286, 180) == 0 e seguro(286, 255) == 255",
+            mapa_luz.seguro(286, 180) == 0 and mapa_luz.seguro(286, 255) == 255,
+            (mapa_luz.seguro(286, 180), mapa_luz.seguro(286, 255)))
+    confere("286: bordas da faixa 135-239",
+            [mapa_luz.seguro(286, v) for v in (134, 135, 239, 240)] == [134, 0, 0, 240],
+            [mapa_luz.seguro(286, v) for v in (134, 135, 239, 240)])
+    confere("seguro(294, 200) == 0 (reset da T3)", mapa_luz.seguro(294, 200) == 0)
+    confere("158 (reset antigo da T3) agora livre", mapa_luz.seguro(158, 200) == 200)
+    confere("estrobo da cortina continua 0", mapa_luz.seguro(242, 100) == 0)
+    confere("obturador da T1 continua travado", mapa_luz.seguro(118, 180) == 0 and mapa_luz.seguro(118, 255) == 255)
+    confere("travas das outras luzes continuam", all(mapa_luz.seguro(c, 99) == 0 for c in (123, 126, 54, 57, 243, 244)))
+    confere("beam continua 0", mapa_luz.seguro(210, 50) == 0)
+    confere("proteger segue o cadastro", mapa_luz.proteger({286: 180, 281: 90, 150: 180}) == {286: 0, 281: 90, 150: 180})
+    confere("rotulos()[281] == T3 pan", mapa_luz.rotulos().get(281) == "T3 pan" and 145 not in mapa_luz.rotulos())
+    confere("rotulos() e uma copia", mapa_luz.rotulos() is not dm["rotulos"] and mapa_luz.rotulos() == dm["rotulos"])
+    confere("grupos_em_uso() == grupos do cadastro", mapa_luz.grupos_em_uso() == dm["grupos"])
+    confere("hash_em_uso() == hash do cadastro", mapa_luz.hash_em_uso() == dm["hash"])
+
+    desenho = json.load(open(os.path.join(RAIZ, "modelos", "templo-paraiso.json"), encoding="utf-8"))
+    antes = copy.deepcopy(desenho)
+    eq = {e["id"]: e for e in desenho["equipamentos"]}
+    confere("desenho: teto-3 em dmx-145", eq["teto-3"].get("vinculo") == "dmx-145", eq["teto-3"].get("vinculo"))
+    novo = mapa_luz.adaptar_modelo(desenho)
+    eq = {e["id"]: e for e in novo["equipamentos"]}
+    vs = {v["id"]: v for v in novo["vinculos"]}
+    confere("adaptar_modelo: teto-3 em dmx-281", eq["teto-3"].get("vinculo") == "dmx-281", eq["teto-3"].get("vinculo"))
+    confere("vinculo dmx-281 no formato do desenho",
+            vs.get("dmx-281") == {"id": "dmx-281", "adaptador": "dmx", "universo": 1, "endereco": 281, "nome": "T3"},
+            vs.get("dmx-281"))
+    confere("dmx-145 saiu (ninguem mais usa)", "dmx-145" not in vs, sorted(vs))
+    confere("outras luzes no lugar", eq["teto-2"].get("vinculo") == "dmx-129" and eq["fixa-1"].get("vinculo") == "dmx-49")
+    confere("modelo carimbado com o hash", novo.get("aparelhos") == dm["hash"], novo.get("aparelhos"))
+    confere("desenho adaptado e valido", templo.validar(novo) == [], templo.validar(novo))
+    confere("desenho original intacto", desenho == antes)
+    confere("ja carimbado: nao refaz", mapa_luz.adaptar_modelo(novo) is novo)
+
+    try:
+        mapa_luz.usar({"lixo": 1})
+        confere("derivado torto e recusado", False)
+    except ValueError:
+        confere("derivado torto e recusado sem mexer no que esta em uso",
+                mapa_luz.hash_em_uso() == dm["hash"] and mapa_luz.seguro(286, 180) == 0)
+
+    # PC no v3 (adaptar_config reconheceu o config): usar(None) nao desliga a trava.
+    mapa_luz.adaptar_config({"grupos_de_luz": copy.deepcopy(mapa_luz.GRUPOS)})
+    mapa_luz.usar(None)
+    confere("usar(None): ativo() continua pelo v3", mapa_luz.ativo())
+    confere("usar(None) devolve seguro(150, 180) == 0 (o v3)", mapa_luz.seguro(150, 180) == 0)
+    confere("usar(None): 286 volta a ser livre", mapa_luz.seguro(286, 180) == 180)
+    confere("usar(None): obturador v3 135 <= v < 240",
+            [mapa_luz.seguro(150, v) for v in (134, 135, 239, 239.5, 240)] == [134, 0, 0, 0, 240])
+    confere("usar(None): rotulos, grupos e hash do v3",
+            mapa_luz.rotulos() == v3_rotulos and mapa_luz.grupos_em_uso() is mapa_luz.GRUPOS
+            and mapa_luz.hash_em_uso() is None)
+
+    beam.usar_endereco(300, 20)
+    confere("Beam em 300: e_do_beam(300) e nao 209", beam.e_do_beam(300) and beam.e_do_beam(319)
+            and not beam.e_do_beam(320) and not beam.e_do_beam(209))
+    confere("Beam em 300: seguro zera 300 e solta 209", mapa_luz.seguro(300, 99) == 0 and mapa_luz.seguro(209, 99) == 99)
+    confere("Beam em 300: proteger do beam", beam.proteger({300: 5, 209: 5}) == {300: 0, 209: 5})
+
+    class _BeamFalso:
+        def ativo(self):
+            return True
+
+        def canais(self):
+            return [7] * 20
+
+    q = beam.Saida(None, _BeamFalso()).aplicar(bytearray(512), 0.0)
+    confere("Saida escreve no 300", len(q) == 512 and q[299:319] == bytes([7] * 20) and q[208] == 0 and q[319] == 0)
+    beam.usar_endereco(300, 16)
+    q = beam.Saida(None, _BeamFalso()).aplicar(bytearray(512), 0.0)
+    confere("Saida com 16 canais e motor de 20: o quadro nao cresce", len(q) == 512 and q[299:315] == bytes([7] * 16)
+            and q[315] == 0, len(q))
+    for ruim in ((500, 20), (0, 20), (300, 5), ("300", 20), (True, 20)):
+        try:
+            beam.usar_endereco(*ruim)
+            confere("usar_endereco{} recusado".format(ruim), False)
+        except ValueError:
+            pass
+    confere("enderecos invalidos recusados sem mudar nada", beam.BASE == 300 and beam.CANAIS == 16)
+finally:
+    mapa_luz.usar(None)
+    beam.usar_endereco(209, 20)
+    mapa_luz.adaptar_config({})
+confere("restaurado: sem cadastro, beam em 209/20, sem v3",
+        mapa_luz.hash_em_uso() is None and beam.BASE == 209 and beam.CANAIS == 20 and not mapa_luz.ativo())
+
 
 sys.exit(1 if falhas else 0)
