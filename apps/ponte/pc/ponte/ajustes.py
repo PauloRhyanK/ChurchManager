@@ -92,7 +92,29 @@ def _tipos_dos_momentos(valor):
     return saida
 
 
-TIPOS_DE_PASSO = ("camera", "luz", "telao", "letras", "agenda", "abrir", "cronometro", "pix", "som")
+TIPOS_DE_PASSO = ("camera", "luz", "telao", "letras", "agenda", "abrir", "cronometro", "pix", "som", "templo")
+# "templo": luzes do templo (Tuya, ponte/luzes_templo.py); ids como T1..T8.
+_ID_TEMPLO = re.compile(r"^[A-Za-z0-9_\-]{1,20}$")
+TEMPLO_TODAS = ("todas_ligadas", "todas_desligadas")
+
+
+def _luzes_do_templo(valor):
+    """{"T1": true, "T2": false} ou "todas_ligadas"/"todas_desligadas". Levanta
+    ValueError com texto para a tela."""
+    if isinstance(valor, str) and valor.strip() in TEMPLO_TODAS:
+        return valor.strip()
+    if not isinstance(valor, dict) or not valor:
+        raise ValueError("luzes do templo: escolha ao menos uma luz")
+    if len(valor) > 16:
+        raise ValueError("luzes do templo: até 16 luzes")
+    limpas = {}
+    for ident, ligada in valor.items():
+        if not _ID_TEMPLO.match(str(ident)) or not isinstance(ligada, bool):
+            raise ValueError("luzes do templo: cada luz é ligada ou desligada")
+        limpas[str(ident)] = ligada
+    return limpas
+
+
 # "som": acao de mesa do estudio pelo id (ponte/som/acoes.py: [a-z0-9]{1,32}).
 _ACAO_SOM = re.compile(r"^[a-z0-9]{1,32}$")
 # "abrir no PC": so enderecos de musica e paginas (Spotify, YouTube, sites).
@@ -116,6 +138,7 @@ def _acoes_dos_momentos(valor):
       {"tipo": "telao", "estado": "visivel"|"preto"|"fechar"}
       {"tipo": "letras", "cena": "2. Louvor", "fonte": "Letras - Holyrics", "visivel": true}
       {"tipo": "som", "acao": "micpastor"}   (acao de mesa do estudio de som)
+      {"tipo": "templo", "luzes": {"T1": true, "T2": false}}  (ou "todas_ligadas"/"todas_desligadas")
     Estrobo, transmitir e gravar NAO entram por aqui (sao botoes proprios)."""
     if not isinstance(valor, dict):
         raise ValueError("esperava momento: [ações]")
@@ -173,6 +196,8 @@ def _acoes_dos_momentos(valor):
                 if not _ACAO_SOM.match(ident):
                     raise ValueError("som: escolha a ação de mesa")
                 limpos.append({"tipo": "som", "acao": ident})
+            elif p["tipo"] == "templo":
+                limpos.append({"tipo": "templo", "luzes": _luzes_do_templo(p.get("luzes"))})
             else:
                 if not str(p.get("cena") or "").strip() or not str(p.get("fonte") or "").strip():
                     raise ValueError("letras na transmissão: cena e fonte do OBS")
@@ -242,6 +267,11 @@ def tela_da_cue(passos):
             tela.append({"tipo": "abrir", "endereco": str(dados.get("endereco") or ""), "tocar": bool(dados.get("tocar"))})
         elif tipo == "som" and _ACAO_SOM.match(str((dados.get("acao") if isinstance(dados, dict) else dados) or "")):
             tela.append({"tipo": "som", "acao": str(dados.get("acao") if isinstance(dados, dict) else dados)})
+        elif tipo == "templo":
+            try:
+                tela.append({"tipo": "templo", "luzes": _luzes_do_templo(dados)})
+            except ValueError:
+                perdidos += 1
         elif tipo == "holyrics" and isinstance(dados, dict):
             acao, carga = dados.get("action"), dados.get("payload") or {}
             if acao == "CloseCurrentPresentation":
@@ -286,6 +316,8 @@ def passos_da_cue(passos):
             saida.append({"holyrics": {"action": "SetAlert", "payload": {"show": bool(p.get("ligar", True))}}})
         elif p["tipo"] == "som":
             saida.append({"som": {"acao": p["acao"]}})
+        elif p["tipo"] == "templo":
+            saida.append({"templo": p["luzes"]})
         else:
             saida.append({"obs_fonte": {"cena": p["cena"], "fonte": p["fonte"], "visivel": p["visivel"]}})
     return saida
