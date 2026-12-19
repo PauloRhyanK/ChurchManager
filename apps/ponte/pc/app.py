@@ -43,6 +43,7 @@ from ponte import encerramento as mod_encerramento
 from ponte import ajustes as mod_ajustes
 from ponte import luz_ajustes as mod_luz_ajustes
 from ponte import mapa_luz as mod_mapa_luz
+from ponte import aparelhos as mod_aparelhos
 from ponte import templo as mod_templo
 from ponte import luz_memoria as mod_luz_memoria
 from ponte import qr as mod_qr
@@ -186,6 +187,10 @@ def completar_grupos_de_luz(config, exemplo=None):
     return config
 
 
+# Cadastro de aparelhos (ponte/aparelhos.py): atual.json, rascunho e versoes.
+_aparelhos = mod_aparelhos.Repositorio(os.path.join(DADOS, "aparelhos"))
+
+
 def carregar_config():
     if not os.path.exists(CAMINHO_CONFIG):
         _morrer("Nao encontrei o config.yaml em:\n  {}".format(CAMINHO_CONFIG))
@@ -193,6 +198,18 @@ def carregar_config():
         with open(CAMINHO_CONFIG, "r", encoding="utf-8") as arquivo:
             lido = yaml.safe_load(arquivo) or {}
         lido = mod_mapa_luz.adaptar_config(completar_grupos_de_luz(lido))
+        # O cadastro de aparelhos ativo deste PC troca os grupos de mesmo id. Um
+        # arquivo torto ou de versao desconhecida nunca derruba a Ponte: avisa
+        # e segue no mapa v3. O motor de movimento ainda nao existe aqui: ele
+        # nasce dos grupos ja trocados.
+        try:
+            cadastro = _aparelhos.ativo()
+            if cadastro is None and os.path.exists(os.path.join(DADOS, "aparelhos", "atual.json")):
+                print("[aviso] Cadastro de aparelhos ignorado (arquivo inválido); seguindo no mapa v3.")
+            lido = mod_aparelhos.aplicar(lido, cadastro)
+        except Exception as erro:
+            print("[aviso] Cadastro de aparelhos ignorado ({}); seguindo no mapa v3.".format(erro))
+            lido = mod_aparelhos.aplicar(lido, None)
         # Simulacao/treino: nada que alcance luz, web ou YouTube de verdade.
         if os.environ.get("PONTE_SIMULAR") == "1":
             lido = mod_isolamento.isolar(lido)
