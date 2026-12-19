@@ -629,6 +629,148 @@ def aplicar(config, cad, movimento=None):
     return config
 
 
+# -- PC do som antigo (spec §4.3) --------------------------------------------------------
+
+_V3 = {}
+
+
+def _no_fio(d):
+    """O que um PC do som que segue o v3 fixo faria diferente: grupos (sem os
+    nomes), travas e Beam."""
+    return (_sem_nomes(d["grupos"]), d["sempre_zero"], d["estrobos"], d["proibidos"],
+            d["beam"] or {"base": BEAM_PADRAO[0], "canais": BEAM_PADRAO[1]})
+
+
+def difere_do_v3(cad):
+    """O cadastro poe alguma luz fora do lugar do v3 fixo? Um PC do som antigo
+    segue o v3 e mexeria nos canais errados. Sem cadastro: nao."""
+    if cad is None:
+        return False
+    if "v3" not in _V3:
+        _V3["v3"] = _no_fio(derivar(semente()))
+    return _no_fio(derivar(cad)) != _V3["v3"]
+
+
+# -- corpo do PUT do rascunho (spec §7): campo a campo ------------------------------------
+
+CAMPOS_CORPO = ("modelos", "grupos", "luzes", "cameras")
+_CAMPOS_ITEM = {
+    "luzes": ("id", "modelo", "modo", "endereco", "grupo", "equipamento", "nome"),
+    "grupos": ("id", "nome", "passos", "sem_movimento"),
+    "cameras": ("id", "modelo", "modo", "endereco", "equipamento", "nome", "rede", "fonte_obs"),
+}
+_ONDE_ITEM = {"luzes": "na luz", "grupos": "no grupo", "cameras": "na câmera"}
+# O formato de aparelhos_catalogo. `motor` passa: quem recusa e o validar(),
+# com a mensagem que explica o porque.
+_CAMPOS_MODELO = ("id", "nome", "categoria", "confianca", "fonte", "protegido", "motor", "modos", "recursos",
+                  "controles", "protocolo", "ligacao", "nota")
+_CAMPOS_CANAL = ("funcao", "rotulo", "sempre_zero", "proibido", "aberto", "nota")
+_CAMPOS_CONTROLE = ("funcao", "min", "max", "opcoes", "nota")
+_CAMPOS_RECURSOS = ("pan", "tilt", "zoom", "foco", "iris", "presets", "tally", "home")
+_CAMPOS_REDE = ("ip", "porta")
+
+
+def _so_conhecidos(dado, permitidos, onde):
+    if isinstance(dado, dict):
+        extra = sorted(str(k) for k in dado if k not in permitidos)
+        if extra:
+            raise ErroCadastro("Campo desconhecido {}: {}.".format(onde, ", ".join(extra)))
+
+
+def _nome_item(item, i):
+    iid = item.get("id") if isinstance(item, dict) else None
+    return str(iid) if isinstance(iid, str) and iid else "nº {}".format(i + 1)
+
+
+def _conferir_modelo(mid, m):
+    onde = "no modelo {}".format(mid)
+    _so_conhecidos(m, _CAMPOS_MODELO, onde)
+    if not isinstance(m, dict):
+        return
+    _so_conhecidos(m.get("recursos"), _CAMPOS_RECURSOS, "nos recursos do modelo {}".format(mid))
+    controles = m.get("controles")
+    for i, c in enumerate(controles if isinstance(controles, list) else []):
+        _so_conhecidos(c, _CAMPOS_CONTROLE, "no controle {} do modelo {}".format(i + 1, mid))
+    modos = m.get("modos")
+    for modo, canais in (modos.items() if isinstance(modos, dict) else ()):
+        for i, c in enumerate(canais if isinstance(canais, list) else []):
+            _so_conhecidos(c, _CAMPOS_CANAL, "{}, modo {}, canal +{}".format(onde, modo, i))
+
+
+def limpar_corpo(corpo):
+    """O corpo do PUT do rascunho, conferido campo a campo: so `modelos`,
+    `grupos`, `luzes` e `cameras`, e em cada item so os campos do formato.
+    Campo desconhecido em qualquer nivel levanta ErroCadastro, que nomeia o
+    campo. Tipo errado passa: o rascunho guarda o que a pessoa esta editando
+    e o validar() aponta o problema. Devolve uma copia so com as chaves que
+    vieram."""
+    if not isinstance(corpo, dict):
+        raise ErroCadastro("O cadastro não é um objeto JSON.")
+    _so_conhecidos(corpo, CAMPOS_CORPO, "no cadastro")
+    for chave in ("grupos", "luzes", "cameras"):
+        lista = corpo.get(chave)
+        for i, item in enumerate(lista if isinstance(lista, list) else []):
+            onde = "{} {}".format(_ONDE_ITEM[chave], _nome_item(item, i))
+            _so_conhecidos(item, _CAMPOS_ITEM[chave], onde)
+            if chave == "cameras" and isinstance(item, dict):
+                _so_conhecidos(item.get("rede"), _CAMPOS_REDE, "na rede da câmera " + _nome_item(item, i))
+    modelos = corpo.get("modelos")
+    for mid, m in (modelos.items() if isinstance(modelos, dict) else ()):
+        _conferir_modelo(mid, m)
+    return {k: copy.deepcopy(corpo[k]) for k in CAMPOS_CORPO if k in corpo}
+
+
+# -- Identificar (spec §6) -----------------------------------------------------------------
+
+IDENTIFICAR_COR = 77        # 30% de 255
+IDENTIFICAR_FORCA = 255
+
+
+def sobreposicao(cad, lid):
+    """Os canais que acendem a luz `lid` para identificar: forca 255,
+    obturador no `aberto`, branco 77 (sem branco: R, G e B 77). O resto da
+    luz, pan e tilt inclusive, nao entra. Canal sempre 0, valor numa faixa
+    proibida ou travado no mapa em uso (mapa_luz.seguro) fica de fora.
+
+    None: a luz nao existe. ErroCadastro: a luz nao pode ser identificada
+    assim (o Beam, que tem o "conferir" da tela dele, ou modelo/modo/endereco
+    que nao existem)."""
+    luz = next((x for x in _lista(cad, "luzes") if x.get("id") == lid), None) if isinstance(lid, str) else None
+    if luz is None:
+        return None
+    modelo = modelo_de(cad, luz.get("modelo"))
+    if modelo is None or modelo.get("categoria") != "luz":
+        raise ErroCadastro("A luz {} não tem um modelo de luz conhecido.".format(lid))
+    if modelo.get("motor"):
+        raise ErroCadastro("O Beam se confere pela tela Beam, não pelo Identificar.")
+    canais, endereco = _canais(cad, luz), _inteiro(luz.get("endereco"))
+    if not canais or endereco is None:
+        raise ErroCadastro("A luz {} não tem modo ou endereço válido.".format(lid))
+    funcoes = {c.get("funcao") for c in canais if isinstance(c, dict)}
+    cores = ("branco",) if "branco" in funcoes else ("vermelho", "verde", "azul")
+    saida = {}
+    for i, c in enumerate(canais):
+        canal = endereco + i
+        if not isinstance(c, dict) or not 1 <= canal <= ULTIMO_CANAL:
+            continue
+        funcao = c.get("funcao")
+        if funcao == "forca":
+            valor = IDENTIFICAR_FORCA
+        elif funcao == "obturador":
+            valor = c["aberto"] if _inteiro(c.get("aberto")) is not None else IDENTIFICAR_FORCA
+        elif funcao in cores:
+            valor = IDENTIFICAR_COR
+        else:
+            continue
+        proibido = c.get("proibido") if isinstance(c.get("proibido"), list) else []
+        if c.get("sempre_zero") is True or any(_faixa_ok(f) and f[0] <= valor <= f[1] for f in proibido):
+            continue
+        valor = mapa_luz.seguro(canal, valor)
+        if valor:
+            saida[canal] = valor
+    return saida
+
+
 # -- disco: rascunho, ativo e versoes ----------------------------------------------------
 
 _CHAVES = ("formato", "versao", "modelos", "grupos", "luzes", "cameras", "atualizado_em")

@@ -45,3 +45,6 @@ pc/_apresentacoes/
 *.db-wal
 *.db-shm
 *.ndjson
+
+# cadastro de aparelhos de cada PC (rascunho, ativo e versoes): e da maquina
+pc/aparelhos/
