@@ -17,7 +17,7 @@ Nao existe rota de "desligar o cadastro": voltar e "Voltar a uma versao" (a
 versao vira rascunho, depois Ativar) ou ativar a semente, que e o v3.
 
 Identificar (spec §6): uma luz de cada vez. Guarda os valores no ar dos
-canais que acende e, ao vencer o tempo ou em "Apagar agora", devolve canal a
+canais que escreve (todos os da luz, menos pan/tilt) e, ao vencer o tempo ou em "Apagar agora", devolve canal a
 canal so os que ainda tem o valor do Identificar. Um canal que a cena, a mesa
 ou um apagao mudou no meio fica como esta.
 """
@@ -101,10 +101,8 @@ def criar(repo, raiz, barrar, aplicar_ativo, luz, simulando, calibrando, som_sab
 
     @bp.get("/api/aparelhos/ativo")
     def ler_ativo():
-        """Para o PC do som (spec §4.3)."""
-        barrado = barrar(False)
-        if barrado:
-            return barrado
+        """Para o PC do som (spec §4.3). Sem barreira, como o /api/luz/quadro:
+        o PC do som sempre precisa ler, e o cadastro nao tem segredo."""
         ativo = repo.ativo()
         if ativo is None:
             return erro("Não há cadastro de aparelhos ativo.", 404)
@@ -203,7 +201,9 @@ def criar(repo, raiz, barrar, aplicar_ativo, luz, simulando, calibrando, som_sab
         if not aceso or cliente is None:
             return {}
         no_ar = _no_ar(cliente)
-        volta = {c: guardado[c] for c, v in aceso.items() if no_ar.get(c, 0) == v}
+        # Canal a canal: so o que ainda tem o valor do Identificar. O que ja
+        # tinha esse valor antes nao precisa de escrita.
+        volta = {c: guardado[c] for c, v in aceso.items() if no_ar.get(c, 0) == v and guardado[c] != v}
         if volta:
             cliente.aplicar(volta)
         return volta
@@ -242,7 +242,7 @@ def criar(repo, raiz, barrar, aplicar_ativo, luz, simulando, calibrando, som_sab
         cliente = luz()
         if cliente is None or not hasattr(cliente, "retrato"):
             return erro("Este PC não guarda o quadro da luz: identifique pelo PC da projeção.", 409)
-        if not canais:
+        if not any(canais.values()):
             return erro("A luz {} não tem canal de força, obturador ou cor para acender.".format(lid), 409)
         with tranca:
             apagar()
