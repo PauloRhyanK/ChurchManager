@@ -61,6 +61,21 @@ obs:
   senha: "TROQUE-PELA-SENHA-DO-OBS"
 
 
+# --- Câmera PTZ do teto (ponte/camera_ptz.py) -------------------------------
+# ONVIF sem senha. Seguir o pastor: liga no painel, em /camera ou num passo
+# dos momentos; vem desligado e não religa sozinho ao reiniciar a ponte.
+camera_ptz:
+  ativo: false
+  host: "192.168.1.189"
+  porta: 8000
+  imagem: rtsp            # ou "obs:Blackmagic - Camera"
+  mira: {x: 0.5, y: 0.3}
+  zona: 0.08
+  zona_altura: 0.12
+  seguir_altura: true
+  # cerca: {pan_min: -0.5, pan_max: 0.5, tilt_min: -0.33, tilt_max: 0.6}
+
+
 # --- Holyrics --------------------------------------------------------------
 # Versão instalada: 2.30.0. Servidor API ligado em 01/11/2026, na porta 8091,
 # confirmado respondendo tanto em 127.0.0.1 quanto no IP da rede.

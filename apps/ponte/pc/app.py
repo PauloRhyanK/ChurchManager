@@ -30,6 +30,7 @@ from ponte import atualizar as mod_atualizar
 from ponte import condutor as mod_condutor
 from ponte import obs_imagem as mod_obs_imagem
 from ponte import rastreio as mod_rastreio
+from ponte import camera_ptz as mod_camera
 from ponte import obs_ouvinte as mod_obs_ouvinte
 from ponte import painel_ao_vivo as mod_ao_vivo
 from ponte import operador as mod_operador
@@ -376,7 +377,26 @@ def montar_contexto(config):
     # "templo" das cues e parte "templo" da cena do teatro usam so aplicar() e
     # ids(). Falha ao montar nao pode derrubar o culto: vira None.
     contexto["luzes_templo"] = _montar_luzes_templo(config)
+    # A camera PTZ (passo "camera": seguir o pastor e presets). Montada no
+    # main(), so no PC principal; aqui so a porta para as cues.
+    contexto["camera"] = _CameraDasCues()
     return contexto
+
+
+class _CameraDasCues:
+    """O que o passo "camera" das cues ve: ligar o seguir e ir a um preset."""
+
+    def disponivel(self):
+        return _pecas.get("camera") is not None
+
+    def seguir(self, ligar):
+        _camera_seguir(ligar)
+
+    def preset(self, numero):
+        camera = _pecas.get("camera")
+        if camera is None:
+            raise mod_camera.ErroCamera("sem câmera PTZ neste PC")
+        camera.camera.ir_preset(int(numero))
 
 
 def _montar_luzes_templo(config):
@@ -2878,7 +2898,7 @@ PACOTE = (
     "app.py", "requirements.txt", "INSTALAR.md",
     "painel.html", "ao-vivo.html", "ao-vivo.css", "ao-vivo.js", "operador.html", "operador.css", "operador.js", "letra.js", "letra.css", "conteudo.html", "conteudo.js", "parear.html", "historico.html", "configuracoes.html", "templo.html", "templo.js", "templo-render.js", "templo.css", "beam.html", "beam.js", "beam.css", "calibrar.html", "calibrar.js", "guia-impresso.html", "pregador.html", "musico.html", "louvor.html", "luzes.html", "cenas.html", "youtube.html",
     "chegada.html", "aqui.html", "letras.html", "guia.js", "guia.css",
-    "estudio.html",
+    "estudio.html", "camera.html",
     "chegada.yaml", "looks_salvas.yaml", "patch.yaml",
     "config.exemplo.yaml", "maquina.exemplo.yaml", "config.secundaria.yaml",
     "configurar-este-pc.bat", "configurar-este-pc.ps1",
@@ -3332,6 +3352,8 @@ def _retrato_do_painel():
             # O YouTube esta recebendo o que o OBS manda? (ponte/recepcao.py).
             # None quando este PC nao tem YouTube autorizado.
             "recepcao": _recepcao["valor"].retrato() if _recepcao["valor"] is not None else None,
+            # A camera PTZ seguindo o pastor. None: este PC nao tem a camera.
+            "camera": _estado_da_camera(),
         }
     telao = None
     if holyrics is not None:
@@ -3844,6 +3866,16 @@ def _acao_do_painel(dados, origem):
             titulo = "Seguir ligado" if ligar else "Luz parou de seguir"
             resultado = {"ok": True, "titulo": titulo,
                          "detalhe": "a luz anda quando estiver pronto" if ligar else "as luzes voltaram para a cena"}
+        elif tipo == "camera_seguir":
+            # O botao "Seguir o pastor" do cartao da Transmissao (camera PTZ).
+            ligar = bool(dados.get("ligar"))
+            try:
+                _camera_seguir(ligar)
+            except mod_camera.ErroCamera as erro:
+                return {"erro": str(erro)}, 400
+            titulo = "Câmera seguindo o pastor" if ligar else "Câmera parou de seguir"
+            resultado = {"ok": True, "titulo": titulo,
+                         "detalhe": "pega quem está mais perto do centro da imagem" if ligar else "a câmera fica onde está"}
         elif tipo == "cortar":
             cliente = _contexto.get("obs")
             if cliente is None:
@@ -3987,7 +4019,7 @@ def _acao_do_painel(dados, origem):
 # pareado que pode comandar. Desligado de fabrica: o painel antigo e os
 # celulares de hoje continuam funcionando ate a igreja parear os aparelhos.
 ROTAS_ANTIGAS = ("/api/cue/", "/api/ordem/", "/api/louvor/", "/api/luz/", "/api/youtube/", "/api/letras/",
-                 "/api/retorno/", "/api/painel/", "/api/seguir/", "/api/relogio", "/api/atualizacao/")
+                 "/api/retorno/", "/api/painel/", "/api/seguir/", "/api/camera/", "/api/relogio", "/api/atualizacao/")
 ROTAS_DO_GUIA = ("/api/chegada/", "/api/aqui/")
 
 
@@ -4460,6 +4492,128 @@ def seguir_limpar():
     rastreador.recalibrou()
     _reenviar_luz()
     return jsonify({"ok": True})
+
+
+# -- camera PTZ: seguir o pastor e presets (ponte/camera_ptz.py) ---------------
+#
+# So no PC principal e so com `camera_ptz.ativo: true`. O seguir VEM DESLIGADO
+# e NAO volta ligado depois de reiniciar a ponte (no teatro, nao pode).
+
+def _montar_camera():
+    conf = _config.get("camera_ptz") or {}
+    _pecas["camera"] = None
+    if not conf.get("ativo") or _maquina.get("principal") is not None:
+        return
+    try:
+        cliente = None
+        if str(conf.get("imagem") or "").startswith("obs:") and (_config.get("obs") or {}).get("ativo"):
+            cliente = ClienteOBS(*_args_obs(), timeout=2.0, tentativas=1)
+        _pecas["camera"] = mod_camera.montar(conf, cliente, RAIZ)
+        print("  Câmera PTZ em {} (seguir o pastor desligado)".format(_pecas["camera"].camera.host))
+    except Exception as erro:
+        print("[aviso] câmera PTZ desligada: {}".format(erro))
+
+
+def _camera_seguir(ligar):
+    camera = _pecas.get("camera")
+    if camera is None:
+        raise mod_camera.ErroCamera("sem câmera PTZ neste PC (camera_ptz no config.yaml)")
+    camera.ligar(bool(ligar))
+
+
+def _estado_da_camera():
+    """O que o painel mostra. None = este PC nao tem a camera."""
+    camera = _pecas.get("camera")
+    if camera is None:
+        return None
+    corpo = {"estado": camera.situacao()}
+    if corpo["estado"] == "erro":
+        corpo["motivo"] = camera.retrato()["erro"]
+    return corpo
+
+
+def _camera_ou_erro():
+    camera = _pecas.get("camera")
+    if camera is None:
+        return None, (jsonify({"erro": "sem câmera PTZ neste PC (camera_ptz no config.yaml)"}), 400)
+    return camera, None
+
+
+@app.get("/camera")
+def pagina_camera():
+    return send_from_directory(RAIZ, "camera.html")
+
+
+@app.get("/api/camera")
+def camera_estado():
+    camera, falha = _camera_ou_erro()
+    if falha:
+        return jsonify({"disponivel": False, "motivo": falha[0].get_json()["erro"]})
+    camera.olhar()
+    return jsonify(dict(camera.retrato(), disponivel=True))
+
+
+@app.get("/api/camera/video")
+def camera_video():
+    camera, falha = _camera_ou_erro()
+    if falha:
+        return Response(status=204)
+    return _resposta_mjpeg(camera.imagem, 0.08)
+
+
+@app.post("/api/camera/seguir")
+def camera_seguir():
+    ligar = bool((request.get_json(silent=True) or {}).get("ligar"))
+    try:
+        _camera_seguir(ligar)
+    except mod_camera.ErroCamera as erro:
+        return jsonify({"erro": str(erro)}), 400
+    _anotar("Câmera " + ("seguindo o pastor" if ligar else "parou de seguir"), True, "", "local")
+    return jsonify({"estado": _estado_da_camera()})
+
+
+@app.post("/api/camera/escolher")
+def camera_escolher():
+    """Quem opera tocou numa pessoa da imagem (x, y de 0 a 1)."""
+    camera, falha = _camera_ou_erro()
+    if falha:
+        return falha
+    corpo = request.get_json(silent=True) or {}
+    try:
+        x, y = _numero(corpo, "x", 0, 1), _numero(corpo, "y", 0, 1)
+    except (TypeError, ValueError):
+        return jsonify({"erro": "x e y vão de 0 a 1"}), 400
+    if not camera.escolher(x, y):
+        return jsonify({"erro": "não achei uma pessoa aí — toque em cima dela"}), 404
+    return jsonify({"ok": True})
+
+
+@app.post("/api/camera/preset")
+def camera_preset():
+    """{"numero": 1-128, "salvar": false}. Ir a um preset desliga o seguir
+    (senao ele puxaria a camera de volta para a pessoa)."""
+    camera, falha = _camera_ou_erro()
+    if falha:
+        return falha
+    corpo = request.get_json(silent=True) or {}
+    try:
+        numero = int(corpo.get("numero"))
+        if not 1 <= numero <= 128:
+            raise ValueError
+    except (TypeError, ValueError):
+        return jsonify({"erro": "preset de 1 a 128"}), 400
+    try:
+        if corpo.get("salvar"):
+            camera.camera.salvar_preset(numero)
+            _anotar("Câmera: posição {} salva".format(numero), True, "", "local")
+        else:
+            if camera.seguindo:
+                camera.ligar(False)
+            camera.camera.ir_preset(numero)
+            _anotar("Câmera: posição {}".format(numero), True, "", "local")
+    except mod_camera.ErroCamera as erro:
+        return jsonify({"erro": str(erro)}), 502
+    return jsonify({"ok": True, "estado": _estado_da_camera()})
 
 
 @app.post("/api/relogio")
@@ -10776,6 +10930,7 @@ def main():
         # marcados de antes (mesmo do mesmo dia) nao valem mais.
         _chegada.recomecar()
     _carregar_maquina()
+    _montar_camera()
     # A agenda da semana direto no projetor (so no PC principal, o do Holyrics).
     if _maquina["principal"] is None:
         _telas_falsas = [{"nome": "\\\\.\\DISPLAY1", "monitor": "Monitor do operador", "x": 0, "y": 0, "largura": 1600, "altura": 900, "principal": True},
