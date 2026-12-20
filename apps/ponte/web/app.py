@@ -62,6 +62,10 @@ PASTA_PC = os.path.normpath(os.path.join(AQUI, "..", "pc"))
 # volume, para sobreviver a reinicio e a atualizacao.
 PASTA_DADOS = os.environ.get("PONTE_DADOS", "/dados")
 ARQ_COFRE = os.path.join(PASTA_DADOS, "cofre.json")
+# A Base da igreja (Alicerce, passo A), uma por revisao: a ultima e as 20
+# anteriores. A web guarda e nao altera.
+PASTA_BASE = os.path.join(PASTA_DADOS, "base")
+REVISOES_GUARDADAS = 21
 
 SENHA = os.environ.get("PONTE_SENHA", "").strip()
 CHAVE = os.environ.get("PONTE_CHAVE", "")
@@ -989,6 +993,10 @@ def _ler_cofre():
 
 def _do_papel(nome, papel):
     """O que cada papel recebe. Segredo so vai para quem precisa dele."""
+    if nome == "base.json":
+        # A Base inteira, com os segredos. No passo A do Alicerce a web so
+        # guarda: o instalador ainda nao a entrega a papel nenhum.
+        return False
     if nome == "config.yaml":
         return papel == "holyrics"          # token do Holyrics, senha do OBS, chave da web
     if nome.startswith("obs/"):
@@ -997,6 +1005,43 @@ def _do_papel(nome, papel):
         # Credenciais do YouTube e o estado do culto: so a principal usa.
         return papel == "holyrics"
     return True                              # cenas de luz, passos da chegada
+
+
+_ARQ_DA_BASE = re.compile(r"^(\d{8,})\.json$")
+
+
+def _guardar_base(conteudo):
+    """Guarda o base.json do cofre em base/<rev com 8 digitos>.json, 0600, e
+    deixa as REVISOES_GUARDADAS mais novas. Base ilegivel ou sem `rev`
+    inteiro fica so no cofre. Nunca levanta, e nada do conteudo vai ao log:
+    a Base leva os segredos da igreja."""
+    try:
+        bruto = base64.b64decode(conteudo, validate=True)
+        pacote = json.loads(bruto.decode("utf-8"))
+        rev = pacote.get("rev") if isinstance(pacote, dict) else None
+        if not isinstance(rev, int) or isinstance(rev, bool) or rev < 0:
+            app.logger.warning("cofre: base.json sem revisao valida; fica so no cofre")
+            return
+        os.makedirs(PASTA_BASE, mode=0o700, exist_ok=True)
+        nome = "{:08d}.json".format(rev)
+        destino = os.path.join(PASTA_BASE, nome)
+        provisorio = destino + ".novo"
+        with os.fdopen(os.open(provisorio, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as arq:
+            arq.write(bruto)
+        os.replace(provisorio, destino)
+        # Pela revisao, a mais alta e a mais nova. A que acabou de chegar
+        # fica sempre, mesmo se a Base da igreja recomecou a contagem.
+        guardadas = sorted((int(m.group(1)), n) for n in os.listdir(PASTA_BASE)
+                           for m in [_ARQ_DA_BASE.match(n)] if m)
+        sobram = len(guardadas) - REVISOES_GUARDADAS
+        for _rev, velha in guardadas:
+            if sobram <= 0:
+                break
+            if velha != nome:
+                os.remove(os.path.join(PASTA_BASE, velha))
+                sobram -= 1
+    except Exception as erro:      # ilegivel, aninhada demais, disco cheio
+        app.logger.warning("cofre: base.json nao guardada (%s)", type(erro).__name__)
 
 
 @app.post("/api/cofre")
@@ -1027,6 +1072,8 @@ def cofre_guardar():
         os.replace(provisorio, ARQ_COFRE)
     except OSError as erro:
         return jsonify({"erro": "nao consegui guardar: " + type(erro).__name__}), 500
+    if "base.json" in arquivos:
+        _guardar_base(arquivos["base.json"])
     return jsonify({"ok": True, "arquivos": len(arquivos)})
 
 

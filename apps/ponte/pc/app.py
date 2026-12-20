@@ -100,6 +100,18 @@ from ponte import youtube as mod_youtube
 from ponte.cues import NADA_A_FAZER_HOLYRICS, executar
 from ponte.holyrics import ClienteHolyrics
 from ponte.obs import ClienteOBS
+from ponte import registro as mod_registro
+
+# A Base da igreja (passo A do Alicerce) anda ao lado dos arquivos de hoje.
+# Se o pacote nao abrir, a Ponte sobe igual, sem ela.
+try:
+    from ponte import base as mod_base
+    from ponte.base import conferir as mod_base_conferir
+    from ponte.base import copia as mod_base_copia
+    from ponte.base import importar as mod_base_importar
+except Exception as _erro_da_base:      # noqa: BLE001
+    mod_base = mod_base_conferir = mod_base_copia = mod_base_importar = None
+    print("[aviso] Base da igreja desligada: {}".format(_erro_da_base))
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
 
@@ -229,28 +241,52 @@ def _receber_cadastro(cad):
     return bool(_aparelhos.guardar_copia(cad) and (_aplicar_ativo(cad) or True))
 
 
+def _cadastro_ativo(avisar=True):
+    """O cadastro de aparelhos ativo deste PC, ou None. Um arquivo torto ou
+    de versao desconhecida nunca derruba a Ponte: avisa e segue no mapa v3."""
+    try:
+        cadastro = _aparelhos.ativo()
+    except Exception as erro:
+        if avisar:
+            print("[aviso] Cadastro de aparelhos ignorado ({}); seguindo no mapa v3.".format(erro))
+        return None
+    if avisar and cadastro is None and os.path.exists(os.path.join(DADOS, "aparelhos", "atual.json")):
+        print("[aviso] Cadastro de aparelhos ignorado (arquivo inválido); seguindo no mapa v3.")
+    return cadastro
+
+
+def _config_sem_ajustes(lido, cadastro):
+    """Do config.yaml lido ate o config de base (antes dos ajustes da tela)."""
+    lido = mod_mapa_luz.adaptar_config(completar_grupos_de_luz(lido))
+    # O cadastro de aparelhos ativo troca os grupos de mesmo id. O motor de
+    # movimento ainda nao existe aqui: ele nasce dos grupos ja trocados.
+    try:
+        lido = mod_aparelhos.aplicar(lido, mod_aparelhos.ativo_de(cadastro))
+    except Exception as erro:
+        print("[aviso] Cadastro de aparelhos ignorado ({}); seguindo no mapa v3.".format(erro))
+        lido = mod_aparelhos.aplicar(lido, None)
+    # Simulacao/treino: nada que alcance luz, web ou YouTube de verdade.
+    if os.environ.get("PONTE_SIMULAR") == "1":
+        lido = mod_isolamento.isolar(lido)
+    return lido
+
+
+def _derivar_config(lido, ajustes, cadastro):
+    """O _config que sai de um config.yaml lido, dos ajustes da tela e do
+    cadastro de aparelhos: o mesmo caminho de carregar_config(), sem mexer
+    em variavel global nem nos argumentos. A Base da igreja refaz o _config
+    por aqui para provar que guarda tudo (ponte/base/conferir.py)."""
+    base = _config_sem_ajustes(copy.deepcopy(lido or {}), copy.deepcopy(cadastro))
+    return mod_ajustes.aplicar(base, ajustes or {})
+
+
 def carregar_config():
     if not os.path.exists(CAMINHO_CONFIG):
         _morrer("Nao encontrei o config.yaml em:\n  {}".format(CAMINHO_CONFIG))
     try:
         with open(CAMINHO_CONFIG, "r", encoding="utf-8") as arquivo:
             lido = yaml.safe_load(arquivo) or {}
-        lido = mod_mapa_luz.adaptar_config(completar_grupos_de_luz(lido))
-        # O cadastro de aparelhos ativo deste PC troca os grupos de mesmo id. Um
-        # arquivo torto ou de versao desconhecida nunca derruba a Ponte: avisa
-        # e segue no mapa v3. O motor de movimento ainda nao existe aqui: ele
-        # nasce dos grupos ja trocados.
-        try:
-            cadastro = _aparelhos.ativo()
-            if cadastro is None and os.path.exists(os.path.join(DADOS, "aparelhos", "atual.json")):
-                print("[aviso] Cadastro de aparelhos ignorado (arquivo inválido); seguindo no mapa v3.")
-            lido = mod_aparelhos.aplicar(lido, cadastro)
-        except Exception as erro:
-            print("[aviso] Cadastro de aparelhos ignorado ({}); seguindo no mapa v3.".format(erro))
-            lido = mod_aparelhos.aplicar(lido, None)
-        # Simulacao/treino: nada que alcance luz, web ou YouTube de verdade.
-        if os.environ.get("PONTE_SIMULAR") == "1":
-            lido = mod_isolamento.isolar(lido)
+        lido = _config_sem_ajustes(lido, _cadastro_ativo())
         # Ajustes feitos pela tela (ponte/ajustes.py) por cima do arquivo,
         # sem reescrever o YAML comentado.
         _config_base["valor"] = lido
@@ -3031,6 +3067,13 @@ def _carregar_maquina():
         print("[aviso] papel '{}' nao existe; usando 'holyrics'".format(papel))
         papel = "holyrics"
     principal = os.environ.get("PONTE_PRINCIPAL") or dados.get("principal")
+    # `base: desligada` no maquina.yaml (ou PONTE_BASE=desligada) tira a Base
+    # da igreja deste PC. O registro em arquivo continua.
+    base = os.environ.get("PONTE_BASE")
+    if base is None:
+        base = dados.get("base", "ligada")
+    _maquina["base"] = not (base is False or str(base).strip().lower() in
+                            ("desligada", "desligado", "false", "nao", "não", "off", "0"))
     _maquina.update({
         # `atualizar: nunca` no maquina.yaml: este PC nao se atualiza sozinho
         # nem mostra o aviso (e o PC de quem desenvolve o projeto).
@@ -3045,20 +3088,21 @@ def _carregar_maquina():
               "nao vai ter de onde ler o estado do culto".format(papel))
 
 
-def _pedir_ao_principal(metodo, caminho, corpo=None, timeout=4.0, cru=False):
-    """Fala com a maquina principal. Devolve (corpo, codigo_http)."""
+def _pedir_ao_principal(metodo, caminho, corpo=None, timeout=4.0, cru=False, cabecalhos=None):
+    """Fala com a maquina principal. Devolve (corpo, codigo_http).
+    `cabecalhos` se soma aos de sempre (a copia da Base leva o pareamento)."""
     import urllib.error
     import urllib.parse
     import urllib.request
     dados = json.dumps(corpo or {}).encode("utf-8") if metodo == "POST" else None
     pedido = urllib.request.Request(
         _maquina["principal"] + caminho, data=dados, method=metodo,
-        headers={"Content-Type": "application/json",
-                 # A principal anota quem falou com ela: e assim que o painel
-                 # (e a versao web) sabem quais PCs estao vivos e em que versao.
-                 "X-Ponte-Maquina": urllib.parse.quote(_maquina["nome"]),
-                 "X-Ponte-Papel": _maquina["papel"],
-                 "X-Ponte-Versao": _atualizacao["aqui"] or ""})
+        headers=dict({"Content-Type": "application/json",
+                      # A principal anota quem falou com ela: e assim que o painel
+                      # (e a versao web) sabem quais PCs estao vivos e em que versao.
+                      "X-Ponte-Maquina": urllib.parse.quote(_maquina["nome"]),
+                      "X-Ponte-Papel": _maquina["papel"],
+                      "X-Ponte-Versao": _atualizacao["aqui"] or ""}, **(cabecalhos or {})))
     try:
         with urllib.request.urlopen(pedido, timeout=timeout) as resposta:
             bruto = resposta.read()
@@ -3256,7 +3300,8 @@ def _montar_cofre():
         return None
     if _maquina["principal"] is not None or conf.get("cofre") is False:
         return None
-    return mod_cofre.Cofre(url, chave, RAIZ, nome=_maquina["nome"])
+    # A Base vai junto, num pacote so (base.json), quando a revisao muda.
+    return mod_cofre.Cofre(url, chave, RAIZ, nome=_maquina["nome"], base=_base, registrar=_registro.anotar)
 
 
 @app.get("/aqui")
@@ -6064,6 +6109,242 @@ def _barrar_nao_local():
     if request.method == "POST" and request.headers.get("X-Ponte-Operador") != "1":
         return jsonify({"erro": "pedido sem a marca do painel do operador"}), 403
     return None
+
+
+# -- Base da igreja e registro (Alicerce, passo A) -------------------------------
+# A Base anda AO LADO dos arquivos de hoje: o programa continua lendo os
+# arquivos; a Base acompanha, prova que gera o mesmo config e viaja para os
+# outros PCs e para a web. Nada daqui pode derrubar a Ponte: toda falha vai
+# para o registro e a Ponte segue.
+
+_registro = mod_registro.Registro(os.path.join(DADOS, "registro"))
+_base = None            # ponte.base.Base deste PC, ou None (desligada ou sem pacote)
+_importador = None      # so no principal: leva os arquivos de hoje para a Base
+_copia = None           # so nos secundarios: busca a Base no principal
+_conferencia = {"em": None, "diferencas": []}
+_ultimo_autor = {"quem": None, "em": 0.0}
+_registro_ligado = {"sim": False}
+_POSTO_DO_PAPEL = {"holyrics": "Projeção", "transmissao": "Transmissão", "som": "Som e luz"}
+_ESCRITAS = ("POST", "PUT", "PATCH", "DELETE")
+
+
+def _quem_pediu():
+    """Quem fez o pedido em andamento, no formato do diario da Base."""
+    import urllib.parse
+    maquina = request.headers.get("X-Ponte-Maquina")
+    if maquina:
+        aparelho = urllib.parse.unquote(maquina)[:60]
+    elif _e_local():
+        aparelho = "este PC"
+    elif getattr(g, "autor", None):
+        aparelho = g.autor
+    else:
+        pareado = _acesso.quem(request.cookies.get(mod_acesso.COOKIE))
+        aparelho = pareado["nome"] if pareado else "sem identificação"
+    papel = request.headers.get("X-Ponte-Papel") if maquina else _maquina["papel"]
+    return {"pessoa": None, "aparelho": aparelho, "posto": _POSTO_DO_PAPEL.get(papel)}
+
+
+def _autor_recente():
+    """O autor do ultimo pedido de escrita, se terminou ha menos de 10 s: e a
+    ele que o importador atribui a mudanca que acabou de ver num arquivo."""
+    if _ultimo_autor["quem"] is not None and time.time() - _ultimo_autor["em"] < 10:
+        return _ultimo_autor["quem"]
+    return None
+
+
+@app.before_request
+def _marcar_inicio_do_pedido():
+    g.inicio_do_pedido = time.time()
+    return None
+
+
+@app.after_request
+def _anotar_comando(resposta):
+    """Todo pedido de escrita vira uma linha no registro, com quem pediu. A
+    conversa entre os PCs (X-Ponte-Maquina) so entra quando da erro."""
+    if request.method not in _ESCRITAS:
+        return resposta
+    try:
+        quem = _quem_pediu()
+        if resposta.status_code < 400:
+            _ultimo_autor.update(quem=quem, em=time.time())
+        if not request.headers.get("X-Ponte-Maquina") or resposta.status_code >= 500:
+            inicio = getattr(g, "inicio_do_pedido", None)
+            _registro.anotar("comando", origem="rota", quem=quem["aparelho"], rota=request.path,
+                             metodo=request.method, resultado=resposta.status_code,
+                             ms=int((time.time() - inicio) * 1000) if inicio else None)
+    except Exception:      # noqa: BLE001 — o registro nunca muda a resposta
+        pass
+    return resposta
+
+
+def _anotar_excecao(_remetente, exception=None, **_extra):
+    try:
+        _registro.erro("erro na rota {}".format(request.path), exception, origem="rota")
+    except Exception:      # noqa: BLE001
+        pass
+
+
+def _ligar_registro():
+    """Partida, parada e erros (das rotas e das linhas de fundo) vao para o
+    registro em arquivo. Chamado uma vez, na partida."""
+    if _registro_ligado["sim"]:
+        return
+    _registro_ligado["sim"] = True
+    try:
+        from flask import got_request_exception
+        got_request_exception.connect(_anotar_excecao, app)
+    except Exception as erro:      # noqa: BLE001
+        print("[aviso] erros das rotas fora do registro: {}".format(erro))
+    anterior = threading.excepthook
+
+    def _gancho(args):
+        try:
+            _registro.erro("erro numa linha de fundo", args.exc_value,
+                           origem=getattr(args.thread, "name", None) or "linha")
+        except Exception:      # noqa: BLE001
+            pass
+        anterior(args)
+
+    threading.excepthook = _gancho
+    import atexit
+    def _anotar_parada():
+        try:
+            _registro.anotar("parada")
+        except Exception:      # noqa: BLE001
+            pass
+
+    atexit.register(_anotar_parada)
+    try:
+        versao = mod_versao.calcular(RAIZ)
+    except Exception:      # noqa: BLE001
+        versao = None
+    _registro.anotar("partida", versao=versao, papel=_maquina["papel"], maquina=_maquina["nome"],
+                     simulacao=SIMULAR, base=bool(_maquina.get("base", True)))
+
+
+def _conferir_base():
+    """A prova do passo A: o config que a Base gera e o que sai dos arquivos.
+    So os caminhos que diferem vao para o registro, nunca o valor."""
+    try:
+        with open(CAMINHO_CONFIG, "r", encoding="utf-8") as arq:
+            lido = yaml.safe_load(arq) or {}
+        hoje = _derivar_config(lido, _ajustes.atuais(), _cadastro_ativo(avisar=False))
+        diferencas = mod_base_conferir.comparar(hoje, mod_base_conferir.como_config(_base, _derivar_config))
+    except Exception as erro:      # noqa: BLE001
+        _registro.erro("conferência da Base falhou", erro, origem="base")
+        return None
+    _conferencia.update(em=time.time(), diferencas=diferencas)
+    _registro.anotar("conferência da Base", origem="base", total=len(diferencas), diferencas=diferencas[:50])
+    if diferencas:
+        print("  [base] a Base difere da configuração em {} caminho(s): veja o registro".format(len(diferencas)))
+    return diferencas
+
+
+def _buscar_base(rev, id_da_base):
+    """A copia da Base no principal (so o que mudou depois de `rev`)."""
+    import urllib.parse
+    token = mod_base_copia.ler_token(DADOS)
+    cabecalhos = {"Cookie": "{}={}".format(mod_acesso.COOKIE, token)} if token else None
+    caminho = "/api/base/desde?" + urllib.parse.urlencode({"rev": int(rev or 0), "id": id_da_base or ""})
+    return _pedir_ao_principal("GET", caminho, timeout=15.0, cabecalhos=cabecalhos)
+
+
+def _ligar_base(lacos=True):
+    """Liga a Base deste PC. No principal: guarda os originais, importa os
+    arquivos, confere com o config e passa a acompanha-los. Num secundario:
+    busca a copia no principal. `lacos=False` (testes) nao liga as linhas
+    de fundo."""
+    global _base, _importador, _copia
+    if mod_base is None or not _maquina.get("base", True):
+        _registro.anotar("Base da igreja desligada neste PC", origem="base")
+        return
+    try:
+        _base = mod_base.Base(os.path.join(DADOS, "base"),
+                              avisar=lambda texto: _registro.anotar("aviso da Base", nivel="aviso",
+                                                                    origem="base", detalhe=texto))
+        if _maquina["principal"] is None:
+            _importador = mod_base_importar.Importador(
+                _base, DADOS, caminhos={"config.yaml": CAMINHO_CONFIG},
+                autor_recente=_autor_recente, registrar=_registro.anotar)
+            _importador.guardar_originais()
+            feito = _importador.importar_tudo()
+            _registro.anotar("Base importada", origem="base", rev=_base.rev(),
+                             documentos=len(feito.get("importados") or []),
+                             falhas=sorted((feito.get("falhas") or {}).keys()))
+            _conferir_base()
+            if lacos:
+                _importador.comecar()
+            print("  [base] Base da igreja em paralelo: revisão {}".format(_base.rev()))
+        else:
+            _copia = mod_base_copia.Copia(_base, _buscar_base, registrar=_registro.anotar)
+            if lacos:
+                _copia.comecar()
+            print("  [base] cópia da Base buscada no principal")
+    except Exception as erro:      # noqa: BLE001
+        _registro.erro("a Base da igreja não ligou", erro, origem="base")
+        print("  [aviso] Base da igreja desligada: {}".format(erro))
+
+
+def _vigiar_equipamentos():
+    """Principal: cada equipamento que cai ou volta vira uma linha no registro.
+    A primeira leitura so guarda o estado."""
+    antes = None
+    while True:
+        try:
+            agora = {item["nome"]: (item["estado"], item.get("detalhe") or "") for item in _sistemas_do_painel()}
+            if antes is not None:
+                for nome, (estado, detalhe) in agora.items():
+                    de = antes.get(nome, (None, ""))[0]
+                    if de != estado:
+                        _registro.anotar("equipamento", origem="ponte", nome=nome, de=de, para=estado,
+                                         detalhe=detalhe)
+            antes = agora
+        except Exception:      # noqa: BLE001 — some na proxima volta
+            pass
+        time.sleep(5)
+
+
+def _barrar_base():
+    """Estado e copia da Base: o proprio PC ou um aparelho pareado."""
+    if _e_local() or _acesso.quem(request.cookies.get(mod_acesso.COOKIE)) is not None:
+        return None
+    return jsonify({"erro": "pareie este aparelho para ver a Base da igreja", "nao_autorizado": True}), 403
+
+
+@app.get("/api/base/estado")
+def api_base_estado():
+    barrado = _barrar_base()
+    if barrado:
+        return barrado
+    if _base is None:
+        return jsonify({"ligada": False})
+    try:
+        retrato = {"ligada": True, "id": _base.id(), "rev": _base.rev(), "documentos": sorted(_base.nomes()),
+                   "falhas": ((_importador.retrato() or {}).get("falhas") if _importador else None) or {},
+                   "diferencas": _conferencia["diferencas"], "conferida_em": _conferencia["em"]}
+        if _copia is not None:
+            retrato["copia"] = _copia.retrato()
+    except Exception as erro:      # noqa: BLE001
+        _registro.erro("estado da Base falhou", erro, origem="base")
+        return jsonify({"ligada": True, "erro": "a Base não respondeu"}), 500
+    return jsonify(retrato)
+
+
+@app.get("/api/base/desde")
+def api_base_desde():
+    """O principal entrega aos secundarios o que mudou na Base. Sem segredos."""
+    barrado = _barrar_base()
+    if barrado:
+        return barrado
+    if _base is None or _maquina["principal"] is not None:
+        return jsonify({"erro": "a Base está desligada neste PC"}), 404
+    try:
+        rev = max(0, int(request.args.get("rev") or 0))
+    except ValueError:
+        return jsonify({"erro": "revisão inválida"}), 400
+    return jsonify(_base.desde(rev, com_segredos=False, de_id=request.args.get("id") or None))
 
 
 def _barrar_calibracao():
@@ -12331,6 +12612,8 @@ def main():
         # marcados de antes (mesmo do mesmo dia) nao valem mais.
         _chegada.recomecar()
     _carregar_maquina()
+    _ligar_registro()
+    _ligar_base()
     _montar_camera()
     # A agenda da semana direto no projetor (so no PC principal, o do Holyrics).
     if _maquina["principal"] is None:
@@ -12390,6 +12673,8 @@ def main():
 
     # daemon: morre junto com a ponte, sem segurar o fechamento da janela
     threading.Thread(target=_atualizar_estado, daemon=True).start()
+    if _maquina["principal"] is None:
+        threading.Thread(target=_vigiar_equipamentos, daemon=True, name="equipamentos").start()
     _chegada.comecar()
     _espelho["valor"] = _montar_espelho()
     if _espelho["valor"] is not None:
@@ -12464,7 +12749,9 @@ def main():
     except Exception as erro:
         print("  [aviso] culto montado desligado: {}".format(erro))
     threading.Thread(target=_vigiar_atualizacao, daemon=True).start()
-    if _maquina["principal"] is not None:
+    # Na simulacao nao: um treino nunca vai procurar o principal de verdade
+    # (a web conta onde ele esta para quem estiver na rede da igreja).
+    if _maquina["principal"] is not None and not SIMULAR:
         _procurador["valor"] = mod_achar.Procurador(
             atual=lambda: _maquina["principal"], trocar=_trocar_principal,
             web=_endereco_de_atualizacao)
