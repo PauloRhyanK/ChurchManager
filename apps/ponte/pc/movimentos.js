@@ -289,7 +289,7 @@
       const on = R.luzes.includes(u.id);
       return bt([ic('luz'), u.nome, u.calibrada ? null : el('i', {class: 'ponto-ambar', title: 'Sem calibração'})], () => {
         R.luzes = on ? R.luzes.filter((x) => x !== u.id) : D.unidades.map((x) => x.id).filter((x) => x === u.id || R.luzes.includes(x)); montar();
-      }, {class: 'm-chip', 'aria-pressed': String(on), title: u.calibrada ? 'Par ' + u.nome : 'Par ' + u.nome + ': sem calibração, posição aproximada'});
+      }, {class: 'm-chip', 'aria-pressed': String(on), title: u.calibrada ? u.nome : u.nome + ': sem calibração, posição aproximada'});
     });
     const beam = D.beam.ligado && D.beam.efeitos.length ? el('select', {class: 'm-sel', 'aria-label': 'Beam junto', onchange: (ev) => { R.beam = ev.target.value || null; }},
       el('option', {value: '', texto: 'Beam: não'}), D.beam.efeitos.map((x) => el('option', {value: x.id, texto: 'Beam: ' + x.nome, selected: R.beam === x.id}))) : null;
