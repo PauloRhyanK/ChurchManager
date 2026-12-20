@@ -1822,6 +1822,10 @@ def api_beam_acao(acao):
             controle.salvar(lista, dados.get("nome"), ident, dados.get("so_nome") is not True)
         elif acao == "apagar" and lista:
             controle.apagar(lista, ident)
+        elif acao == "criar-efeito":
+            x = controle.criar_efeito(dados.get("nome"), dados.get("estado"), ident or None, dados.get("posicao") or None)
+            _anotar("Beam: efeito \"{}\" salvo na Mesa de luz".format(x["nome"]), True, "", _autor())
+            return jsonify(dict(_beam_resumo(), criado=x["id"]))
         elif acao == "mirar":
             controle.mirar(dados.get("pan"), dados.get("tilt"))
         elif acao == "sair-da-mira":
@@ -6188,6 +6192,7 @@ def api_templo():
                     "pode_ao_vivo": _pode_ao_vivo(),
                     "virtual": {"cena": cena, "cor_por_grupo": luz},
                     "beam": _beam_resumo(),
+                    "cores_salvas": _cores_salvas(),
                     "estudio": {"real": _estudio_real(), "ate": _estudio["real_ate"] or None, "percurso": _percurso.get("id")},
                     "cenas_luz": sorted(str(n) for n in looks if str(n) != "apagar"),
                     # Os grupos do config (cortina, teto, barra...): a mesa edita a
@@ -6202,6 +6207,52 @@ def api_templo():
                                    if not m["perigoso"]],
                     "catalogo": {"elementos": list(mod_templo.TIPOS_DE_ELEMENTO), "capacidades": list(mod_templo.CAPACIDADES),
                                  "categorias": list(mod_templo.CATEGORIAS)}})
+
+
+# Cores salvas da Mesa de luz (19/12/2026): as cores feitas no "Outra cor"
+# ganham nome e ficam na paleta de todos os grupos. Ficam neste PC.
+_COR_HEX = re.compile(r"^#[0-9a-f]{6}$")
+
+
+def _cores_salvas():
+    try:
+        with open(os.path.join(DADOS, "_cores_salvas.json"), encoding="utf-8") as arq:
+            lido = json.load(arq)
+    except (OSError, ValueError):
+        return []
+    return [{"hex": str(c["hex"]).lower(), "nome": str(c.get("nome") or "")[:24]}
+            for c in (lido if isinstance(lido, list) else [])
+            if isinstance(c, dict) and _COR_HEX.match(str(c.get("hex") or "").lower())][:24]
+
+
+@app.post("/api/templo/cores")
+def api_templo_cores():
+    barrado = _barrar_operador(True)
+    if barrado:
+        return barrado
+    dados = request.get_json(silent=True)
+    dados = dados if isinstance(dados, dict) else {}
+    hexa = str(dados.get("hex") or "").strip().lower()
+    if not _COR_HEX.match(hexa):
+        return jsonify({"erro": "cor inválida"}), 400
+    cores = [c for c in _cores_salvas() if c["hex"] != hexa]
+    acao = dados.get("acao")
+    if acao == "salvar":
+        nome = " ".join(str(dados.get("nome") or "").split())[:24]
+        antes = int(dados["antes"]) if isinstance(dados.get("antes"), int) else len(cores)
+        if len(cores) >= 24:
+            return jsonify({"erro": "chegou ao limite de 24 cores: apague alguma antes"}), 409
+        cores.insert(max(0, min(len(cores), antes)), {"hex": hexa, "nome": nome})
+    elif acao != "apagar":
+        return jsonify({"erro": "não sei fazer isso"}), 400
+    caminho = os.path.join(DADOS, "_cores_salvas.json")
+    try:
+        with open(caminho + ".tmp", "w", encoding="utf-8") as arq:
+            json.dump(cores, arq, ensure_ascii=False)
+        os.replace(caminho + ".tmp", caminho)
+    except OSError as erro:
+        return jsonify({"erro": "não deu para gravar: {}".format(erro)}), 500
+    return jsonify({"ok": True, "cores_salvas": cores})
 
 
 @app.post("/api/templo/<oque>")
