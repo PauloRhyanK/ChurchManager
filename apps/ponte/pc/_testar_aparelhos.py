@@ -828,6 +828,41 @@ try:
     confere("cadastro recusado: nada muda e avisa", mapa_luz.hash_em_uso() is None
             and any("cadastro" in a for a in avisos_som), avisos_som)
 
+    confere("cadastro recusado: o aviso diz que segue com as travas de agora",
+            any("segue com as travas de agora" in a for a in avisos_som), avisos_som)
+
+    # Hash diferente do anunciado depois de aplicar (catalogos de versoes
+    # diferentes): o aviso nao diz "travas de agora", que ja mudaram.
+    mapa_luz.usar(None)
+    principal["hash"] = "anunciado-pelo-principal"
+    principal["ativo"] = json.dumps(movida).encode("utf-8")
+    del avisos_som[:]
+    difere = mod_seguidor.Seguidor(url, Cliente(), intervalo=0.05, aviso=avisos_som.append, aparelhos=receptor)
+    corpo = difere._buscar()
+    difere._seguir_cadastro(corpo)
+    confere("hash difere: aplicou e avisa que entrou, sem dizer travas de agora",
+            mapa_luz.hash_em_uso() == dm["hash"] and len(avisos_som) == 1
+            and "entrou" in avisos_som[0] and "difere" in avisos_som[0]
+            and "travas de agora" not in avisos_som[0], avisos_som)
+
+    # Aplicou e falhou no fim (o hash local ja e o anunciado).
+    mapa_luz.usar(None)
+    principal["hash"] = dm["hash"]
+    del avisos_som[:]
+
+    def receber_e_quebrar(cad):
+        aparelhos.aplicar(cfg_som, cad)
+        raise RuntimeError("motor quebrou")
+
+    meio = mod_seguidor.Seguidor(url, Cliente(), intervalo=0.05, aviso=avisos_som.append, aparelhos=type(
+        "R", (), {"hash": staticmethod(mapa_luz.hash_em_uso), "receber": staticmethod(receber_e_quebrar)})())
+    corpo = meio._buscar()
+    meio._seguir_cadastro(corpo)
+    confere("aplicou e quebrou no fim: avisa que as travas ja sao as do cadastro",
+            len(avisos_som) == 1 and "entrou" in avisos_som[0] and "travas já são as dele" in avisos_som[0],
+            avisos_som)
+    mapa_luz.usar(None)
+
     # Principal fora do ar na busca: a luz continua, nada levanta.
     principal["hash"] = "mais-um"
     longe = mod_seguidor.Seguidor(url, Cliente(), aviso=avisos_som.append, aparelhos=receptor)
