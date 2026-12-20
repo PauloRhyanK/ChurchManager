@@ -421,8 +421,8 @@ function desenharMidia() {
   $('dir').dataset.busca = '';
   const c = (window.CAP || {}).conversores || {};
   $('esq').innerHTML = '<h2 class="titulo-area">Imagens e apresentações</h2>' +
-    '<div class="soltar" id="soltar">Arraste aqui imagens, vídeos, PowerPoint (PPTX) ou PDF de apresentação<br><br>' +
-    '<label class="bt forte" style="display:inline-flex;align-items:center">Escolher arquivos…<input type="file" id="arquivos" multiple hidden accept="image/*,video/*,.pptx,.ppt,.odp,.pdf"></label></div>' +
+    '<div class="soltar" id="soltar">Arraste aqui imagens, vídeos, áudios (MP3, WAV), PowerPoint (PPTX) ou PDF de apresentação<br><br>' +
+    '<label class="bt forte" style="display:inline-flex;align-items:center">Escolher arquivos…<input type="file" id="arquivos" multiple hidden accept="image/*,video/*,audio/*,.pptx,.ppt,.odp,.pdf"></label></div>' +
     '<p class="nota" style="margin-top:10px">PowerPoint nunca é aberto no Holyrics: a Ponte converte em imagens antes e põe na lista do culto.</p>' +
     '<div id="enviando"></div><h2 class="titulo-area" style="margin-top:16px">Já importados</h2><div id="biblioteca"><p class="nota">Carregando…</p></div>';
   carregarBiblioteca();
@@ -454,6 +454,7 @@ async function enviar(arquivos) {
     const r = await fetch('/api/conteudo/midia', {method: 'POST', headers: {'X-Ponte-Operador': '1'}, body: fd});
     const j = await r.json();
     if (r.status !== 200) ultima(f.name + ': ' + j.erro, false);
+    else if (j.audio) ultima('Nos áudios (toca pela aba Mídia do operador): ' + j.item.titulo, true);
     else ultima('Na lista: ' + j.item.titulo, true);
   }
   $('enviando').innerHTML = '';

@@ -40,6 +40,8 @@ _treino/
 pc/_som/
 # Modo Apresentacao: audios, roteiro com nomes do elenco, versoes e logs
 pc/_apresentacoes/
+# acervo de audio do culto (midias ao vivo), quando o PC nao tem a pasta do Holyrics
+pc/_audios/
 *.flac
 *.db
 *.db-wal
