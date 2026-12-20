@@ -1543,8 +1543,16 @@ class Sessao:
             atual_id = self._cue_id(self.estado.get("atual"))
             sel_id = self._cue_id(self.estado.get("selecionada"))
             prox_id = self._cue_id(self.estado.get("proxima"))
+            prox_no_lugar = None
             if atual_id and atual_id not in ids_novos:
-                raise ErroApresentacao("a cena {} está no ar: não pode sair do roteiro agora".format(atual_id), 409)
+                # Fora do ao vivo (que nao se edita) a cena que foi a ultima do GO
+                # pode sair: a luz fica como esta e o proximo GO e a que ficou no
+                # lugar dela.
+                antigos = [c["id"] for c in self.projeto.get("cues") or []]
+                pos = antigos.index(atual_id) if atual_id in antigos else 0
+                restantes = [i for i in antigos[pos + 1:] if i in ids_novos]
+                prox_no_lugar = restantes[0] if restantes else None
+                atual_id = None
             novo = copy.deepcopy(projeto)
             novo["versao"] = self.projeto.get("versao")
             novo["status"] = "rascunho"
@@ -1554,6 +1562,8 @@ class Sessao:
             est["selecionada"] = ids_novos.index(sel_id) if sel_id in ids_novos else None
             if est["atual"] is not None:
                 est["proxima"] = est["atual"] + 1
+            elif prox_no_lugar:
+                est["proxima"] = ids_novos.index(prox_no_lugar)
             else:
                 est["proxima"] = ids_novos.index(prox_id) if prox_id in ids_novos else 0
             if est["selecionada"] == est["proxima"]:
@@ -1919,6 +1929,8 @@ def aplicar_edicao(projeto, op, dados):
         return editar_cue(projeto, cue, campos), cue
     if op == "luz":
         return luz_da_cena(projeto, cue, dados.get("luz") or {}), cue
+    if op == "cena_painel":
+        return usar_cena_do_painel(projeto, cue, dados.get("painel")), cue
     if op == "audio":
         return audio_da_cena(projeto, cue, str(dados.get("acao") or ""), dados.get("asset"), dados.get("ganho_db")), cue
     if op == "inserir":
@@ -1928,6 +1940,9 @@ def aplicar_edicao(projeto, op, dados):
         ids = [c["id"] for c in p["cues"]]
         return p, ids[ids.index(cue) + 1]
     if op == "excluir":
+        if cue not in [c["id"] for c in projeto.get("cues") or []]:
+            # ja saiu do rascunho (a tela ainda mostrava): so sincroniza
+            return copy.deepcopy(projeto), None
         return excluir_cue(projeto, cue), None
     if op == "mover":
         return mover_cue_para(projeto, cue, dados.get("posicao")), cue
@@ -1965,6 +1980,27 @@ def nova_cena(projeto, apos_id=None, nome="Nova cena"):
             pos += 1
     cues.insert(pos, _cue({"id": cid, "nome": nome}, pos))
     return p, cid
+
+
+def usar_cena_do_painel(projeto, cue_id, nome):
+    """A cena `cue_id` passa a usar a cena `nome` do painel, inteira (19/12/2026:
+    as cenas novas da Mesa de luz nao apareciam no teatro). Reusa a luz do
+    projeto que ja aponta para ela; senao cria uma. Quem chama confere que a
+    cena existe no painel."""
+    nome = re.sub(r"\s+", " ", str(nome or "")).strip()[:80]
+    if not nome or nome == "apagar":
+        raise ErroApresentacao("escolha uma cena do painel")
+    p = copy.deepcopy(projeto)
+    looks = p.setdefault("looks", {})
+    lid = next((k for k, l in looks.items() if isinstance(l, dict) and l.get("painel") == nome), None)
+    if lid is None:
+        base = "painel-" + (re.sub(r"[^a-z0-9]+", "-", nome.lower()).strip("-")[:40] or "cena")
+        lid, n = base, 2
+        while lid in looks:
+            lid, n = "{}-{}".format(base, n), n + 1
+        looks[lid] = {"id": lid, "nome": nome, "painel": nome}
+    _cue_de(p, cue_id)["look"] = lid
+    return p
 
 
 def _aplicar_mudancas_de_look(look, m):

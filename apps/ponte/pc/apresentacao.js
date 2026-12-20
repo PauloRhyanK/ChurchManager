@@ -64,9 +64,10 @@
     agendar(0);
   }
 
+  let cenasLuz = [];      // as cenas do painel, como estao agora (19/12/2026)
   async function carregarProjeto() {
     const dados = await api('/api/apresentacao/' + encodeURIComponent(pid));
-    projeto = dados.projeto; previas = dados.previas || {}; versaoCarregada = projeto.versao;
+    projeto = dados.projeto; previas = dados.previas || {}; versaoCarregada = projeto.versao; cenasLuz = dados.cenas_luz || [];
     $('nome-espetaculo').textContent = projeto.nome;
     document.title = projeto.nome + ' — GO';
     $('link-pdf').href = '/api/apresentacao/' + encodeURIComponent(pid) + '/roteiro.pdf';
@@ -599,6 +600,7 @@
   window.Apres = {
     get estado() { return estado; }, set estado(v) { estado = v; },
     get projeto() { return projeto; }, get previas() { return previas; }, get pid() { return pid; },
+    get cenasLuz() { return cenasLuz; },
     api, el, icone, aviso, base, tempo, recarregar: carregarProjeto, desenhar: () => estado && desenhar(), agendar,
   };
   iniciar();

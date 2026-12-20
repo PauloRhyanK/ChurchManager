@@ -278,6 +278,17 @@
     }
     corpo.append(el('div', {class: 'rotulo-ajuste', text: 'Começar de uma pronta'}), prontas);
 
+    // Cenas do painel (19/12/2026): as criadas na Mesa de luz aparecem aqui na
+    // hora. A cena entra inteira, como estiver salva no painel.
+    const doPainel = el('div', {class: 'prontas'});
+    for (const nome of A.cenasLuz || []) {
+      if (nome === 'apagar') continue;
+      const b = el('button', {class: 'pronta' + (look.painel === nome ? ' marcada' : ''), type: 'button'}, nome);
+      b.addEventListener('click', async () => { await editar('cena_painel', {painel: nome}); A.aviso('Cena ' + c.id + ': luz do painel “' + nome + '”'); });
+      doPainel.append(b);
+    }
+    if ((A.cenasLuz || []).length) corpo.append(el('div', {class: 'rotulo-ajuste', text: 'Usar uma cena do painel (entra inteira)'}), doPainel);
+
     // fundo (barras): cor + forca
     const eb = estadoDaBarra(look);
     const semAparelho = [];
