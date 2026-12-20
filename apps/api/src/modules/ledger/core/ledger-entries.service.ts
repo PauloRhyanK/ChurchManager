@@ -302,6 +302,16 @@ export class LedgerEntriesService {
     return result;
   }
 
+  /** Para a agenda do Financeiro 4: lançamentos já no formato da lista, com filtro e ordem próprios (sem paginar). */
+  async listViews(
+    where: Prisma.LedgerEntryWhereInput,
+    orderBy: Prisma.LedgerEntryOrderByWithRelationInput[],
+    take: number,
+  ): Promise<EntryView[]> {
+    const rows = await this.prisma.ledgerEntry.findMany({ where, include: ENTRY_INCLUDE, orderBy, take });
+    return rows.map((r) => this.view(r));
+  }
+
   private async rowOrThrow(tenantId: string, id: string, db: Db | PrismaService = this.prisma): Promise<EntryRow> {
     const row = await db.ledgerEntry.findFirst({ where: { id, tenantId }, include: ENTRY_INCLUDE });
     if (!row) throw new NotFoundException('Lançamento não encontrado.');
@@ -787,6 +797,7 @@ export class LedgerEntriesService {
       let approval = before.approvalStatus;
       if (before.kind === 'EXPENSE' && before.status === 'OPEN' && dto.amountCents !== undefined) {
         if (approval === 'NOT_REQUIRED' && this.needsApproval('EXPENSE', amountCents, cfg)) approval = LedgerApprovalStatus.PENDING;
+        else if (approval === 'APPROVED' && amountCents !== before.amountCents && this.needsApproval('EXPENSE', amountCents, cfg)) approval = LedgerApprovalStatus.PENDING;
         else if (approval === 'PENDING' && !this.needsApproval('EXPENSE', amountCents, cfg)) approval = LedgerApprovalStatus.NOT_REQUIRED;
       }
       if (dto.splits !== undefined) await tx.ledgerEntrySplit.deleteMany({ where: { entryId: id } });
