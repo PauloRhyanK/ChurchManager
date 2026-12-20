@@ -212,12 +212,15 @@ class HolyricsSimulado:
         self.editor_aberto = None    # popup-createsong: o que o editor abriu
         self.playlist = []           # a lista de musicas selecionada
         self.ACERVO = [dict(m) for m in HolyricsSimulado.ACERVO]
+        # O player de midia (PlayVideo, MediaPlayerAction, GetMediaPlayerInfo,
+        # API 2.19+). Um so, e ele guarda volume e mudo entre um video e outro.
+        self.player = {"name": None, "playing": False, "volume": 100, "mute": False, "repeat": False, "inicio": 0.0}
 
     ACEITAS = {"SetF10", "SetAlert", "ActionNext", "ActionPrevious", "ActionGoToIndex",
                "CloseCurrentPresentation", "ShowLyrics", "ShowImage", "ShowVerse",
                "ShowQuickPresentation", "ShowText", "SetTextCommunicationPanel",
                "AddLyricsToPlaylist", "RemoveFromLyricsPlaylist", "AddToPlaylist", "PlayVideo",
-               "ShowCountdown"}
+               "ShowCountdown", "MediaPlayerAction"}
     ESCRITA_NO_ACERVO = {"CreateItem", "EditItem", "CreateLyrics", "EditLyrics", "CreateSong", "EditSong"}
 
     # Um acervo pequeno, para a busca do painel do operador ter o que achar.
@@ -256,6 +259,28 @@ class HolyricsSimulado:
                         return {"status": "ok"}
                 self.pasta, self.imagem, self.musica, self.slide = nome, None, None, 0
                 return {"status": "ok"}
+            if acao == "PlayVideo":
+                ajustes = payload.get("settings") or {}
+                self.player.update(name=os.path.basename(str(payload.get("file") or "")), playing=True,
+                                   repeat=bool(ajustes.get("repeat")), inicio=time.time())
+                if ajustes.get("volume") is not None:
+                    self.player["volume"] = int(ajustes["volume"])
+                return {"status": "ok"}
+            if acao == "MediaPlayerAction":
+                if payload.get("action") in ("stop", "pause"):
+                    self.player["playing"] = False
+                elif payload.get("action") == "play" and self.player["name"]:
+                    self.player["playing"] = True
+                for chave in ("volume", "mute", "repeat"):
+                    if payload.get(chave) is not None:
+                        self.player[chave] = int(payload[chave]) if chave == "volume" else bool(payload[chave])
+                return {"status": "ok"}
+            if acao == "GetMediaPlayerInfo":
+                p = self.player
+                return {"status": "ok", "data": {
+                    "name": p["name"], "playing": p["playing"], "volume": p["volume"], "mute": p["mute"],
+                    "repeat": p["repeat"], "duration_ms": None,
+                    "time_ms": int((time.time() - p["inicio"]) * 1000) if p["playing"] else 0}}
             if acao == "GetAlert":
                 return {"status": "ok", "data": dict(self.alerta)}
             if acao == "GetLyricsPlaylist":
@@ -351,6 +376,7 @@ class HolyricsSimulado:
                 self.slide = int(payload.get("index") or 0)
                 return {"status": "ok"}
             if acao == "CloseCurrentPresentation":
+                self.player["playing"] = False       # a conferir no Holyrics real
                 self.musica = self.verso = None
                 self.pasta = self.imagem = None
                 return {"status": "ok"}

@@ -41,7 +41,7 @@ const CONFIRMACOES = {
   estado: {titulo: 'Reabrir o culto?', texto: 'O culto volta para "em andamento". A transmissão e a gravação não religam sozinhas.', sim: 'Reabrir'},
   encerrar_culto: {titulo: 'Encerrar o culto?', texto: 'Para a transmissão e a gravação.\nA luz, o telão e o som continuam como estão.', sim: 'Encerrar culto'},
   visibilidade: {titulo: 'Abrir a transmissão para o público?', texto: 'Qualquer pessoa vai poder achar a live no canal.', sim: 'Tornar pública'},
-  luz_apagar: {titulo: 'Apagar toda a luz?', texto: 'O palco fica escuro, inclusive a luz da frente.', sim: 'Apagar'},
+  luz_apagar: {titulo: 'Apagar a luz do altar?', texto: 'O palco fica escuro, inclusive a luz da frente. As luzes do templo não mudam.', sim: 'Apagar'},
   consertar: {titulo: 'Consertar agora?', texto: 'A transmissão ou a gravação está no ar: câmeras e áudio piscam por 1 a 3 segundos.', sim: 'Consertar'},
   obs_reativar: {titulo: 'Reativar câmeras e áudio agora?', texto: 'A transmissão ou a gravação está no ar: a imagem e o som piscam por 1 a 3 segundos.', sim: 'Reativar'},
   momento_aplicar: {titulo: 'Aplicar mesmo assim?', texto: 'As ações escolhidas tiram algo do ar, iniciam a transmissão ou apagam a luz.', sim: 'Aplicar'},
@@ -375,7 +375,9 @@ function desenharFoco(p, o) {
   if (prep && gaveta === 'tx') gaveta = null;      // na preparacao a transmissao ja fica aberta
   document.querySelector('.area-tx').classList.toggle('gaveta', foco && gaveta === 'tx');
   document.querySelector('.area-luz').classList.toggle('gaveta', foco && gaveta === 'luz');
+  document.querySelector('.area-som').classList.toggle('gaveta', foco && gaveta === 'som');
   document.body.classList.toggle('com-gaveta', foco && !!gaveta);
+  desenharBarraCel(p, o);
   if (!foco) return;
   const t = p.transmissao, cenaAr = (o.cenas_obs || []).find(c => c.no_ar);
   const ptx = problemasTx(p, o), pl = problemasLuz(p);
@@ -392,6 +394,34 @@ function desenharFoco(p, o) {
   const h = resumo('tx', 'Transmissão', tx, txSub, ptx) + resumo('luz', 'Luz' + (o.luz_fixa ? ' · fixa' : ''), esc(nomeCena), pl ? esc(pl[1]) : esc(mov), pl);
   if (h !== resumosAntes) { resumosAntes = h; $('resumos').innerHTML = h; }
 }
+// Barra do celular (20/12/2026): Live, Luz e Som com o que esta valendo. No foco
+// abre a gaveta (que no celular vira uma folha de baixo); fora dele, rola ate a area.
+function desenharBarraCel(p, o) {
+  const t = p.transmissao, l = p.luz, aj = o.luz_ajustes || {};
+  const cenaId = l && (aj.ajustado ? aj.cena : l.cena);
+  const luz = !l ? 'desligada' : cenaId === 'apagar' ? 'Apagada' : cenaId ? ((l.cenas || []).find(c => c.id === cenaId) || {nome: cenaId}).nome : 'sem cena';
+  const tx = !t ? 'sem OBS' : t.no_ar ? 'No ar' : 'Fora do ar';
+  if ($('cel-tx').textContent !== tx) $('cel-tx').textContent = tx;
+  if ($('cel-luz').textContent !== luz) $('cel-luz').textContent = luz;
+  document.querySelector('[data-cel="tx"]').dataset.on = t && t.no_ar ? '1' : '0';
+  document.querySelector('[data-cel="luz"]').dataset.on = l && cenaId && cenaId !== 'apagar' ? '1' : '0';
+  document.querySelectorAll('[data-cel]').forEach(b => b.setAttribute('aria-expanded', String(gaveta === b.dataset.cel)));
+}
+function textoSomCel() {
+  if (!somEstado.disponivel) return somEstado.acoes && somEstado.acoes.length ? 'mesa fora' : '—';
+  const mics = (somEstado.canais || []).filter(c => c.tipo === 'canal');
+  const on = mics.filter(c => c.ligado);
+  if (!mics.length) return 'ações';
+  return on.length === 1 ? on[0].nome + ' ligado' : on.length + ' ligados';
+}
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-cel]');
+  if (!b) return;
+  const alvo = b.dataset.cel;
+  if (document.body.classList.contains('foco')) { gaveta = gaveta === alvo ? null : alvo; if (D) desenhar(); return; }
+  const area = alvo === 'tx' ? document.querySelector('.area-tx') : alvo === 'luz' ? document.querySelector('.area-luz') : $('area-som');
+  if (area) area.scrollIntoView({behavior: 'smooth', block: 'start'});
+});
 $('bt-foco').addEventListener('click', () => {
   if (!D) return;
   const atual = !!emFoco(D.painel, D.operador);
@@ -911,13 +941,15 @@ function ctxMidia() {
   const M = MIDIA;
   let h = M.erro ? '<p class="aviso-ctx curto">' + esc(M.erro) + '</p>' : '';
   const pastas = M.pastas || [], imagens = M.imagens || [], videos = M.videos || [];
-  if (!pastas.length && !imagens.length && !videos.length) return h + '<p class="vazio-ctx">A pasta de mídia do Holyrics está vazia.</p>';
+  const audios = () => window.MidiasAoVivo ? MidiasAoVivo.secaoAudios(() => { contextoHtml = ''; if (D) desenhar(); }) : '';
+  if (!pastas.length && !imagens.length && !videos.length) return h + '<p class="vazio-ctx">A pasta de mídia do Holyrics está vazia.</p>' + audios();
   if (pastas.length) h += '<div class="titulo-area secao-hoje">Pastas de imagens · ' + pastas.length + '</div><ul class="lista">' +
     pastas.map(x => linhaDeMidia({k: 'pasta', ref: x.nome}, IC.pasta, x.nome, x.imagens + ' imagens', {tipo: 'midia_projetar', qual: 'pasta', ref: x.nome})).join('') + '</ul>';
   if (videos.length) h += '<div class="titulo-area secao-hoje">Vídeos · ' + videos.length + '</div><ul class="lista">' +
     videos.map(x => linhaDeMidia({k: 'video', ref: x.ref}, IC.video, x.nome, x.ref.includes('/') ? x.ref.split('/')[0] : '', {tipo: 'midia_projetar', qual: 'video', ref: x.ref})).join('') + '</ul>';
   if (imagens.length) h += '<div class="titulo-area secao-hoje">Imagens soltas · ' + imagens.length + '</div><ul class="lista">' +
     imagens.map(x => linhaDeMidia({k: 'imagem', ref: x.ref}, IC.imagem, x.nome, '', {tipo: 'midia_projetar', qual: 'imagem', ref: x.ref})).join('') + '</ul>';
+  h += audios();     // audios do PC (midias-ao-vivo.js): tocam junto com o telao
   return h + '<p class="nota" style="margin-top:8px">Toque na linha ou no olho para ver antes. O play projeta.</p>';
 }
 
@@ -1779,18 +1811,22 @@ function desenharLuz(p, o) {
     const abas = doTeatro ? '<span class="luz-visao" role="group" aria-label="Cenas do culto ou do teatro">' +
       '<button type="button" data-luz-visao="culto" aria-pressed="' + (visao === 'culto') + '" title="Cenas do culto">Culto</button>' +
       '<button type="button" data-luz-visao="teatro" aria-pressed="' + (visao === 'teatro') + '" title="Cenas da apresentação (teatro)">Teatro · ' + doTeatro + '</button></span>' : '';
-    h = '<div class="luz-rot luz-rot-linha">Cena' + abas + '</div><div class="luz-cenas" role="group" aria-label="Cenas de luz">' + vis.map(c => {
+    h = '<div class="luz-rot luz-rot-linha">Altar · cena' + abas + '</div><div class="luz-cenas" role="group" aria-label="Cenas de luz">' + vis.map(c => {
       const cores = coresDaCena(o, c).slice(0, 6);
       return '<button type="button" class="luz-card' + (l.cena === c.id ? ' atual' : '') + '" data-a="' + acao({tipo: 'luz_cena', cena: c.id}) + '"' +
         (l.cena === c.id ? ' aria-current="true"' : '') + '><span class="amostra">' +
         cores.map(cor => '<span style="background:' + esc(typeof cor === 'string' ? cor : (cor.cor || '#333')) + '"></span>').join('') +
         '</span><span class="rot">' + esc(c.nome) + '</span></button>';
-    }).join('') + '<button type="button" class="luz-card apagar' + (l.cena === 'apagar' ? ' atual' : '') + '" data-a="' + acao({tipo: 'luz_apagar'}) +
-      '" title="Apagar todas as luzes"><span class="rot">Apagar</span></button></div>';
+    }).join('') + '</div>';
     if (!vis.length) h += '<p class="nota">' + (visao === 'teatro' ? 'Nenhuma cena do teatro à mostra.' : 'Todas as cenas estão escondidas. Use a engrenagem para mostrar.') + '</p>';
   }
   h += htmlAjustesDeLuz(p, o);
   if (h !== luzAntes) { luzAntes = h; $('luzes').innerHTML = h; }
+  // "Apagar o altar" (20/12/2026): longe das cenas, no pe, e continua pedindo o Sim.
+  const pe = l ? '<button type="button" class="bt-apagar-altar' + (l.cena === 'apagar' ? ' atual' : '') + '" data-a="' + acao({tipo: 'luz_apagar'}) +
+    '" title="Apagar toda a luz do altar (pede confirmação)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8M6.3 7.5a8 8 0 1 0 11.4 0"/></svg>' +
+    (l.cena === 'apagar' ? 'Altar apagado' : 'Apagar o altar') + '</button>' : '';
+  if ($('luz-pe').innerHTML !== pe) $('luz-pe').innerHTML = pe;
   if (l && l.cena !== luzNoPalco) { luzNoPalco = l.cena; desenharDetalhesDaLuz(); }
   const aj = o.luz_ajustes || {};
   const cenaId = aj.ajustado ? aj.cena : l && l.cena;
@@ -1806,6 +1842,86 @@ function desenharLuz(p, o) {
   $('luz-nota').title = l ? 'Enviado para a luz, sem confirmação física: confira no palco.' : '';
   if ($('dlg-luz-org') && $('dlg-luz-org').open) desenharOrganizarLuz();
 }
+
+// Beam e luzes do templo no painel (20/12/2026): so o estado e o gesto do dia
+// (fechar o beam, acender/apagar o templo). Abrir o beam e mexer nele continua
+// em /beam, com as travas de la (area, zonas, lampada).
+const luzExtras = {beam: null, templo: null, html: '', ocupado: false};
+async function lerJson(url) {
+  try { const r = await fetch(url, {cache: 'no-store'}); return r.ok ? await r.json() : null; } catch (e) { return null; }
+}
+async function consultarLuzExtras() {
+  const [beam, templo] = await Promise.all([lerJson('/api/beam'), lerJson('/api/luzes-templo')]);
+  luzExtras.beam = beam && !beam.erro ? beam : null;
+  luzExtras.templo = templo && !templo.erro && (templo.luzes || []).length ? templo : null;
+  desenharLuzExtras();
+}
+function desenharLuzExtras() {
+  const b = luzExtras.beam, t = luzExtras.templo, trava = luzExtras.ocupado ? ' disabled' : '';
+  let h = '';
+  if (b) {
+    const est = !b.ligado ? 'desligado' : b.aberto ? 'aberto' + (b.efeito ? ' · ' + (((b.efeitos || []).find(e => e.id === b.efeito) || {}).nome || '') : '') : 'fechado';
+    h += '<div class="luz-tile" data-on="' + (b.ligado && b.aberto ? '1' : '0') + '"><span class="cresce"><b>Beam</b><small>' + esc(est) + '</small></span>' +
+      (b.ligado && b.aberto
+        ? '<button type="button" class="luz-bt" data-beam="fechar"' + trava + ' title="Fechar o feixe do beam">Fechar</button>'
+        : '<a class="luz-bt" href="/beam" title="Abrir o beam: posição, cor e efeitos, com as travas de segurança">Abrir</a>') + '</div>';
+  }
+  if (t) {
+    const ls = t.luzes.filter(x => x.configurada !== false);
+    const acesas = ls.filter(x => x.ligada).length;
+    const fora = ls.filter(x => x.online === false || x.erro).length;
+    const est = acesas + ' de ' + ls.length + ' acesas' + (fora ? ' · ' + fora + ' sem resposta' : '');
+    h += '<div class="luz-tile" data-on="' + (acesas ? '1' : '0') + '"><span class="cresce"><b>Templo</b><small>' + esc(est) + '</small></span>' +
+      '<button type="button" class="luz-bt" data-templo="' + (acesas ? 'apagar' : 'acender') + '"' + trava + ' title="' +
+      (acesas ? 'Apagar todas as luzes do templo (pede confirmação)' : 'Acender todas as luzes do templo') + '">' + (acesas ? 'Apagar' : 'Acender') + '</button>' +
+      '<a class="luz-bt so-ic" href="/luzes-templo" title="Luzes do templo: uma a uma, grupos e cenas" aria-label="Abrir as luzes do templo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a></div>';
+  }
+  const el = $('luz-extras');
+  el.hidden = !h;
+  if (h !== luzExtras.html) { luzExtras.html = h; el.innerHTML = h; }
+}
+document.addEventListener('click', async ev => {
+  const bb = ev.target.closest('[data-beam], [data-templo]');
+  if (!bb || bb.disabled || luzExtras.ocupado) return;
+  ev.preventDefault();
+  let url, corpo, nome;
+  if (bb.dataset.beam) {
+    url = '/api/beam/fechar'; corpo = {}; nome = 'Beam fechado';
+  } else {
+    const ligar = bb.dataset.templo === 'acender';
+    if (!ligar && !(await perguntar({titulo: 'Apagar as luzes do templo?', texto: 'O salão fica escuro para quem está sentado.', sim: 'Apagar'}))) {
+      mostrarUltima('Cancelado', true);
+      return;
+    }
+    const luzes = {};
+    ((luzExtras.templo || {}).luzes || []).filter(x => x.configurada !== false).forEach(x => { luzes[x.id] = ligar; });
+    url = '/api/luzes-templo/aplicar'; corpo = {luzes}; nome = 'Luzes do templo ' + (ligar ? 'acesas' : 'apagadas');
+  }
+  luzExtras.ocupado = true; desenharLuzExtras();
+  try {
+    const r = await fetch(url, {method: 'POST', cache: 'no-store', headers: {'Content-Type': 'application/json', 'X-Ponte-Operador': '1'},
+      body: JSON.stringify(corpo)});
+    let j = {};
+    try { j = await r.json(); } catch (e) { j = {}; }
+    const falhas = url.includes('templo') && r.ok ? Object.keys(j).filter(k => j[k] && j[k].ok === false) : [];
+    const ok = r.ok && !j.erro && !falhas.length;
+    mostrarUltima(ok ? nome : nome.split(' ')[0] + ': ' + (j.erro || (falhas.length ? 'falhou em ' + falhas.join(', ') : 'não deu certo (' + r.status + ')')), ok);
+  } catch (e) {
+    mostrarUltima('Luz: sem resposta da Ponte', false);
+  } finally {
+    luzExtras.ocupado = false;
+    consultarLuzExtras();
+  }
+});
+// Menu Montar: fecha ao escolher, ao clicar fora e com Esc.
+document.addEventListener('click', ev => {
+  const m = $('luz-montar');
+  if (!m || !m.open) return;
+  if (!m.contains(ev.target) || ev.target.closest('.luz-montar-menu [role="menuitem"]')) m.open = false;
+});
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && $('luz-montar') && $('luz-montar').open) $('luz-montar').open = false; });
+setInterval(consultarLuzExtras, 5000);
+consultarLuzExtras();
 
 // As cores de uma cena: do retrato do operador (por grupo); a da propria cena
 // se vier; cinza se nada.
@@ -1848,8 +1964,7 @@ function htmlAjustesDeLuz(p, o) {
     }).join('') +
     '<a class="seg seg-mais" href="/movimentos" title="Movimentos: montar no 3D, ponto a ponto" aria-label="Movimentos">+</a></div>' +
     '<div class="luz-opcoes"><label title="A troca de movimento esmaece em vez de saltar"><input type="checkbox" id="ck-suave"' + (p.luz.suave ? ' checked' : '') + '> Suave</label>' +
-    '<label title="Tocar num movimento junta ao que já roda; tocar de novo tira"><input type="checkbox" id="ck-somar"' + (somarLuz ? ' checked' : '') + '> Somar</label>' +
-    '<a href="/calibrar" title="Calibrar as cabeças: andar no palco com o celular e marcar">Calibrar</a></div>';
+    '<label title="Tocar num movimento junta ao que já roda; tocar de novo tira"><input type="checkbox" id="ck-somar"' + (somarLuz ? ' checked' : '') + '> Somar</label></div>';
   if (aj.ajustado) h += '<div class="chamada"><span class="nota">Ajustado: difere da cena salva "' + esc(aj.cena) + '".</span><span>' +
     botao('Desfazer', {tipo: 'luz_desfazer'}, 'peq') + ' <button type="button" class="bt peq" id="bt-salvar-cena">Salvar como cena…</button></span></div>';
   if (!ajustesAbertos) return h;
@@ -2821,7 +2936,7 @@ const IC_SOM = {
   luz: '<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>',
   sino: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/>',
 };
-const somEstado = {acoes: null, disponivel: false, motivo: '', ocupado: false, html: ''};
+const somEstado = {acoes: null, canais: [], disponivel: false, motivo: '', ocupado: false, html: '', htmlCanais: '', ultimoCanal: null};
 try { somEstado.acoes = JSON.parse(lembrar('som_acoes', 'null')); } catch (e) { somEstado.acoes = null; }
 
 async function consultarSom() {
@@ -2832,6 +2947,7 @@ async function consultarSom() {
     somEstado.disponivel = !!j.disponivel;
     somEstado.motivo = j.motivo || '';
     if (j.disponivel) {
+      somEstado.canais = j.canais || [];
       somEstado.acoes = (j.acoes || []).filter(a => a.favorita);
       guardar('som_acoes', JSON.stringify(somEstado.acoes.map(a => ({id: a.id, nome: a.nome, icone: a.icone, confirmar: a.confirmar, resumo: a.resumo}))));
     }
@@ -2842,10 +2958,65 @@ async function consultarSom() {
   desenharSom();
 }
 
+// Canais (20/12/2026): cada canal liberado da mesa e uma linha com estado lido
+// da X32, chave de ligar/desligar e -/+ de 2 dB, pela mesma guarda das acoes
+// (POST /api/som/canal). O desfazer usa a execucao que a resposta devolve.
+const IC_CANAL = {
+  mic: IC_SOM.mic, pc: IC_SOM.pc, transmissao: IC_SOM.transmissao,
+  menos: '<path d="M5 12h14"/>', mais: '<path d="M12 5v14M5 12h14"/>',
+};
+
+function textoCanal(c) {
+  if (c.tipo === 'transmissao') return c.db == null ? 'o que vai para a live' : 'live · ' + fmtDb(c.db);
+  if (c.ligado == null) return 'sem leitura da mesa';
+  return (c.ligado ? 'ligado' : 'desligado') + (c.ligado && c.db != null ? ' · ' + fmtDb(c.db) : '');
+}
+
+function fmtDb(v) { return (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(Math.abs(v) % 1 ? 1 : 0) + ' dB'; }
+
+function htmlCanal(c, trava) {
+  const est = c.tipo === 'transmissao' ? '' : c.ligado == null ? '?' : c.ligado ? '1' : '0';
+  const nome = esc(c.nome);
+  let h = '<div class="som-canal" data-ligado="' + est + '"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24">' +
+    (IC_CANAL[c.icone] || IC_CANAL.mic) + '</svg></span><span class="som-nome"><b>' + nome + '</b><small>' +
+    esc(textoCanal(c)) + '</small></span>';
+  let vol = '';
+  if (c.pode_volume) {
+    const semVol = trava || (c.tipo !== 'transmissao' && c.ligado !== true);
+    vol += '<button type="button" class="som-passo" data-canal="' + esc(c.id) + '" data-verbo="menos"' + (semVol ? ' disabled' : '') +
+      ' title="Baixar ' + nome + ' (2 dB)" aria-label="Baixar ' + nome + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + IC_CANAL.menos + '</svg></button>' +
+      '<button type="button" class="som-passo" data-canal="' + esc(c.id) + '" data-verbo="mais"' + (semVol ? ' disabled' : '') +
+      ' title="Subir ' + nome + ' (2 dB)" aria-label="Subir ' + nome + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + IC_CANAL.mais + '</svg></button>';
+  }
+  if (c.pode_ligar) {
+    h += '<button type="button" class="som-chave" role="switch" aria-checked="' + (c.ligado === true) + '" data-canal="' + esc(c.id) +
+      '" data-verbo="' + (c.ligado ? 'desligar' : 'ligar') + '"' + (trava || c.ligado == null ? ' disabled' : '') +
+      ' title="' + (c.ligado ? 'Desligar ' : 'Ligar ') + nome + '" aria-label="' + nome + ' ligado"></button>';
+  }
+  return h + (vol ? '<span class="som-vol">' + vol + '</span>' : '') + '</div>';
+}
+
+function desenharCanais() {
+  const canais = somEstado.disponivel ? (somEstado.canais || []) : [];
+  const trava = somEstado.ocupado;
+  const h = canais.map(c => htmlCanal(c, trava)).join('');
+  if (h !== somEstado.htmlCanais) { somEstado.htmlCanais = h; $('som-canais').innerHTML = h; }
+  const aviso = $('som-aviso');
+  const temAlgo = canais.length || (somEstado.acoes || []).length;
+  aviso.hidden = somEstado.disponivel || !temAlgo;
+  aviso.textContent = somEstado.disponivel ? '' : 'Mesa fora: ' + (somEstado.motivo || 'sem resposta');
+}
+
 function desenharSom() {
   const lista = somEstado.acoes || [];
-  $('area-som').hidden = !lista.length;
-  if (!lista.length) return;
+  const canais = somEstado.canais || [];
+  const cs = textoSomCel();
+  if ($('cel-som').textContent !== cs) $('cel-som').textContent = cs;
+  document.querySelector('[data-cel="som"]').dataset.on = (canais.some(c => c.tipo === 'canal' && c.ligado)) ? '1' : '0';
+  document.querySelector('[data-cel="som"]').hidden = !lista.length && !canais.length;
+  $('area-som').hidden = !lista.length && !canais.length;
+  desenharCanais();
+  if (!lista.length && !canais.length) return;
   const trava = !somEstado.disponivel || somEstado.ocupado;
   const h = lista.map(a => {
     const dica = somEstado.disponivel ? a.nome + ((a.resumo || []).length ? ': ' + a.resumo.join(', ') : '') : a.nome + ' — ' + somEstado.motivo;
@@ -2854,8 +3025,11 @@ function desenharSom() {
       (trava ? ' disabled' : '') + '><svg viewBox="0 0 24 24" aria-hidden="true">' + (IC_SOM[a.icone] || IC_SOM.estrela) + '</svg></button>';
   }).join('');
   if (h !== somEstado.html) { somEstado.html = h; $('som-acoes').innerHTML = h; }
-  // Desfazer: a execucao mais recente que ainda pode voltar.
-  const volta = somEstado.disponivel ? lista.filter(a => a.ultima && a.ultima.desfazer).sort((x, y) => y.ultima.em - x.ultima.em)[0] : null;
+  // Desfazer: a execucao mais recente que ainda pode voltar (acao ou canal).
+  const cands = somEstado.disponivel ? lista.filter(a => a.ultima && a.ultima.desfazer) : [];
+  const uc = somEstado.ultimoCanal;
+  if (uc && somEstado.disponivel && Date.now() / 1000 < uc.ate) cands.push({id: uc.id, nome: uc.nome, ultima: {em: uc.em, execucao_id: uc.exec}});
+  const volta = cands.sort((x, y) => y.ultima.em - x.ultima.em)[0] || null;
   const bd = $('som-desfazer');
   bd.hidden = !volta;
   if (volta) {
@@ -2885,6 +3059,7 @@ document.addEventListener('click', async ev => {
   ev.preventDefault();
   const a = (somEstado.acoes || []).find(x => x.id === b.dataset.som) || {id: b.dataset.som, nome: b.dataset.som};
   const desfazer = b.id === 'som-desfazer';
+  if (desfazer && somEstado.ultimoCanal && b.dataset.exec === somEstado.ultimoCanal.exec) a.nome = somEstado.ultimoCanal.nome;
   if (!desfazer && a.confirmar && !(await perguntar({titulo: a.nome + '?', texto: (a.resumo || []).join('\n'), sim: 'Executar'}))) {
     mostrarUltima('Cancelado', true);
     return;
@@ -2898,6 +3073,7 @@ document.addEventListener('click', async ev => {
         confirmado: true});
     const j = r.json;
     if (desfazer) {
+      if (somEstado.ultimoCanal && somEstado.ultimoCanal.exec === b.dataset.exec) somEstado.ultimoCanal = null;
       const ok = r.status === 200 && j.ok !== false;
       mostrarUltima('Som: ' + a.nome + (ok ? ' — desfeito' + (j.pulados ? ' (' + j.pulados + ' mexido à mão, ficou)' : '') : ' — ' + motivoSom(j, r.status)), ok);
     } else {
@@ -2909,6 +3085,31 @@ document.addEventListener('click', async ev => {
   } finally {
     somEstado.ocupado = false;
     consultarSom();
+  }
+});
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-canal]');
+  if (!b || b.disabled || somEstado.ocupado) return;
+  ev.preventDefault();
+  const c = (somEstado.canais || []).find(x => x.id === b.dataset.canal);
+  if (!c) return;
+  somEstado.ocupado = true; desenharSom();
+  try {
+    const r = await postarSom('canal', {id: c.id, verbo: b.dataset.verbo,
+      idempotency_key: (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2))});
+    const j = r.json;
+    const ok = r.status === 200 && (j.status === 'confirmado' || j.status === 'sem_mudanca');
+    if (j.canal) somEstado.canais = somEstado.canais.map(x => x.id === j.canal.id ? j.canal : x);
+    if (ok && j.desfazer && j.execucao_id) {
+      somEstado.ultimoCanal = {id: c.id, nome: c.nome, exec: j.execucao_id, em: Date.now() / 1000,
+        ate: Date.now() / 1000 + (j.desfazer_s || 300)};
+    }
+    mostrarUltima('Som: ' + c.nome + ' — ' + (ok ? (j.nota || textoCanal(j.canal || c)) : motivoSom(j, r.status)), ok);
+  } catch (e) {
+    mostrarUltima('Som: sem resposta da Ponte', false);
+  } finally {
+    somEstado.ocupado = false;
+    desenharSom();
   }
 });
 setInterval(consultarSom, 5000);

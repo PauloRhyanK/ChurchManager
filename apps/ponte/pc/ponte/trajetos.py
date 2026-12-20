@@ -150,7 +150,21 @@ class Marcas:
             if self.d.pop(str(unidade), None) is not None:
                 self._gravar()
 
+    # Gancho do templo fiel (20/12/2026): geometria(unidade, x, y) -> {pan, tilt}
+    # | None. Quando a cabeca tem o ajuste do salao, ele vale antes das marcas.
+    geometria = None
+
+    def _geo(self, unidade, x, y):
+        if self.geometria is None:
+            return None
+        try:
+            return self.geometria(str(unidade), float(x), float(y))
+        except Exception:
+            return None
+
     def pronta(self, unidade):
+        if self._geo(unidade, 0.5, 0.5) is not None:
+            return True
         return _afim(self.d.get(str(unidade)) or {}) is not None
 
     def _marcas_de(self, unidade):
@@ -166,6 +180,9 @@ class Marcas:
 
     def pan_tilt(self, unidade, x, y):
         """({pan, tilt}, calibrado?) do ponto (x, y) do desenho."""
+        geo = self._geo(unidade, x, y)
+        if geo is not None:
+            return {"pan": float(geo["pan"]), "tilt": float(geo["tilt"])}, True
         marcas, proprias = self._marcas_de(unidade)
         f = _afim(marcas)
         if f is None:

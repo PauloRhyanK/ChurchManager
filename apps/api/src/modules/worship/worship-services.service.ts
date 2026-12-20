@@ -12,6 +12,8 @@ import {
   SetSongsDto,
   UpdateServiceDto,
 } from './dto/service.dto';
+import { actionsVersion, storedActions } from './actions';
+import { actionsColumn, parseActions } from './actions-io';
 import { RoteiroDraft, placeSongs, songMinutes, songMood } from './roteiro';
 import { DEFAULT_TEMPLATE, TemplateMoment, computeSchedule } from './service-schedule';
 import type { WorshipRow } from './worship-document';
@@ -39,7 +41,7 @@ function templateMoments(template: Pick<WorshipServiceTemplate, 'moments'>): Tem
     const m = raw as Partial<TemplateMoment> | null;
     if (!m || typeof m.name !== 'string' || typeof m.durationMinutes !== 'number') return [];
     const kind = MOMENT_KINDS.find((k) => k === m.kind) ?? 'GENERIC';
-    return [{ name: m.name, kind, durationMinutes: m.durationMinutes }];
+    return [{ name: m.name, kind, durationMinutes: m.durationMinutes, actions: storedActions(m.actions) }];
   });
 }
 
@@ -58,6 +60,9 @@ export function scheduleOf(service: ServiceWithAll) {
       songId: m.songId,
       songSeconds: m.song?.audioDurationSeconds ?? null,
       song: m.song,
+      actions: storedActions(m.actions),
+      actionsUpdatedAt: m.actionsUpdatedAt,
+      actionsSource: m.actionsSource,
     })),
   );
 }
@@ -70,9 +75,14 @@ function toServiceResponse(service: ServiceWithAll, sermon: DeliverySummary | nu
     startTime: service.startTime,
     name: service.name,
     templateId: service.templateId,
-    moments: schedule.moments.map(({ song, songSeconds: _seconds, ...m }) => ({
+    moments: schedule.moments.map(({ song, songSeconds: _seconds, actions, actionsUpdatedAt, actionsSource, ...m }) => ({
       ...m,
       song: song ? { ...toSongSummary(song), mood: songMood(rowsOf(song)) } : null,
+      // Culto montado (docs/api/ponte-acoes.md, seção 3).
+      actions,
+      actionsVersion: actionsVersion(actions),
+      actionsUpdatedAt: actionsUpdatedAt ?? null,
+      actionsSource: actionsSource ?? null,
     })),
     endsAt: schedule.endsAt,
     worshipStartsAt: schedule.worshipStartsAt,
@@ -142,13 +152,19 @@ export class WorshipServicesService {
       const service = await this.find(tenantId, dto.fromServiceId);
       startTime = dto.startTime ?? service.startTime;
       // O modelo guarda o lugar da música, não a música: no próximo culto ela muda.
+      // As ações do momento vão junto (culto montado).
       moments = service.moments.map((m) =>
         m.kind === 'SONG'
-          ? { name: 'Música', kind: 'SONG' as const, durationMinutes: m.durationMinutes }
-          : { name: m.name, kind: m.kind, durationMinutes: m.durationMinutes },
+          ? { name: 'Música', kind: 'SONG' as const, durationMinutes: m.durationMinutes, actions: storedActions(m.actions) }
+          : { name: m.name, kind: m.kind, durationMinutes: m.durationMinutes, actions: storedActions(m.actions) },
       );
     } else if (dto.moments) {
-      moments = dto.moments.map((m) => ({ name: m.name, kind: m.kind, durationMinutes: m.durationMinutes }));
+      moments = dto.moments.map((m) => ({
+        name: m.name,
+        kind: m.kind,
+        durationMinutes: m.durationMinutes,
+        actions: parseActions(m.actions),
+      }));
     } else {
       throw new BadRequestException('Informe os momentos do modelo ou o culto de origem.');
     }
@@ -170,6 +186,7 @@ export class WorshipServicesService {
         name: m.name,
         kind: m.kind,
         durationMinutes: m.durationMinutes,
+        actions: parseActions(m.actions),
       }));
       data.moments = moments as unknown as Prisma.InputJsonValue;
     }
@@ -231,6 +248,7 @@ export class WorshipServicesService {
       if (!saved) throw new NotFoundException('Modelo não encontrado');
       template = { id: saved.id, name: saved.name, startTime: saved.startTime, moments: templateMoments(saved) };
     }
+    const now = new Date();
     const created = await this.prisma.$transaction(async (tx) => {
       const row = await tx.worshipService.create({
         data: {
@@ -241,11 +259,15 @@ export class WorshipServicesService {
           templateId: template.id,
           moments: {
             // Item de música do modelo vira espaço reservado (sem música).
+            // O culto já nasce montado com as ações do modelo.
             create: template.moments.map((m, sortOrder) => ({
               name: m.name,
               kind: m.kind,
               durationMinutes: m.durationMinutes,
               sortOrder,
+              actions: actionsColumn(m.actions),
+              actionsUpdatedAt: m.actions ? now : null,
+              actionsSource: m.actions ? 'painel' : null,
             })),
           },
         },
@@ -313,13 +335,24 @@ export class WorshipServicesService {
     }
     if (drafts.length > 40) throw new BadRequestException('O roteiro passa de 40 itens.');
     const songs = await this.songsOf(tenantId, drafts.flatMap((m) => (m.songId ? [m.songId] : [])));
-    const own = new Set(service.moments.map((m) => m.id));
+    const own = new Map(service.moments.map((m) => [m.id, m]));
     const used = new Set<string>();
-    const data = drafts.map((m, sortOrder) => {
+    const now = new Date();
+    const data = drafts.map((m, sortOrder): Prisma.WorshipServiceMomentCreateManyInput => {
       // Só reaproveita id que já era deste culto, e uma vez só.
       const keep = m.id && own.has(m.id) && !used.has(m.id) ? m.id : randomUUID();
       used.add(keep);
       const song = m.songId ? songs.get(m.songId) : undefined;
+      // Ações ausentes: o item mantém as que tinha (as que a Ponte mudou não se perdem); item novo fica sem.
+      const kept = keep === m.id ? own.get(keep) : undefined;
+      const actions =
+        m.actions === undefined
+          ? {
+              actions: kept?.actions == null ? Prisma.DbNull : (kept.actions as Prisma.InputJsonValue),
+              actionsUpdatedAt: kept?.actionsUpdatedAt ?? null,
+              actionsSource: kept?.actionsSource ?? null,
+            }
+          : { actions: actionsColumn(m.actions), actionsUpdatedAt: now, actionsSource: 'painel' };
       return {
         id: keep,
         serviceId: service.id,
@@ -328,6 +361,7 @@ export class WorshipServicesService {
         durationMinutes: m.durationMinutes,
         sortOrder,
         songId: m.kind === 'SONG' ? (m.songId ?? null) : null,
+        ...actions,
       };
     });
     const mirror = data.flatMap((m) => (m.songId ? [m.songId] : [])).map((songId, sortOrder) => ({ serviceId: service.id, songId, sortOrder }));
@@ -341,13 +375,23 @@ export class WorshipServicesService {
     return this.get(tenantId, service.id);
   }
 
-  /** Troca o roteiro inteiro (momentos e músicas), na ordem recebida. */
+  /**
+   * Troca o roteiro inteiro (momentos e músicas), na ordem recebida. `actions` ausente
+   * mantém as ações do momento; `null` desmonta; lista grava (docs/api/ponte-acoes.md, seção 3).
+   */
   async setMoments(tenantId: string, id: string, dto: SetMomentsDto) {
     const service = await this.find(tenantId, id);
     return this.writeRoteiro(
       tenantId,
       service,
-      dto.moments.map((m) => ({ id: m.id, name: m.name, kind: m.kind, durationMinutes: m.durationMinutes, songId: m.songId ?? null })),
+      dto.moments.map((m) => ({
+        id: m.id,
+        name: m.name,
+        kind: m.kind,
+        durationMinutes: m.durationMinutes,
+        songId: m.songId ?? null,
+        actions: m.actions === undefined ? undefined : parseActions(m.actions),
+      })),
     );
   }
 

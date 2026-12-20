@@ -6,7 +6,12 @@ import { readSermonAiConfig, type SermonAiConfig } from '../sermons/ai/sermon-ai
 import { AccessModule } from '../access/access.module';
 import { AuthModule } from '../auth/auth.module';
 import { SermonsModule } from '../sermons/sermons.module';
-import { PublicWorshipPonteController, PublicWorshipPonteSongsController, WorshipPonteKeyController } from './worship-ponte.controller';
+import {
+  PublicWorshipPonteController,
+  PublicWorshipPonteSongsController,
+  WorshipPonteCatalogController,
+  WorshipPonteKeyController,
+} from './worship-ponte.controller';
 import { WorshipPonteSongsService } from './worship-ponte-songs.service';
 import { WorshipPonteService } from './worship-ponte.service';
 import { WorshipServicesController, WorshipTemplatesController } from './worship-services.controller';
@@ -32,6 +37,7 @@ import { WorshipYoutubeService } from './worship-youtube.service';
     WorshipServicesController,
     WorshipTemplatesController,
     WorshipPonteKeyController,
+    WorshipPonteCatalogController,
     PublicWorshipPonteController,
     PublicWorshipPonteSongsController,
   ],

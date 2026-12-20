@@ -1,8 +1,11 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { Prisma, WorshipSong } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SermonDeliveryService } from '../sermons/sermon-delivery.service';
+import { PonteAction, actionsVersion, parseActionsUpdate, storedActions } from './actions';
+import { actionsColumn, orBadRequest, parseActions } from './actions-io';
+import { CATALOG_MAX_BYTES, catalogVersion, normalizeCatalog, storedCatalog } from './ponte-catalog';
 import { songMood, songParts } from './roteiro';
 import { computeSchedule } from './service-schedule';
 import { LEAD_LIMITS } from './timing-learning';
@@ -184,6 +187,7 @@ export class WorshipPonteService {
         durationMinutes: m.durationMinutes,
         songSeconds: m.song?.audioDurationSeconds ?? null,
         song: m.song,
+        actions: storedActions(m.actions),
       })),
     );
     const songs = service.moments.flatMap((m) => (m.song ? [m.song] : []));
@@ -237,10 +241,78 @@ export class WorshipPonteService {
                   : {}),
               },
             }),
+        // Acrescentado em 20/12/2026 (culto montado): as ações do item, em todos os itens.
+        // `null` = não montado. Contrato em docs/api/ponte-acoes.md, seção 4.
+        acoes: m.actions,
+        acoesVersao: actionsVersion(m.actions),
       })),
     };
     // Impressão digital do conteúdo: a Ponte só refaz o trabalho quando ela muda.
     const version = createHash('sha1').update(JSON.stringify(body)).digest('hex').slice(0, 12);
     return { version, ...body };
+  }
+
+  // --- culto montado (docs/api/ponte-acoes.md) ------------------------------------
+
+  /** Seção 2: a Ponte publica o catálogo da igreja; o novo substitui o anterior. */
+  async saveCatalog(tenantId: string, body: unknown) {
+    if (Buffer.byteLength(JSON.stringify(body ?? null), 'utf8') > CATALOG_MAX_BYTES) {
+      throw new BadRequestException('O catálogo passa de 256 kB.');
+    }
+    const catalog = orBadRequest(() => normalizeCatalog(body));
+    const version = catalogVersion(catalog);
+    const data = catalog as unknown as Prisma.InputJsonValue;
+    const row = await this.prisma.worshipPonteCatalog.upsert({
+      where: { tenantId },
+      create: { tenantId, data, version },
+      update: { data, version },
+    });
+    return { version: row.version, updatedAt: row.updatedAt };
+  }
+
+  /** O catálogo para o painel; tudo `null` enquanto a Ponte não publicou. */
+  async catalog(tenantId: string) {
+    const row = await this.prisma.worshipPonteCatalog.findUnique({ where: { tenantId } });
+    return { catalog: row ? storedCatalog(row.data) : null, version: row?.version ?? null, updatedAt: row?.updatedAt ?? null };
+  }
+
+  /**
+   * Seção 5: a Ponte devolve as ações que o operador mudou num momento que já existe.
+   * `base` é a `acoesVersao` que ela tinha; se o momento mudou desde então, 409 com o
+   * que está valendo. A chave só muda ações: criar, apagar e reordenar é do painel.
+   */
+  async setMomentActions(tenantId: string, serviceId: string, momentId: string, body: unknown) {
+    const update = orBadRequest(() => parseActionsUpdate(body));
+    const actions = parseActions(update.acoes);
+    const where = { id: momentId, serviceId, service: { tenantId } } satisfies Prisma.WorshipServiceMomentWhereInput;
+    const current = await this.prisma.worshipServiceMoment.findFirst({ where, select: { actions: true, actionsUpdatedAt: true } });
+    if (!current) throw new NotFoundException({ message: 'Culto ou momento não encontrado', codigo: 'momento_inexistente' });
+    const valid = storedActions(current.actions);
+    if (actionsVersion(valid) !== update.base) throw this.actionsConflict(valid);
+    const now = new Date();
+    const written = await this.prisma.$transaction(async (tx) => {
+      // Só grava se ninguém mexeu nas ações entre a leitura e aqui.
+      const { count } = await tx.worshipServiceMoment.updateMany({
+        where: { ...where, actionsUpdatedAt: current.actionsUpdatedAt },
+        data: { actions: actionsColumn(actions), actionsUpdatedAt: now, actionsSource: 'ponte' },
+      });
+      if (count) await tx.worshipService.update({ where: { id: serviceId }, data: { updatedAt: now } });
+      return count > 0;
+    });
+    if (!written) {
+      const again = await this.prisma.worshipServiceMoment.findFirst({ where, select: { actions: true } });
+      if (!again) throw new NotFoundException({ message: 'Culto ou momento não encontrado', codigo: 'momento_inexistente' });
+      throw this.actionsConflict(storedActions(again.actions));
+    }
+    const { version } = await this.serviceById(tenantId, serviceId);
+    return { acoesVersao: actionsVersion(actions), version };
+  }
+
+  private actionsConflict(actions: PonteAction[] | null) {
+    return new ConflictException({
+      message: 'As ações deste momento mudaram desde a versão que a Ponte tinha. Confira e, se quiser, mande de novo com a base nova.',
+      acoes: actions,
+      acoesVersao: actionsVersion(actions),
+    });
   }
 }

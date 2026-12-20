@@ -37,10 +37,29 @@ export class WorshipPonteKeyController {
   }
 }
 
+/** Culto montado: o catálogo que a Ponte publicou, para o painel montar o culto pelo nome. */
+@Controller('admin/tenants/me/worship/ponte')
+@SkipThrottle({ links: true, platform: true })
+@UseGuards(AuthGuard('jwt'), PermissionsGuard)
+@RequirePermission(PermissionModule.WORSHIP, PermissionLevel.VIEW)
+export class WorshipPonteCatalogController {
+  constructor(private readonly ponte: WorshipPonteService) {}
+
+  @Get('catalog')
+  catalog(@CurrentUser() user: AuthUser) {
+    return this.ponte.catalog(user.tenantId);
+  }
+}
+
 /**
  * O que a Ponte do Culto lê: o culto, os momentos e as músicas prontas para
  * executar. Exige a chave da igreja no header `x-ponte-key`. Rate limit: só o
  * throttler `public` (30/min por IP), suficiente para uma consulta a cada 5 s.
+ *
+ * Culto montado (docs/api/ponte-acoes.md): a mesma chave publica o catálogo da
+ * igreja e devolve as ações mudadas na Ponte. Os corpos são objetos livres,
+ * reconstruídos campo a campo por `ponte-catalog.ts`/`actions.ts` (campo
+ * desconhecido é 400, como no ValidationPipe); o tenant vem só da chave.
  */
 @Controller('public/tenants')
 @SkipThrottle({ links: true, platform: true })
@@ -69,6 +88,22 @@ export class PublicWorshipPonteController {
     @Headers(PONTE_KEY_HEADER) key: string | undefined,
   ) {
     return this.ponte.serviceById(await this.ponte.authorize(slug, key), id);
+  }
+
+  @Put(':slug/worship/ponte/catalog')
+  async saveCatalog(@Param('slug') slug: string, @Headers(PONTE_KEY_HEADER) key: string | undefined, @Body() body: unknown) {
+    return this.ponte.saveCatalog(await this.ponte.authorize(slug, key), body);
+  }
+
+  @Put(':slug/worship/services/:serviceId/moments/:momentId/actions')
+  async setMomentActions(
+    @Param('slug') slug: string,
+    @Param('serviceId', ParseUUIDPipe) serviceId: string,
+    @Param('momentId', ParseUUIDPipe) momentId: string,
+    @Headers(PONTE_KEY_HEADER) key: string | undefined,
+    @Body() body: unknown,
+  ) {
+    return this.ponte.setMomentActions(await this.ponte.authorize(slug, key), serviceId, momentId, body);
   }
 }
 
