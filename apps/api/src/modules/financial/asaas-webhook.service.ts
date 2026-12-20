@@ -6,8 +6,10 @@ import {
   Logger,
   Inject,
   forwardRef,
+  Optional,
 } from '@nestjs/common';
 import { Prisma, Tenant } from '@prisma/client';
+import { AsaasLedgerBridgeService } from '../ledger/bridge/asaas-ledger-bridge.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { normalizeCpf, isValidCpfDigits } from '../../common/cpf';
 import { TenantCredentialsService } from '../tenants/tenant-credentials.service';
@@ -165,6 +167,7 @@ export class AsaasWebhookService {
     private readonly subscriptionDurationSync: AsaasSubscriptionDurationSyncService,
     @Inject(forwardRef(() => EventOrdersService))
     private readonly eventOrders: EventOrdersService,
+    @Optional() private readonly ledgerBridge?: AsaasLedgerBridgeService,
   ) {}
 
   verifyToken(
@@ -183,6 +186,33 @@ export class AsaasWebhookService {
   }
 
   async processRawBody(
+    raw: unknown,
+    idempotencyKeyFromHeader: string | undefined,
+    tenant: Tenant,
+  ): Promise<{ ok: true; duplicate: boolean }> {
+    const result = await this.processEvent(raw, idempotencyKeyFromHeader, tenant);
+    this.notifyLedgerBridge(tenant.id, raw);
+    return result;
+  }
+
+  /**
+   * Avisa a ponte do livro-caixa depois do commit. Não aguardado e sem rejeição possível:
+   * a ponte registra os próprios erros e o backfill refaz o que faltar.
+   */
+  private notifyLedgerBridge(tenantId: string, raw: unknown): void {
+    const body = raw as AsaasWebhookBody;
+    const paymentId = body?.payment?.id;
+    if (!this.ledgerBridge || !paymentId || !String(body.event ?? '').startsWith('PAYMENT_')) {
+      return;
+    }
+    try {
+      void this.ledgerBridge.syncPayment(tenantId, paymentId).catch(() => undefined);
+    } catch {
+      /* a ponte nunca derruba o webhook */
+    }
+  }
+
+  private async processEvent(
     raw: unknown,
     idempotencyKeyFromHeader: string | undefined,
     tenant: Tenant,
