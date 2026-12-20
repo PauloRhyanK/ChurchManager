@@ -32,9 +32,13 @@ from . import mapa_luz
 
 class Seguidor:
     def __init__(self, url, cliente, movimento=None, intervalo=0.25,
-                 timeout=3.0, aviso=print, saneamento=None, beam=None):
+                 timeout=3.0, aviso=print, saneamento=None, beam=None, aparelhos=None):
         self._url = str(url).rstrip("/") + "/api/luz/quadro"
         self._cliente = cliente
+        # Cadastro de aparelhos (spec §4.3): objeto com hash() e receber(cad).
+        self._aparelhos = aparelhos
+        self._aparelhos_falhou = (None, 0.0)    # (hash, quando) da ultima busca que falhou
+        self._aparelhos_avisados = set()
         self._movimento = movimento
         self._beam = beam           # MotorBeam desta maquina (ponte/beam.py)
         self._agil = False          # alguem esta mexendo no beam agora
@@ -144,6 +148,7 @@ class Seguidor:
             try:
                 corpo = self._buscar()
                 self._aplicar(corpo)
+                self._seguir_cadastro(corpo)
                 if falhas_seguidas:
                     self._aviso("[seguidor] a ponte voltou")
                 falhas_seguidas = 0
@@ -187,7 +192,7 @@ class Seguidor:
                 cabecalhos = {k: str(v) for k, v in (self.apresentar() or {}).items() if v}
             except Exception:
                 cabecalhos = {}
-        requisicao = urllib.request.Request(self._url + "?sabe=estudio,seguir,trajeto" + (",beam" if self._beam is not None else "") + (",mapa3" if mapa_luz.ativo() else ""), method="GET", headers=cabecalhos)
+        requisicao = urllib.request.Request(self._url + "?sabe=estudio,seguir,trajeto" + (",beam" if self._beam is not None else "") + (",mapa3" if mapa_luz.ativo() else "") + (",aparelhos" if self._aparelhos is not None else ""), method="GET", headers=cabecalhos)
         with urllib.request.urlopen(requisicao, timeout=self._timeout) as resposta:
             return json.loads(resposta.read().decode("utf-8"))
 
@@ -294,6 +299,58 @@ class Seguidor:
         # ele volta, se a outra ponte ainda esta seguindo.
         self._passar_seguir(seguir)
         self._visto = assinatura
+
+    def _seguir_cadastro(self, corpo):
+        """Depois do quadro: o principal ativou outro cadastro de aparelhos?
+        Busca /api/aparelhos/ativo (timeout 3 s), guarda a copia e aplica. Uma
+        falha nunca para a luz: avisa uma vez por hash, segue nas travas de
+        agora e tenta o mesmo hash de novo so depois de 30 s."""
+        info = corpo.get("aparelhos") if self._aparelhos is not None else None
+        h = info.get("hash") if isinstance(info, dict) else None
+        if not isinstance(h, str) or not h or h == self._aparelhos.hash():
+            return
+        if self._aparelhos_falhou[0] == h and time.time() - self._aparelhos_falhou[1] < 30:
+            return
+        antes = self._aparelhos.hash()
+        try:
+            cabecalhos = {}
+            if self.apresentar is not None:
+                cabecalhos = {k: str(v) for k, v in (self.apresentar() or {}).items() if v}
+            pedido = urllib.request.Request(self._url.replace("/api/luz/quadro", "/api/aparelhos/ativo"),
+                                            method="GET", headers=cabecalhos)
+            with urllib.request.urlopen(pedido, timeout=3.0) as resposta:
+                cad = json.loads(resposta.read().decode("utf-8"))
+            if not self._aparelhos.receber(cad):
+                raise ValueError("cadastro recusado")
+            if self._aparelhos.hash() != h:
+                raise ValueError("o cadastro recebido não bate com o do principal")
+        except Exception as erro:
+            self._aparelhos_falhou = (h, time.time())
+            if h not in self._aparelhos_avisados:
+                self._aparelhos_avisados.add(h)
+                self._aviso(self._aviso_do_cadastro(h, antes, erro))
+            return
+        self._aparelhos_falhou = (None, 0.0)
+        # A cena entra de novo, agora pelas travas do cadastro novo.
+        self._visto = None
+        self._aviso("[seguidor] cadastro de aparelhos do principal em uso")
+
+    def _aviso_do_cadastro(self, h, antes, erro):
+        """O aviso de uma tentativa que falhou, dizendo o que ficou em uso:
+        o cadastro pode ter entrado (no todo ou em parte) antes do erro."""
+        try:
+            agora = self._aparelhos.hash()
+        except Exception:
+            agora = antes
+        if agora == h:
+            return ("[seguidor] o cadastro de aparelhos do principal entrou, mas com um erro no fim ({}); "
+                    "as travas já são as dele".format(erro))
+        if agora != antes:
+            return ("[seguidor] o cadastro de aparelhos do principal entrou, mas o resultado aqui difere do "
+                    "principal ({}): os catálogos das duas Pontes podem ser de versões diferentes; "
+                    "atualize as duas. As travas em uso já são as do cadastro recebido".format(erro))
+        return ("[seguidor] não consegui seguir o cadastro de aparelhos do principal "
+                "({}); a luz segue com as travas de agora".format(erro))
 
     def _relatar(self, resumo):
         """Manda o resumo da caixa-preta ao principal (POST /api/luz/relato)."""

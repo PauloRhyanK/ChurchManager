@@ -78,6 +78,16 @@ def configurar(conf):
     _livres["valor"] = bool((conf or {}).get("canais_livres"))
 
 
+def usar_endereco(base, canais):
+    """Muda o endereco e o numero de canais do beam (o cadastro de aparelhos).
+    usar_endereco(209, 20) e o padrao. Fora de 1..512 levanta ValueError."""
+    global BASE, CANAIS
+    if not all(isinstance(x, int) and not isinstance(x, bool) for x in (base, canais)) \
+            or canais <= TILT_FINO or base < 1 or base + canais - 1 > 512:
+        raise ValueError("endereço do beam inválido: {} com {} canais".format(base, canais))
+    BASE, CANAIS = base, canais
+
+
 def e_do_beam(canal):
     return not _livres["valor"] and BASE <= canal < BASE + CANAIS
 
@@ -470,7 +480,11 @@ class Saida:
         if self._movimento is not None and self._movimento.ativo():
             quadro = self._movimento.aplicar(quadro, t)
         if self._beam.ativo():
-            quadro[BASE - 1:BASE - 1 + CANAIS] = bytes(self._beam.canais())
+            base, n = BASE, CANAIS
+            # Exatamente n bytes: o quadro nunca muda de tamanho, nem se o
+            # beam mudou de modo com o motor ja andando.
+            valores = list(self._beam.canais())[:n]
+            quadro[base - 1:base - 1 + n] = bytes(valores + [0] * (n - len(valores)))
         return quadro
 
     def canais_de_cabeca(self):
@@ -580,7 +594,8 @@ class Controle:
     def ligar(self, ligar):
         with self._tranca:
             if ligar and _livres["valor"]:
-                raise ErroBeam("os canais 209 a 228 estão com outro aparelho (beam.canais_livres no config)")
+                raise ErroBeam("os canais {} a {} estão com outro aparelho (beam.canais_livres no config)".format(
+                    BASE, BASE + CANAIS - 1))
             self.d["ligado"] = bool(ligar)
             self.aberto, self._mira_ate, self.efeito = False, 0.0, None
             self._gravar()
