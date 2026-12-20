@@ -25,16 +25,43 @@ import PermissionGroupFormPage from "@/features/access/pages/PermissionGroupForm
 import SignupLinksPage from "@/features/access/pages/SignupLinksPage";
 import PublicSignupPage from "@/features/access/pages/PublicSignupPage";
 import AcceptInvitationPage from "@/features/access/pages/AcceptInvitationPage";
-import Financial from "@/pages/Financial";
 import Index from "@/pages/Index";
 import NotFound from "@/pages/NotFound";
 import Settings from "@/pages/Settings";
 import PlatformChurches from "@/pages/PlatformChurches";
+import { Loader2 } from "lucide-react";
+import type { ReactNode } from "react";
+import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { PlatformAdminRoute } from "./PlatformAdminRoute";
 import { PermissionRoute } from "./PermissionRoute";
 import { ProtectedRoute } from "./ProtectedRoute";
 
 const SermonEditorPage = lazy(() => import("@/features/sermons/pages/SermonEditorPage"));
+
+// Módulos com rotas próprias (`features/<modulo>/routes.tsx`), carregados sob demanda.
+const MembersRoutes = lazy(() => import("@/features/members/routes"));
+const LedgerRoutes = lazy(() => import("@/features/ledger/routes"));
+const SchedulesRoutes = lazy(() => import("@/features/schedules/routes"));
+const CellsRoutes = lazy(() => import("@/features/cells/routes"));
+
+// Vitrine do kit de telas: só existe no servidor de desenvolvimento (some do build).
+const KitPage = import.meta.env.DEV ? lazy(() => import("@/pages/dev/KitPage")) : null;
+
+function ModuleRoutes({ children }: { children: ReactNode }) {
+  return (
+    <Suspense
+      fallback={
+        <DashboardLayout>
+          <div className="flex justify-center py-16 text-muted-foreground">
+            <Loader2 className="h-6 w-6 animate-spin" aria-label="Carregando" />
+          </div>
+        </DashboardLayout>
+      }
+    >
+      {children}
+    </Suspense>
+  );
+}
 
 /** Remonta o editor quando a palavra muda (o documento é estado local). */
 function SermonEditorRoutePage() {
@@ -66,10 +93,31 @@ export function AppRoutes() {
       <Route path="/recuperar-senha/:token" element={<ResetPasswordPage />} />
       <Route path="/cadastro/:token" element={<PublicSignupPage />} />
       <Route path="/convite/:token" element={<AcceptInvitationPage />} />
+      {KitPage && (
+        <Route
+          path="/kit"
+          element={
+            <Suspense fallback={null}>
+              <KitPage />
+            </Suspense>
+          }
+        />
+      )}
 
       <Route element={<ProtectedRoute />}>
         <Route path="/" element={<Index />} />
-        <Route path="/financeiro" element={<Financial />} />
+        <Route element={<PermissionRoute module="MEMBERS" />}>
+          <Route path="/pessoas/*" element={<ModuleRoutes><MembersRoutes /></ModuleRoutes>} />
+        </Route>
+        <Route element={<PermissionRoute module="FINANCIAL" />}>
+          <Route path="/financeiro/*" element={<ModuleRoutes><LedgerRoutes /></ModuleRoutes>} />
+        </Route>
+        <Route element={<PermissionRoute module="SCHEDULES" />}>
+          <Route path="/escalas/*" element={<ModuleRoutes><SchedulesRoutes /></ModuleRoutes>} />
+        </Route>
+        <Route element={<PermissionRoute module="CELLS" />}>
+          <Route path="/celulas/*" element={<ModuleRoutes><CellsRoutes /></ModuleRoutes>} />
+        </Route>
         <Route element={<PermissionRoute module="EVENTS" />}>
           <Route path="/eventos" element={<EventsListPage />} />
           <Route path="/eventos/configuracoes" element={<EventSettingsPage />} />
@@ -127,7 +175,7 @@ export function AppRoutes() {
         </Route>
 
         <Route path="/admin" element={<Navigate to="/financeiro" replace />} />
-        <Route path="/admin/financeiro/cotas" element={<Navigate to="/financeiro" replace />} />
+        <Route path="/admin/financeiro/cotas" element={<Navigate to="/financeiro/cotas" replace />} />
         <Route path="/admin/configuracoes/financeiro" element={<Navigate to="/configuracoes" replace />} />
       </Route>
 

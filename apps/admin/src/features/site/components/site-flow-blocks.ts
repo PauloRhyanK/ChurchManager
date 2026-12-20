@@ -133,7 +133,7 @@ export const OTHER_PAGES: FlowBlock[] = [
     id: "cotas",
     title: "Cotas",
     icon: HandHeart,
-    source: { label: "Financeiro", href: "/financeiro", hint: "As cotas vêm do módulo Financeiro." },
+    source: { label: "Financeiro", href: "/financeiro/cotas", hint: "As cotas vêm do módulo Financeiro." },
   },
 ];
 

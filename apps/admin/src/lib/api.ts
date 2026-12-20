@@ -1,4 +1,8 @@
 import axios, { type AxiosError } from "axios";
+import { cellsFieldLabels } from "@/features/cells/field-labels";
+import { ledgerFieldLabels } from "@/features/ledger/field-labels";
+import { membersFieldLabels } from "@/features/members/field-labels";
+import { schedulesFieldLabels } from "@/features/schedules/field-labels";
 import { clearStoredSession, getStoredToken } from "./auth-storage";
 
 const rawApiUrl = import.meta.env.API_URL || import.meta.env.VITE_API_URL;
@@ -32,7 +36,8 @@ api.interceptors.response.use(
   },
 );
 
-const FIELD_LABELS: Record<string, string> = {
+/** Rótulos comuns; os de cada módulo vêm do `field-labels.ts` da feature. */
+const BASE_FIELD_LABELS: Record<string, string> = {
   name: "Nome",
   location: "Cidade / Estado",
   address: "Endereço",
@@ -56,6 +61,15 @@ const FIELD_LABELS: Record<string, string> = {
   youtubeUrl: "Canal do YouTube",
   instagramUrl: "Perfil do Instagram",
   facebookUrl: "Página do Facebook",
+};
+
+// Os comuns vêm por último: um módulo não muda o rótulo de um campo compartilhado.
+const FIELD_LABELS: Record<string, string> = {
+  ...membersFieldLabels,
+  ...ledgerFieldLabels,
+  ...schedulesFieldLabels,
+  ...cellsFieldLabels,
+  ...BASE_FIELD_LABELS,
 };
 
 const GENERIC_VALIDATION = "Dados inválidos. Revise os campos e tente novamente.";

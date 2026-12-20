@@ -21,7 +21,11 @@ export type PermissionModule =
   | "USERS"
   | "CHURCH"
   | "WORSHIP"
-  | "SERMONS";
+  | "SERMONS"
+  | "MEMBERS"
+  | "SCHEDULES"
+  | "CELLS"
+  | "FINANCIAL_ADMIN";
 
 export type PermissionLevel = "VIEW" | "EDIT";
 

@@ -1,11 +1,5 @@
 import {
-  LayoutDashboard,
-  DollarSign,
-  CalendarDays,
-  Users,
-  Grid3X3,
   Settings,
-  Lock,
   Church,
   LogOut,
   Building2,
@@ -13,14 +7,16 @@ import {
   ShieldCheck,
   Link2,
   QrCode,
-  Music,
-  BookOpen,
+  ChevronRight,
 } from "lucide-react";
+import { useState } from "react";
 import { NavLink } from "@/components/NavLink";
 import { useLocation } from "react-router-dom";
 import { clearStoredSession, getStoredSession } from "@/lib/auth-storage";
-import type { PermissionModule } from "@/lib/auth-storage";
 import { usePermissions } from "@/features/access/hooks/use-permissions";
+import { cn } from "@/lib/utils";
+import { MAIN_NAV } from "./main-nav";
+import { activeChildUrl } from "./module-nav";
 import {
   Sidebar,
   SidebarContent,
@@ -28,6 +24,7 @@ import {
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarMenu,
+  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
@@ -37,36 +34,8 @@ import {
   SidebarHeader,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Separator } from "@/components/ui/separator";
-
-const mainNav: {
-  title: string;
-  url: string;
-  icon: typeof LayoutDashboard;
-  /** Basta ter VIEW em qualquer um. */
-  modules?: PermissionModule[];
-  /** Sub-itens aninhados (o item em si leva ao primeiro). */
-  children?: { title: string; url: string }[];
-}[] = [
-  { title: "Visão Geral", url: "/", icon: LayoutDashboard, modules: ["DASHBOARD"] },
-  { title: "Financeiro", url: "/financeiro", icon: DollarSign, modules: ["FINANCIAL"] },
-  { title: "Eventos", url: "/eventos", icon: CalendarDays, modules: ["EVENTS"] },
-  {
-    title: "Cultos",
-    url: "/cultos",
-    icon: Music,
-    modules: ["WORSHIP"],
-    children: [
-      { title: "Calendário", url: "/cultos/roteiro" },
-      { title: "Músicas", url: "/cultos/musicas" },
-    ],
-  },
-  { title: "Palavras", url: "/palavras", icon: BookOpen, modules: ["SERMONS"] },
-  // Igreja inclui a aba Site.
-  { title: "Igreja", url: "/igreja", icon: Church, modules: ["CHURCH", "SITE"] },
-];
 
 const internoNav: {
   title: string;
@@ -84,12 +53,6 @@ const equipeNav = [
   { title: "Links de cadastro", url: "/equipe/links-cadastro", icon: Link2 },
 ];
 
-/** Módulos ainda sem backend no painel — mesmo padrão visual (desactivado + Breve). */
-const managementNav = [
-  { title: "Escalas", icon: Users, soon: true },
-  { title: "Células / Grupos", icon: Grid3X3, soon: true },
-];
-
 const platformNavItem = {
   title: "Igrejas (plataforma)",
   url: "/plataforma/igrejas",
@@ -102,10 +65,15 @@ export function AppSidebar() {
   const location = useLocation();
   const session = getStoredSession();
   const { can } = usePermissions();
+  /** Submenus abertos ou fechados à mão; sem escolha, abre o do módulo atual. */
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
-  const visibleMainNav = mainNav.filter(
-    (item) => !item.modules || item.modules.some((m) => can(m, "VIEW")),
-  );
+  const visibleMainNav = MAIN_NAV.filter((item) => item.modules.some((m) => can(m, "VIEW"))).map((item) => ({
+    ...item,
+    children: item.children?.filter(
+      (child) => !child.modules || child.modules.some((m) => can(m, child.level ?? "VIEW")),
+    ),
+  }));
   const canSeeInterno = can("CHECKIN", "VIEW");
   const canSeeEquipe = can("USERS", "VIEW");
 
@@ -148,38 +116,52 @@ export function AppSidebar() {
           </SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {visibleMainNav.map((item) => (
-                <SidebarMenuItem key={item.title}>
-                  <SidebarMenuButton
-                    asChild
-                    isActive={isActive(item.url)}
-                    tooltip={item.title}
-                  >
-                    <NavLink
-                      to={item.children?.[0]?.url ?? item.url}
-                      end={item.url === "/"}
-                      className="rounded-lg px-3 py-2 text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                      activeClassName={
-                        item.children ? "" : "bg-sidebar-accent text-sidebar-accent-foreground font-medium"
-                      }
-                    >
-                      <item.icon className="h-4 w-4" />
-                      {!collapsed && <span>{item.title}</span>}
-                    </NavLink>
-                  </SidebarMenuButton>
-                  {item.children && !collapsed && (
-                    <SidebarMenuSub>
-                      {item.children.map((child) => (
-                        <SidebarMenuSubItem key={child.url}>
-                          <SidebarMenuSubButton asChild isActive={isActive(child.url)}>
-                            <NavLink to={child.url}>{child.title}</NavLink>
-                          </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
-                      ))}
-                    </SidebarMenuSub>
-                  )}
-                </SidebarMenuItem>
-              ))}
+              {visibleMainNav.map((item) => {
+                const active = isActive(item.url);
+                const children = item.children?.length ? item.children : undefined;
+                const open = expanded[item.url] ?? active;
+                const currentChild = children ? activeChildUrl(children, location.pathname) : undefined;
+                return (
+                  <SidebarMenuItem key={item.title}>
+                    <SidebarMenuButton asChild isActive={active} tooltip={item.title}>
+                      <NavLink
+                        to={children?.[0]?.url ?? item.url}
+                        end={item.url === "/"}
+                        className="rounded-lg px-3 py-2 text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                        activeClassName={
+                          children ? "" : "bg-sidebar-accent text-sidebar-accent-foreground font-medium"
+                        }
+                      >
+                        <item.icon className="h-4 w-4" />
+                        {!collapsed && <span>{item.title}</span>}
+                      </NavLink>
+                    </SidebarMenuButton>
+                    {children && (
+                      <SidebarMenuAction
+                        aria-label={open ? `Recolher ${item.title}` : `Abrir ${item.title}`}
+                        aria-expanded={open}
+                        title={open ? "Recolher" : "Abrir"}
+                        onClick={() => setExpanded((prev) => ({ ...prev, [item.url]: !open }))}
+                      >
+                        <ChevronRight className={cn("transition-transform", open && "rotate-90")} />
+                      </SidebarMenuAction>
+                    )}
+                    {children && open && !collapsed && (
+                      <SidebarMenuSub>
+                        {children.map((child) => (
+                          <SidebarMenuSubItem key={child.url}>
+                            <SidebarMenuSubButton asChild isActive={child.url === currentChild}>
+                              <NavLink to={child.url} end>
+                                {child.title}
+                              </NavLink>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        ))}
+                      </SidebarMenuSub>
+                    )}
+                  </SidebarMenuItem>
+                );
+              })}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
@@ -281,40 +263,6 @@ export function AppSidebar() {
           </SidebarGroup>
         )}
 
-        <SidebarGroup>
-          <SidebarGroupLabel className="text-xs font-medium text-muted-foreground uppercase tracking-wider px-3 mb-1">
-            Em breve
-          </SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {managementNav.map((item) => (
-                <SidebarMenuItem key={item.title}>
-                  <SidebarMenuButton
-                    tooltip={`${item.title} — Em breve`}
-                    className="rounded-lg px-3 py-2 text-sm text-muted-foreground/60 cursor-not-allowed"
-                    disabled
-                  >
-                    <item.icon className="h-4 w-4" />
-                    {!collapsed && (
-                      <span className="flex items-center gap-2">
-                        {item.title}
-                        {item.soon && (
-                          <Badge
-                            variant="secondary"
-                            className="text-[10px] px-1.5 py-0 font-normal"
-                          >
-                            <Lock className="h-2.5 w-2.5 mr-0.5" />
-                            Breve
-                          </Badge>
-                        )}
-                      </span>
-                    )}
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
       </SidebarContent>
 
       <SidebarFooter className="p-3">

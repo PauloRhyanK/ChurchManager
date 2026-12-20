@@ -11,9 +11,9 @@ vi.mock("@/features/access/hooks/use-permissions", () => ({
   usePermissions: () => ({ can: (module: string) => perms.modules.includes(module) }),
 }));
 
-function renderSidebar() {
+function renderSidebar(path = "/") {
   return render(
-    <MemoryRouter future={ROUTER_FUTURE}>
+    <MemoryRouter future={ROUTER_FUTURE} initialEntries={[path]}>
       <SidebarProvider>
         <AppSidebar />
       </SidebarProvider>
@@ -36,7 +36,8 @@ describe("AppSidebar — Palavras", () => {
 
   it("com SERMONS o item aparece logo depois de Cultos", () => {
     perms.modules = ["WORSHIP", "SERMONS"];
-    renderSidebar();
+    // O submenu de Cultos só abre dentro de Cultos.
+    renderSidebar("/cultos/musicas");
     const palavras = screen.getByRole("link", { name: "Palavras" });
     expect(palavras).toHaveAttribute("href", "/palavras");
     const links = screen.getAllByRole("link").map((a) => a.textContent);
