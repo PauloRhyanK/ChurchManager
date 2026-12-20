@@ -25,7 +25,7 @@ export function ContributorsTab() {
     paramPrefix: "ct_",
   });
   const meta = useQuery<TitheMeta>({ queryKey: [...LEDGER_KEY, "tithes", "meta"], queryFn: tithesApi.meta });
-  const [stmtYear, setStmtYear] = useState(String(year - 1));
+  const [stmtYear, setStmtYear] = useState(String(year));
   const [printing, setPrinting] = useState<Statement[] | null>(null);
   const [busy, setBusy] = useState(false);
   const summary = (table.query.data as { summary?: { totalCents: number; contributors: number } } | undefined)?.summary;

@@ -8,7 +8,7 @@ import { IconButton } from "@/components/kit";
  */
 export function PrintOverlay({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
   return createPortal(
-    <div id="print-root" className="fixed inset-0 z-[100] overflow-auto bg-muted/60 print:static print:overflow-visible print:bg-white">
+    <div id="print-root" className="fixed inset-0 z-[100] overflow-auto bg-muted print:static print:overflow-visible print:bg-white">
       <style>{`@media print{body>*:not(#print-root){display:none!important}.print-pages>*{break-after:page}.print-pages>*:last-child{break-after:auto}@page{margin:14mm}}`}</style>
       <div className="sticky top-0 z-10 flex justify-end gap-1 border-b bg-background p-2 print:hidden">
         <IconButton icon={Printer} label="Imprimir ou salvar em PDF" onClick={() => window.print()} />
