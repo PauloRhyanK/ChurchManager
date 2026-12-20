@@ -232,7 +232,10 @@ if _porta_base is not None:
     _porta_base.escritor("patch", mod_mesa.escrever_patch)
     _porta_base.ao_mudar("looks_salvas", lambda: _recarregar_looks_da_mesa())
 
-_ajustes = mod_ajustes.Ajustes(DADOS)
+_ajustes = mod_ajustes.Ajustes(DADOS, _doc("ajustes"))
+if _porta_base is not None:
+    # Modo base: um desfazer ou o _ajustes.json editado a mao valem sem reiniciar.
+    _porta_base.ao_mudar("ajustes", lambda: _refazer_config_com_ajustes())
 
 
 # So a `paleta` (onde ficam os canais de cor): segundo o config.exemplo, nenhum
@@ -6608,6 +6611,19 @@ def api_ponte_reabrir():
     return jsonify({"ok": True})
 
 
+def _refazer_config_com_ajustes(novos=None):
+    """O _config de novo com os ajustes (`novos`, ou os de agora): depois de
+    salvar na tela de Configuracoes e quando a Base muda os ajustes (um
+    desfazer, a edicao a mao levada pelo importador)."""
+    global _config
+    if novos is None and not _config_base["valor"]:
+        return      # aviso da Base antes de a Ponte carregar o config
+    som_antes = copy.deepcopy(_config.get("som") or {})
+    _config = mod_ajustes.aplicar(_config_base["valor"], _ajustes.atuais() if novos is None else novos)
+    _reindexar_cues()
+    _som_reaplicar(som_antes)
+
+
 @app.post("/api/configuracoes")
 def api_configuracoes_salvar():
     global _config
@@ -6627,11 +6643,11 @@ def api_configuracoes_salvar():
     if sensiveis and not dados.get("confirmado"):
         return jsonify({"erro": "estas mudanças mexem em acesso ou no acervo: confirme",
                         "confirmar": True, "sensiveis": sensiveis}), 409
-    som_antes = copy.deepcopy(_config.get("som") or {})
-    novos = _ajustes.salvar(limpos)
-    _config = mod_ajustes.aplicar(_config_base["valor"], novos)
-    _reindexar_cues()
-    _som_reaplicar(som_antes)
+    try:
+        novos = _ajustes.salvar(limpos)
+    except ValueError as erro:      # modo base: a Base recusou e nada foi gravado
+        return jsonify({"erro": str(erro)}), 400
+    _refazer_config_com_ajustes(novos)
     _anotar("Configurações salvas", True, ", ".join(sorted(limpos)) or "nada mudou", _autor() if hasattr(g, "autor") else "PC da projeção")
     return jsonify({"ok": True, "campos": mod_ajustes.descrever(_config_base["valor"], novos)})
 
