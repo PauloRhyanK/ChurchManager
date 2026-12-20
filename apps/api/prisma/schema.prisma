@@ -127,6 +127,20 @@ model Tenant {
   auditLogs                AuditLog[]
 
   // ===== MEMBROS — dono: fluxos de Membros =====
+  members                   Member[]
+  memberTitles              MemberTitle[]
+  memberRelationships       MemberRelationship[]
+  memberMinistries          MemberMinistry[]
+  memberTimelineEvents      MemberTimelineEvent[]
+  memberFieldDefinitions    MemberFieldDefinition[]
+  memberFieldValues         MemberFieldValue[]
+  memberConsents            MemberConsent[]
+  memberConsentTerms        MemberConsentTerm[]
+  memberFaceProfiles        MemberFaceProfile[]
+  memberFaceSamples         MemberFaceSample[]
+  memberImportJobs          MemberImportJob[]
+  memberDuplicateCandidates MemberDuplicateCandidate[]
+  memberLinkSuggestions     MemberLinkSuggestion[]
   // ===== fim MEMBROS =====
 
   // ===== LEDGER — dono: fluxos do Financeiro (livro-caixa) =====
@@ -231,6 +245,8 @@ model EventRegistration {
   tenant      Tenant                        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   event       Event                         @relation(fields: [eventId], references: [id], onDelete: Cascade)
   fieldValues EventRegistrationFieldValue[]
+  memberId    String?                       @map("member_id") @db.Uuid
+  member      Member?                       @relation(fields: [memberId], references: [id], onDelete: SetNull)
 
   /// Sem unicidade: a mesma pessoa pode inscrever familiares com o próprio e-mail.
   @@index([eventId, email], map: "event_registrations_event_email_idx")
@@ -238,6 +254,7 @@ model EventRegistration {
   @@index([eventId])
   @@index([email])
   @@index([userId])
+  @@index([memberId])
   @@map("event_registrations")
 }
 
@@ -592,6 +609,9 @@ model AdminUser {
   passwordResets   AdminPasswordReset[]
   sermons          Sermon[]
   sermonDeliveries SermonDelivery[]
+  /// Ficha de pessoa vinculada a este usuário do painel.
+  memberId         String?                    @unique @map("member_id") @db.Uuid
+  member           Member?                    @relation(fields: [memberId], references: [id], onDelete: SetNull)
 
   @@index([tenantId])
   @@index([tenantId, status])
@@ -722,6 +742,8 @@ model FinancialPayerProfile {
   subscriptions FinancialSubscription[]
   transactions  FinancialTransaction[]
   eventOrders   EventOrder[]
+  member        Member?                 @relation(fields: [memberId], references: [id])
+  memberId      String?                 @db.Uuid
 
   @@unique([tenantId, cpf])
   @@index([tenantId])
@@ -899,7 +921,8 @@ model ChurchBranch {
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  members Member[]
 
   @@index([tenantId])
   @@map("church_branches")
@@ -933,7 +956,8 @@ model Ministry {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant           Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  memberMinistries MemberMinistry[]
 
   @@index([tenantId])
   @@map("ministries")
@@ -1351,6 +1375,411 @@ model AuditLog {
 // ===== fim AUDITORIA =====
 
 // ===== MEMBROS — dono: fluxos de Membros =====
+
+enum MemberStatus {
+  VISITOR
+  ATTENDEE
+  MEMBER
+  INACTIVE
+  REMOVED
+  DECEASED
+}
+
+enum MemberSex {
+  MALE
+  FEMALE
+}
+
+enum MemberMaritalStatus {
+  SINGLE
+  MARRIED
+  STABLE_UNION
+  DIVORCED
+  WIDOWED
+}
+
+enum MemberAdmissionType {
+  BAPTISM
+  TRANSFER
+  ACCLAMATION
+  PROFESSION_OF_FAITH
+  RECONCILIATION
+}
+
+enum MemberRelationType {
+  SPOUSE
+  PARENT
+  CHILD
+  SIBLING
+  GRANDPARENT
+  GRANDCHILD
+  GUARDIAN
+  OTHER
+}
+
+enum MemberConsentPurpose {
+  REGISTRATION
+  IMAGE
+  BIOMETRICS
+  COMMUNICATION
+}
+
+enum MemberFieldType {
+  TEXT
+  NUMBER
+  DATE
+  BOOLEAN
+  SELECT
+}
+
+model Member {
+  id                    String               @id @default(uuid()) @db.Uuid
+  tenantId              String               @map("tenant_id") @db.Uuid
+  branchId              String?              @map("branch_id") @db.Uuid
+  titleId               String?              @map("title_id") @db.Uuid
+  /// Matrícula: atribuída ao virar MEMBER (maior + 1 por igreja).
+  registrationNumber    Int?                 @map("registration_number")
+  fullName              String               @map("full_name") @db.VarChar(255)
+  socialName            String?              @map("social_name") @db.VarChar(255)
+  /// Só dígitos. Opcional: criança e visitante podem não ter.
+  cpf                   String?              @db.Char(11)
+  rg                    String?              @db.VarChar(32)
+  birthDate             DateTime?            @map("birth_date") @db.Date
+  sex                   MemberSex?
+  maritalStatus         MemberMaritalStatus? @map("marital_status")
+  weddingDate           DateTime?            @map("wedding_date") @db.Date
+  email                 String?              @db.VarChar(255)
+  phone                 String?              @db.VarChar(20)
+  phoneIsWhatsapp       Boolean              @default(true) @map("phone_is_whatsapp")
+  zipCode               String?              @map("zip_code") @db.Char(8)
+  street                String?              @db.VarChar(255)
+  streetNumber          String?              @map("street_number") @db.VarChar(20)
+  complement            String?              @db.VarChar(120)
+  district              String?              @db.VarChar(120)
+  city                  String?              @db.VarChar(120)
+  state                 String?              @db.Char(2)
+  /// Chave no storage privado; nunca URL.
+  photoKey              String?              @map("photo_key") @db.VarChar(512)
+  status                MemberStatus         @default(VISITOR)
+  statusChangedAt       DateTime?            @map("status_changed_at")
+  statusReason          String?              @map("status_reason") @db.VarChar(255)
+  conversionDate        DateTime?            @map("conversion_date") @db.Date
+  waterBaptismDate      DateTime?            @map("water_baptism_date") @db.Date
+  waterBaptismChurch    String?              @map("water_baptism_church") @db.VarChar(255)
+  holySpiritBaptismDate DateTime?            @map("holy_spirit_baptism_date") @db.Date
+  membershipDate        DateTime?            @map("membership_date") @db.Date
+  admissionType         MemberAdmissionType? @map("admission_type")
+  originChurch          String?              @map("origin_church") @db.VarChar(255)
+  occupation            String?              @db.VarChar(120)
+  education             String?              @db.VarChar(120)
+  howFoundChurch        String?              @map("how_found_church") @db.VarChar(255)
+  /// Observações restritas: só quem tem MEMBERS nível EDIT lê.
+  adminNotes            String?              @map("admin_notes") @db.Text
+  /// ID do usuário no Supabase legado do site; sem FK.
+  legacyUserId          String?              @map("legacy_user_id") @db.Uuid
+  archivedAt            DateTime?            @map("archived_at")
+  createdById           String?              @map("created_by_id") @db.Uuid
+  createdAt             DateTime             @default(now()) @map("created_at")
+  updatedAt             DateTime             @updatedAt @map("updated_at")
+
+  tenant          Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch          ChurchBranch?           @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  title           MemberTitle?            @relation(fields: [titleId], references: [id], onDelete: SetNull)
+  relationships   MemberRelationship[]    @relation("MemberRelationshipOwner")
+  relatedIn       MemberRelationship[]    @relation("MemberRelationshipRelated")
+  ministries      MemberMinistry[]
+  timeline        MemberTimelineEvent[]
+  fieldValues     MemberFieldValue[]
+  consents        MemberConsent[]
+  faceProfile     MemberFaceProfile?
+  adminUser       AdminUser?
+  payerProfiles   FinancialPayerProfile[]
+  registrations   EventRegistration[]
+  linkSuggestions MemberLinkSuggestion[]
+
+  @@unique([tenantId, cpf])
+  @@unique([tenantId, registrationNumber])
+  @@index([tenantId])
+  @@index([tenantId, status])
+  @@index([tenantId, fullName])
+  @@index([tenantId, branchId])
+  @@index([tenantId, legacyUserId])
+  @@map("members")
+}
+
+/// Cargo eclesiástico configurável (Pastor, Presbítero, Diácono, Obreiro…).
+model MemberTitle {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  name      String   @db.VarChar(120)
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  members Member[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("member_titles")
+}
+
+/// Vínculo familiar. O familiar pode não estar cadastrado: aí vale relatedName.
+model MemberRelationship {
+  id              String             @id @default(uuid()) @db.Uuid
+  tenantId        String             @map("tenant_id") @db.Uuid
+  memberId        String             @map("member_id") @db.Uuid
+  relatedMemberId String?            @map("related_member_id") @db.Uuid
+  relatedName     String?            @map("related_name") @db.VarChar(255)
+  type            MemberRelationType
+  createdAt       DateTime           @default(now()) @map("created_at")
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member  Member  @relation("MemberRelationshipOwner", fields: [memberId], references: [id], onDelete: Cascade)
+  related Member? @relation("MemberRelationshipRelated", fields: [relatedMemberId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([memberId])
+  @@index([relatedMemberId])
+  @@map("member_relationships")
+}
+
+/// Participação em ministério. Funções de escala ficam no domínio Escalas.
+model MemberMinistry {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  memberId   String    @map("member_id") @db.Uuid
+  ministryId String    @map("ministry_id") @db.Uuid
+  roleName   String?   @map("role_name") @db.VarChar(120)
+  isLeader   Boolean   @default(false) @map("is_leader")
+  joinedAt   DateTime? @map("joined_at") @db.Date
+  leftAt     DateTime? @map("left_at") @db.Date
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member   Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  ministry Ministry @relation(fields: [ministryId], references: [id], onDelete: Cascade)
+
+  @@unique([memberId, ministryId])
+  @@index([tenantId])
+  @@index([ministryId])
+  @@map("member_ministries")
+}
+
+/// Linha do tempo. kind: CREATED, STATUS_CHANGED, CONVERSION, BAPTISM, ADMISSION,
+/// MINISTRY_JOINED, MINISTRY_LEFT, CONSENT_GRANTED, CONSENT_REVOKED, FACE_ENROLLED,
+/// FACE_REMOVED, MERGED, NOTE.
+model MemberTimelineEvent {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  memberId      String   @map("member_id") @db.Uuid
+  kind          String   @db.VarChar(32)
+  title         String   @db.VarChar(255)
+  description   String?  @db.Text
+  occurredAt    DateTime @map("occurred_at")
+  meta          Json?
+  createdById   String?  @map("created_by_id") @db.Uuid
+  createdByName String?  @map("created_by_name") @db.VarChar(255)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([memberId, occurredAt])
+  @@map("member_timeline_events")
+}
+
+model MemberFieldDefinition {
+  id        String          @id @default(uuid()) @db.Uuid
+  tenantId  String          @map("tenant_id") @db.Uuid
+  key       String          @db.VarChar(64)
+  label     String          @db.VarChar(120)
+  type      MemberFieldType
+  /// Para SELECT: lista de textos.
+  options   Json?
+  required  Boolean         @default(false)
+  active    Boolean         @default(true)
+  sortOrder Int             @default(0) @map("sort_order")
+  createdAt DateTime        @default(now()) @map("created_at")
+  updatedAt DateTime        @updatedAt @map("updated_at")
+
+  tenant Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  values MemberFieldValue[]
+
+  @@unique([tenantId, key])
+  @@index([tenantId])
+  @@map("member_field_definitions")
+}
+
+model MemberFieldValue {
+  id       String @id @default(uuid()) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  memberId String @map("member_id") @db.Uuid
+  fieldId  String @map("field_id") @db.Uuid
+  value    String @db.Text
+
+  tenant Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member Member                @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  field  MemberFieldDefinition @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+
+  @@unique([memberId, fieldId])
+  @@index([tenantId])
+  @@map("member_field_values")
+}
+
+/// Consentimento LGPD por finalidade, com o texto do termo guardado como foi aceito.
+model MemberConsent {
+  id            String               @id @default(uuid()) @db.Uuid
+  tenantId      String               @map("tenant_id") @db.Uuid
+  memberId      String               @map("member_id") @db.Uuid
+  purpose       MemberConsentPurpose
+  termVersion   String               @map("term_version") @db.VarChar(32)
+  termText      String               @map("term_text") @db.Text
+  /// IN_PERSON, DOCUMENT ou SELF_SERVICE.
+  method        String               @db.VarChar(32)
+  /// Chave no storage privado do termo assinado, se houver.
+  documentKey   String?              @map("document_key") @db.VarChar(512)
+  grantedAt     DateTime             @map("granted_at")
+  collectedById String?              @map("collected_by_id") @db.Uuid
+  collectedBy   String?              @map("collected_by") @db.VarChar(255)
+  revokedAt     DateTime?            @map("revoked_at")
+  revokedReason String?              @map("revoked_reason") @db.VarChar(255)
+  createdAt     DateTime             @default(now()) @map("created_at")
+
+  tenant       Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member       Member              @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  faceProfiles MemberFaceProfile[]
+
+  @@index([tenantId])
+  @@index([memberId, purpose])
+  @@map("member_consents")
+}
+
+/// Dados faciais (Membros 3). Um perfil por membro; o vetor fica cifrado (CryptoService).
+model MemberFaceProfile {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  memberId     String   @unique @map("member_id") @db.Uuid
+  consentId    String   @map("consent_id") @db.Uuid
+  modelName    String   @map("model_name") @db.VarChar(64)
+  modelVersion String   @map("model_version") @db.VarChar(32)
+  embeddingDim Int      @map("embedding_dim")
+  /// Vetor médio das amostras, JSON de números cifrado com AES-256-GCM.
+  embeddingEnc String   @map("embedding_enc") @db.Text
+  enrolledById String?  @map("enrolled_by_id") @db.Uuid
+  enrolledAt   DateTime @map("enrolled_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  tenant  Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member  Member             @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  consent MemberConsent      @relation(fields: [consentId], references: [id], onDelete: Restrict)
+  samples MemberFaceSample[]
+
+  @@index([tenantId])
+  @@map("member_face_profiles")
+}
+
+/// Foto de referência (storage privado) e o vetor dela. De 1 a 5 por perfil.
+model MemberFaceSample {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  faceProfileId String   @map("face_profile_id") @db.Uuid
+  photoKey      String   @map("photo_key") @db.VarChar(512)
+  embeddingEnc  String   @map("embedding_enc") @db.Text
+  quality       Float?
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  tenant      Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  faceProfile MemberFaceProfile @relation(fields: [faceProfileId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([faceProfileId])
+  @@map("member_face_samples")
+}
+
+/// Importação por planilha (Membros 2). status: PENDING, RUNNING, DONE, FAILED.
+model MemberImportJob {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  fileName      String    @map("file_name") @db.VarChar(255)
+  status        String    @db.VarChar(16)
+  totalRows     Int       @default(0) @map("total_rows")
+  createdRows   Int       @default(0) @map("created_rows")
+  updatedRows   Int       @default(0) @map("updated_rows")
+  skippedRows   Int       @default(0) @map("skipped_rows")
+  errors        Json?
+  createdById   String?   @map("created_by_id") @db.Uuid
+  createdByName String?   @map("created_by_name") @db.VarChar(255)
+  createdAt     DateTime  @default(now()) @map("created_at")
+  finishedAt    DateTime? @map("finished_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("member_import_jobs")
+}
+
+/// Par de fichas possivelmente duplicadas (Membros 2). status: PENDING, MERGED, DISMISSED.
+model MemberDuplicateCandidate {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  memberAId    String    @map("member_a_id") @db.Uuid
+  memberBId    String    @map("member_b_id") @db.Uuid
+  score        Int
+  reason       String    @db.VarChar(255)
+  status       String    @default("PENDING") @db.VarChar(16)
+  resolvedById String?   @map("resolved_by_id") @db.Uuid
+  resolvedAt   DateTime? @map("resolved_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([memberAId, memberBId])
+  @@index([tenantId, status])
+  @@map("member_duplicate_candidates")
+}
+
+/// Sugestão de vínculo com registro existente (Membros 2).
+/// sourceType: PAYER_PROFILE ou EVENT_REGISTRATION. matchBy: CPF, LEGACY_USER, EMAIL_NAME.
+/// status: PENDING, ACCEPTED, REJECTED. Só CPF e LEGACY_USER podem ser aceitos sozinhos.
+model MemberLinkSuggestion {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  memberId     String    @map("member_id") @db.Uuid
+  sourceType   String    @map("source_type") @db.VarChar(32)
+  sourceId     String    @map("source_id") @db.Uuid
+  matchBy      String    @map("match_by") @db.VarChar(16)
+  status       String    @default("PENDING") @db.VarChar(16)
+  resolvedById String?   @map("resolved_by_id") @db.Uuid
+  resolvedAt   DateTime? @map("resolved_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([memberId, sourceType, sourceId])
+  @@index([tenantId, status])
+  @@map("member_link_suggestions")
+}
+
+/// Texto e versão vigentes do termo de cada finalidade, por igreja.
+model MemberConsentTerm {
+  id        String               @id @default(uuid()) @db.Uuid
+  tenantId  String               @map("tenant_id") @db.Uuid
+  purpose   MemberConsentPurpose
+  version   String               @db.VarChar(32)
+  text      String               @db.Text
+  updatedAt DateTime             @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, purpose])
+  @@index([tenantId])
+  @@map("member_consent_terms")
+}
+
 // ===== fim MEMBROS =====
 
 // ===== LEDGER — dono: fluxos do Financeiro (livro-caixa) =====
