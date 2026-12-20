@@ -142,6 +142,7 @@ class Base:
         self._agora = agora
         self._avisar_fora = avisar
         self._avisados = set()
+        self._ouvintes = []            # ao_mudar: f(nomes, rev), chamadas fora da tranca
         self._diario = None            # cache das linhas do diario, em ordem de revisao
         self._tranca = threading.Lock()
         with self._tranca:
@@ -198,61 +199,91 @@ class Base:
         """Valida, grava e devolve a revisao. Sem diferenca, nao grava nada e
         devolve a revisao atual. Recusa ou falha de disco: ErroDaBase."""
         with self._tranca:
-            return self._gravar(documento, dados, quem)
+            antes = self._indice["rev"]
+            rev = self._gravar(documento, dados, quem)
+        self._emitir([documento], antes, rev)
+        return rev
 
     def mudar(self, documento, caminho, valor, quem):
         """`gravar` de um valor so. Cria os dicionarios que faltam no caminho."""
         with self._tranca:
-            self._conferir_nome(documento)
-            caminho = list(caminho or [])
-            if not caminho:
-                return self._gravar(documento, valor, quem)
-            atual = self._ler(documento)
-            novo = copy.deepcopy(atual) if atual is not None else {}
-            if not isinstance(novo, dict):
-                raise ErroDaBase("o documento '{}' é {}, não dicionário".format(documento, _tipo(novo)))
-            alvo = novo
-            for chave in caminho[:-1]:
-                alvo = self._descer(alvo, chave, documento, caminho)
-            self._por(alvo, caminho[-1], copy.deepcopy(valor), documento, caminho)
-            return self._gravar(documento, novo, quem)
+            antes = self._indice["rev"]
+            rev = self._mudar(documento, caminho, valor, quem)
+        self._emitir([documento], antes, rev)
+        return rev
+
+    def _mudar(self, documento, caminho, valor, quem):
+        self._conferir_nome(documento)
+        caminho = list(caminho or [])
+        if not caminho:
+            return self._gravar(documento, valor, quem)
+        atual = self._ler(documento)
+        novo = copy.deepcopy(atual) if atual is not None else {}
+        if not isinstance(novo, dict):
+            raise ErroDaBase("o documento '{}' é {}, não dicionário".format(documento, _tipo(novo)))
+        alvo = novo
+        for chave in caminho[:-1]:
+            alvo = self._descer(alvo, chave, documento, caminho)
+        self._por(alvo, caminho[-1], copy.deepcopy(valor), documento, caminho)
+        return self._gravar(documento, novo, quem)
 
     def desfazer(self, rev, quem):
         """Revisao nova que repoe o que a revisao `rev` mudou."""
         with self._tranca:
+            antes = self._indice["rev"]
+            nome, nova = self._desfazer(rev, quem)
+        self._emitir([nome], antes, nova)
+        return nova
+
+    def ao_mudar(self, fn):
+        """`fn(nomes, rev)` depois de cada gravacao que mudou a revisao (gravar,
+        mudar, desfazer, aplicar_de_fora), fora da tranca. Excecao de `fn` vira
+        aviso e nao desfaz nada."""
+        self._ouvintes.append(fn)
+
+    def _emitir(self, nomes, antes, depois):
+        if depois == antes or not self._ouvintes:
+            return
+        for fn in list(self._ouvintes):
             try:
-                rev = int(rev)
-            except (TypeError, ValueError):
-                raise ErroDaBase("revisão inválida: {!r}".format(rev))
-            linha = next((l for l in self._linhas() if l["rev"] == rev), None)
-            if linha is None:
-                raise ErroDaBase("a revisão {} não está no diário".format(rev))
-            nome = linha.get("documento")
-            self._conferir_nome(nome)
-            if nome in self._indice["sensiveis"]:
-                raise ErroDaBase("o documento '{}' é de segredos: o diário não guarda os valores, "
-                                 "então não dá para desfazer".format(nome))
-            atual = self._ler(nome)
-            if linha.get("inteiro"):
-                caminho = self._caminho_antes(rev, nome)
-                try:
-                    novo = formas.de_json(_carregar(caminho))
-                except (OSError, ValueError, TypeError):
-                    raise ErroDaBase("a versão de antes da revisão {} não está mais guardada".format(rev))
-            else:
-                try:
-                    mudancas = formas.de_json(linha.get("mudancas") or [])
-                except (ValueError, TypeError):
-                    raise ErroDaBase("a linha da revisão {} no diário está estragada".format(rev))
-                if any(not isinstance(m, dict) or ("antes" not in m and "depois" not in m) for m in mudancas):
-                    raise ErroDaBase("a revisão {} mexeu num segredo, e o diário não guarda o valor: "
-                                     "não dá para desfazer".format(rev))
-                novo = formas.aplicar(atual, formas.inverter(mudancas))
+                fn(list(nomes), depois)
+            except Exception as erro:      # noqa: BLE001
+                self._avisar("quem acompanha a Base falhou ({})".format(type(erro).__name__))
+
+    def _desfazer(self, rev, quem):
+        try:
+            rev = int(rev)
+        except (TypeError, ValueError):
+            raise ErroDaBase("revisão inválida: {!r}".format(rev))
+        linha = next((l for l in self._linhas() if l["rev"] == rev), None)
+        if linha is None:
+            raise ErroDaBase("a revisão {} não está no diário".format(rev))
+        nome = linha.get("documento")
+        self._conferir_nome(nome)
+        if nome in self._indice["sensiveis"]:
+            raise ErroDaBase("o documento '{}' é de segredos: o diário não guarda os valores, "
+                             "então não dá para desfazer".format(nome))
+        atual = self._ler(nome)
+        if linha.get("inteiro"):
+            caminho = self._caminho_antes(rev, nome)
+            try:
+                novo = formas.de_json(_carregar(caminho))
+            except (OSError, ValueError, TypeError):
+                raise ErroDaBase("a versão de antes da revisão {} não está mais guardada".format(rev))
+        else:
+            try:
+                mudancas = formas.de_json(linha.get("mudancas") or [])
+            except (ValueError, TypeError):
+                raise ErroDaBase("a linha da revisão {} no diário está estragada".format(rev))
+            if any(not isinstance(m, dict) or ("antes" not in m and "depois" not in m) for m in mudancas):
+                raise ErroDaBase("a revisão {} mexeu num segredo, e o diário não guarda o valor: "
+                                 "não dá para desfazer".format(rev))
+            novo = formas.aplicar(atual, formas.inverter(mudancas))
+        if novo is None:
+            novo = _vazio_como(atual)
             if novo is None:
-                novo = _vazio_como(atual)
-                if novo is None:
-                    raise ErroDaBase("não dá para desfazer a revisão {}".format(rev))
-            return self._gravar(nome, novo, quem, desfaz=rev)
+                raise ErroDaBase("não dá para desfazer a revisão {}".format(rev))
+        return nome, self._gravar(nome, novo, quem, desfaz=rev)
 
     def declarar_sensivel(self, documento):
         """Daqui em diante o documento mora em segredos.json e o diario guarda
@@ -307,49 +338,59 @@ class Base:
         atual vai para <pasta>/../antes-da-base/copia-<AAAA-MM-DD-HHMMSS>/ e a
         Base recomeca do pacote; uma Base ainda na revisao 0 so adota o id."""
         with self._tranca:
-            id_fora, rev_fora, documentos, linhas, sensiveis_fora = self._conferir_pacote(pacote)
-            if id_fora != self._indice["id"]:
-                if self._indice["rev"] > 0:
-                    self._guardar_e_recomecar(id_fora)
-            elif rev_fora <= self._indice["rev"]:
-                return self._indice["rev"]
-            for nome in sensiveis_fora:
-                self._levar_para_segredos(nome)
-            rev_antes = self._indice["rev"]
-            indice = copy.deepcopy(self._indice)
-            indice["id"], indice["rev"] = id_fora, rev_fora
-            rev_de = {}
-            for linha in linhas:
-                if linha.get("documento") in documentos and linha["rev"] <= rev_fora:
-                    rev_de[linha["documento"]] = max(rev_de.get(linha["documento"], 0), linha["rev"])
-            sensiveis = set(indice["sensiveis"])
-            lote = _Lote()
-            try:
-                segredos_novos = None
-                for nome, bruto in sorted(documentos.items()):
-                    if bruto is None:
-                        continue
-                    if nome in sensiveis:
-                        if segredos_novos is None:
-                            segredos_novos = dict(self._segredos(para_gravar=True))
-                        segredos_novos[nome] = bruto
-                    else:
-                        atual = self._ler_bruto(nome)
-                        if atual is not None:
-                            lote.escrever(self._caminho_anterior(nome), atual)
-                        lote.escrever(self._caminho_documento(nome), bruto)
-                    indice["documentos"][nome] = max(rev_de.get(nome, rev_fora), 1)
-                if segredos_novos is not None:
-                    self._escrever_segredos(lote, segredos_novos)
-                self._escrever_indice(lote, indice)
-                lote.trocar()
-            except OSError as erro:
-                lote.descartar()
-                raise ErroDaBase("não consegui gravar a cópia da Base: {}".format(erro)) from erro
-            self._indice = indice
-            self._acrescentar_ao_diario(sorted((l for l in linhas if rev_antes < l["rev"] <= rev_fora),
-                                               key=lambda l: l["rev"]))
+            antes, id_antes = self._indice["rev"], self._indice["id"]
+            rev = self._aplicar_de_fora(pacote)
+            if self._indice["id"] != id_antes:
+                nomes = sorted(self._indice["documentos"])
+            else:
+                nomes = sorted(n for n, r in self._indice["documentos"].items() if r > antes)
+        self._emitir(nomes, antes, rev)
+        return rev
+
+    def _aplicar_de_fora(self, pacote):
+        id_fora, rev_fora, documentos, linhas, sensiveis_fora = self._conferir_pacote(pacote)
+        if id_fora != self._indice["id"]:
+            if self._indice["rev"] > 0:
+                self._guardar_e_recomecar(id_fora)
+        elif rev_fora <= self._indice["rev"]:
             return self._indice["rev"]
+        for nome in sensiveis_fora:
+            self._levar_para_segredos(nome)
+        rev_antes = self._indice["rev"]
+        indice = copy.deepcopy(self._indice)
+        indice["id"], indice["rev"] = id_fora, rev_fora
+        rev_de = {}
+        for linha in linhas:
+            if linha.get("documento") in documentos and linha["rev"] <= rev_fora:
+                rev_de[linha["documento"]] = max(rev_de.get(linha["documento"], 0), linha["rev"])
+        sensiveis = set(indice["sensiveis"])
+        lote = _Lote()
+        try:
+            segredos_novos = None
+            for nome, bruto in sorted(documentos.items()):
+                if bruto is None:
+                    continue
+                if nome in sensiveis:
+                    if segredos_novos is None:
+                        segredos_novos = dict(self._segredos(para_gravar=True))
+                    segredos_novos[nome] = bruto
+                else:
+                    atual = self._ler_bruto(nome)
+                    if atual is not None:
+                        lote.escrever(self._caminho_anterior(nome), atual)
+                    lote.escrever(self._caminho_documento(nome), bruto)
+                indice["documentos"][nome] = max(rev_de.get(nome, rev_fora), 1)
+            if segredos_novos is not None:
+                self._escrever_segredos(lote, segredos_novos)
+            self._escrever_indice(lote, indice)
+            lote.trocar()
+        except OSError as erro:
+            lote.descartar()
+            raise ErroDaBase("não consegui gravar a cópia da Base: {}".format(erro)) from erro
+        self._indice = indice
+        self._acrescentar_ao_diario(sorted((l for l in linhas if rev_antes < l["rev"] <= rev_fora),
+                                           key=lambda l: l["rev"]))
+        return self._indice["rev"]
 
     # ------------------------------------------------------------------
     # Por dentro (tudo daqui para baixo roda com a tranca na mao)

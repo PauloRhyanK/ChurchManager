@@ -26,9 +26,17 @@ import glob
 import os
 import re
 
-Documento = collections.namedtuple("Documento", "nome destino origem formato")
+Documento = collections.namedtuple("Documento", "nome destino origem formato vale onde")
 
 DESTINOS = ("base", "segredos", "hoje", "este_pc", "fora")
+# Alicerce, passo B. `vale`: de onde o programa le e para onde grava o
+# documento. "arquivo" e o de hoje (a Base so acompanha, passo A); "base" faz
+# a Base ser a fonte, e o arquivo vira espelho (ponte/base/porta.py). A marca
+# do catalogo e o padrao; o maquina.yaml liga ou desliga por PC.
+VALES = ("arquivo", "base")
+# `onde`: "principal" quando cada PC tem o seu (o config.yaml de um secundario
+# e o do posto dele): num secundario o documento fica sempre no arquivo.
+ONDES = ("todos", "principal")
 
 # As pastas que a Ponte cria para os dados, sempre na raiz da pasta de dados.
 # A atualizacao nunca toca nelas: ponte/versao.py repete estes nomes (sem
@@ -37,18 +45,18 @@ DESTINOS = ("base", "segredos", "hoje", "este_pc", "fora")
 PASTAS_DE_DADOS = ("base", "hoje", "este-pc", "registro", "antes-da-base")
 
 
-def _doc(nome, destino, origem, formato="json"):
-    return Documento(nome, destino, origem, formato)
+def _doc(nome, destino, origem, formato="json", vale="arquivo", onde="todos"):
+    return Documento(nome, destino, origem, formato, vale, onde)
 
 
 CATALOGO = (
     # --- base: configuracao da igreja (yaml escrito a mao e pelas telas) ---
-    _doc("config", "base", "config.yaml", "yaml"),
+    _doc("config", "base", "config.yaml", "yaml", onde="principal"),
     _doc("looks_salvas", "base", "looks_salvas.yaml", "yaml"),
     _doc("patch", "base", "patch.yaml", "yaml"),
     _doc("chegada", "base", "chegada.yaml", "yaml"),
     # --- base: o que as telas gravam e vale para todos os cultos ---
-    _doc("ajustes", "base", "_ajustes.json"),
+    _doc("ajustes", "base", "_ajustes.json", onde="principal"),
     _doc("aparelhos", "base", "aparelhos/atual.json"),
     _doc("templo", "base", "templo/atual.json"),
     _doc("templo_calibracao", "base", "templo/calibracao.json"),
@@ -126,6 +134,18 @@ def do_destino(*destinos):
     if desconhecidos:
         raise ValueError("destino desconhecido: {}".format(", ".join(map(str, desconhecidos))))
     return [d for d in CATALOGO if d.destino in destinos]
+
+
+def documento(nome):
+    """O Documento de um nome de documento da Base, ou None. `youtube_token*`
+    casa os nomes que `nome_do_arquivo` gera para cada canal."""
+    for doc in CATALOGO:
+        if doc.nome == nome:
+            return doc
+    for doc in CATALOGO:
+        if "*" in doc.nome and fnmatch.fnmatchcase(str(nome), doc.nome):
+            return doc
+    return None
 
 
 def por_origem(relativo):

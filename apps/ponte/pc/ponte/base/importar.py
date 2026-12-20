@@ -162,25 +162,7 @@ class Importador:
         """[(documento, rev nova ou None)]. Levanta _Ruim se o arquivo nao
         interpreta; outra excecao vem da Base."""
         dados = _interpretar(doc.formato, conteudo)
-        if doc.destino == "segredos":
-            return [(nome, self._gravar_um(nome, dados, quem, sensivel=True))]
-        limpo, segredos = formas.separar_segredos(dados)
-        gravados = []
-        do_segredo = nome + SUFIXO_SEGREDOS
-        # Os segredos primeiro: se a gravacao do limpo falhar depois, o segredo
-        # novo ja esta guardado e nada se perde. Lista vazia so e gravada se o
-        # documento ja existia (o ultimo segredo foi apagado do arquivo).
-        if segredos or self._base.ler(do_segredo) is not None:
-            gravados.append((do_segredo, self._gravar_um(do_segredo, segredos, quem, sensivel=True)))
-        gravados.append((nome, self._gravar_um(nome, limpo, quem)))
-        return gravados
-
-    def _gravar_um(self, documento, dados, quem, sensivel=False):
-        if sensivel and documento not in self._base.sensiveis():
-            self._base.declarar_sensivel(documento)
-        antes = self._base.rev()
-        rev = self._base.gravar(documento, dados, quem())
-        return rev if rev > antes else None
+        return gravar_com_segredos(self._base, doc, nome, dados, quem())
 
     def _quem_agora(self):
         try:
@@ -303,3 +285,32 @@ def _interpretar(formato, conteudo):
     if dados is None:
         raise _Ruim("arquivo vazio", "vazio")
     return dados
+
+
+def gravar_com_segredos(base, doc, nome, dados, quem):
+    """Grava `dados` (ja na forma JSON) no documento `nome`, com os segredos a
+    parte, e devolve [(documento, rev nova ou None)]. E o caminho unico de
+    gravacao de um documento do catalogo: o importador e a porta usam este.
+
+    Documento de destino `segredos` vai inteiro para segredos.json. Os outros:
+    `formas.separar_segredos`; o limpo vira `nome`, os segredos `nome_segredos`.
+    Os segredos primeiro: se a gravacao do limpo falhar depois, o segredo novo
+    ja esta guardado e nada se perde. Lista vazia so e gravada se o documento
+    de segredos ja existia (o ultimo segredo foi apagado)."""
+    if doc.destino == "segredos":
+        return [(nome, _gravar_um(base, nome, dados, quem, sensivel=True))]
+    limpo, segredos = formas.separar_segredos(dados)
+    gravados = []
+    do_segredo = nome + SUFIXO_SEGREDOS
+    if segredos or base.ler(do_segredo) is not None:
+        gravados.append((do_segredo, _gravar_um(base, do_segredo, segredos, quem, sensivel=True)))
+    gravados.append((nome, _gravar_um(base, nome, limpo, quem)))
+    return gravados
+
+
+def _gravar_um(base, documento, dados, quem, sensivel=False):
+    if sensivel and documento not in base.sensiveis():
+        base.declarar_sensivel(documento)
+    antes = base.rev()
+    rev = base.gravar(documento, dados, quem)
+    return rev if rev > antes else None
