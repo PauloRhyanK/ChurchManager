@@ -1619,7 +1619,7 @@ def luz_remover_look(nome):
 # Por isso a animacao NAO vai no campo "modo" do quadro: vai numa chave nova,
 # "estudio", que a versao antiga ignora. Para ela o modo segue "parado" e a
 # luz fica quieta, na cor certa. Ver ponte/seguidor.py.
-_estudio_visto = {"em": None, "sabe": False, "seguir": False, "beam": False, "mapa3": False, "trajeto": False, "aparelhos": False}
+_estudio_visto = {"em": None, "sabe": False, "seguir": False, "beam": False, "mapa3": False, "trajeto": False, "aparelhos": False, "aplicado": None}
 
 
 def _som_com_mapa_antigo():
@@ -1653,10 +1653,27 @@ def _som_conhece_cadastro():
 
 
 def _som_sem_cadastro():
-    """O PC do som busca a luz agora, nao conhece o cadastro, e o cadastro
-    ativo poe alguma luz fora do v3: ele mexeria nos enderecos de antes."""
+    """O PC do som busca a luz agora e nao esta no cadastro ativo daqui: ele
+    mexeria nos enderecos de antes. Sem cadastro ativo, sempre False.
+
+    O PC do som que diz qual cadastro aplicou (aplicado=<hash>) esta fora
+    quando o hash e outro: recusou, falhou ao aplicar ou ficou num cadastro
+    velho. "" (nenhum, o v3) so vale se o ativo daqui poe luz fora do v3. O
+    que conhece o cadastro mas nao diz o hash (versao de 19/12/2026) e
+    tratado como antes: confia."""
     no_ar = _aparelhos_no_ar()
-    return bool(_som_conhece_cadastro() is False and no_ar and no_ar["difere"])
+    if not no_ar:
+        return False
+    sabe = _som_conhece_cadastro()
+    aplicado = _estudio_visto["aplicado"]
+    if sabe and aplicado is not None:
+        return aplicado != no_ar["hash"] and bool(aplicado or no_ar["difere"])
+    return bool(sabe is False and no_ar["difere"])
+
+
+def _som_cadastro_falhou():
+    """O PC do som conhece o cadastro, mas o hash que ele aplicou e outro."""
+    return bool(_som_conhece_cadastro() and _som_sem_cadastro())
 
 
 def _estudio_no_quadro(corpo, motor):
@@ -1671,6 +1688,7 @@ def _estudio_no_quadro(corpo, motor):
         _estudio_visto["mapa3"] = "mapa3" in sabe
         _estudio_visto["trajeto"] = "trajeto" in sabe
         _estudio_visto["aparelhos"] = "aparelhos" in sabe
+        _estudio_visto["aplicado"] = request.args.get("aplicado")
     espec = motor.estudio() if motor else None
     if espec is not None:
         corpo["estudio"] = espec
@@ -3846,6 +3864,8 @@ def _retrato_do_painel():
         "luz_mapa_antigo": _som_com_mapa_antigo(),
         # O PC do som nao conhece o cadastro de aparelhos ativo (Ruling 22).
         "luz_sem_cadastro": _som_sem_cadastro(),
+        # ...porque ele baixou e nao aplicou (o hash dele e outro): ver o log dele.
+        "luz_cadastro_falhou": _som_cadastro_falhou(),
     }
     # Daqui para baixo so se ACRESCENTA: o painel antigo e uma versao web
     # antiga leem as chaves de cima e ignoram o resto.
@@ -10017,7 +10037,7 @@ def _aparelhos_registrar_rotas():
     app.register_blueprint(aparelhos_rotas.criar(
         _aparelhos, RAIZ, _barrar_operador, _aplicar_ativo, lambda: _contexto.get("luzes"),
         lambda: bool(SIMULAR or _config.get("_isolado")), lambda: _sessao_calibracao().ativa(),
-        som_sabe=_som_conhece_cadastro))
+        som_sabe=_som_conhece_cadastro, som_falhou=_som_cadastro_falhou))
 
 
 _aparelhos_registrar_rotas()

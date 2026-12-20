@@ -75,6 +75,12 @@ Acende a luz para você saber qual é.
 - Se o PC do som abrir depois de um Ativar, ele aplica o cadastro do principal assim que a Ponte termina de
   abrir (tenta de novo a cada 30 s).
 - Se a busca falhar, a luz nunca para.
+- A cada busca do quadro, o PC do som conta ao principal qual cadastro aplicou (`aplicado=<hash>`, vazio
+  quando não tem nenhum). Se for outro (recusou, falhou ao aplicar ou ficou num cadastro anterior), ele
+  recebe movimento `parado` até aplicar o certo. O painel do operador avisa "O PC do som não aplicou o
+  cadastro de luzes" e a tela `/aparelhos` mostra uma faixa vermelha. O motivo fica no registro do PC do
+  som.
+- Sem cadastro ativo no principal, nada disso muda o quadro.
 
 ## Voltar atrás
 
