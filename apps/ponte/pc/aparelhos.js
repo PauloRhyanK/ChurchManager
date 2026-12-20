@@ -241,6 +241,12 @@
   }
   const nomeFuncao = (f) => (S.funcoes.nomes[f] || String(f || '').replace(/_/g, ' '));
   const travado = (c) => S.funcoes.sempre.has(c.funcao) || c.sempre_zero === true;
+  // Canal que a tela nao deixa mudar de funcao nem tirar (Ruling 21): sempre 0
+  // (sem_uso incluso) e estrobo. Trocar e voltar tiraria a trava.
+  const fixo = (c) => !!c && (travado(c) || c.funcao === 'estrobo');
+  // O ultimo canal so sai se nao tem trava nem faixa proibida: tirar deixaria
+  // o canal fisico sem trava nenhuma.
+  const naoSai = (c) => !!c && (fixo(c) || (Array.isArray(c.proibido) && c.proibido.length > 0));
   const faixa = (e, n) => (n ? e + '–' + (e + n - 1) : String(e));
   const usam = (id) => C.luzes.filter((l) => l.modelo === id).length + C.cameras.filter((c) => c.modelo === id).length;
 
@@ -675,7 +681,7 @@
 
   function rotuloVersao(nome) {
     const m = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})-v(\d+)$/.exec(nome);
-    return m ? m[3] + '/' + m[2] + '/' + m[1] + ' às ' + m[4] + ':' + m[5] + ' · versão ' + m[7] : nome;
+    return m ? m[3] + '/' + m[2] + '/' + m[1] + ' às ' + m[4] + ':' + m[5] + ' · versão ' + m[7] + (m[7] === '0' ? ' (mapa v3)' : '') : nome;
   }
   async function abrirVersoes() {
     const r = await chamar('GET', '/api/aparelhos/versoes');
@@ -833,13 +839,14 @@
     partes.push(el('div', {}, (Array.isArray(canais) ? canais : []).map((c, i) => {
       if (prot) return linhaCanal('+' + i, c);
       c = c && typeof c === 'object' ? c : {};
-      // Canal travado (sempre_zero explicito ou funcao sempre 0) nao muda de funcao:
-      // trocar e voltar tiraria a trava. So o sem_uso muda (canal novo nasce assim).
-      const fixo = travado(c) && c.funcao !== 'sem_uso';
+      // Canal travado (sempre 0, sem_uso incluso) ou estrobo nao muda de funcao
+      // (Ruling 21). Canal novo nasce a_medir, que muda a vontade.
+      const travadoAqui = fixo(c);
       const select = el('select', {class: 'ap-in', 'aria-label': 'Função do canal +' + i, 'data-chave': 'func-' + id + '-' + mmodo + '-' + i, style: 'min-height:44px',
-        disabled: fixo, title: fixo ? 'Canal travado: não muda' : null,
+        disabled: travadoAqui,
+        title: travadoAqui ? (c.funcao === 'estrobo' ? 'Estrobo: não muda de função (sai 0)' : 'Canal travado: não muda') : null,
         onchange: (ev) => {
-          if (fixo) { desenhar(); return; }
+          if (travadoAqui) { desenhar(); return; }
           // Funcao nova: o rotulo e a nota eram da antiga. A faixa proibida e a trava ficam (seguranca).
           const novo = {funcao: ev.target.value};
           if (c.sempre_zero === true) novo.sempre_zero = true;
@@ -852,9 +859,13 @@
     })));
     if (!prot) {
       partes.push(el('div', {class: 'ap-linha'},
-        bt([ic('mais'), 'Adicionar canal'], () => { C.modelos[id].modos[mmodo].push({funcao: 'sem_uso'}); ajustarNomeModo(id, mmodo); mudou(); }),
-        bt([ic('menos'), 'Tirar o último'], () => { const l = C.modelos[id].modos[mmodo]; if (l.length > 1) { l.pop(); ajustarNomeModo(id, mmodo); mudou(); } },
-          {disabled: canais.length <= 1}),
+        bt([ic('mais'), 'Adicionar canal'], () => { C.modelos[id].modos[mmodo].push({funcao: 'a_medir'}); ajustarNomeModo(id, mmodo); mudou(); },
+          {title: 'O canal novo entra como "a medir": escolha a função depois de testar no aparelho'}),
+        bt([ic('menos'), 'Tirar o último'], () => {
+          const l = C.modelos[id].modos[mmodo];
+          if (l.length > 1 && !naoSai(l[l.length - 1])) { l.pop(); ajustarNomeModo(id, mmodo); mudou(); }
+        }, {disabled: canais.length <= 1 || naoSai(canais[canais.length - 1]),
+          title: naoSai(canais[canais.length - 1]) ? 'O último canal tem trava ou faixa proibida: não sai' : null}),
         modos.length > 1 ? bt([ic('lixo'), 'Apagar modo'], () => {
           delete C.modelos[id].modos[mmodo]; mmodo = null; mudou();
         }, {class: 'perigo', disabled: C.luzes.some((l) => l.modelo === id && l.modo === mmodo), title: 'Só dá para apagar um modo que nenhuma luz usa'}) : null));
