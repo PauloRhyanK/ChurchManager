@@ -130,8 +130,10 @@ def texto_do_codigo(codigo, corpo, o_que="a mudança"):
     """Frase para a tela a partir da resposta do ChurchManager."""
     if codigo == 0:
         return "sem contato com o ChurchManager (sem internet?)"   # o detalhe tecnico vai so para o log
+    if codigo == 404 and (corpo or {}).get("codigo") == "momento_inexistente":
+        return "o momento saiu do culto no ChurchManager: {} não foi guardada lá".format(o_que)
     if codigo == 404:
-        return "o ChurchManager não recebeu {} (ainda não foi atualizado, ou o momento saiu do culto)".format(o_que)
+        return "o ChurchManager não recebeu {} (ainda não foi atualizado)".format(o_que)
     if codigo in (401, 403):
         return "o ChurchManager recusou a chave da Ponte (bloco cultos do config.yaml)"
     if codigo == 429:
@@ -295,8 +297,12 @@ class MudancasDaPonte:
                              conflito={"acoes": corpo.get("acoes"), "acoesVersao": corpo.get("acoesVersao"),
                                        "message": str(corpo.get("message") or "")[:200]})
             else:
+                if codigo == 404 and corpo.get("codigo") == "momento_inexistente":
+                    codigo_espera = 400      # o momento nao volta: nao insiste como se fosse rede
+                else:
+                    codigo_espera = codigo
                 espera = {0: ESPERA_SEM_REDE_S, 404: ESPERA_NAO_ATUALIZADO_S, 401: ESPERA_NAO_ATUALIZADO_S,
-                          403: ESPERA_NAO_ATUALIZADO_S, 400: ESPERA_RECUSADO_S}.get(codigo, ESPERA_ERRO_S)
+                          403: ESPERA_NAO_ATUALIZADO_S, 400: ESPERA_RECUSADO_S}.get(codigo_espera, ESPERA_ERRO_S)
                 atual.update(erro=texto_do_codigo(codigo, corpo), tentar_em=agora + espera)
             self._gravar()
             estado = atual["estado"]

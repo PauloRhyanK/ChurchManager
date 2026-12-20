@@ -286,7 +286,7 @@ export class WorshipPonteService {
     const actions = parseActions(update.acoes);
     const where = { id: momentId, serviceId, service: { tenantId } } satisfies Prisma.WorshipServiceMomentWhereInput;
     const current = await this.prisma.worshipServiceMoment.findFirst({ where, select: { actions: true, actionsUpdatedAt: true } });
-    if (!current) throw new NotFoundException('Culto ou momento não encontrado');
+    if (!current) throw new NotFoundException({ message: 'Culto ou momento não encontrado', codigo: 'momento_inexistente' });
     const valid = storedActions(current.actions);
     if (actionsVersion(valid) !== update.base) throw this.actionsConflict(valid);
     const now = new Date();
@@ -301,7 +301,7 @@ export class WorshipPonteService {
     });
     if (!written) {
       const again = await this.prisma.worshipServiceMoment.findFirst({ where, select: { actions: true } });
-      if (!again) throw new NotFoundException('Culto ou momento não encontrado');
+      if (!again) throw new NotFoundException({ message: 'Culto ou momento não encontrado', codigo: 'momento_inexistente' });
       throw this.actionsConflict(storedActions(again.actions));
     }
     const { version } = await this.serviceById(tenantId, serviceId);
