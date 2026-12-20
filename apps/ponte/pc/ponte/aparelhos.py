@@ -843,6 +843,15 @@ def _problemas(cad):
         return ["O cadastro está malformado."]
 
 
+def ativo_de(cad):
+    """O cadastro que vale como ativo: o proprio dicionario, ou None se nao
+    e do formato conhecido ou tem problema. Serve ao atual.json e a copia
+    dele que a Base da igreja guarda."""
+    if not isinstance(cad, dict) or cad.get("formato") != FORMATO or _problemas(cad):
+        return None
+    return cad
+
+
 class Repositorio:
     """atual.json (ativo), rascunho.json e versoes/ numa pasta propria.
 
@@ -875,10 +884,7 @@ class Repositorio:
         os.replace(temp, destino)
 
     def _ativo(self):
-        cad = self._ler("atual.json")
-        if cad is None or cad.get("formato") != FORMATO or _problemas(cad):
-            return None
-        return cad
+        return ativo_de(self._ler("atual.json"))
 
     def ativo(self):
         with self._tranca:
