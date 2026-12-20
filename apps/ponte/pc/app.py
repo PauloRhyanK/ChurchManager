@@ -97,7 +97,7 @@ from ponte import culto_rotas as mod_culto_rotas
 from ponte import midia_link as mod_midia_link
 from ponte import vigia_tv as mod_vigia_tv
 from ponte import youtube as mod_youtube
-from ponte.cues import executar
+from ponte.cues import NADA_A_FAZER_HOLYRICS, executar
 from ponte.holyrics import ClienteHolyrics
 from ponte.obs import ClienteOBS
 from ponte import registro as mod_registro
@@ -7991,11 +7991,45 @@ def _projetar_midia(tipo, ref, loop=False, contagem=False):
     return texto
 
 
+def _recusa_sem_apresentacao(erro):
+    """O Holyrics recusa o F10 sem nada no telao ("No presentation available")."""
+    return any(frase in str(erro).lower() for frase in NADA_A_FAZER_HOLYRICS)
+
+
+def _mostrar_imagem_preta():
+    """Tela preta sem o F10 (20/12/2026): a imagem preta da pasta de imagens do
+    Holyrics, criada na primeira vez. Devolve (ok, detalhe)."""
+    try:
+        ref = mod_midia.imagem_preta(_pasta_imagens())
+    except OSError as erro:
+        return False, "não consegui criar a imagem preta ({}): tela preta à mão".format(type(erro).__name__)
+    if ref is None:
+        return False, "sem a pasta de imagens do Holyrics: tela preta à mão"
+    _projecao.mostrar({"tipo": "imagem", "ref": ref, "titulo": "Tela preta"}, guardar=False)
+    return True, "tela preta (imagem preta: não havia nada no telão)"
+
+
+def _f10_ou_imagem_preta(cliente):
+    """Escurece o telao: F10 quando ha apresentacao no ar; sem nada no telao o
+    Holyrics recusa o F10 e entra a imagem preta. Outra falha continua erro.
+    Devolve (ok, detalhe, f10_ligado)."""
+    try:
+        cliente.pedir("SetF10", {"enable": True})
+    except Exception as erro:
+        if not _recusa_sem_apresentacao(erro):
+            raise
+        ok, detalhe = _mostrar_imagem_preta()
+        return ok, detalhe, False
+    return True, "aceito pelo Holyrics", True
+
+
 def _tela_preta():
     cliente = _contexto.get("holyrics")
     if cliente is None:
         raise RuntimeError("o telão está desligado neste PC")
-    cliente.pedir("SetF10", {"enable": True})
+    ok, detalhe, _ = _f10_ou_imagem_preta(cliente)
+    if not ok:
+        raise RuntimeError(detalhe)
 
 
 def _leitores_da_foto(leitura=None):
@@ -9603,9 +9637,19 @@ def _acao_do_operador(dados):
             if cliente is None:
                 return {"erro": "o telão está desligado neste PC"}, 400
             ligar = bool(dados.get("ligar"))
-            cliente.pedir("SetF10", {"enable": ligar})
-            resultado = {"ok": True, "titulo": "Telão preto" if ligar else "Telão de volta",
-                         "detalhe": "aceito pelo Holyrics"}
+            if ligar:
+                ok, detalhe, _ = _f10_ou_imagem_preta(cliente)
+                if not ok:
+                    return {"erro": detalhe}, 409
+            else:
+                detalhe = "aceito pelo Holyrics"
+                try:
+                    cliente.pedir("SetF10", {"enable": False})
+                except Exception as erro:
+                    if not _recusa_sem_apresentacao(erro):
+                        raise
+                    detalhe = "não havia nada no telão"
+            resultado = {"ok": True, "titulo": "Telão preto" if ligar else "Telão de volta", "detalhe": detalhe}
         elif tipo == "luz_cena":
             corpo, codigo = _acao_do_painel({"tipo": "cena_luz", "cena": dados.get("cena")}, _autor())
             if codigo != 200:
@@ -9727,8 +9771,7 @@ def _acao_do_operador(dados):
                     cliente = _contexto.get("holyrics")
                     if cliente is None:
                         return {"erro": "o telão está desligado neste PC"}, 400
-                    cliente.pedir("SetF10", {"enable": True})
-                    ok, texto = True, "aceito pelo Holyrics"
+                    ok, texto, _ = _f10_ou_imagem_preta(cliente)
                 elif passo.get("acao") == "pausar":
                     ok, texto = mod_sistema.tecla_play_pause(isolado=bool(_config.get("_isolado")))
                 elif passo.get("acao") == "desligar_pc":
@@ -11281,15 +11324,44 @@ class _AdaptadoresReais:
         if isinstance(acao, dict) and acao.get("tela_preta"):
             if cliente is None:
                 return {"estado": "erro", "detalhe": "Holyrics desligado: tela preta à mão"}
-            self._parar_video(cliente)
-            cliente.pedir("SetF10", {"enable": True})
+            if getattr(self, "tela_preta", False):
+                return {"estado": "ok", "detalhe": "a tela preta já estava no telão"}
+            if self._imagem_no_telao(cliente, mod_midia.IMAGEM_PRETA):
+                return {"estado": "ok", "detalhe": "a imagem preta já estava no telão"}
+            if getattr(self, "video", None):
+                # 20/12/2026: parar e fechar o video antes deixava o telao vazio
+                # e o Holyrics mostrava o papel de parede no meio. A imagem preta
+                # entra por cima do video, e so depois o player para (sem fechar).
+                r = self._imagem_preta()
+                if r["estado"] == "enviado":
+                    self._parar_player(cliente)
+                    return r
+                self._parar_video(cliente)
+            try:
+                cliente.pedir("SetF10", {"enable": True})
+            except Exception as erro:
+                # 20/12/2026: sem nada no telao o Holyrics recusa o F10 ("No
+                # presentation available"), e e assim que o telao fica depois de
+                # parar o video da cena anterior. Ai quem escurece e uma imagem preta.
+                if not _recusa_sem_apresentacao(erro):
+                    raise
+                return self._imagem_preta()
             self.tela_preta = True
             return {"estado": "enviado", "detalhe": "tela preta"}
         if not isinstance(acao, dict) or not (acao.get("acao") or acao.get("tipo")):
             return {"estado": "manual", "detalhe": "trocar à mão: {}".format(valor)}
-        if cliente is not None:
+        imagem = acao.get("tipo") == "imagem"
+        if imagem and cliente is not None and not getattr(self, "tela_preta", False) \
+                and self._imagem_no_telao(cliente, acao.get("ref")):
+            # 20/12/2026: cada ShowImage abre uma apresentacao nova, e na troca o
+            # Holyrics mostra o papel de parede por um instante: entre duas cenas
+            # pretas o telao piscava. A mesma imagem ja no telao nao e reenviada.
+            return {"estado": "ok", "detalhe": "{} já estava no telão".format(os.path.basename(str(acao.get("ref"))))}
+        video_antes = cliente is not None and bool(getattr(self, "video", None))
+        if cliente is not None and not imagem:
             # 19/12/2026: o video de uma cena (o dos pastores, com o grilo) nao
             # parava nunca. Qualquer outra coisa no telao para ele antes.
+            # (Imagem: o video para DEPOIS que ela entra, para nao abrir buraco.)
             self._parar_video(cliente)
         if getattr(self, "tela_preta", False) and cliente is not None:
             # A cena anterior escureceu o telao: tira a tela preta antes de mostrar.
@@ -11308,10 +11380,24 @@ class _AdaptadoresReais:
                 extensoes = mod_midia.EXT_IMAGENS
             if mod_midia.arquivo_de_midia(raiz, acao.get("ref"), extensoes) is None:
                 return {"estado": "erro", "detalhe": "{} não está na pasta do Holyrics: trocar à mão".format(acao.get("ref"))}
+            # Pelo mesmo caminho das midias do operador (20/12/2026): o player
+            # volta a 100 antes de um video novo, e o video aparece no Tocando agora.
+            mod_midias_ao_vivo.antes_de_projetar(acao["tipo"])
             _projecao.mostrar({"tipo": acao["tipo"], "ref": acao["ref"], "titulo": os.path.basename(str(acao["ref"]))})
+            mod_midias_ao_vivo.telao_mostrou(acao["tipo"], acao["ref"])
+            volume = acao.get("volume") if acao["tipo"] == "video" else None
+            nota_volume = ""
+            if volume is not None and volume != 100:
+                r_vol = mod_midias_ao_vivo.volume_do_telao(volume, True)
+                nota_volume = " (volume {})".format(volume) if r_vol.get("ok") else \
+                    " (volume {} não entrou: {})".format(volume, r_vol.get("erro"))
+            if imagem and video_antes:
+                # A imagem ja cobre o video: so para o player, sem fechar (fecharia a imagem).
+                self._parar_player(cliente)
             if acao["tipo"] == "video":
                 self.video = acao["ref"]
-            return {"estado": "enviado", "detalhe": "{} no telão: {}".format("Vídeo" if acao["tipo"] == "video" else "Imagem", acao["ref"])}
+            return {"estado": "enviado", "detalhe": "{} no telão: {}{}".format(
+                "Vídeo" if acao["tipo"] == "video" else "Imagem", acao["ref"], nota_volume)}
         cliente = _contexto.get("holyrics")
         if cliente is None:
             return {"estado": "erro", "detalhe": "Holyrics desligado"}
@@ -11329,6 +11415,36 @@ class _AdaptadoresReais:
             except Exception:
                 pass
         self.video = None
+
+    def _parar_player(self, cliente):
+        """So para o player do Holyrics, sem fechar o que esta no telao."""
+        try:
+            cliente.pedir("MediaPlayerAction", {"action": "stop"})
+        except Exception:
+            pass
+        self.video = None
+
+    @staticmethod
+    def _imagem_no_telao(cliente, ref):
+        """True so quando o Holyrics diz que a imagem `ref` ja esta no telao.
+        Sem resposta ou com outra coisa (alguem mexeu a mao): False, e a cena manda."""
+        if not ref:
+            return False
+        try:
+            atual = (cliente.pedir("GetCurrentPresentation", {}) or {}).get("data")
+        except Exception:
+            return False
+        if not isinstance(atual, dict) or str(atual.get("type") or "").lower() != "image":
+            return False
+        nome = os.path.basename(str(atual.get("name") or "").replace("\\", "/")).lower()
+        return bool(nome) and nome == os.path.basename(str(ref).replace("\\", "/")).lower()
+
+    def _imagem_preta(self):
+        """Tela preta sem o F10: uma imagem preta da pasta de imagens do
+        Holyrics (criada na primeira vez). A cena seguinte que mostra outra
+        coisa troca a imagem; Tirar do telao e CloseCurrentPresentation fecham."""
+        ok, detalhe = _mostrar_imagem_preta()
+        return {"estado": "enviado" if ok else "erro", "detalhe": detalhe}
 
     def cena_do_painel(self, nome, ctx):
         """A cena inteira do painel (looks_salvas.yaml), pelo mesmo caminho do
@@ -12269,7 +12385,9 @@ def api_apresentacao_acao(pid, acao):
             if not dif:
                 return jsonify({"versao": None, "mudancas": 0})
             cenas = sorted({d["cue"] for d in dif if d.get("cue")})
-            nota = "modo Editar: " + (("cenas " + ", ".join(cenas[:12])) if cenas else "ordem e luz")
+            mapas = sorted({d["mapeamento"] for d in dif if d.get("mapeamento")})
+            nota = "modo Editar: " + (("cenas " + ", ".join(cenas[:12])) if cenas else
+                                      ("mapeamento: " + ", ".join(mapas)) if mapas and len(mapas) == len(dif) else "ordem e luz")
             n = repo.salvar_versao(pid, rascunho, autor, nota)
             sessao.usar_projeto(repo.carregar(pid, n), op, autor, {"op": "concluir", "versao": n})
             with sessao._tranca:
@@ -12448,9 +12566,14 @@ def main():
     _config = carregar_config()
     # Erros ao GlitchTip: SENTRY_DSN do Windows ou `erros: dsn:` do config.yaml.
     # Sem nenhum dos dois, nada e enviado.
+    try:
+        versao_para_erros = mod_versao.calcular(RAIZ)
+    except Exception:
+        # 20/12/2026: a versao so etiqueta os erros; nunca impede a Ponte de subir.
+        versao_para_erros = "desconhecida"
     if mod_erros.ligar(mod_erros.qual_dsn(os.environ, _config),
                        "simulacao" if SIMULAR else "pc",
-                       mod_versao.calcular(RAIZ)):
+                       versao_para_erros):
         print("  Erros vao para o GlitchTip.")
     _plano = mod_plano.PlanoDoDia(os.path.join(DADOS, "_plano_do_dia.json"), mod_plano.vagas_do_config(_config))
     _contexto = montar_contexto(_config)

@@ -56,7 +56,7 @@ rede:
   # dois). O MAC não muda: quando o endereço daqui parar de responder, a ponte
   # procura a máquina pelo MAC e segue. Os IPs abaixo são só o primeiro palpite.
   tv:
-    ip: 192.168.1.53
+    ip: 192.168.1.186
     mac: "64-CC-22-04-06-EC"
     script: 'C:\Users\User\Documents\Retorno TV\tv-control.ps1'
   obs:

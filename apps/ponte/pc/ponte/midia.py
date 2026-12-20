@@ -17,10 +17,12 @@ import datetime
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import unicodedata
+import zlib
 
 IMAGENS = {b"\x89PNG": ".png", b"\xff\xd8\xff": ".jpg", b"GIF8": ".gif", b"BM": ".bmp"}
 APRESENTACOES = (".pptx", ".ppt", ".odp", ".key")
@@ -54,6 +56,36 @@ def pasta_do_dia(raiz_imagens, hoje=None):
     dia = hoje or datetime.date.today().isoformat()
     relativo = SUBPASTA + "/" + dia
     return os.path.join(raiz_imagens, SUBPASTA, dia), relativo
+
+
+# A tela preta do teatro quando nao ha nada no telao: o Holyrics recusa o F10
+# sem apresentacao no ar ("No presentation available"), mas mostra uma imagem.
+IMAGEM_PRETA = SUBPASTA + "/tela-preta.png"
+
+
+def _png_preto(largura, altura):
+    """Um PNG RGB todo preto, so com a biblioteca padrao."""
+    def bloco(tipo, dados):
+        return struct.pack(">I", len(dados)) + tipo + dados + struct.pack(">I", zlib.crc32(tipo + dados) & 0xFFFFFFFF)
+    linha = b"\x00" * (1 + largura * 3)             # filtro 0 + os pixels
+    return (b"\x89PNG\r\n\x1a\n" + bloco(b"IHDR", struct.pack(">IIBBBBB", largura, altura, 8, 2, 0, 0, 0))
+            + bloco(b"IDAT", zlib.compress(linha * altura, 9)) + bloco(b"IEND", b""))
+
+
+def imagem_preta(raiz_imagens, largura=1920, altura=1080):
+    """Garante a imagem preta na pasta de imagens do Holyrics e devolve o
+    caminho dela para o ShowImage ("Ponte/tela-preta.png"). None sem a pasta.
+    So escreve no disco na primeira vez."""
+    if not raiz_imagens or not os.path.isdir(raiz_imagens):
+        return None
+    destino = os.path.join(raiz_imagens, *IMAGEM_PRETA.split("/"))
+    if not os.path.isfile(destino) or not os.path.getsize(destino):
+        os.makedirs(os.path.dirname(destino), exist_ok=True)
+        provisorio = destino + ".tmp"
+        with open(provisorio, "wb") as arq:
+            arq.write(_png_preto(largura, altura))
+        os.replace(provisorio, destino)
+    return IMAGEM_PRETA
 
 
 VIDEOS = (".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".wmv", ".mpg", ".mpeg")
