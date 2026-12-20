@@ -580,7 +580,7 @@ dialog.janela-leve.janela-larga { width: min(640px, 94vw); }
 /* -- modo foco (06/12/2026): projecao grande; transmissao e luz em uma linha -- */
 body.foco .grade { grid-template-columns: minmax(0, 2.2fr) minmax(300px, .85fr); }
 body.foco .coluna { position: relative; overflow: visible; }
-body.foco .area-tx:not(.gaveta), body.foco .area-luz:not(.gaveta) { display: none; }
+body.foco .area-tx:not(.gaveta), body.foco .area-luz:not(.gaveta), body.foco .area-som:not(.gaveta) { display: none; }
 .fechar-gaveta { display: none; order: 9; }
 body.foco .gaveta .fechar-gaveta { display: inline-grid; }
 body.foco .gaveta { position: absolute; top: 0; right: 0; z-index: 30; width: min(660px, 52vw); max-height: 100%; overflow: auto;
@@ -977,4 +977,37 @@ body.plano-aberto:not(.foco) #telao, body.plano-aberto.foco-prep #telao { displa
   .tx-baixo .saida { min-width: 0; }
   .status { min-width: 0; max-width: 100%; overflow-x: auto; flex-wrap: nowrap; justify-content: flex-start; scrollbar-width: none; }
   .status::-webkit-scrollbar { display: none; }
+}
+
+/* -- Minimizar areas (20/12/2026): fora do foco, so o titulo fica ----------- */
+.bt-minimizar { width: 24px; height: 24px; flex: none; display: inline-grid; place-items: center; margin-right: -4px;
+  border-radius: 7px; border: 1px solid transparent; background: transparent; color: var(--suave); cursor: pointer; }
+.bt-minimizar:hover { border-color: var(--borda-forte); color: var(--texto); }
+.bt-minimizar svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s; }
+.bt-minimizar[aria-expanded="false"] svg { transform: rotate(-90deg); }
+body.foco .bt-minimizar { display: none; }
+body:not(.foco) .area-tx .titulo-area, body:not(.foco) .area-luz .titulo-area, body:not(.foco) .area-som .titulo-area { cursor: pointer; }
+body:not(.foco) .area.minimizada > :not(.cab) { display: none !important; }
+body:not(.foco) .area.minimizada > .cab > :not(.titulo-area):not(.bt-minimizar) { display: none !important; }
+body:not(.foco) .area.minimizada > .cab { justify-content: flex-start; }
+body:not(.foco) .area.minimizada { flex: none; }
+
+/* -- Topo alinhado (20/12/2026) ---------------------------------------------
+   Linha 1: culto, momentos e os botoes (com a engrenagem de Configuracoes).
+   Linha 2: os sinais encostados a direita, na mesma linha do raio (Acoes do
+   momento), que fica embaixo do ultimo botao. Antes o raio caia sozinho
+   embaixo do relogio e os sinais no meio. So na tela grande. */
+#bt-config { padding: 0 9px; }
+@media (min-width: 1101px) and (min-height: 641px) {
+  .barra { grid-template-columns: auto minmax(0, 1fr) repeat(8, auto); row-gap: 6px; }
+  .barra > .status { grid-row: 2; grid-column: 1 / -2; justify-content: flex-end; align-self: center; }
+  .barra > #bt-acoes { grid-row: 2; grid-column: -2 / -1; justify-self: end; }
+}
+/* Tela pequena: a regra da "tela compacta" (9 colunas fixas, sem media query)
+   espremia o culto embaixo dos icones no celular. Aqui a barra quebra sozinha:
+   culto e botoes em cima, momentos e sinais cada um numa linha inteira. */
+@media (max-width: 1100px), (max-height: 640px) {
+  .barra { display: flex; flex-wrap: wrap; align-items: center; }
+  .barra > .culto { flex: 1 1 auto; }
+  .barra > .linha, .barra > .status { flex: 1 1 100%; }
 }
