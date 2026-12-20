@@ -34,9 +34,19 @@ export const PERMISSION_MODULES: PermissionModuleMeta[] = [
     description: "Check-in de eventos (leitura de QR e entrada).",
   },
   {
+    module: "MEMBERS",
+    label: "Membros",
+    description: "Ficha das pessoas: membros, visitantes, família e vida eclesiástica.",
+  },
+  {
     module: "FINANCIAL",
     label: "Financeiro",
-    description: "Cotas, presets e links de pagamento.",
+    description: "Lançamentos, dízimos e ofertas, contas, relatórios, cotas e links de pagamento.",
+  },
+  {
+    module: "FINANCIAL_ADMIN",
+    label: "Financeiro — administração",
+    description: "Fechar período, aprovar despesa, configurar plano de contas e contas.",
   },
   {
     module: "SITE",
@@ -57,6 +67,16 @@ export const PERMISSION_MODULES: PermissionModuleMeta[] = [
     module: "SERMONS",
     label: "Palavras",
     description: "Sermões do pregador: esboço, slides e envio para o culto.",
+  },
+  {
+    module: "SCHEDULES",
+    label: "Escalas",
+    description: "Escalas de voluntários, funções dos ministérios e confirmações.",
+  },
+  {
+    module: "CELLS",
+    label: "Células",
+    description: "Células, participantes, frequência semanal e supervisão.",
   },
   {
     module: "SETTINGS",
@@ -131,6 +151,40 @@ export const GROUP_TEMPLATES: GroupTemplate[] = [
     name: "Financeiro",
     description: "Acesso completo ao módulo financeiro.",
     entries: [{ module: "FINANCIAL", level: "EDIT" }],
+  },
+  {
+    name: "Tesouraria",
+    description: "Financeiro completo, com fechamento de período, aprovação de despesa e plano de contas.",
+    entries: [
+      { module: "FINANCIAL", level: "EDIT" },
+      { module: "FINANCIAL_ADMIN", level: "EDIT" },
+      { module: "MEMBERS", level: "VIEW" },
+    ],
+  },
+  {
+    name: "Secretaria",
+    description: "Mantém a ficha das pessoas e consulta escalas e células.",
+    entries: [
+      { module: "MEMBERS", level: "EDIT" },
+      { module: "SCHEDULES", level: "VIEW" },
+      { module: "CELLS", level: "VIEW" },
+    ],
+  },
+  {
+    name: "Líder de ministério",
+    description: "Monta as escalas do ministério e consulta as pessoas.",
+    entries: [
+      { module: "SCHEDULES", level: "EDIT" },
+      { module: "MEMBERS", level: "VIEW" },
+    ],
+  },
+  {
+    name: "Líder de célula",
+    description: "Cuida da célula e lança a frequência; consulta as pessoas.",
+    entries: [
+      { module: "CELLS", level: "EDIT" },
+      { module: "MEMBERS", level: "VIEW" },
+    ],
   },
   {
     name: "Gestor de equipe",

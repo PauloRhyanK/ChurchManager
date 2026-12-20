@@ -174,7 +174,7 @@ export default function Index() {
                   </Link>
                 </Button>
                 <Button asChild variant="outline" className="gap-2">
-                  <Link to="/financeiro">
+                  <Link to="/financeiro/cotas">
                     Ver cotas e pagadores
                     <ArrowRight className="h-4 w-4" aria-hidden />
                   </Link>

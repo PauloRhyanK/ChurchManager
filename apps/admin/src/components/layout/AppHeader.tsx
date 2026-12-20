@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/breadcrumb";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
+import { NAV_LABELS } from "./main-nav";
 
 const routeLabels: Record<string, string> = {
   eventos: "Eventos",
@@ -34,7 +35,7 @@ function buildBreadcrumbs(pathname: string) {
   let path = "";
   for (const segment of segments) {
     path += `/${segment}`;
-    const label = routeLabels[segment] ?? segment;
+    const label = NAV_LABELS[path] ?? routeLabels[segment] ?? segment;
     crumbs.push({ label, href: path });
   }
 
