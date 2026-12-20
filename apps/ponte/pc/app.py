@@ -10411,6 +10411,27 @@ class _AdaptadoresReais:
         cliente.pedir(str(acao["acao"]), acao.get("dados") or {})
         return {"estado": "enviado", "detalhe": "Holyrics: {}".format(acao["acao"])}
 
+    def cena_do_painel(self, nome, ctx):
+        """A cena inteira do painel (looks_salvas.yaml), pelo mesmo caminho do
+        botao dela: quadro absoluto, beam da cena e o movimento padrao."""
+        nome = str(nome or "")
+        if self._cliente() is None:
+            return {"estado": "pendente", "detalhe": "luz desligada neste PC (luzes.driver: nenhum)"}
+        if _sessao_calibracao().ativa():
+            return {"estado": "bloqueado", "detalhe": "calibração aberta: um emissor por vez"}
+        if nome not in (_contexto.get("looks") or {}):
+            return {"estado": "erro", "detalhe": "a cena \"{}\" não existe mais no painel: a luz ficou como estava".format(nome)}
+        self.esmaecedor.cancelar()
+        corpo, codigo = _acao_do_painel({"tipo": "cena_luz", "cena": nome}, "local")
+        if codigo != 200:
+            return {"estado": "erro", "detalhe": "cena {}: {}".format(nome, (corpo or {}).get("erro") or codigo)}
+        detalhe = "cena do painel \"{}\" (Art-Net não confirma: sem retorno)".format(nome)
+        padrao = (_cenas_meta().get(nome) or {}).get("movimento")
+        if padrao:
+            _corpo_m, codigo_m = _acao_do_painel({"tipo": "modo_luz", "modo": padrao}, "local")
+            detalhe += "; movimento " + padrao if codigo_m == 200 else "; o movimento {} não entrou".format(padrao)
+        return {"estado": "enviado", "detalhe": detalhe}
+
     def cena_segura(self, nome, ctx):
         if not nome:
             return {"estado": "pendente", "detalhe": "cena segura não definida: acender serviço à mão"}
@@ -10628,11 +10649,13 @@ def _apres_pronto(pid):
         linha("luz", "erro", "luz desligada neste PC (luzes.driver: nenhum)")
     else:
         grupos = _config.get("grupos_de_luz") or {}
-        primeira = projeto["cues"][0] if projeto.get("cues") else None
-        n = 0
-        if primeira:
-            n = len(mod_apres_luz.plano(projeto["looks"][primeira["look"]], grupos, projeto.get("mapeamento"),
-                                        None, projeto.get("patch"))["canais"])
+        # A primeira cena pode nao ter luz (manter): olha as looks usadas.
+        usadas = [(projeto.get("looks") or {}).get(c.get("look")) or {} for c in projeto.get("cues") or [] if c.get("look")]
+        do_painel = sorted({str(l["painel"]) for l in usadas if l.get("painel")})
+        sumiram = [nome for nome in do_painel if nome not in (_contexto.get("looks") or {})]
+        primeira = next((l for l in usadas if not l.get("painel")), None)
+        n = len(mod_apres_luz.plano(primeira, grupos, projeto.get("mapeamento"), None,
+                                    projeto.get("patch"))["canais"]) if primeira else 0
         som = next((m for m in _maquinas_do_painel() if m["papel"] == "som" and not m["esta"] and m["viva"]), None)
         at = _atualizacao
         visto = _luz_vista.get("em")
@@ -10640,10 +10663,15 @@ def _apres_pronto(pid):
             linha("luz", "erro", "o PC do som não está buscando a luz: ligue a Ponte lá")
         elif som and som.get("versao") and at.get("la") and at.get("aqui") == at.get("la") and som["versao"] != at["la"]:
             linha("luz", "aviso", "PC do som desatualizado: atualize a Ponte lá (a troca de cena pode piscar)")
+        elif sumiram:
+            linha("luz", "erro", "cenas do painel que não existem mais: " + ", ".join(sumiram[:4]), "tecnica")
+        elif do_painel and not primeira:
+            linha("luz", "ok", "{} cenas do painel no roteiro".format(len(do_painel)))
         elif not n:
             linha("luz", "erro", "nenhum canal de luz confirmado para as cenas", "tecnica")
         else:
-            linha("luz", "ok", "{} canais por cena (barras e cortina)".format(n))
+            linha("luz", "ok", "{} canais por cena (barras e cortina)".format(n)
+                  + (" + {} cenas do painel".format(len(do_painel)) if do_painel else ""))
     # telao
     usados = {}
     for c in projeto.get("cues") or []:
