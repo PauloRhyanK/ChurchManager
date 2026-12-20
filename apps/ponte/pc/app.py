@@ -10263,7 +10263,9 @@ def operador_som():
              for a in corpo.get("acoes") or [] if isinstance(a, dict) and a.get("id") in liberadas]
     acoes.sort(key=lambda a: liberadas.index(a["id"]))
     return jsonify({"ok": True, "disponivel": True, "escrita_x32": bool(corpo.get("escrita_x32")),
-                    "pelo_pc_do_som": bool(_som_dono()), "acoes": acoes})
+                    "pelo_pc_do_som": bool(_som_dono()), "acoes": acoes,
+                    "canais": [c for c in corpo.get("canais") or [] if isinstance(c, dict)],
+                    "desfazer_s": corpo.get("desfazer_s")})
 
 
 _LOCAIS = ("", "127.0.0.1", "localhost", "::1", "0.0.0.0")

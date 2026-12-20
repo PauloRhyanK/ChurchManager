@@ -17,6 +17,7 @@ import copy
 import json
 import math
 import os
+import re
 import threading
 import time
 import uuid
@@ -927,7 +928,7 @@ class Estudio:
         return {"acoes": lista, "icones": list(mod_acoes.ICONES), "tipos": list(mod_acoes.TIPOS),
                 "alvos": self._alvos_acoes(), "presets": [p["nome"] for p in self.presets.listar()],
                 "escrita_x32": self.guarda is not None and self._escrita_autorizada("tela", "", None),
-                "desfazer_s": acoes_execucao.DESFAZER_S}
+                "desfazer_s": acoes_execucao.DESFAZER_S, "canais": self.canais_operador()}
 
     def _alvos_acoes(self):
         """Canais que a allowlist deixa mexer agora (com o nome da mesa, se lido)."""
@@ -949,6 +950,102 @@ class Estudio:
                         "max_db": round(mod_catalogo.fader_para_db(regra["max"]), 1)
                         if regra and regra.get("max") is not None else None})
         return out
+
+    # -- canais no painel do operador: liga/desliga e volume, pela mesma guarda ---------------
+    PASSO_DB = 2.0
+
+    def _linhas_operador(self, alvos):
+        """Linhas do Som do operador: som.operador_canais (nome, alvos, icone) ou,
+        sem isso, cada canal ch/ liberado e o par auxin/01+02 como "Som do PC"."""
+        conf = self.conf.get("operador_canais")
+        linhas = []
+        if isinstance(conf, list):
+            for item in conf:
+                if not isinstance(item, dict):
+                    continue
+                lista = item.get("alvos") or ([item.get("alvo")] if item.get("alvo") else [])
+                lista = [str(a).strip().strip("/").lower() for a in lista if str(a or "").strip()]
+                lista = [a for a in lista if a in alvos]
+                if lista:
+                    linhas.append({"nome": str(item.get("nome") or alvos[lista[0]].get("nome") or lista[0])[:30],
+                                   "alvos": lista, "icone": str(item.get("icone") or "mic")})
+            return linhas
+        for alvo, a in alvos.items():
+            if alvo.startswith("ch/"):
+                linhas.append({"nome": a.get("nome") or "Canal {}".format(int(alvo[3:])), "alvos": [alvo],
+                               "icone": "mic"})
+        pc = [a for a in ("auxin/01", "auxin/02") if a in alvos]
+        if pc:
+            linhas.append({"nome": "Som do PC", "alvos": pc, "icone": "pc"})
+        return linhas
+
+    def canais_operador(self):
+        """Estado de cada linha (lido da mesa) e a transmissao. Nada escreve aqui."""
+        saida = []
+        if self.guarda is not None and self.x32 is not None:
+            alvos = {a["alvo"]: a for a in self._alvos_acoes()}
+            stale = bool(getattr(self.x32, "stale", False))
+            for linha in self._linhas_operador(alvos):
+                primeiro = linha["alvos"][0]
+                on, fader = mod_acoes.caminhos_do_alvo(primeiro)
+                v_on = self.x32.valor(on)[0]
+                v_fader = self.x32.valor(fader)[0]
+                db = None
+                if isinstance(v_fader, (int, float)):
+                    d = mod_catalogo.fader_para_db(v_fader)
+                    db = None if d == float("-inf") else round(d, 1) + 0.0
+                maximos = [alvos[a]["max_db"] for a in linha["alvos"] if alvos[a].get("max_db") is not None]
+                saida.append({"id": "op" + re.sub(r"[^a-z0-9]", "", primeiro)[:30], "tipo": "canal",
+                              "nome": linha["nome"], "icone": linha["icone"], "alvos": linha["alvos"],
+                              "ligado": None if stale or v_on is None else bool(int(v_on)),
+                              "db": None if stale else db,
+                              "pode_ligar": all(alvos[a]["liga"] for a in linha["alvos"]),
+                              "pode_volume": all(alvos[a]["fader"] for a in linha["alvos"]),
+                              "max_db": min(maximos + [0.0])})
+        if getattr(self, "mixer", None) is not None:
+            v = self.mixer.estado()["master"].get("fader_db")
+            saida.append({"id": "optx", "tipo": "transmissao", "nome": "Transmissão", "icone": "transmissao",
+                          "ligado": None, "db": None if v is None else round(float(v), 1),
+                          "pode_ligar": False, "pode_volume": True, "max_db": 6.0})
+        return saida
+
+    def _a_canal(self, c, autor):
+        """Painel do operador: {id, verbo: ligar|desligar|mais|menos, idempotency_key}.
+        Vira uma acao de mesa de um passo por canal e passa pelo mesmo executor
+        (guarda, allowlist, limites, leitura de volta, prioridade humana, desfazer)."""
+        linha = next((x for x in self.canais_operador() if x["id"] == c.get("id")), None)
+        if linha is None:
+            raise ErroEstudio("Canal fora da lista do painel (som.operador_canais ou permissões da mesa).", 404)
+        verbo = c.get("verbo")
+        if verbo not in ("ligar", "desligar", "mais", "menos"):
+            raise ErroEstudio("Use ligar, desligar, mais ou menos.", 400)
+        if verbo in ("ligar", "desligar"):
+            if not linha["pode_ligar"]:
+                raise ErroEstudio("A Ponte não tem permissão para ligar ou desligar {}.".format(linha["nome"]), 409)
+            passos = [{"tipo": verbo, "alvo": a} for a in linha["alvos"]]
+        elif linha["tipo"] == "transmissao":
+            passos = [{"tipo": "transmissao", "delta_db": self.PASSO_DB if verbo == "mais" else -self.PASSO_DB}]
+        else:
+            if not linha["pode_volume"]:
+                raise ErroEstudio("A Ponte não tem permissão para mexer no volume de {}.".format(linha["nome"]), 409)
+            if linha["db"] is None and linha["ligado"] is None:
+                raise ErroEstudio("Sem leitura atual da mesa: volume não mudou.", 409)
+            atual = linha["db"]
+            if atual is None or atual < -60:
+                alvo = -40.0 if verbo == "mais" else -90.0
+            else:
+                alvo = atual + (self.PASSO_DB if verbo == "mais" else -self.PASSO_DB)
+            alvo = round(max(-90.0, min(linha["max_db"], alvo)), 1)
+            if atual is not None and abs(alvo - atual) < 0.05:
+                return {"ok": True, "status": "sem_mudanca", "canal": linha,
+                        "nota": "{} já está no {}.".format(linha["nome"], "máximo combinado" if verbo == "mais"
+                                                             else "mínimo")}
+            passos = [{"tipo": "fader", "alvo": a, "db": alvo, "fade_s": 0.3} for a in linha["alvos"]]
+        acao = mod_acoes.validar({"id": linha["id"], "nome": linha["nome"][:40], "icone": "mic",
+                                  "passos": passos, "confirmar": False})
+        r = self.executor_acoes.executar(acao, autor, c.get("idempotency_key"), "painel do operador")
+        r["canal"] = next((x for x in self.canais_operador() if x["id"] == linha["id"]), linha)
+        return r
 
     def _a_acoes(self, c, autor):
         """Cria ou edita (corpo: {acao, expected_versao})."""
