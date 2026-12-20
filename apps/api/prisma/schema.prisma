@@ -2330,6 +2330,8 @@ model LedgerSettings {
   offeringCategoryId     String?  @map("offering_category_id") @db.Uuid
   /// Repasse da filial para a sede, em centésimos de por cento (1000 = 10%). Financeiro 6.
   remittancePercentBps   Int?     @map("remittance_percent_bps")
+  /// Categorias de receita que formam a base do repasse. Vazio = dízimos e ofertas (categorias padrão acima).
+  remittanceCategoryIds  String[] @default([]) @map("remittance_category_ids") @db.Uuid
   updatedAt              DateTime @updatedAt @map("updated_at")
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
