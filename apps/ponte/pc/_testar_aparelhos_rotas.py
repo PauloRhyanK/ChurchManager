@@ -324,8 +324,18 @@ try:
     q = quadro("estudio,seguir,beam,mapa3,aparelhos")
     confere("sem cadastro ativo: sem a chave", "aparelhos" not in q, q.get("aparelhos"))
     web.put("/api/aparelhos/rascunho", json=corpo(movida(sem, "T3", 281)), headers=H)
+    registrar_original = ponte._registrar_trajetos
+    remontados = []
+
+    def registrar_contando(extra=None):
+        remontados.append(ponte._config["grupos_de_luz"]["teto"]["bases"][2])
+        registrar_original(extra=extra)
+
+    ponte._registrar_trajetos = registrar_contando
     r = web.post("/api/aparelhos/ativar", json={"confirmado": True}, headers=H)
+    ponte._registrar_trajetos = registrar_original
     confere("ativar a T3 em 281 no app: 200", r.status_code == 200, r.get_json())
+    confere("principal: as cenas de movimento sao remontadas com os grupos novos", remontados == [281], remontados)
     r = web.get("/api/aparelhos/ativo", environ_base={"REMOTE_ADDR": "10.1.1.1"})
     confere("de fora, sem parear, GET /ativo: 200 (Ruling 12)", r.status_code == 200 and r.get_json()["versao"] == 1,
             r.status_code)
@@ -347,6 +357,14 @@ try:
     confere("PC do som sem aparelhos, T3 movida, IP remoto: modo parado (Review Focus 5)",
             q.get("modo") == "parado" and "aparelhos" not in q, q.get("modo"))
     confere("o painel sabe (som_desatualizado)", web.get("/api/aparelhos").get_json()["som_desatualizado"] is True)
+    confere("o painel do operador avisa (luz_sem_cadastro, Ruling 22)",
+            web.get("/api/painel").get_json().get("luz_sem_cadastro") is True)
+    em_uso_original = motor.trajetos_em_uso
+    motor.trajetos_em_uso = lambda modo: {"t_0123abcd": {"alvos": {"145": [10, 20]}}}
+    q = quadro("estudio,seguir,beam,mapa3,trajeto")
+    motor.trajetos_em_uso = em_uso_original
+    confere("PC do som sem aparelhos: o quadro tambem tira os trajetos", "trajetos" not in q
+            and q.get("modo") == "parado", sorted(q))
     q = web.get("/api/luz/quadro?sabe=estudio,seguir,beam,mapa3").get_json()
     confere("pedido local nao conta", q.get("modo") == nome, q.get("modo"))
     web.put("/api/aparelhos/rascunho", json=corpo(sem), headers=H)
@@ -357,7 +375,33 @@ try:
     confere("semente ativa (= v3): PC do som antigo segue o modo", q.get("modo") == nome, q.get("modo"))
     q = quadro("estudio,seguir,beam,mapa3,aparelhos")
     confere("e a chave muda de versao", q.get("aparelhos", {}).get("versao") == 2, q.get("aparelhos"))
+    quadro("estudio,seguir,beam,mapa3,aparelhos")
+    confere("PC do som que conhece o cadastro: sem aviso no painel",
+            web.get("/api/painel").get_json().get("luz_sem_cadastro") is False)
     motor.escolher(None)
+
+    print("[11] PC do som abrindo: o cadastro so entra com o contexto no ar")
+    copia = movida(ponte._aparelhos.ativo(), "T3", 281)
+    contexto_pronto = ponte._contexto
+    ponte._contexto = {}                  # o seguidor ja busca, main() ainda nao pos o _contexto
+    try:
+        confere("antes do _contexto: recusa (o seguidor tenta de novo em 30 s)",
+                ponte._receber_cadastro(copia) is False
+                and ponte._config["grupos_de_luz"]["teto"]["bases"][2] == 145, ponte._config["grupos_de_luz"]["teto"])
+    finally:
+        ponte._contexto = contexto_pronto
+    motor.escolher(nome)
+    remontados = []
+    ponte._contexto["seguidor"] = object()  # o PC do som: o seguidor esta no contexto
+    ponte._registrar_trajetos = registrar_contando
+    try:
+        confere("com o _contexto no ar: aceita e aplica", ponte._receber_cadastro(copia) is True
+                and ponte._config["grupos_de_luz"]["teto"]["bases"][2] == 281)
+        confere("e o motor recebe os grupos novos (o movimento no ar para)", motor.atual() is None, motor.atual())
+        confere("PC do som: nao remonta as cenas daqui (vem pelo quadro)", remontados == [], remontados)
+    finally:
+        ponte._registrar_trajetos = registrar_original
+        ponte._contexto["seguidor"] = None
 finally:
     mapa_luz.usar(None)
     beam.usar_endereco(209, 20)
