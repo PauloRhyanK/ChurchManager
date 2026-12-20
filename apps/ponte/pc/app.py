@@ -52,6 +52,7 @@ from ponte import adaptador_luz as mod_adaptador_luz
 from ponte import calibracao as mod_calibracao
 from ponte import linha_tempo as mod_linha_tempo
 from ponte import trajetos as mod_trajetos
+from ponte import doc_na_memoria as mod_doc_na_memoria
 from ponte import geometria_luz as mod_geometria_luz
 from ponte import luz_virtual as mod_luz_virtual
 from ponte import sistema as mod_sistema
@@ -1304,6 +1305,8 @@ def _luz_suave_de_fora():
 
 if _porta_base is not None:
     _porta_base.ao_mudar("luz_suave", _luz_suave_de_fora)
+_escrever_como_antes("marcas_louvor", ensure_ascii=False, indent=2)
+_escrever_como_antes("seguir_calibracao", ensure_ascii=False, indent=1)
 
 
 def _arquivo_movimentos():
@@ -1311,19 +1314,23 @@ def _arquivo_movimentos():
 
 
 def _movimentos_criados_gravados():
-    try:
-        with open(_arquivo_movimentos(), encoding="utf-8") as arq:
-            dados = json.load(arq)
-        return dados if isinstance(dados, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    dados = _ler_doc("movimentos_criados", _arquivo_movimentos())
+    return dados if isinstance(dados, dict) else {}
 
 
 def _gravar_movimentos_criados(dados):
-    temporario = _arquivo_movimentos() + ".tmp"
-    with open(temporario, "w", encoding="utf-8") as arq:
-        json.dump(dados, arq, ensure_ascii=False)
-    os.replace(temporario, _arquivo_movimentos())
+    _gravar_doc("movimentos_criados", _arquivo_movimentos(), dados)
+
+
+def _movimentos_criados_de_fora():
+    """A Base mudou os movimentos criados por outro caminho: o motor fica sabendo."""
+    motor = _contexto.get("movimento")
+    if motor is not None:
+        motor.definir_criados(_movimentos_criados_gravados())
+
+
+if _porta_base is not None:
+    _porta_base.ao_mudar("movimentos_criados", _movimentos_criados_de_fora)
 
 
 def _luz_suave_definir(ligar):
@@ -1353,7 +1360,7 @@ def louvor_audio(nome):
 
 
 def _ler_marcas():
-    """Le o arquivo de marcas, tolerando BOM e NUNCA falhando calado.
+    """Le as marcas (pela porta da Base), tolerando BOM e NUNCA falhando calado.
 
     "utf-8-sig" e de proposito, e custou uma hora: o PowerShell 5.1 escreve
     UTF-8 COM BOM por padrao, e `json.load` com "utf-8" rejeita o BOM. Como
@@ -1362,18 +1369,19 @@ def _ler_marcas():
     a ponte devolver "nenhuma marca" com as marcas intactas no disco. Perda
     de dado silenciosa, que e a pior especie.
 
-    "utf-8-sig" aceita os dois: com BOM e sem. E o aviso impresso e o que
-    transforma "sumiu" em "da para procurar".
+    "utf-8-sig" aceita os dois: com BOM e sem (a porta tambem le assim). E o
+    aviso impresso e o que transforma "sumiu" em "da para procurar".
     """
-    if not os.path.exists(CAMINHO_MARCAS):
-        return {}
-    try:
-        with open(CAMINHO_MARCAS, "r", encoding="utf-8-sig") as arquivo:
-            dados = json.load(arquivo)
-        return dados if isinstance(dados, dict) else {}
-    except Exception as erro:
-        print("  AVISO: nao consegui ler {}: {}".format(CAMINHO_MARCAS, erro))
-        return {}
+    dados = _ler_doc("marcas_louvor", CAMINHO_MARCAS)
+    if dados is None and os.path.exists(CAMINHO_MARCAS):
+        print("  AVISO: nao consegui ler {}: arquivo com erro de formatação".format(CAMINHO_MARCAS))
+    return dados if isinstance(dados, dict) else {}
+
+
+def _gravar_marcas(todas):
+    """Grava as marcas de todas as musicas. Fora de um pedido (um laco que
+    sincroniza sozinho) o autor na Base e a propria Ponte (_quem_da_gravacao)."""
+    _gravar_doc("marcas_louvor", CAMINHO_MARCAS, todas)
 
 
 @app.get("/api/louvor/marcas/<identificador>")
@@ -1420,9 +1428,8 @@ def louvor_marcas_gravar(identificador):
     todas = _ler_marcas()
     todas[str(identificador)] = limpas
     try:
-        with open(CAMINHO_MARCAS, "w", encoding="utf-8") as arquivo:
-            json.dump(todas, arquivo, ensure_ascii=False, indent=2)
-    except OSError as erro:
+        _gravar_marcas(todas)
+    except _FALHA_AO_GRAVAR as erro:
         return jsonify({"erro": "nao consegui gravar: {}".format(erro)}), 500
     return jsonify({"marcas": limpas})
 
@@ -1991,15 +1998,25 @@ _trajetos = {"cenas": None, "marcas": None}
 
 def _cenas_mov():
     if _trajetos["cenas"] is None:
-        _trajetos["cenas"] = mod_trajetos.Cenas(os.path.join(DADOS, "_trajetos.json"))
+        _trajetos["cenas"] = mod_trajetos.Cenas(os.path.join(DADOS, "_trajetos.json"), documento=_doc("trajetos"))
+        if _porta_base is not None:      # depois do objeto: ele recarrega antes
+            _porta_base.ao_mudar("trajetos", _trajetos_de_fora)
     return _trajetos["cenas"]
 
 
 def _marcas_palco():
     if _trajetos["marcas"] is None:
-        _trajetos["marcas"] = mod_trajetos.Marcas(os.path.join(DADOS, "_marcas_palco.json"))
+        _trajetos["marcas"] = mod_trajetos.Marcas(os.path.join(DADOS, "_marcas_palco.json"), documento=_doc("marcas_palco"))
         _trajetos["marcas"].geometria = mod_templo_fiel_rotas.geometria_para_movimentos(_fiel, _templo, _unidades_moveis)
+        if _porta_base is not None:
+            _porta_base.ao_mudar("marcas_palco", _trajetos_de_fora)
     return _trajetos["marcas"]
+
+
+def _trajetos_de_fora():
+    """A Base mudou as cenas de movimento ou as marcas do palco por outro
+    caminho. O objeto ja recarregou; o motor recebe os modos de novo."""
+    _registrar_trajetos()
 
 
 def _unidades_moveis(grupos=None):
@@ -2198,7 +2215,7 @@ def api_movimentos_acao(acao):
             return jsonify({"erro": "não sei fazer isso"}), 400
     except (mod_trajetos.ErroTrajeto, mod_movimento.ErroMovimento) as erro:
         return jsonify({"erro": str(erro)}), 400
-    except OSError as erro:
+    except _FALHA_AO_GRAVAR as erro:
         return jsonify({"erro": "não deu para gravar: {}".format(erro)}), 500
     return jsonify(_movimentos_retrato())
 
@@ -2282,7 +2299,7 @@ def api_marcas_palco_acao(acao):
             return jsonify({"erro": "não sei fazer isso"}), 400
     except (mod_calibracao.ErroCalibracao, mod_trajetos.ErroTrajeto) as erro:
         return jsonify({"erro": str(erro)}), 409
-    except OSError as erro:
+    except _FALHA_AO_GRAVAR as erro:
         return jsonify({"erro": "não deu para gravar: {}".format(erro)}), 500
     return api_marcas_palco()
 
@@ -5132,6 +5149,8 @@ def seguir_ponto():
         rastreador.calibracao.acrescentar(base, x, y, pan, tilt)
     except mod_rastreio.ErroRastreio as erro:
         return jsonify({"erro": str(erro)}), 400
+    except _FALHA_AO_GRAVAR as erro:
+        return jsonify({"erro": "não deu para gravar: {}".format(erro)}), 500
     rastreador.recalibrou()
     return jsonify({"ok": True, "ponto": {"x": round(x, 4), "y": round(y, 4)}})
 
@@ -5145,7 +5164,10 @@ def seguir_limpar():
         base = int((request.get_json(silent=True) or {}).get("endereco"))
     except (TypeError, ValueError):
         return jsonify({"erro": "endereco obrigatorio"}), 400
-    rastreador.calibracao.limpar(base)
+    try:
+        rastreador.calibracao.limpar(base)
+    except _FALHA_AO_GRAVAR as erro:
+        return jsonify({"erro": "não deu para gravar: {}".format(erro)}), 500
     rastreador.recalibrou()
     _reenviar_luz()
     return jsonify({"ok": True})
@@ -5918,8 +5940,12 @@ def _montar_seguir(cliente=None):
         cliente or (_contexto.get("obs") if SIMULAR else None)
         or ClienteOBS(*_args_obs(), timeout=2.0, tentativas=1),
         conf.get("fonte"), detector, _contexto.get("movimento"),
-        mod_rastreio.Calibracao(CAMINHO_SEGUIR), grupo.get("bases") or [],
+        mod_rastreio.Calibracao(CAMINHO_SEGUIR, documento=_doc("seguir_calibracao")), grupo.get("bases") or [],
         fps=conf.get("fps", 6), largura=conf.get("largura", 416))
+    if _doc("seguir_calibracao") is not None:
+        # Depois da calibracao (que recarrega antes): pontos mudados por outro
+        # caminho valem no Seguir sem religar.
+        mod_doc_na_memoria.inscrever(_doc("seguir_calibracao"), rastreador, "recalibrou")
     rastreador.comecar()
     _pecas["seguir"] = rastreador
     if getattr(rastreador.detector, "nome", "") == "hog":
@@ -6126,7 +6152,8 @@ def _vigiar_youtube():
 # =============================================================================
 CAMINHO_OPERADOR = os.path.join(DADOS, "_operador.json")
 _estado_do_culto = mod_operador.EstadoDoCulto(CAMINHO_OPERADOR)
-_avisos = mod_avisos.Avisos(os.path.join(DADOS, "_avisos.json"))
+_escrever_como_antes("avisos", ensure_ascii=False, indent=1)
+_avisos = mod_avisos.Avisos(os.path.join(DADOS, "_avisos.json"), documento=_doc("avisos"))
 _canal = {"valor": None}
 _tranca_canal = threading.Lock()
 
@@ -8827,6 +8854,7 @@ def _corrigir_canal():
 #  sempre de uma pessoa (mod_operador.passo_critico).
 # =============================================================================
 CAMINHO_HORA_CULTO = os.path.join(DADOS, "_hora_do_culto.json")
+_escrever_como_antes("hora_do_culto")      # json.dump(dados, arq): ensure_ascii de fabrica
 _automatico = {"feitos": set(), "cancelados": set(), "avisados": set(),
                "transmissao_dispensada": None, "live_dispensada": None}
 LIVE_ANTES_MIN = 20
@@ -8842,20 +8870,17 @@ def _chave_auto(cue_id):
 
 
 def _ler_hora_guardada():
-    try:
-        with open(CAMINHO_HORA_CULTO, "r", encoding="utf-8") as arq:
-            return json.load(arq) or {}
-    except (OSError, ValueError):
-        return {}
+    return _ler_doc("hora_do_culto", CAMINHO_HORA_CULTO) or {}
 
 
 def _guardar_hora_do_culto(hora):
     try:
-        os.makedirs(os.path.dirname(CAMINHO_HORA_CULTO), exist_ok=True)
-        with open(CAMINHO_HORA_CULTO, "w", encoding="utf-8") as arq:
-            json.dump({"dia": _hoje_str(), "hora": hora, "ultima": hora}, arq)
+        _gravar_doc("hora_do_culto", CAMINHO_HORA_CULTO, {"dia": _hoje_str(), "hora": hora, "ultima": hora})
     except OSError:
-        pass
+        # Como antes: no arquivo, a hora que nao grava nao impede o painel.
+        # No modo base a tela fica sabendo (ErroDaBase tambem sobe).
+        if _doc("hora_do_culto") is not None and _doc("hora_do_culto").modo() == "base":
+            raise
 
 
 def _hora_do_churchmanager_hoje():
@@ -10173,7 +10198,8 @@ def _parecidas_com_letra(mapa, acervo):
     return achadas[:8]
 
 
-_preparadas = mod_preparadas.Preparadas(os.path.join(DADOS, "_musicas_preparadas.json"))
+_preparadas = mod_preparadas.Preparadas(os.path.join(DADOS, "_musicas_preparadas.json"),
+                                        documento=_doc("musicas_preparadas"))
 
 
 def _guardar_preparada(mapa, texto, substitui=None, conf=None):
@@ -10345,7 +10371,10 @@ def conteudo_salvar():
     mapa, conf, _padrao = _padronizar(mapa)
     if modo == "guardar":
         # So prepara na Ponte (nada vai ao Holyrics agora).
-        item = _guardar_preparada(mapa, mod_projecao.texto_da_musica(mapa, conf), dados.get("holyrics_id"), conf)
+        try:
+            item = _guardar_preparada(mapa, mod_projecao.texto_da_musica(mapa, conf), dados.get("holyrics_id"), conf)
+        except _FALHA_AO_GRAVAR as erro:
+            return jsonify({"erro": "não deu para gravar: {}".format(erro)}), 500
         return jsonify({"ok": True, "preparada": item["id"], "titulo": item["titulo"]})
     if not dados.get("confirmado"):
         return jsonify({"erro": "confirme antes de gravar no acervo do Holyrics", "confirmar": True}), 409
