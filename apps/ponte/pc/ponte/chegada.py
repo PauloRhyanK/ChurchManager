@@ -28,6 +28,7 @@ import socket
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import yaml
 
@@ -37,6 +38,9 @@ PAUSA_MEDIDAS = 4.0
 # busca 4 vezes por segundo; 6 segundos sao 24 buscas perdidas seguidas, o que
 # nao acontece por soluço de rede.
 LUZ_SILENCIO_MAXIMO = 6.0
+
+# Entre uma varredura da rede e outra, quando a TV nao aparece (desligada).
+VARREDURA_INTERVALO = 20.0
 
 
 class ErroChegada(Exception):
@@ -65,27 +69,114 @@ def _ip_pelo_mac(mac):
     numa rede de igreja cheia de broadcast, e quase todo mundo em um minuto.
     Nao achar NAO prova que a maquina esta desligada.
     """
-    if not mac:
-        return None
-    alvo = re.sub(r"[^0-9a-f]", "", str(mac).lower())
+    alvo = _so_hex(mac)
     if len(alvo) != 12:
         return None
+    for ip, mac_da_linha in _tabela_arp():
+        if mac_da_linha == alvo and not ip.endswith(".255") and not ip.startswith("224."):
+            return ip
+    return None
+
+
+def _so_hex(mac):
+    return re.sub(r"[^0-9a-f]", "", str(mac or "").lower())
+
+
+def _tabela_arp():
+    """A tabela de vizinhos do Windows como lista de (ip, mac so em hex)."""
     try:
         saida = subprocess.run(
             ["arp", "-a"], capture_output=True, timeout=5,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         ).stdout.decode("cp850", errors="ignore")
     except Exception:
-        return None
+        return []
+    linhas = []
     for linha in saida.splitlines():
         achado = re.match(r"\s*(\d+\.\d+\.\d+\.\d+)\s+([0-9a-fA-F:-]{17})\s", linha)
-        if not achado:
-            continue
-        if re.sub(r"[^0-9a-f]", "", achado.group(2).lower()) == alvo:
-            ip = achado.group(1)
-            if not ip.endswith(".255") and not ip.startswith("224."):
-                return ip
+        if achado:
+            linhas.append((achado.group(1), _so_hex(achado.group(2))))
+    return linhas
+
+
+def _ip_local():
+    """O IP deste PC na rede (sem mandar nenhum pacote), ou None."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))
+            return s.getsockname()[0]
+    except OSError:
+        return None
+
+
+def _mesma_faixa(ip):
+    """Os 254 enderecos da /24 de `ip`."""
+    base = ip.rsplit(".", 1)[0]
+    return ["{}.{}".format(base, n) for n in range(1, 255)]
+
+
+def _varrer(ips, porta, timeout=0.4, testar=None, trabalhadores=64):
+    """Quem, entre `ips`, tem a porta aberta. Em paralelo: uma /24 inteira
+    leva cerca de 1 s, e de quebra a varredura enche a tabela ARP."""
+    testar = testar or _porta_aberta
+    ips = list(ips)
+    if not ips:
+        return []
+    with ThreadPoolExecutor(max_workers=min(trabalhadores, len(ips))) as pool:
+        respostas = list(pool.map(lambda ip: testar(ip, porta, timeout), ips))
+    return [ip for ip, ok in zip(ips, respostas) if ok]
+
+
+def _ip_pelo_mac_na(mac, tabela):
+    alvo = _so_hex(mac)
+    if len(alvo) != 12:
+        return None
+    for ip, mac_da_linha in tabela:
+        if mac_da_linha == alvo and not ip.endswith(".255") and not ip.startswith("224."):
+            return ip
     return None
+
+
+def _mac_confere(ip, mac, tabela):
+    """False so quando SEI que o IP e de outra maquina. Sem MAC configurado ou
+    sem entrada no ARP nao da para negar, e a porta aberta ja diz bastante."""
+    alvo = _so_hex(mac)
+    if len(alvo) != 12:
+        return True
+    for ip_da_linha, mac_da_linha in tabela:
+        if ip_da_linha == ip:
+            return mac_da_linha == alvo
+    return True
+
+
+SSDP_GRUPO = ("239.255.255.250", 1900)
+# A TV LG (webOS) se anuncia como "segunda tela": e o mesmo anuncio que os
+# aplicativos de celular da LG usam para achar a TV, sem depender do MAC.
+SSDP_BUSCA = ("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\n"
+              "MX: 2\r\nST: urn:lge-com:service:webos-second-screen:1\r\n\r\n").encode("ascii")
+
+
+def _tvs_webos(espera=2.0):
+    """Os IPs que responderam ao anuncio SSDP como TV webOS. Lista vazia se a
+    rede nao deixar (o anuncio e multicast: so alcanca a mesma rede)."""
+    achados = []
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP) as s:
+            s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
+            s.settimeout(0.3)
+            s.sendto(SSDP_BUSCA, SSDP_GRUPO)
+            fim = time.time() + espera
+            while time.time() < fim:
+                try:
+                    dados, (ip, _porta) = s.recvfrom(4096)
+                except socket.timeout:
+                    continue
+                texto = dados.decode("utf-8", errors="ignore").lower()
+                if ("webos" in texto or "lge" in texto) and ip not in achados:
+                    achados.append(ip)
+    except OSError:
+        pass
+    return achados
 
 
 class Chegada:
@@ -121,6 +212,11 @@ class Chegada:
         self._feitos = {}
         self._dia = _hoje()
         self._tv_ip = None
+        self._tv_varrida_em = 0.0   # quando varri a rede atras da TV pela ultima vez
+        self._caminho_ip_tv = os.path.join(raiz, "_tv_ip.json")
+        self._tv_mac_visto = None   # o MAC em que a TV ja respondeu (no Wi-Fi e outro)
+        self._tv_ip = self._ler_ip_da_tv()
+        self._tv_busca = ""         # o que a ultima busca achou na rede, para o painel
         self._vigia = None      # o vigia do retorno na TV, quando este PC tem um
         self._app_da_tv = (0.0, None)   # (quando perguntei, o que a TV disse que esta na tela)
         self._obs = None
@@ -388,14 +484,91 @@ class Chegada:
             return True, "o PC do som esta buscando a luz"
         return False, "o PC do som parou de buscar a luz", visto
 
+    def _ler_ip_da_tv(self):
+        try:
+            with open(self._caminho_ip_tv, encoding="utf-8") as arquivo:
+                dados = json.load(arquivo)
+            mac = dados.get("mac")
+            self._tv_mac_visto = mac if isinstance(mac, str) and len(_so_hex(mac)) == 12 else None
+            ip = dados.get("ip")
+            return ip if isinstance(ip, str) else None
+        except (OSError, ValueError, AttributeError):
+            return None
+
+    def _guardar_ip_da_tv(self, ip, tabela=None):
+        """O ultimo IP bom (e o MAC visto nele) sobrevive a reinicio da ponte."""
+        self._tv_ip = ip
+        self._tv_busca = ""
+        for ip_da_linha, mac_da_linha in (tabela if tabela is not None else _tabela_arp()):
+            if ip_da_linha == ip and len(mac_da_linha) == 12:
+                self._tv_mac_visto = mac_da_linha
+        try:
+            with open(self._caminho_ip_tv, "w", encoding="utf-8") as arquivo:
+                json.dump({"ip": ip, "mac": self._tv_mac_visto}, arquivo)
+        except OSError:
+            pass
+
+    def _e_a_tv(self, ip, mac, tabela):
+        """O MAC do IP e o do chegada.yaml ou o que a TV ja mostrou (o do Wi-Fi
+        e diferente do do cabo); sem entrada no ARP nao da para negar."""
+        return _mac_confere(ip, mac, tabela) or (
+            bool(self._tv_mac_visto) and _mac_confere(ip, self._tv_mac_visto, tabela))
+
     def _ip_da_tv(self):
+        """Onde a TV esta agora, ou None. A rede da igreja muda o IP dela, entao:
+        1) os palpites (ultimo IP bom, IP do chegada.yaml e o do ARP pelo MAC)
+        sao testados JUNTOS na 3000 (porta do SSAP, que o script do retorno
+        usa) e conferidos pelo MAC; 2) se nenhum serve, varre a /24 em
+        paralelo, no maximo uma vez a cada VARREDURA_INTERVALO segundos."""
         conf = self._roteiro["rede"].get("tv") or {}
-        candidatos = [self._tv_ip, conf.get("ip"), _ip_pelo_mac(conf.get("mac"))]
-        for ip in candidatos:
-            # 3000 e a porta do SSAP, o protocolo que o script do retorno usa.
-            if ip and _porta_aberta(ip, 3000, timeout=1.0):
-                self._tv_ip = ip
+        mac = conf.get("mac")
+        tabela = _tabela_arp()
+        palpites = []
+        for ip in (self._tv_ip, _ip_pelo_mac_na(mac, tabela), conf.get("ip")):
+            if ip and ip not in palpites:
+                palpites.append(ip)
+        for ip in _varrer(palpites, 3000, timeout=1.0):
+            if self._e_a_tv(ip, mac, tabela):
+                self._guardar_ip_da_tv(ip, tabela)
                 return ip
+        agora = time.time()
+        if agora - self._tv_varrida_em < VARREDURA_INTERVALO:
+            return None
+        self._tv_varrida_em = agora
+        # 20/12/2026: "nao achei a TV na rede" com a TV ligada. A busca so
+        # aceitava o MAC do cabo; no Wi-Fi a TV tem outro e era descartada. Agora
+        # a propria TV diz quem e (SSDP do webOS), e o MAC dela fica guardado.
+        webos = [ip for ip in _tvs_webos() if _porta_aberta(ip, 3000, timeout=1.0)]
+        tabela = _tabela_arp()
+        if webos:
+            conhecidos = [m for m in (_so_hex(mac), self._tv_mac_visto) if m and len(m) == 12]
+            certo = [ip for ip in webos if any(i == ip and m in conhecidos for i, m in tabela)]
+            if certo or len(webos) == 1:
+                ip = (certo or webos)[0]
+                self._guardar_ip_da_tv(ip, tabela)
+                return ip
+        faixas = []
+        for base in (_ip_local(), conf.get("ip")):
+            if base and base.rsplit(".", 1)[0] not in [f.rsplit(".", 1)[0] for f in faixas]:
+                faixas.append(base)
+        achados = []
+        for base in faixas:
+            achados += _varrer(_mesma_faixa(base), 3000, timeout=0.8)
+        tabela = _tabela_arp()      # a varredura acabou de preenche-la
+        alvos = [m for m in (_so_hex(mac), self._tv_mac_visto) if m and len(m) == 12]
+        for ip in achados:
+            if any(i == ip and m in alvos for i, m in tabela):
+                self._guardar_ip_da_tv(ip, tabela)
+                return ip
+        if not alvos and len(achados) == 1:
+            self._guardar_ip_da_tv(achados[0], tabela)
+            return achados[0]
+        redes = ", ".join(f.rsplit(".", 1)[0] + ".x" for f in faixas) or "nenhuma rede"
+        if achados:
+            self._tv_busca = "procurei em {}: {} com a porta da TV, mas com outro MAC (o do chegada.yaml e {})".format(
+                redes, ", ".join(achados[:4]), mac)
+        else:
+            self._tv_busca = "procurei em {}: nenhum aparelho com a porta da TV (3000) e nenhuma TV LG respondeu".format(redes)
         return None
 
     def _mede_tv(self):
@@ -404,12 +577,15 @@ class Chegada:
         # ficava com varias conexoes penduradas.
         if self._vigia is not None:
             ligada, ip = self._vigia.tv()
+            if not ligada and self._vigia.retrato()["estado"] == "no_ar":
+                return True, "TV recebendo o retorno (IP nao achado)"
         else:
             ip = self._ip_da_tv()
             ligada = bool(ip)
         if ligada:
             return True, "TV ligada e na rede ({})".format(ip)
-        return False, "a TV nao respondeu na rede"
+        return False, "nao achei a TV na rede (desligada ou em outro IP)" + (
+            ": " + self._tv_busca if self._tv_busca else "")
 
     def _mede_retorno_tv(self):
         """O retorno esta NO AR? Quem responde e o Sunshine (a TV esta
@@ -448,6 +624,10 @@ class Chegada:
         if r["estado"] == "sem_sinal":
             return None, r["texto"]
         ligada, ip = self._vigia.tv()
+        if not ligada and r["estado"] == "no_ar":
+            # O Sunshine tem a TV recebendo: ela esta ligada e projetando, mesmo
+            # que a ponte nao tenha achado o IP dela (rede que troca de IP).
+            return True, "TV recebendo o retorno (a ponte nao achou o IP dela, mas o Sunshine confirma)", r["desde"]
         if not ligada:
             return False, "a TV nao esta na rede" + (": " + r["motivo"] if r.get("motivo") else ""), r["desde"]
         if r["estado"] != "no_ar":
@@ -593,7 +773,7 @@ class Chegada:
             raise ErroChegada("nao achei o script do retorno em {}".format(script))
         ip = self._ip_da_tv()
         if not ip:
-            raise ErroChegada("a TV nao respondeu na rede. Ela esta ligada?")
+            raise ErroChegada("nao achei a TV na rede. Ela esta ligada e na mesma rede deste PC?")
         resultado = subprocess.run(
             ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
              "-File", script, "-Action", "Retorno", "-TvIp", ip],
