@@ -57,7 +57,7 @@ Cada arquivo de dados de hoje recebe um dos quatro destinos do desenho geral.
 
 | Lugar | Pasta | Exemplos do que vai para lá |
 |---|---|---|
-| Base | `base/` | `config.yaml` e `_ajustes.json` fundidos, `looks_salvas.yaml`, `patch.yaml`, `chegada.yaml`, `aparelhos/`, `templo/`, grupos e cenas das luzes do salão, posições da câmera, movimentos e trajetos criados, marcas do palco, calibrações, nomes e cores das luzes, pessoas e aparelhos pareados |
+| Base | `base/` | `config.yaml` (sem os segredos) e `_ajustes.json`, `looks_salvas.yaml`, `patch.yaml`, `chegada.yaml`, `aparelhos/`, `templo/`, grupos e cenas das luzes do salão, posições da câmera, movimentos e trajetos criados, marcas do palco, calibrações, nomes e cores das luzes, pessoas e aparelhos pareados |
 | Segredos | `base/segredos.json` | Token do Holyrics, senha do OBS, chaves do ChurchManager e da web, credenciais do YouTube, credencial das luzes do salão |
 | Hoje | `hoje/` | Lista e ordem do culto, plano do dia, palavra e slides do dia, progresso do Preparar, encerramento, estado do operador, "aceitar comandos pela web" |
 | Este PC | `maquina.yaml` e `este-pc/` | Posto, nome e principal (já em `maquina.yaml`), marca de atualização em andamento, cópia da chave que estava neste OBS, último quadro de luz |
@@ -76,10 +76,11 @@ catálogo que substitui as três listas escritas à mão.
 
 ```
 base/
-  <documento>.json        um por documento do catálogo
+  <documento>.json           um por documento do catálogo
+  <documento>.anterior.json  a versão de antes da última gravação
   segredos.json
-  _rev.json               número da última revisão
-  revisoes/AAAA-MM.jsonl  diário das mudanças
+  _rev.json                  identidade da Base e número da última revisão
+  revisoes/AAAA-MM.jsonl     diário das mudanças
 ```
 
 `base/`, `hoje/`, `este-pc/`, `registro/` e `antes-da-base/` entram nas pastas
@@ -93,11 +94,12 @@ Cada gravação soma um à revisão e acrescenta uma linha ao diário:
 ```json
 {"rev": 418, "quando": "2026-12-27T18:42:10-03:00",
  "quem": {"pessoa": "Paulo", "aparelho": "Celular do Paulo", "posto": "Projeção"},
- "documento": "config", "caminho": "luz.frente.endereco",
- "antes": 97, "depois": 113}
+ "documento": "config",
+ "mudancas": [{"caminho": ["luz", "frente", "endereco"], "antes": 97, "depois": 113}]}
 ```
 
-- Em documento de segredos, `antes` e `depois` não são gravados.
+- Em documento de segredos, e em qualquer caminho com nome de segredo (senha,
+  token, chave), `antes` e `depois` não são gravados.
 - Guardam-se 12 meses de diário.
 - Desfazer é uma revisão nova que repõe o valor de antes. Nada some do diário.
 - Mudança que não passa na validação é recusada inteira, e nada é gravado.
@@ -134,8 +136,10 @@ Na primeira partida sem `base/`, o importador lê os arquivos de hoje e cria a
 Base na revisão 1, com autor "importação". Os originais são copiados para
 `antes-da-base/AAAA-MM-DD/` e continuam onde estão.
 
-O `config.yaml` e o `_ajustes.json` viram um documento só, `config`, já com os
-ajustes por cima. As chaves que são segredo vão para `segredos.json`.
+O `config.yaml` entra como o documento `config`, sem as chaves que são segredo,
+que vão para `segredos.json`. O `_ajustes.json` entra como o documento
+`ajustes`. Os dois continuam separados, porque "voltar ao padrão" num ajuste
+depende disso; `como_config()` junta os dois pelo mesmo caminho de hoje.
 
 Enquanto um documento não vale pela Base (passo A da seção 9), o arquivo
 antigo é a fonte: o principal confere se ele mudou a cada 5 segundos e
@@ -153,14 +157,16 @@ antigo continua valendo, os outros seguem, e o motivo vai para o registro.
 principal as revisões depois da sua e as grava em `base/`. É o mesmo desenho
 do seguidor da luz: conexão de saída de quem está atrás. Sem o principal, o
 secundário segue com a última cópia, e o estado dele diz há quanto tempo a
-Base não chega.
+Base não chega. O PC secundário se identifica com um pareamento feito uma vez.
+No passo A os segredos não viajam entre PCs: vão só do principal para a web,
+como hoje.
 
 **Gravar num secundário.** Hoje a tela recusa ("isso só pode ser feito no PC
 da projeção"). Passa a encaminhar o pedido ao principal, com a identidade de
 quem pediu, e a mostrar o resultado quando a revisão nova chega.
 
-**Principal entrega à web.** O cofre passa a entregar a Base: todos os
-documentos e o número da revisão, quando a revisão muda. A web guarda a última
+**Principal entrega à web.** O cofre passa a entregar a Base como um pacote
+só, com todos os documentos e o número da revisão, quando a revisão muda. A web guarda a última
 e as 20 anteriores, e continua entregando só a quem tem um código de
 instalação. Nesta etapa a web guarda e não altera.
 
