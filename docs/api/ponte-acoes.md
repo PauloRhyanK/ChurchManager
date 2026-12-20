@@ -28,12 +28,20 @@ Um objeto com `tipo` e os campos daquele tipo. No máximo **12 ações por momen
 | `abrir` | `endereco`, `tocar` | `^(spotify:[A-Za-z0-9:]{1,120}\|https://[^\s"'<>]{1,300})$`; `tocar` booleano (padrão `false`). Link `https://open.spotify.com/(playlist\|album\|track\|artist)/ID` é guardado como `spotify:tipo:ID` |
 | `som` | `acao` | id da ação de mesa, `^[a-z0-9]{1,32}$` |
 | `pix` | `ligar` | booleano (padrão `true`) |
-| `midia` (novo) | `de`, `ref` **ou** `link`, `loop`, `som` | `de`: `video` ou `imagem`. `ref`: texto de 1 a 200, exatamente como veio em `catalogo.midias[].ref`. `link`: `https://` com até 300 caracteres, que a Ponte baixa antes do culto. Exatamente um entre `ref` e `link`. `loop` booleano (padrão `false`). `som` booleano (padrão `true`; só vale para vídeo) |
+| `midia` (novo) | `de`, `ref` **ou** `link`, `loop`, `som`, `volume` | `de`: `video`, `imagem` ou `audio`. `ref`: texto de 1 a 200, exatamente como veio em `catalogo.midias[].ref`. `link`: `https://` com até 300 caracteres, que a Ponte baixa antes do culto. Exatamente um entre `ref` e `link`. `loop` booleano (padrão `false`). `som` booleano (padrão `true`): liga ou desliga o som sem perder o volume. `volume` inteiro de 0 a 100 (padrão `100`). A API guarda sempre os cinco campos; em `imagem`, `loop`, `som` e `volume` são aceitos e ignorados |
 | `movimento` (novo) | `id` | id de um movimento salvo, `^[\w-]{1,60}$`, ou `null` para parar o movimento |
 
 Campo opcional em `pix`, `camera`, `agenda`, `telao` e `letras`: `desfazer_min`, inteiro de 1 a 120 (a ação se desfaz sozinha depois desses minutos).
 
 Estrobo, transmitir e gravar **não** são ações. Continuam botões próprios da Ponte.
+
+### Várias mídias ao mesmo tempo (acrescentado em 20/12/2026, à tarde)
+
+- Um momento pode ter mais de uma ação `midia`. Todas começam juntas no toque do momento: por exemplo, um vídeo no telão sem som e um áudio por cima.
+- Limite por momento: **uma** mídia de telão (`video` ou `imagem`) e até **três** `audio`. Passar disso é 400.
+- Cada mídia tem o seu `volume`.
+- Ao entrar em outro momento, os áudios que o momento anterior começou param. O telão segue as ações do momento novo, como já é hoje.
+- Na Ponte, o operador vê o que está tocando, com o volume de cada mídia, e pode mudar o volume ou parar ao vivo. Esse ajuste ao vivo vale só para aquela hora e não volta para o ChurchManager; para mudar o planejado, edita-se a ação.
 
 ### Lista de ações de um momento
 
@@ -76,7 +84,7 @@ Corpo (todas as listas são opcionais; ausente vale lista vazia):
 
 - `luz[].id` é o valor que vai em `{ "tipo": "luz", "cena": … }`. `cor` (`#rrggbb` ou `null`) é só a amostra para a tela. `grupo`: `culto` ou `teatro`.
 - `camera[].id` vai em `camera.cena` e em `letras.cena`; `letras[].id` vai em `letras.fonte`.
-- `midias[].ref` vai em `midia.ref`; `de` é `video` ou `imagem`.
+- `midias[].ref` vai em `midia.ref`; `de` é `video`, `imagem` ou `audio`.
 - `momentos`: os momentos padrão da Ponte com as ações que eles fazem hoje, no formato da seção 1. Servem para o painel oferecer "trazer da Ponte".
 - Limites: cada lista com até 300 itens (`momentos` até 40); `id`, `ref` e `nome` com até 200 caracteres; corpo com até 256 kB.
 - Ação inválida dentro de `momentos[].acoes` é descartada sem recusar o catálogo. Qualquer outro erro de formato é 400.
