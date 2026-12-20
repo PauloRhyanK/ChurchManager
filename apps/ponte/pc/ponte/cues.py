@@ -9,6 +9,7 @@ ver o que foi e o que nao foi — por isso cada passo volta com seu proprio
 resultado em vez de a cue inteira estourar.
 """
 
+import os
 import time
 
 TEMPO_MAXIMO_DE_ESPERA = 5.0
@@ -282,12 +283,14 @@ def _passo_midia_direta(numero, rotulo, dados, contexto):
     sumiu, ou link que ainda nao baixou: so este passo da erro.
     `midia_do_link(link, de)` vem do app.py e levanta com o motivo quando o
     arquivo nao esta pronto."""
+    tipo = str(dados.get("de") or "")
+    if tipo == "audio":
+        return _passo_audio(numero, dados, contexto)
     projetar = contexto.get("projetar_midia")
     if projetar is None:
         return _resultado(numero, rotulo, "pulado", "sem telão neste PC")
-    tipo = str(dados.get("de") or "")
     if tipo not in TIPOS_DE_MIDIA:
-        return _resultado(numero, rotulo, "erro", "mídia: vídeo ou imagem")
+        return _resultado(numero, rotulo, "erro", "mídia: vídeo, imagem ou áudio")
     if dados.get("link"):
         achar = contexto.get("midia_do_link")
         if achar is None:
@@ -298,10 +301,53 @@ def _passo_midia_direta(numero, rotulo, dados, contexto):
     if not caminho:
         return _resultado(numero, rotulo, "erro", "falta o arquivo da mídia")
     detalhe = projetar(tipo, caminho, dados.get("loop") is True, False) or caminho
-    if tipo == "video" and dados.get("som") is False:
-        # NAO TESTADO: a Ponte ainda nao sabe tirar o som do video pelo Holyrics.
-        detalhe += " (pedido sem som: confira o volume no Holyrics)"
+    if tipo == "video":
+        # Volume e mudo do player do Holyrics (ponte/midias_ao_vivo.py, outra
+        # sessao). Sem a funcao no contexto, o volume e so ignorado.
+        volume_do_telao = contexto.get("volume_do_telao")
+        volume, som = _volume(dados), dados.get("som") is not False
+        if volume_do_telao is not None and (volume != 100 or not som):
+            r = volume_do_telao(volume, som) or {}
+            if r.get("ok") is False:
+                detalhe += " (o volume não mudou: {})".format(str(r.get("erro") or "erro")[:80])
+            else:
+                detalhe += " (sem som)" if not som else " (volume {})".format(volume)
     return _resultado(numero, rotulo, "ok", detalhe)
+
+
+def _volume(dados):
+    try:
+        return max(0, min(100, int(dados.get("volume", 100))))
+    except (TypeError, ValueError):
+        return 100
+
+
+def _passo_audio(numero, dados, contexto):
+    """Um audio por cima do que estiver no telao (contrato: ate tres por
+    momento). Quem toca e `tocar_audio` (ponte/midias_ao_vivo.py, outra
+    sessao); sem ele, so este passo da erro. Audio por link: o arquivo baixado
+    antes vem de `midia_do_link(link, "audio")` como caminho completo."""
+    rotulo = "Áudio"
+    tocar = contexto.get("tocar_audio")
+    if tocar is None:
+        return _resultado(numero, rotulo, "erro", "tocador de áudio ainda não disponível")
+    pedido = {"volume": _volume(dados), "som": dados.get("som") is not False, "loop": dados.get("loop") is True,
+              "origem": dados.get("origem")}
+    if dados.get("link"):
+        achar = contexto.get("midia_do_link")
+        if achar is None:
+            return _resultado(numero, rotulo, "pulado", "este PC não baixa mídia por link")
+        pedido["caminho"] = achar(str(dados["link"]), "audio")
+    else:
+        pedido["ref"] = str(dados.get("ref") or "").strip()
+        if not pedido["ref"]:
+            return _resultado(numero, rotulo, "erro", "falta o arquivo do áudio")
+    r = tocar(**pedido) or {}
+    if not r.get("ok"):
+        return _resultado(numero, rotulo, "erro", str(r.get("erro") or "o áudio não tocou")[:200])
+    nome = os.path.basename(str(pedido.get("ref") or pedido.get("caminho") or ""))[:60]
+    return _resultado(numero, rotulo, "ok", "tocando {}{}".format(
+        nome, " (sem som)" if not pedido["som"] else " (volume {})".format(pedido["volume"])))
 
 
 def _passo_movimento(numero, rotulo, dados, contexto):

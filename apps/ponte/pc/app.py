@@ -737,6 +737,7 @@ def _transicionar(indice_alvo, versao_cliente=None, confirmado_no_painel=False):
         pronta, aviso = _sem_luz(cue), None
         if not (confirmado_no_painel and cue.get("confirmar") is True):
             pronta, aviso = _sem_criticos(pronta)
+        _parar_audios_dos_momentos()
         resultados = executar(pronta, _contexto)
     finally:
         _tranca_de_cue.release()
@@ -3734,9 +3735,9 @@ def _resumo_do_momento(cue):
                 (" e toca" if (passo["abrir"] or {}).get("tocar") else "")
         elif "midia" in passo and isinstance(passo["midia"], dict) and "vaga" not in passo["midia"]:
             dados = passo["midia"]
-            qual = "o vídeo" if dados.get("de") == "video" else "a imagem"
+            qual = {"video": "o vídeo", "audio": "o áudio"}.get(dados.get("de"), "a imagem")
             frase = (qual + " " + os.path.basename(str(dados["ref"]))) if dados.get("ref") else qual + " do link"
-            frase = "põe " + frase + " no telão"
+            frase = ("toca " + frase) if dados.get("de") == "audio" else "põe " + frase + " no telão"
         elif "movimento" in passo:
             ident = (passo["movimento"] or {}).get("id") if isinstance(passo["movimento"], dict) else passo["movimento"]
             achado = _cenas_mov().achar(ident) if ident else None
@@ -7786,6 +7787,7 @@ def _entrar_no_momento(momento_id, versao=None):
         if codigo != 200:
             return corpo, codigo
         nome = str(cue.get("nome", momento_id))
+        _parar_audios_dos_momentos()
         resultados = executar(dict(pronta, passos=normais, nome=nome), _contexto)
         _luz_escolhida["cena"] = _luz_do_momento({"passos": normais}) or _luz_escolhida["cena"]
         pergunta = mod_momentos.pergunta(criticos) if criticos else None
@@ -7986,6 +7988,7 @@ def _entrar_no_item_montado(item, acoes, cue_id=None):
                 return corpo, codigo
         nome = montada["nome"]
         cena_antes = _cena_no_ar()
+        _parar_audios_dos_momentos()
         resultados = executar(dict(pronta, passos=normais, nome=nome), _contexto) if normais else []
         _luz_escolhida["cena"] = _luz_do_momento({"passos": normais}) or _luz_escolhida["cena"]
         pergunta = mod_momentos.pergunta(criticos) if criticos else None
@@ -8046,9 +8049,39 @@ def _tocar_movimento_do_culto(ident):
 
 
 def _midia_do_link(link, de):
+    """O arquivo baixado de um link: ref na pasta do Holyrics (video, imagem)
+    ou o caminho completo (audio, para o tocador de ponte/midias_ao_vivo.py)."""
     if _culto["links"] is None:
         raise RuntimeError("este PC não baixa mídia por link")
-    return _culto["links"].ref(link, de)
+    return _culto["links"].caminho(link, de) if de == "audio" else _culto["links"].ref(link, de)
+
+
+def _parar_audios_dos_momentos():
+    """Contrato: ao entrar em outro momento, os audios que um momento comecou
+    param (os tocados a mao pelo operador seguem). Sem o tocador, nada."""
+    parar = _contexto.get("parar_audios")
+    if parar is None:
+        return
+    try:
+        parar()
+    except Exception as erro:
+        print("  [midias] não parei os áudios do momento anterior: {}".format(erro))
+
+
+def _acervo_de_audio():
+    """[{ref, nome}] dos audios que o tocador conhece (ponte/midias_ao_vivo.py,
+    de outra sessao). Sem o modulo, nenhum: o catalogo nao publica audio."""
+    try:
+        from ponte import midias_ao_vivo
+    except ImportError:
+        return []
+    acervo = getattr(midias_ao_vivo, "acervo_de_audio", None)
+    try:
+        return [{"ref": str(a["ref"]), "nome": str(a.get("nome") or a["ref"])} for a in (acervo() if acervo else [])
+                if isinstance(a, dict) and a.get("ref")]
+    except Exception as erro:
+        print("  [midias] acervo de áudio: {}".format(erro))
+        return []
 
 
 def _links_do_culto():
@@ -8062,7 +8095,7 @@ def _links_do_culto():
     for cue in list(_cues_por_id.values()):
         for p in cue.get("passos") or []:
             dados = p.get("midia") if isinstance(p, dict) else None
-            if isinstance(dados, dict) and dados.get("link") and dados.get("de") in ("video", "imagem"):
+            if isinstance(dados, dict) and dados.get("link") and dados.get("de") in ("video", "imagem", "audio"):
                 pares.append((dados["de"], str(dados["link"])))
     vistos, saida = set(), []
     for par in pares:
@@ -8114,7 +8147,8 @@ def _dados_do_catalogo():
     raiz = _pasta_imagens()
     acervo = mod_midia.acervo_do_holyrics(raiz) if raiz else {}
     midias = [{"ref": v["ref"], "nome": os.path.splitext(v["nome"])[0], "de": "video"} for v in acervo.get("videos") or []] + \
-             [{"ref": i["ref"], "nome": os.path.splitext(i["nome"])[0], "de": "imagem"} for i in acervo.get("imagens") or []]
+             [{"ref": i["ref"], "nome": os.path.splitext(i["nome"])[0], "de": "imagem"} for i in acervo.get("imagens") or []] + \
+             [{"ref": a["ref"], "nome": a["nome"], "de": "audio"} for a in _acervo_de_audio()]
     momentos = [{"id": m["id"], "nome": m["nome"], "acoes": _acoes_atuais_do_momento(m["id"])["passos_tela"]}
                 for m in _ordem_agora().get("momentos") or [] if m.get("id") != "plano_do_dia"]
     if _culto["versao"] is None:
@@ -8133,6 +8167,7 @@ def _culto_opcoes():
     return {"midia_pasta": bool(raiz),
             "videos": [{"ref": v["ref"], "nome": v["nome"]} for v in (acervo.get("videos") or [])[:300]],
             "imagens": [{"ref": i["ref"], "nome": i["nome"]} for i in (acervo.get("imagens") or [])[:300]],
+            "audios": _acervo_de_audio()[:300], "tocador_audio": _contexto.get("tocar_audio") is not None,
             "movimentos": [{"id": c["id"], "nome": c.get("nome") or c["id"]} for c in _cenas_mov().todas()]}
 
 
@@ -8215,7 +8250,8 @@ def _culto_ligar():
     e a midia por link. So no PC principal."""
     if _maquina["principal"] is not None:
         return
-    _culto["links"] = mod_midia_link.MidiaPorLink(os.path.join(DADOS, "_midia_links.json"), _pasta_imagens)
+    _culto["links"] = mod_midia_link.MidiaPorLink(os.path.join(DADOS, "_midia_links.json"), _pasta_imagens,
+                                                  raiz_audio=lambda: os.path.join(DADOS, "_midia_audio"))
     _culto["links"].comecar(_links_do_culto)
     fonte = _fonte_cultos()
     if fonte is None:

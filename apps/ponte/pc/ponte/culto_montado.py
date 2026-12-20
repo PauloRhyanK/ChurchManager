@@ -32,20 +32,33 @@ GUARDAR_ENVIADO_S = 2 * 24 * 3600
 GUARDAR_PENDENTE_S = 14 * 24 * 3600
 
 
-def passos_do_culto(acoes):
+def passos_do_culto(acoes, origem=None):
     """(passos do motor, desfazer) das acoes de um item. Cada acao e conferida
     sozinha com as regras da /etapas; a que nao vale vira {"invalida": motivo}
-    (passo com erro) no lugar dela."""
+    (passo com erro) no lugar dela. A midia alem do limite (uma de telao e tres
+    audios) tambem. `origem` (o id do item) vai nos passos de midia: o tocador
+    de audio (ponte/midias_ao_vivo.py) sabe de que momento e cada audio."""
     passos, desfazer = [], []
+    contagem = {"telao": 0, "audio": 0}
     for numero, cru in enumerate(acoes or [], 1):
         try:
             limpa = ajustes.validar_acoes([cru])[0]
+            if limpa["tipo"] == "midia":
+                qual = "audio" if limpa["de"] == "audio" else "telao"
+                contagem[qual] += 1
+                if contagem[qual] > (ajustes.MAX_AUDIOS if qual == "audio" else ajustes.MAX_MIDIA_TELAO):
+                    raise ValueError("mídia além do limite (um vídeo ou imagem e três áudios por momento)")
         except (ValueError, TypeError, IndexError) as erro:
             tipo = cru.get("tipo") if isinstance(cru, dict) else None
             passos.append({"invalida": "ação {}{}: {}".format(
                 numero, " ({})".format(str(tipo)[:20]) if tipo else "", str(erro) or "inválida")})
             continue
-        passos.extend(ajustes.passos_da_cue([limpa]))
+        novos = ajustes.passos_da_cue([limpa])
+        if origem is not None:
+            for p in novos:
+                if isinstance(p.get("midia"), dict):
+                    p["midia"]["origem"] = str(origem)
+        passos.extend(novos)
         volta = ajustes.desfazer_do_passo(limpa)
         if limpa.get("desfazer_min") and volta:
             desfazer.append({"min": limpa["desfazer_min"], "passo": volta})
@@ -54,7 +67,7 @@ def passos_do_culto(acoes):
 
 def cue_do_item(item, acoes):
     """Uma cue (como as do config.yaml) para o item do roteiro montado."""
-    passos, desfazer = passos_do_culto(acoes)
+    passos, desfazer = passos_do_culto(acoes, origem=item.get("id"))
     return {"id": "item:" + str(item.get("id")), "nome": str(item.get("nome") or "Momento"),
             "passos": passos, "desfazer": desfazer, "_da_tela": True, "_montado": True}
 
@@ -63,7 +76,7 @@ def links_das_acoes(acoes):
     """[(de, link)] das acoes de midia por link."""
     saida = []
     for a in acoes or []:
-        if isinstance(a, dict) and a.get("tipo") == "midia" and a.get("link") and a.get("de") in ("video", "imagem"):
+        if isinstance(a, dict) and a.get("tipo") == "midia" and a.get("link") and a.get("de") in ("video", "imagem", "audio"):
             par = (str(a["de"]), str(a["link"]))
             if par not in saida:
                 saida.append(par)

@@ -23,7 +23,23 @@ import urllib.parse
 
 from . import midia as mod_midia
 
-LIMITE = {"video": mod_midia.LIMITE_VIDEO, "imagem": mod_midia.LIMITE_BYTES}
+LIMITE = {"video": mod_midia.LIMITE_VIDEO, "imagem": mod_midia.LIMITE_BYTES, "audio": mod_midia.LIMITE_BYTES}
+EXT_AUDIO = (".mp3", ".wav", ".ogg", ".flac", ".m4a", ".aac")
+
+
+def tipo_do_audio(dados, nome=""):
+    """A extensao certa do audio, olhando o conteudo (nao so o nome)."""
+    if dados[:3] == b"ID3" or (len(dados) > 1 and dados[0] == 0xFF and dados[1] & 0xE0 == 0xE0):
+        return ".aac" if str(nome).lower().endswith(".aac") else ".mp3"
+    if dados[:4] == b"RIFF" and dados[8:12] == b"WAVE":
+        return ".wav"
+    if dados[:4] == b"OggS":
+        return ".ogg"
+    if dados[:4] == b"fLaC":
+        return ".flac"
+    if dados[4:8] == b"ftyp":
+        return ".m4a"
+    return None
 ESPERA_ERRO_S = 10 * 60
 _DRIVE = re.compile(r"(?:/d/|[?&]id=)([A-Za-z0-9_\-]{10,})")
 
@@ -62,8 +78,9 @@ def baixar_pela_rede(link, destino, limite):
 
 
 class MidiaPorLink:
-    def __init__(self, caminho, raiz_imagens, baixar=None, agora=time.time, hoje=None):
+    def __init__(self, caminho, raiz_imagens, baixar=None, agora=time.time, hoje=None, raiz_audio=None):
         self._caminho = caminho
+        self._raiz_audio = raiz_audio       # funcao: onde guardar o audio baixado (o tocador le o caminho)
         self._raiz = raiz_imagens           # funcao: a pasta de imagens do Holyrics (ou None)
         self._baixar = baixar or baixar_pela_rede
         self._agora = agora
@@ -86,6 +103,12 @@ class MidiaPorLink:
             pass
 
     def _pasta(self, de):
+        if de == "audio":
+            raiz = self._raiz_audio() if callable(self._raiz_audio) else self._raiz_audio
+            if not raiz:
+                raise mod_midia.ErroMidia("este PC não guarda áudio baixado")
+            os.makedirs(raiz, exist_ok=True)
+            return raiz
         raiz = self._raiz() if callable(self._raiz) else self._raiz
         if de == "video":
             raiz = mod_midia.pasta_de_videos(raiz)
@@ -100,7 +123,7 @@ class MidiaPorLink:
             raiz = self._pasta(item.get("de"))
         except mod_midia.ErroMidia:
             return None
-        extensoes = mod_midia.VIDEOS if item.get("de") == "video" else mod_midia.EXT_IMAGENS
+        extensoes = {"video": mod_midia.VIDEOS, "audio": EXT_AUDIO}.get(item.get("de"), mod_midia.EXT_IMAGENS)
         return mod_midia.arquivo_de_midia(raiz, item.get("ref"), extensoes)
 
     # -- o que o culto pede ---------------------------------------------------
@@ -122,6 +145,11 @@ class MidiaPorLink:
         if item.get("estado") == "baixando":
             raise RuntimeError("o arquivo do link ainda está baixando")
         raise RuntimeError("o arquivo do link ainda não foi baixado")
+
+    def caminho(self, link, de):
+        """Como ref(), mas o caminho completo no disco (o tocador de audio quer assim)."""
+        ref = self.ref(link, de)
+        return os.path.join(self._pasta(de), *ref.split("/"))
 
     def retrato(self):
         """[{de, link, nome, estado, erro}] do que o culto pede, na ordem."""
@@ -166,10 +194,11 @@ class MidiaPorLink:
             nome = self._baixar(link, temp, LIMITE[de])
             with open(temp, "rb") as arq:
                 comeco = arq.read(64)
-            ext = mod_midia.tipo_do_video(comeco, nome) if de == "video" else mod_midia.tipo_da_imagem(comeco)
+            ext = (mod_midia.tipo_do_video(comeco, nome) if de == "video" else
+                   tipo_do_audio(comeco, nome) if de == "audio" else mod_midia.tipo_da_imagem(comeco))
             if ext is None:
                 raise mod_midia.ErroMidia("o link não devolveu {} (é um link direto para o arquivo?)".format(
-                    "um vídeo" if de == "video" else "uma imagem"))
+                    {"video": "um vídeo", "audio": "um áudio"}.get(de, "uma imagem")))
             base = os.path.splitext(mod_midia.nome_seguro(nome, de))[0][:60]
             final = "{}-{}{}".format(base, marca, ext)
             os.replace(temp, os.path.join(pasta, final))

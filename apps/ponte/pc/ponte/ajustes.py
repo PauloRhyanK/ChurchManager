@@ -95,18 +95,23 @@ def _tipos_dos_momentos(valor):
 TIPOS_DE_PASSO = ("camera", "luz", "telao", "letras", "agenda", "abrir", "cronometro", "pix", "som", "templo", "ptz",
                   "midia", "movimento")
 # "midia" e "movimento" (20/12/2026, culto montado; docs/api/ponte-acoes.md):
-#   {"tipo": "midia", "de": "video"|"imagem", "ref": "x.mp4" | "link": "https://…", "loop": false, "som": true}
+#   {"tipo": "midia", "de": "video"|"imagem"|"audio", "ref": "x.mp4" | "link": "https://…",
+#    "loop": false, "som": true, "volume": 100}
+#   Por momento: uma midia de telao (video ou imagem) e ate tres audios.
 #   {"tipo": "movimento", "id": "ab12cd34"}   (id null para o movimento)
 _LINK_DE_MIDIA = re.compile(r"^https://[^\s\"'<>]{1,292}$")
 _ID_MOVIMENTO = re.compile(r"^[\w\-]{1,60}$")
+TIPOS_DE_MIDIA = ("video", "imagem", "audio")
+MAX_MIDIA_TELAO = 1
+MAX_AUDIOS = 3
 
 
 def _passo_midia(p):
     """Video ou imagem: do acervo do Holyrics (`ref`, como veio no catalogo) ou
     por `link`, que a Ponte baixa antes do culto. Exatamente um dos dois."""
     de = str(p.get("de") or "")
-    if de not in ("video", "imagem"):
-        raise ValueError("mídia: vídeo ou imagem")
+    if de not in TIPOS_DE_MIDIA:
+        raise ValueError("mídia: vídeo, imagem ou áudio")
     ref = p.get("ref")
     link = p.get("link")
     tem_ref, tem_link = ref not in (None, ""), link not in (None, "")
@@ -130,7 +135,21 @@ def _passo_midia(p):
         if not isinstance(valor, bool):
             raise ValueError("mídia: {} é sim ou não".format("repetir" if campo == "loop" else "som"))
         limpo[campo] = valor
+    volume = p.get("volume", 100)
+    if volume is None:
+        volume = 100
+    if isinstance(volume, bool) or not isinstance(volume, (int, float)) or volume != int(volume) or not 0 <= volume <= 100:
+        raise ValueError("mídia: volume de 0 a 100")
+    limpo["volume"] = int(volume)
     return limpo
+
+
+def conferir_midias(passos):
+    """O limite do contrato: uma midia de telao e ate tres audios por momento."""
+    telao = sum(1 for p in passos if p.get("tipo") == "midia" and p.get("de") in ("video", "imagem"))
+    audios = sum(1 for p in passos if p.get("tipo") == "midia" and p.get("de") == "audio")
+    if telao > MAX_MIDIA_TELAO or audios > MAX_AUDIOS:
+        raise ValueError("mídia: no máximo um vídeo ou imagem e três áudios por momento")
 
 
 def _passo_movimento(p):
@@ -301,6 +320,7 @@ def _acoes_dos_momentos(valor):
                 if not 1 <= n <= 120:
                     raise ValueError("desfazer: de 1 a 120 minutos")
                 limpo["desfazer_min"] = n
+        conferir_midias(limpos)
         saida[str(momento)] = {"antes_min": antes, "passos": limpos} if antes else limpos
     return saida
 
@@ -448,7 +468,8 @@ def passos_da_cue(passos):
                 saida.append({"camera": {"preset": p["preset"], "seguir": p["acao"] == "preset_seguir"}})
         elif p["tipo"] == "midia":
             # Passo "midia" direto (sem vaga do Plano do dia): ponte/cues.py.
-            dados = {"de": p["de"], "loop": bool(p.get("loop")), "som": p.get("som", True) is not False}
+            dados = {"de": p["de"], "loop": bool(p.get("loop")), "som": p.get("som", True) is not False,
+                     "volume": int(p.get("volume", 100))}
             dados.update({"ref": p["ref"]} if p.get("ref") else {"link": p["link"]})
             saida.append({"midia": dados})
         elif p["tipo"] == "movimento":

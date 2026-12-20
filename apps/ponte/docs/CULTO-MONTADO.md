@@ -33,8 +33,14 @@ celular do músico ou trocando de música no louvor. Em todos esses casos:
 
 Tipos novos de ação, na tela e no motor:
 
-- **`midia`**: um vídeo ou uma imagem da pasta do Holyrics (`ref`), ou de um `link` https.
-  - A Ponte baixa o link antes do culto, para `Ponte/<dia>/` na pasta do Holyrics.
+- **`midia`**: vídeo ou imagem no telão, ou um áudio por cima, de um arquivo (`ref`) ou de um `link` https.
+  - Sempre com `loop`, `som` (mudo sem perder o volume) e `volume` de 0 a 100.
+  - Por momento: uma mídia de telão e até três áudios. Passar disso recusa ao salvar; o que vier a mais do ChurchManager vira passo com erro.
+  - Quem toca o áudio e aplica o volume do vídeo é `ponte/midias_ao_vivo.py` (outra entrega), pelas funções `tocar_audio`, `volume_do_telao` e `parar_audios` do contexto.
+    - Sem `tocar_audio`, o passo de áudio dá erro "tocador de áudio ainda não disponível" e os outros rodam.
+    - Sem `volume_do_telao`, o volume do vídeo é ignorado.
+  - Ao entrar em outro momento, os áudios que um momento começou param (`parar_audios()`); os tocados à mão seguem.
+  - A Ponte baixa o link antes do culto: vídeo e imagem para `Ponte/<dia>/` na pasta do Holyrics, áudio para `<DADOS>/_midia_audio/`.
   - O estado aparece na conferência do Plano do dia, no ponto "Mídia".
   - Se o arquivo não está pronto, só esse passo dá erro.
 - **`movimento`**: toca um movimento salvo da tela de movimentos, ou para (`id: null`).
@@ -72,6 +78,7 @@ Se o ChurchManager ainda não tem as rotas novas (404), nada quebra:
 - `ponte/culto_montado.py`: passos, cliente dos dois PUT e as mudanças guardadas.
 - `ponte/catalogo.py`: monta e publica o catálogo.
 - `ponte/midia_link.py`: baixa as mídias por link.
+- O catálogo inclui áudios só se `ponte.midias_ao_vivo.acervo_de_audio()` existir.
 - `ponte/culto_rotas.py`: `/api/culto-montado` (GET, `salvar`, `conflito`).
 - `app.py`: o bloco "culto montado no ChurchManager", ao lado do Desfazer dos momentos.
 - `etapas.js`: os modos "Etapas padrão" e "Culto de hoje".
@@ -82,6 +89,7 @@ Nada disto rodou com o equipamento real. Só foi visto na simulação (`PONTE_SI
 
 - vídeo e imagem no Holyrics de verdade:
   - `loop` depende do Holyrics;
-  - `som: false` ainda **não** tira o som: a Ponte só avisa no resultado;
+  - volume e mudo do vídeo dependem do tocador da outra entrega (`MediaPlayerAction` do Holyrics);
+- áudio tocando por cima do vídeo, e parando ao trocar de momento;
 - movimento de luz e beam no palco;
 - download de link grande (o Google Drive pede confirmação para arquivos grandes e isso não é tratado).

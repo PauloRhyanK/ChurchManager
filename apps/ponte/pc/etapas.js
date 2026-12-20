@@ -52,7 +52,7 @@
     camera: {sigla: 'CAM', nome: 'Câmera', dica: 'Cena do OBS na prévia ou no ar', cor: 'c-az'},
     ptz: {sigla: 'PTZ', nome: 'Câmera do teto', dica: 'Seguir o pastor, parar ou ir a uma posição salva', cor: 'c-az'},
     telao: {sigla: 'TEL', nome: 'Telão', dica: 'Mostra, tela preta ou fecha', cor: 'c-vd'},
-    midia: {sigla: 'MID', nome: 'Vídeo ou imagem', dica: 'Um vídeo ou imagem no telão, da pasta do Holyrics ou de um link', cor: 'c-vd'},
+    midia: {sigla: 'MID', nome: 'Vídeo, imagem ou áudio', dica: 'Vídeo ou imagem no telão, ou um áudio por cima, da pasta ou de um link', cor: 'c-vd'},
     letras: {sigla: 'LET', nome: 'Letras', dica: 'Letras na transmissão (fonte do OBS)', cor: 'c-vd'},
     cronometro: {sigla: 'REL', nome: 'Contagem', dica: 'Contagem do Holyrics até uma hora', cor: 'c-vd'},
     agenda: {sigla: 'AGE', nome: 'Agenda', dica: 'Agenda no projetor', cor: 'c-vd'},
@@ -73,7 +73,9 @@
   let cSalvo = {};           // item -> acoes que valem (null = momento padrao)
   let cEdit = {};            // copia em edicao
   let baseDe = {};           // item -> acoesVersao de quando o operador comecou a mudar
-  let OP = {videos: [], imagens: [], movimentos: [], midia_pasta: false};
+  let OP = {videos: [], imagens: [], audios: [], movimentos: [], midia_pasta: false};
+  const LISTA_DE = {video: 'videos', imagem: 'imagens', audio: 'audios'};
+  const listaDe = (de) => OP[LISTA_DE[de] || 'videos'] || [];
   let cores = {};            // momento -> cor (GET /api/cues)
   let SOM = {acoes: [], motivo: ''};
   let TEMPLO = {luzes: [], grupos: [], cenas: [], motivo: ''};
@@ -187,9 +189,10 @@
     else if (p.tipo === 'som') t = nomeDoSom(p.acao || '?');
     else if (p.tipo === 'movimento') t = p.id ? 'Toca “' + nomeDoMovimento(p.id) + '”' : 'Para o movimento';
     else if (p.tipo === 'midia') {
-      t = (p.de === 'imagem' ? 'Imagem' : 'Vídeo') + ' ' + (p.link ? 'do link (' + doLink(p.link) + ')' : '“' + String(p.ref || '?').split('/').pop() + '”');
+      t = ({imagem: 'Imagem', audio: 'Áudio'}[p.de] || 'Vídeo') + ' ' + (p.link ? 'do link (' + doLink(p.link) + ')' : '“' + String(p.ref || '?').split('/').pop() + '”');
       if (p.de !== 'imagem' && p.loop) t += ' · em loop';
-      if (p.de !== 'imagem' && p.som === false) t += ' · sem som';
+      if (p.de !== 'imagem' && p.som === false) t += ' · mudo';
+      else if (p.de !== 'imagem' && p.volume != null && p.volume !== 100) t += ' · volume ' + p.volume;
     } else if (p.tipo === 'abrir') {
       const e = String(p.endereco || '');
       const sp = /spotify/.test(e);
@@ -227,7 +230,7 @@
     if (tipo === 'som') return {tipo, acao: (SOM.acoes[0] || {}).id || ''};
     if (tipo === 'templo') return TEMPLO.cenas.length ? {tipo, cena: TEMPLO.cenas[0].id} : {tipo, luzes: 'todas_ligadas'};
     if (tipo === 'ptz') return {tipo, acao: 'seguir'};
-    if (tipo === 'midia') return {tipo, de: 'video', ref: (OP.videos[0] || {}).ref || '', loop: false, som: true};
+    if (tipo === 'midia') return {tipo, de: 'video', ref: (OP.videos[0] || {}).ref || '', loop: false, som: true, volume: 100};
     if (tipo === 'movimento') return {tipo, id: (OP.movimentos[0] || {}).id || null};
     return {tipo: 'letras', cena: cenasObs()[0] || '', fonte: 'Letras - Holyrics', visivel: true};
   }
@@ -460,33 +463,46 @@
     if (p.cena && !cenas.includes(p.cena)) cenas.unshift(p.cena);
     return campo('Cena do OBS', seletor(cenas.map((c) => [c, c]), p.cena, (v) => { p.cena = v; }, 'cena'));
   }
-  // Video ou imagem: da pasta de midia do Holyrics, ou de um link que a Ponte baixa antes.
+  // Video ou imagem no telao, ou audio por cima: da pasta (Holyrics para o
+  // telao, a do tocador para audio) ou de um link que a Ponte baixa antes.
+  // A acao vai sempre com os cinco campos (de, ref|link, loop, som, volume).
   function camposMidia(p) {
     const porLink = tem(p, 'link');
-    const lista = (p.de === 'imagem' ? OP.imagens : OP.videos).slice();
+    const audio = p.de === 'audio';
+    const lista = listaDe(p.de).slice();
     if (!porLink && p.ref && !lista.some((m) => m.ref === p.ref)) lista.unshift({ref: p.ref, nome: p.ref + ' (não achado agora)'});
+    if (p.volume == null) p.volume = 100;
     const saida = [
-      seg([['video', 'Vídeo'], ['imagem', 'Imagem']], p.de === 'imagem' ? 'imagem' : 'video', (v) => {
+      seg([['video', 'Vídeo'], ['imagem', 'Imagem'], ['audio', 'Áudio']], LISTA_DE[p.de] ? p.de : 'video', (v) => {
         if (v === p.de) return;
         p.de = v;
-        if (!tem(p, 'link')) p.ref = ((v === 'imagem' ? OP.imagens : OP.videos)[0] || {}).ref || '';
-        if (v === 'imagem') { delete p.loop; delete p.som; } else { p.loop = false; p.som = true; }
+        if (!tem(p, 'link')) p.ref = (listaDe(v)[0] || {}).ref || '';
       }, 'midiade'),
-      seg([['ref', 'Da pasta do Holyrics'], ['link', 'De um link']], porLink ? 'link' : 'ref', (v) => {
+      seg([['ref', audio ? 'Da pasta de áudio' : 'Da pasta do Holyrics'], ['link', 'De um link']], porLink ? 'link' : 'ref', (v) => {
         if (v === 'link' && !tem(p, 'link')) { delete p.ref; p.link = ''; }
-        if (v === 'ref' && tem(p, 'link')) { delete p.link; p.ref = ((p.de === 'imagem' ? OP.imagens : OP.videos)[0] || {}).ref || ''; }
+        if (v === 'ref' && tem(p, 'link')) { delete p.link; p.ref = (listaDe(p.de)[0] || {}).ref || ''; }
       }, 'midiaorigem')];
     if (porLink) {
       saida.push(campo('Link do arquivo', texto(p.link, (v) => { p.link = v.trim(); }, 'midialink', {inputmode: 'url', placeholder: 'https://…'}),
-        'A Ponte baixa antes do culto para a pasta do Holyrics. Veja no Plano do dia se ficou pronto.'));
+        'A Ponte baixa antes do culto. Veja no Plano do dia se ficou pronto.'));
     } else if (lista.length) {
-      saida.push(campo(p.de === 'imagem' ? 'Imagem' : 'Vídeo', seletor(lista.map((m) => [m.ref, m.nome]), p.ref, (v) => { p.ref = v; }, 'midiaref')));
+      saida.push(campo({imagem: 'Imagem', audio: 'Áudio'}[p.de] || 'Vídeo', seletor(lista.map((m) => [m.ref, m.nome]), p.ref, (v) => { p.ref = v; }, 'midiaref')));
     } else {
-      saida.push(el('p', {class: 'e-nota', texto: OP.midia_pasta ? 'Nada desse tipo na pasta do Holyrics. Use um link ou ponha o arquivo lá.' : 'Não achei a pasta de mídia do Holyrics neste PC.'}));
+      saida.push(el('p', {class: 'e-nota', texto: audio ? 'Nenhum áudio na pasta do tocador. Use um link.'
+        : OP.midia_pasta ? 'Nada desse tipo na pasta do Holyrics. Use um link ou ponha o arquivo lá.' : 'Não achei a pasta de mídia do Holyrics neste PC.'}));
     }
+    if (audio && OP.tocador_audio === false) saida.push(el('p', {class: 'e-nota', texto: 'O tocador de áudio ainda não está neste PC: o passo vai dar erro até ele chegar.'}));
     if (p.de !== 'imagem') {
+      const mudo = p.som === false;
+      const numero = el('span', {class: 'e-vol-n', texto: mudo ? 'mudo' : p.volume + '%'});
+      const barra = el('input', {type: 'range', min: '0', max: '100', step: '5', valor: String(p.volume), 'data-foco': 'volume',
+        'aria-label': 'Volume', title: 'Volume desta mídia (0 a 100)', disabled: mudo || null,
+        oninput: (ev) => { p.volume = parseInt(ev.target.value, 10) || 0; numero.textContent = p.volume + '%'; if (rascunho) rascunho.erro = ''; }});
+      const botaoMudo = el('button', {type: 'button', class: 'e-bt e-mudo', 'aria-pressed': mudo ? 'true' : 'false', 'data-foco': 'mudo',
+        title: mudo ? 'Ligar o som (volta ao volume escolhido)' : 'Tirar o som sem perder o volume', 'aria-label': mudo ? 'Ligar o som' : 'Mudo',
+        onclick: () => { p.som = mudo; if (rascunho) rascunho.erro = ''; desenhar(); }}, mudo ? '🔇' : '🔊');
       saida.push(seg([['0', 'Uma vez'], ['1', 'Em loop']], p.loop ? '1' : '0', (v) => { p.loop = v === '1'; }, 'loop'),
-        seg([['1', 'Com som'], ['0', 'Sem som']], p.som === false ? '0' : '1', (v) => { p.som = v === '1'; }, 'midiasom'));
+        campo('Volume', el('div', {class: 'e-vol'}, botaoMudo, barra, numero)));
     }
     return saida;
   }
@@ -804,7 +820,7 @@
       return;
     }
     CM = r.j;
-    OP = Object.assign({videos: [], imagens: [], movimentos: [], midia_pasta: false}, CM.opcoes || {});
+    OP = Object.assign({videos: [], imagens: [], audios: [], movimentos: [], midia_pasta: false}, CM.opcoes || {});
     const novo = {}, ed = {};
     itensCulto().forEach((i) => { novo[i.id] = Array.isArray(i.acoes) ? copia(i.acoes) : null; });
     Object.keys(novo).forEach((id) => { ed[id] = tem(cEdit, id) && mudouCulto(id) ? cEdit[id] : copia(novo[id]); });
