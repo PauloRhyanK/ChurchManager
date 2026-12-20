@@ -311,6 +311,7 @@ class Seguidor:
             return
         if self._aparelhos_falhou[0] == h and time.time() - self._aparelhos_falhou[1] < 30:
             return
+        antes = self._aparelhos.hash()
         try:
             cabecalhos = {}
             if self.apresentar is not None:
@@ -327,13 +328,29 @@ class Seguidor:
             self._aparelhos_falhou = (h, time.time())
             if h not in self._aparelhos_avisados:
                 self._aparelhos_avisados.add(h)
-                self._aviso("[seguidor] não consegui seguir o cadastro de aparelhos do principal "
-                            "({}); a luz segue com as travas de agora".format(erro))
+                self._aviso(self._aviso_do_cadastro(h, antes, erro))
             return
         self._aparelhos_falhou = (None, 0.0)
         # A cena entra de novo, agora pelas travas do cadastro novo.
         self._visto = None
         self._aviso("[seguidor] cadastro de aparelhos do principal em uso")
+
+    def _aviso_do_cadastro(self, h, antes, erro):
+        """O aviso de uma tentativa que falhou, dizendo o que ficou em uso:
+        o cadastro pode ter entrado (no todo ou em parte) antes do erro."""
+        try:
+            agora = self._aparelhos.hash()
+        except Exception:
+            agora = antes
+        if agora == h:
+            return ("[seguidor] o cadastro de aparelhos do principal entrou, mas com um erro no fim ({}); "
+                    "as travas já são as dele".format(erro))
+        if agora != antes:
+            return ("[seguidor] o cadastro de aparelhos do principal entrou, mas o resultado aqui difere do "
+                    "principal ({}): os catálogos das duas Pontes podem ser de versões diferentes; "
+                    "atualize as duas. As travas em uso já são as do cadastro recebido".format(erro))
+        return ("[seguidor] não consegui seguir o cadastro de aparelhos do principal "
+                "({}); a luz segue com as travas de agora".format(erro))
 
     def _relatar(self, resumo):
         """Manda o resumo da caixa-preta ao principal (POST /api/luz/relato)."""
