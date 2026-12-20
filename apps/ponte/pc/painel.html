@@ -380,6 +380,7 @@ function desenharMenu(d) {
   if (local) {
     m += '<a href="/letras">Letras do dia</a><a href="/youtube">Transmissão no YouTube</a>' +
       '<a href="/cenas">Montar uma cena de luz</a><a href="/movimentos">Movimentos das cabeças (3D)</a>' +
+      '<a href="/calibrar">Calibrar as cabeças (andar no palco)</a>' +
       '<a href="/baixar">Baixar o projeto para outro PC</a>';
     if ((d.ordens || []).length) {
       m += '<label>Ordem do culto de hoje<select id="troca-ordem">' + d.ordens.map(o =>
