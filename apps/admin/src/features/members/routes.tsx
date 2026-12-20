@@ -7,6 +7,7 @@ import ImportMembersPage from "./import/ImportMembersPage";
 import DuplicatesPage from "./duplicates/DuplicatesPage";
 import MembersReportsPage from "./reports/MembersReportsPage";
 import MembersSettingsPage from "./settings/MembersSettingsPage";
+import CardsPage from "./cards/CardsPage";
 import MemberProfilePage from "./profile/MemberProfilePage";
 
 /**
@@ -21,6 +22,7 @@ export default function MembersRoutes() {
       <Route path="aniversariantes" element={<BirthdaysPage />} />
       <Route path="importar" element={<ImportMembersPage />} />
       <Route path="duplicados" element={<DuplicatesPage />} />
+      <Route path="carteirinhas" element={<CardsPage />} />
       <Route path="relatorios" element={<MembersReportsPage />} />
       <Route path="configuracoes" element={<MembersSettingsPage />} />
       {/* Ficha: depois das rotas fixas (o React Router prefere o segmento fixo). */}

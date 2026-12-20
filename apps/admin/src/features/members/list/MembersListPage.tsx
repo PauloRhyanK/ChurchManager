@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { CalendarPlus, Church, HeartHandshake, UserPlus, Users, UsersRound } from "lucide-react";
+import { CalendarPlus, Church, HeartHandshake, IdCard, UserPlus, Users, UsersRound } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { useState } from "react";
-import { PageShell, StatGrid } from "@/components/kit";
+import { IconButton, PageShell, StatGrid } from "@/components/kit";
 import { Button } from "@/components/ui/button";
 import { usePermissions } from "@/features/access/hooks/use-permissions";
 import { membersApi } from "../shared/members-api";
@@ -12,6 +13,7 @@ import { NewMemberSheet } from "./NewMemberSheet";
 /** `/pessoas`: indicadores, filtros e a lista de pessoas. */
 export default function MembersListPage() {
   const { can } = usePermissions();
+  const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
   const stats = useQuery({ queryKey: memberKeys.stats, queryFn: membersApi.stats });
   const s = stats.data;
@@ -22,11 +24,14 @@ export default function MembersListPage() {
       description="Membros, congregados e visitantes da igreja."
       icon={Users}
       actions={
-        can("MEMBERS", "EDIT") && (
-          <Button className="gap-2" onClick={() => setCreating(true)}>
-            <UserPlus className="h-4 w-4" aria-hidden="true" /> Nova pessoa
-          </Button>
-        )
+        <span className="inline-flex items-center gap-2">
+          <IconButton icon={IdCard} label="Carteirinhas" onClick={() => navigate("/pessoas/carteirinhas")} />
+          {can("MEMBERS", "EDIT") && (
+            <Button className="gap-2" onClick={() => setCreating(true)}>
+              <UserPlus className="h-4 w-4" aria-hidden="true" /> Nova pessoa
+            </Button>
+          )}
+        </span>
       }
     >
       <StatGrid

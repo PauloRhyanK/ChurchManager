@@ -8,7 +8,9 @@ import { usePermissions } from "@/features/access/hooks/use-permissions";
 import { membersApi } from "../shared/members-api";
 import { memberKeys } from "../shared/types";
 import { ChurchLifeTab } from "./ChurchLifeTab";
+import { ContributionsTab } from "./ContributionsTab";
 import { DataTab } from "./DataTab";
+import { EventsTab } from "./EventsTab";
 import { FamilyTab } from "./FamilyTab";
 import { MinistriesTab } from "./MinistriesTab";
 import { PrivacyTab } from "./PrivacyTab";
@@ -71,13 +73,13 @@ export default function MemberProfilePage() {
             value: "contribuicoes",
             label: "Contribuições",
             icon: CircleDollarSign,
-            content: <EmptyState icon={CircleDollarSign} title="Em breve" description="As contribuições desta pessoa vão aparecer aqui." compact />,
+            content: <ContributionsTab memberId={member.id} />,
           },
           {
             value: "eventos",
             label: "Eventos",
             icon: CalendarCheck,
-            content: <EmptyState icon={CalendarCheck} title="Em breve" description="As inscrições desta pessoa em eventos vão aparecer aqui." compact />,
+            content: <EventsTab memberId={member.id} />,
           },
         ]}
       />

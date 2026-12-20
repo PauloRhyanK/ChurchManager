@@ -415,10 +415,16 @@ export class MembersService {
   }
 
   async create(tenantId: string, actor: Actor, dto: CreateMemberDto, viewer: Viewer) {
+    const id = await this.createCore(tenantId, actor, dto);
+    return this.getDetail(tenantId, id, viewer);
+  }
+
+  /** Cria a ficha e devolve só o id (a importação em lote não precisa da ficha completa). */
+  async createCore(tenantId: string, actor: Actor, dto: CreateMemberDto): Promise<string> {
     await this.assertRefs(tenantId, dto);
     const status = dto.status ?? MemberStatus.VISITOR;
     try {
-      const id = await this.prisma.$transaction(async (tx) => {
+      return await this.prisma.$transaction(async (tx) => {
         const { upserts } = await this.resolveCustomFields(tx, tenantId, dto.customFields, false);
         const data = this.buildData(dto);
         const m = await tx.member.create({
@@ -459,13 +465,18 @@ export class MembersService {
         );
         return m.id;
       });
-      return this.getDetail(tenantId, id, viewer);
     } catch (e) {
       rethrowUnique(e);
     }
   }
 
   async update(tenantId: string, actor: Actor, id: string, dto: UpdateMemberDto, viewer: Viewer) {
+    await this.updateCore(tenantId, actor, id, dto);
+    return this.getDetail(tenantId, id, viewer);
+  }
+
+  /** Atualiza a ficha sem reler o detalhe. */
+  async updateCore(tenantId: string, actor: Actor, id: string, dto: UpdateMemberDto): Promise<void> {
     const current = await this.prisma.member.findFirst({ where: { id, tenantId } });
     if (!current) throw new NotFoundException('Pessoa não encontrada.');
     await this.assertRefs(tenantId, dto);
@@ -524,7 +535,6 @@ export class MembersService {
     } catch (e) {
       rethrowUnique(e);
     }
-    return this.getDetail(tenantId, id, viewer);
   }
 
   async changeStatus(tenantId: string, actor: Actor, id: string, dto: ChangeStatusDto, viewer: Viewer) {

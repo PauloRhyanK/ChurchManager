@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Archive, Camera, ImagePlus, ImageOff, RefreshCw, RotateCcw } from "lucide-react";
+import { Archive, Camera, IdCard, ImagePlus, ImageOff, RefreshCw, RotateCcw } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -17,6 +18,7 @@ type StatusValues = z.infer<typeof statusSchema>;
 
 export function ProfileHeader({ member, canEdit }: { member: MemberDetail; canEdit: boolean }) {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const cameraRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [statusOpen, setStatusOpen] = useState(false);
@@ -85,6 +87,7 @@ export function ProfileHeader({ member, canEdit }: { member: MemberDetail; canEd
           <Button variant="outline" size="sm" className="gap-2" onClick={() => setStatusOpen(true)}>
             <RefreshCw className="h-4 w-4" aria-hidden="true" /> Mudar situação
           </Button>
+          <IconButton icon={IdCard} label="Carteirinha" onClick={() => navigate(`/pessoas/carteirinhas?ids=${member.id}`)} />
           <IconButton
             icon={member.archivedAt ? RotateCcw : Archive}
             label={member.archivedAt ? "Restaurar ficha" : "Arquivar ficha"}
