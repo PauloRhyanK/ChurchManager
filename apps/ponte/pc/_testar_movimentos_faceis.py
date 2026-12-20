@@ -298,6 +298,48 @@ m = cli.get("/api/movimentos/templo").get_json()["modelo"]
 vinculos = {e.get("vinculo") for e in m["equipamentos"]}
 conferir("modelo do templo com palco e as 6 cabecas", any(e["tipo"] == "palco" for e in m["elementos"]) and {"dmx-113", "dmx-193", "dmx-129", "dmx-145", "dmx-161", "dmx-177"} <= vinculos)
 conferir("fora do PC e sem parear: barrado", cli.get("/api/movimentos/templo", environ_base={"REMOTE_ADDR": "192.168.0.77"}).status_code == 403)
+# 19/12/2026: o Testar do movimento nao abria o beam escolhido
+efe = ct.criar_efeito("Sanderson", {"mov": "parado", "forca": 70})
+ident_efe = (efe.get("criado") or efe.get("id")) if isinstance(efe, dict) else efe
+ident_efe = ident_efe if isinstance(ident_efe, str) else ct.d["efeitos"][-1]["id"]
+ponte._contexto["beam"] = ct
+ct.fechar()
+
+
+class MotorDeTeste:
+    def __init__(self):
+        self.modo, self.trajetos = None, {}
+
+    def definir_trajetos(self, t):
+        self.trajetos = t
+
+    def atual(self):
+        return self.modo
+
+    def escolher(self, nome):
+        self.modo = nome
+        return nome
+
+    def recomecar_trajeto(self, nome):
+        pass
+
+    def __getattr__(self, nome):
+        return lambda *a, **k: None
+
+
+motor_antes = ponte._contexto.get("movimento")
+ponte._contexto["movimento"] = MotorDeTeste()
+cena_teste = {"nome": "", "luzes": ["1"], "beam": ident_efe, "pontos": [{"x": .5, "y": .5}], "fim": "uma", "usos": ["culto"]}
+r = cli.post("/api/movimentos/testar", json={"cena": cena_teste}, headers={"X-Ponte-Operador": "1"})
+conferir("Testar abre o beam do movimento", r.status_code == 200 and ct.efeito == ident_efe and ct.aberto and not r.get_json().get("aviso"),
+         (r.status_code, r.get_json().get("aviso") or r.get_json().get("erro"), ct.efeito, ct.aberto))
+cli.post("/api/movimentos/parar", json={}, headers={"X-Ponte-Operador": "1"})
+ct.ligar(False)
+r = cli.post("/api/movimentos/testar", json={"cena": cena_teste}, headers={"X-Ponte-Operador": "1"})
+conferir("beam que não abre: a tela diz por quê", r.status_code == 200 and "desligado" in (r.get_json().get("aviso") or ""), r.get_json().get("aviso"))
+cli.post("/api/movimentos/parar", json={}, headers={"X-Ponte-Operador": "1"})
+ponte._contexto.pop("beam", None)
+ponte._contexto["movimento"] = motor_antes
 for pagina in ("/movimentos", "/templo-render.js", "/movimentos.js"):
     conferir("abre " + pagina, cli.get(pagina).status_code == 200)
 
