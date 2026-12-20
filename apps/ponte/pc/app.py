@@ -212,6 +212,26 @@ def _gravar_doc(nome, caminho, dados, quem=None):
     return None
 
 
+# Alicerce, passo B: as looks e o patch da mesa pela porta. O espelho sai com o
+# cabecalho de hoje; uma cena que muda na Base (copia do principal, desfazer)
+# entra nas looks em memoria como depois de salvar na mesa.
+def _recarregar_looks_da_mesa():
+    if "looks" not in _contexto:
+        return
+    looks = dict(_config.get("looks") or {})
+    try:
+        looks.update(mod_mesa.carregar_looks())
+    except mod_mesa.ErroMesa:
+        return
+    _contexto["looks"] = looks
+
+
+mod_mesa.usar_documentos(_doc("looks_salvas"), _doc("patch"))
+if _porta_base is not None:
+    _porta_base.escritor("looks_salvas", mod_mesa.escrever_looks)
+    _porta_base.escritor("patch", mod_mesa.escrever_patch)
+    _porta_base.ao_mudar("looks_salvas", lambda: _recarregar_looks_da_mesa())
+
 _ajustes = mod_ajustes.Ajustes(DADOS)
 
 
