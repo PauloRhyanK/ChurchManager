@@ -356,13 +356,15 @@ function desenharPainelMesa() {
 
 function htmlGrupos() {
   if (!GL.length) return '<p class="nota">O config desta ponte não tem grupos de luz (grupos_de_luz).</p>';
-  return GL.map(gl => {
+  return '<div class="linha-botoes t-apagar-tudo"><button type="button" class="bt peq" id="cena-apagar-tudo" title="Todas as luzes e o beam desta cena em 0">Apagar todas as luzes</button></div>' + GL.map(gl => {
     const alvo = alvoDoGrupo[gl.id] || gl.id, v = visto(alvo), luzes = gl.luzes || [];
     const cor = (v.cor || '').toLowerCase(), nome = alvo === gl.id ? gl.nome : alvo;
     const bola = id => { const x = visto(id), on = acesa(gl, x); return '<span class="bola' + (on ? '' : ' apagada') + '" data-bola="' + esc(id) + '" style="background:' + (on ? esc(x.cor || '#fff4e0') : 'transparent') + '"></span>'; };
     const chip = (id, texto) => '<button type="button" class="chip" data-luz="' + esc(id) + '" data-do-grupo="' + esc(gl.id) + '" aria-pressed="' + (alvo === (id || gl.id)) + '">' + (id ? bola(id) : '') + esc(texto) + '</button>';
     return '<section class="t-grupo" data-gl="' + esc(gl.id) + '"><div class="t-grupo-cab">' + (luzes.length > 1 ? '' : bola(gl.id)) +
       '<strong>' + esc(gl.nome) + '</strong><span class="nota">' + (gl.no_modelo ? '' : 'fora do desenho') + '</span>' +
+      (v.intensidade > 0 ? '<button type="button" class="bt peq" data-apagar-g="' + esc(alvo) + '" title="Força em 0">Apagar</button>'
+        : '<button type="button" class="bt peq" data-acender-g="' + esc(alvo) + '" title="Força em 100%">Acender</button>') +
       (CE.aj[gl.id] || luzes.some(l => CE.aj[l.id]) ? '<button type="button" class="bt peq t-volta" data-voltar="' + esc(gl.id) + '" title="Voltar ao que a cena tinha">Desfazer</button>' : '') + '</div>' +
       (luzes.length > 1 ? '<div class="t-luzes" role="group" aria-label="Luzes de ' + esc(gl.nome) + '">' + chip('', 'Todas') + luzes.map(l => chip(l.id, l.id)).join('') + '</div>' : '') +
       (gl.cor ? '<div class="paleta" role="group" aria-label="Cor de ' + esc(nome) + '">' + PALETA.map(([n, hx]) => '<button type="button" data-g="' + esc(alvo) + '" data-cor="' + hx + '" aria-label="' + n + '" title="' + n + '" aria-pressed="' + (cor === hx) + '" style="background:' + hx + '"></button>').join('') +
@@ -478,9 +480,14 @@ function htmlCabecas() {
     const ativo = ids.size && [...ids].every(i => sel.has(i)) && ids.size === sel.size;
     return '<button type="button" class="chip" data-grupo="' + esc(g.id) + '" aria-pressed="' + ativo + '">' + esc(g.nome) + '</button>';
   }).join('') + '</div>';
+  // Cabeca por cabeca (19/12/2026): no celular o desenho e pequeno para tocar.
+  const cabecas = (M.equipamentos || []).filter(e => controlaveis(e).has('pan_tilt') && !e.fixo)
+    .sort((a, b) => String(a.nome || a.id).localeCompare(String(b.nome || b.id), 'pt', {numeric: true}));
+  if (cabecas.length > 1) h += '<div class="t-grupos" role="group" aria-label="Uma cabeça">' + cabecas.map(e =>
+    '<button type="button" class="chip" data-cabeca="' + esc(e.id) + '" aria-pressed="' + (sel.size === TemploRender.companheiros(M, e.id).length && sel.has(e.id)) + '">' + esc(e.nome || e.id) + '</button>').join('') + '</div>';
   const moveis = moveisDaSelecao();
   if (!moveis.length) {
-    h += '<p class="nota">Escolha acima ou toque numa cabeça no desenho.</p>';
+    h += '<p class="nota">Escolha um par, uma cabeça ou toque no desenho.</p>';
   } else {
     const nomes = [...sel].map(id => (equip(id) || {}).nome).filter(Boolean);
     const pares = refs.map(r => TemploRender.companheiros(M, r)).filter(l => l.length > 1);
@@ -606,6 +613,10 @@ $('painel').addEventListener('click', async ev => {
     return;
   }
   const bt = t.closest('button'), bid = bt ? bt.id : '';
+  if (bt && bt.dataset.apagarG) { ajustarGrupo(bt.dataset.apagarG, {intensidade: 0}); return; }
+  if (bt && bt.dataset.acenderG) { ajustarGrupo(bt.dataset.acenderG, {intensidade: 100}); return; }
+  if (bid === 'cena-apagar-tudo') { GL.forEach(gl => { alvoDoGrupo[gl.id] = ''; ajustarGrupo(gl.id, {intensidade: 0}, true); }); CE.beam = null; agendarAoVivo(); desenharTudo(); desenharCenas(); ultima('Tudo apagado nesta cena (falta salvar)', true); return; }
+  if (bt && bt.dataset.cabeca) { escolher(bt.dataset.cabeca, false); return; }
   if (bt && bt.dataset.salvarCor) { const hx = bt.dataset.salvarCor, nome = await pedirNome('Nome da cor', '', 'Ela fica na paleta de todos os grupos.'); if (nome) guardarCor({acao: 'salvar', hex: hx, nome}); return; }
   if (bid === 'cores-abrir' || bid === 'cores-fechar') { coresAbertas = bid === 'cores-abrir'; desenharPainel(); return; }
   if (bt && bt.dataset.corRenomear) { const c = coresSalvas()[+bt.dataset.corRenomear], nome = c && await pedirNome('Renomear a cor', c.nome, c.hex); if (nome) guardarCor({acao: 'salvar', hex: c.hex, nome, antes: +bt.dataset.corRenomear}); return; }
