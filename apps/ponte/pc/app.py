@@ -11055,7 +11055,19 @@ class _AdaptadoresReais:
         if isinstance(acao, dict) and acao.get("tela_preta"):
             if cliente is None:
                 return {"estado": "erro", "detalhe": "Holyrics desligado: tela preta à mão"}
-            self._parar_video(cliente)
+            if getattr(self, "tela_preta", False):
+                return {"estado": "ok", "detalhe": "a tela preta já estava no telão"}
+            if self._imagem_no_telao(cliente, mod_midia.IMAGEM_PRETA):
+                return {"estado": "ok", "detalhe": "a imagem preta já estava no telão"}
+            if getattr(self, "video", None):
+                # 20/12/2026: parar e fechar o video antes deixava o telao vazio
+                # e o Holyrics mostrava o papel de parede no meio. A imagem preta
+                # entra por cima do video, e so depois o player para (sem fechar).
+                r = self._imagem_preta()
+                if r["estado"] == "enviado":
+                    self._parar_player(cliente)
+                    return r
+                self._parar_video(cliente)
             try:
                 cliente.pedir("SetF10", {"enable": True})
             except Exception as erro:
@@ -11069,9 +11081,18 @@ class _AdaptadoresReais:
             return {"estado": "enviado", "detalhe": "tela preta"}
         if not isinstance(acao, dict) or not (acao.get("acao") or acao.get("tipo")):
             return {"estado": "manual", "detalhe": "trocar à mão: {}".format(valor)}
-        if cliente is not None:
+        imagem = acao.get("tipo") == "imagem"
+        if imagem and cliente is not None and not getattr(self, "tela_preta", False) \
+                and self._imagem_no_telao(cliente, acao.get("ref")):
+            # 20/12/2026: cada ShowImage abre uma apresentacao nova, e na troca o
+            # Holyrics mostra o papel de parede por um instante: entre duas cenas
+            # pretas o telao piscava. A mesma imagem ja no telao nao e reenviada.
+            return {"estado": "ok", "detalhe": "{} já estava no telão".format(os.path.basename(str(acao.get("ref"))))}
+        video_antes = cliente is not None and bool(getattr(self, "video", None))
+        if cliente is not None and not imagem:
             # 19/12/2026: o video de uma cena (o dos pastores, com o grilo) nao
             # parava nunca. Qualquer outra coisa no telao para ele antes.
+            # (Imagem: o video para DEPOIS que ela entra, para nao abrir buraco.)
             self._parar_video(cliente)
         if getattr(self, "tela_preta", False) and cliente is not None:
             # A cena anterior escureceu o telao: tira a tela preta antes de mostrar.
@@ -11090,10 +11111,24 @@ class _AdaptadoresReais:
                 extensoes = mod_midia.EXT_IMAGENS
             if mod_midia.arquivo_de_midia(raiz, acao.get("ref"), extensoes) is None:
                 return {"estado": "erro", "detalhe": "{} não está na pasta do Holyrics: trocar à mão".format(acao.get("ref"))}
+            # Pelo mesmo caminho das midias do operador (20/12/2026): o player
+            # volta a 100 antes de um video novo, e o video aparece no Tocando agora.
+            mod_midias_ao_vivo.antes_de_projetar(acao["tipo"])
             _projecao.mostrar({"tipo": acao["tipo"], "ref": acao["ref"], "titulo": os.path.basename(str(acao["ref"]))})
+            mod_midias_ao_vivo.telao_mostrou(acao["tipo"], acao["ref"])
+            volume = acao.get("volume") if acao["tipo"] == "video" else None
+            nota_volume = ""
+            if volume is not None and volume != 100:
+                r_vol = mod_midias_ao_vivo.volume_do_telao(volume, True)
+                nota_volume = " (volume {})".format(volume) if r_vol.get("ok") else \
+                    " (volume {} não entrou: {})".format(volume, r_vol.get("erro"))
+            if imagem and video_antes:
+                # A imagem ja cobre o video: so para o player, sem fechar (fecharia a imagem).
+                self._parar_player(cliente)
             if acao["tipo"] == "video":
                 self.video = acao["ref"]
-            return {"estado": "enviado", "detalhe": "{} no telão: {}".format("Vídeo" if acao["tipo"] == "video" else "Imagem", acao["ref"])}
+            return {"estado": "enviado", "detalhe": "{} no telão: {}{}".format(
+                "Vídeo" if acao["tipo"] == "video" else "Imagem", acao["ref"], nota_volume)}
         cliente = _contexto.get("holyrics")
         if cliente is None:
             return {"estado": "erro", "detalhe": "Holyrics desligado"}
@@ -11111,6 +11146,29 @@ class _AdaptadoresReais:
             except Exception:
                 pass
         self.video = None
+
+    def _parar_player(self, cliente):
+        """So para o player do Holyrics, sem fechar o que esta no telao."""
+        try:
+            cliente.pedir("MediaPlayerAction", {"action": "stop"})
+        except Exception:
+            pass
+        self.video = None
+
+    @staticmethod
+    def _imagem_no_telao(cliente, ref):
+        """True so quando o Holyrics diz que a imagem `ref` ja esta no telao.
+        Sem resposta ou com outra coisa (alguem mexeu a mao): False, e a cena manda."""
+        if not ref:
+            return False
+        try:
+            atual = (cliente.pedir("GetCurrentPresentation", {}) or {}).get("data")
+        except Exception:
+            return False
+        if not isinstance(atual, dict) or str(atual.get("type") or "").lower() != "image":
+            return False
+        nome = os.path.basename(str(atual.get("name") or "").replace("\\", "/")).lower()
+        return bool(nome) and nome == os.path.basename(str(ref).replace("\\", "/")).lower()
 
     def _imagem_preta(self):
         """Tela preta sem o F10: uma imagem preta da pasta de imagens do
@@ -12058,7 +12116,9 @@ def api_apresentacao_acao(pid, acao):
             if not dif:
                 return jsonify({"versao": None, "mudancas": 0})
             cenas = sorted({d["cue"] for d in dif if d.get("cue")})
-            nota = "modo Editar: " + (("cenas " + ", ".join(cenas[:12])) if cenas else "ordem e luz")
+            mapas = sorted({d["mapeamento"] for d in dif if d.get("mapeamento")})
+            nota = "modo Editar: " + (("cenas " + ", ".join(cenas[:12])) if cenas else
+                                      ("mapeamento: " + ", ".join(mapas)) if mapas and len(mapas) == len(dif) else "ordem e luz")
             n = repo.salvar_versao(pid, rascunho, autor, nota)
             sessao.usar_projeto(repo.carregar(pid, n), op, autor, {"op": "concluir", "versao": n})
             with sessao._tranca:
@@ -12237,9 +12297,14 @@ def main():
     _config = carregar_config()
     # Erros ao GlitchTip: SENTRY_DSN do Windows ou `erros: dsn:` do config.yaml.
     # Sem nenhum dos dois, nada e enviado.
+    try:
+        versao_para_erros = mod_versao.calcular(RAIZ)
+    except Exception:
+        # 20/12/2026: a versao so etiqueta os erros; nunca impede a Ponte de subir.
+        versao_para_erros = "desconhecida"
     if mod_erros.ligar(mod_erros.qual_dsn(os.environ, _config),
                        "simulacao" if SIMULAR else "pc",
-                       mod_versao.calcular(RAIZ)):
+                       versao_para_erros):
         print("  Erros vao para o GlitchTip.")
     _plano = mod_plano.PlanoDoDia(os.path.join(DADOS, "_plano_do_dia.json"), mod_plano.vagas_do_config(_config))
     _contexto = montar_contexto(_config)

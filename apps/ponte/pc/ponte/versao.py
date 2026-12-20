@@ -29,14 +29,24 @@ PASTAS_FORA = ("__pycache__", ".venv", "venv", "obs", "_versao_anterior", "_do_i
                # estudio de som: linha do tempo, gravacoes, calibracao, presets
                "_som",
                # Modo Apresentacao: projetos (audios, roteiro, versoes, logs)
-               "_apresentacoes")
+               "_apresentacoes",
+               # perfis do Chrome que a Ponte abre (tocador do teatro, agenda no
+               # projetor). 20/12/2026: com o tocador aberto o Chrome trava o
+               # cache, a leitura falhava e derrubava a subida e o "Atualizar
+               # agora" (o aviso de atualizacao nunca sumia).
+               "_navegador_tocador", "navegador-agenda")
 FINAIS_FORA = (".log", ".wav", ".mp3", ".m4a", ".pyc", ".pem", ".key", ".flac", ".db", ".db-wal", ".db-shm")
+
+
+def _pasta_fora(nome):
+    """Pastas que nunca contam: as da lista e qualquer perfil de navegador."""
+    return nome in PASTAS_FORA or nome.lower().startswith(("_navegador", "navegador-"))
 
 
 def e_do_projeto(relativo):
     """`relativo` com barra normal. True se o arquivo faz parte do projeto."""
     partes = relativo.split("/")
-    if any(p in PASTAS_FORA for p in partes[:-1]):
+    if any(_pasta_fora(p) for p in partes[:-1]):
         return False
     nome = partes[-1]
     if len(partes) == 1 and nome in DA_IGREJA:
@@ -52,7 +62,7 @@ def listar(raiz):
     """Os arquivos do projeto em `raiz`, como caminhos relativos ordenados."""
     achados = []
     for pasta, subpastas, arquivos in os.walk(raiz):
-        subpastas[:] = [d for d in subpastas if d not in PASTAS_FORA]
+        subpastas[:] = [d for d in subpastas if not _pasta_fora(d)]
         for nome in arquivos:
             relativo = os.path.relpath(os.path.join(pasta, nome), raiz).replace(os.sep, "/")
             if e_do_projeto(relativo):
@@ -64,11 +74,17 @@ def calcular(raiz):
     """12 caracteres que mudam se qualquer arquivo do projeto mudar."""
     resumo = hashlib.sha256()
     for relativo in listar(raiz):
+        try:
+            with open(os.path.join(raiz, *relativo.split("/")), "rb") as arq:
+                conteudo = arq.read()
+        except OSError:
+            # Arquivo travado por outro programa ou sem permissao: fica de fora
+            # da impressao em vez de derrubar a Ponte (20/12/2026).
+            continue
         resumo.update(relativo.encode("utf-8") + b"\0")
-        with open(os.path.join(raiz, *relativo.split("/")), "rb") as arq:
-            # Fim de linha do Windows e do Linux contam como iguais: o mesmo
-            # projeto baixado de jeitos diferentes nao pode parecer "outro".
-            resumo.update(arq.read().replace(b"\r\n", b"\n"))
+        # Fim de linha do Windows e do Linux contam como iguais: o mesmo
+        # projeto baixado de jeitos diferentes nao pode parecer "outro".
+        resumo.update(conteudo.replace(b"\r\n", b"\n"))
         resumo.update(b"\0")
     return resumo.hexdigest()[:12]
 
@@ -93,7 +109,13 @@ def impressao(caminho):
 
 def impressoes(raiz):
     """{caminho relativo: impressao} dos arquivos do projeto em `raiz`."""
-    return {r: impressao(os.path.join(raiz, *r.split("/"))) for r in listar(raiz)}
+    saida = {}
+    for r in listar(raiz):
+        try:
+            saida[r] = impressao(os.path.join(raiz, *r.split("/")))
+        except OSError:
+            pass
+    return saida
 
 
 def diferentes(raiz, da_web):
