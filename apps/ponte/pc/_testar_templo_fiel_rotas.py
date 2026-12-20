@@ -74,7 +74,7 @@ def mirar_com_setas(m):
 print("1. Ler")
 cli.get("/api/templo")          # semeia o modelo da igreja como rascunho, como no PC
 j = cli.get("/api/templo-fiel").get_json()
-conferir("seis cabeças e seis X", len(j["cabecas"]) == 6 and [m["id"] for m in j["marcas"]] == ["P1", "P2", "P3", "S1", "S2", "S3"], (len(j["cabecas"]), j["marcas"]))
+conferir("seis cabeças, seis X e 2 de reserva", len(j["cabecas"]) == 6 and [m["id"] for m in j["marcas"]] == ["P1", "P2", "P3", "S1", "S2", "S3", "P4", "P5"], (len(j["cabecas"]), j["marcas"]))
 conferir("todas faltam", {c["situacao"] for c in j["cabecas"]} == {"falta"})
 conferir("cada cabeça sabe onde o modelo a põe", j["cabecas"][0]["no_modelo"]["x"] == 2.0, j["cabecas"][0]["no_modelo"])
 conferir("fora do PC e sem parear: barrado", cli.get("/api/templo-fiel", environ_base={"REMOTE_ADDR": "192.168.0.77"}).status_code == 403)

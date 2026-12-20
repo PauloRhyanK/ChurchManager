@@ -84,6 +84,11 @@ def marcas(modelo):
         {"id": "S1", "nome": "Corredor, 1ª fileira", "x": cx, "y": r(ini + 0.7), "z": 0.0},
         {"id": "S2", "nome": "Corredor, meio", "x": cx, "y": r((ini + fim) / 2), "z": 0.0},
         {"id": "S3", "nome": "Corredor, fundo", "x": cx, "y": r(fim - 1.0), "z": 0.0, "opcional": True},
+        # Reserva para a cabeca que nao alcanca o corredor (20/12/2026): com
+        # elas o palco sozinho ainda fecha 4 X. Ficam por ultimo de proposito,
+        # para o corredor (onde a conta mais erra) vir antes.
+        {"id": "P4", "nome": "Fundo do palco, esquerda", "x": r(px + pl * 0.2), "y": r(py + pp * 0.3), "z": r(ph), "opcional": True},
+        {"id": "P5", "nome": "Fundo do palco, direita", "x": r(px + pl * 0.8), "y": r(py + pp * 0.3), "z": r(ph), "opcional": True},
     ]
 
 
