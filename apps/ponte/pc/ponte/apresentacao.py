@@ -401,15 +401,20 @@ def pendencias(projeto, grupos=None, calibracao_validada=False):
         saida.append({"tipo": "microfones", "nivel": "bloqueia_ao_vivo", "cues": [],
                       "texto": "Microfones {} sem canal da X32 confirmado: os mutes do roteiro são só orientação."
                       .format(", ".join(sorted(sem_canal, key=int)))})
+    # Avisos da luz logica (zonas, cortina, teto) so quando alguma cena usa uma
+    # look que nao e cena do painel.
+    looks = projeto.get("looks") or {}
+    com_logica = any(c.get("look") and not (looks.get(c["look"]) or {}).get("painel") for c in cues)
     zonas = [z for z, v in (mapa.get("zonas") or {}).items() if not (v or {}).get("confirmado") or not (v or {}).get("canais")]
-    if zonas:
+    if zonas and com_logica:
         saida.append({"tipo": "zonas", "nivel": "bloqueia_ao_vivo", "cues": [],
                       "texto": "Zonas sem aparelho confirmado ({}): a intensidade delas não sai. Hoje só barras e brilho da cortina."
                       .format(", ".join(luz.NOMES_ZONAS.get(z, z) for z in zonas))})
-    saida.append({"tipo": "cortina", "nivel": "aviso", "cues": [],
-                  "texto": "Cor da cortina sem mapa confirmado: só o brilho muda."})
-    saida.append({"tipo": "teto", "nivel": "aviso", "cues": [],
-                  "texto": "Teto: alvos lógicos e intensidade não saem (sem calibração validada e sem dimmer confirmado). Fachos ficam como estão."})
+    if com_logica:
+        saida.append({"tipo": "cortina", "nivel": "aviso", "cues": [],
+                      "texto": "Cor da cortina sem mapa confirmado: só o brilho muda."})
+        saida.append({"tipo": "teto", "nivel": "aviso", "cues": [],
+                      "texto": "Teto: alvos lógicos e intensidade não saem (sem calibração validada e sem dimmer confirmado). Fachos ficam como estão."})
     for m in (projeto.get("movimentos") or {}).values():
         ids = usa(lambda c, mid=m["id"]: c.get("movimento") == mid)
         if not m.get("aprovado") or not m.get("modo_ponte"):
@@ -774,7 +779,12 @@ class AdaptadoresSimulados:
         if isinstance(acao, dict) and acao.get("tipo"):
             return {"estado": "simulado", "detalhe": "{} no telão (virtual): {}".format(
                 "vídeo" if acao["tipo"] == "video" else "imagem", acao.get("ref"))}
+        if isinstance(acao, dict) and acao.get("acao"):
+            return {"estado": "simulado", "detalhe": "Holyrics (virtual): {}".format(acao["acao"])}
         return {"estado": "manual", "detalhe": "trocar à mão: {}".format(valor)}
+
+    def cena_do_painel(self, nome, contexto):
+        return {"estado": "simulado", "detalhe": "cena do painel \"{}\" (Treino: nada foi para a luz)".format(nome)}
 
     def cena_segura(self, nome, contexto):
         if not nome:
@@ -1129,6 +1139,10 @@ class Sessao:
             # mesmo sem "anterior" do teatro: um movimento do culto deixado
             # ligado (batida, onda, ate o estrobo) pulsaria as barras e a
             # cortina por cima das cenas e a luz "piscaria" (13/12/2026).
+            if mov is None and not cue.get("look") and (self.estado.get("luz_logica") or {}).get("painel"):
+                # Cena so de audio depois de uma cena do painel: o movimento
+                # dela (o pendulo, por exemplo) continua.
+                return {"estado": "ok", "detalhe": "mantém o movimento da cena do painel"}
             if mov is None or not sit["liberado"] or (anterior and anterior.get("id") != mov["id"]):
                 ad.parar_movimento(ctx)
             if mov is None:
@@ -1151,6 +1165,12 @@ class Sessao:
                 return {"estado": "ok", "detalhe": "manter a luz como está",
                         "antes": (self.estado.get("luz_logica") or {}).get("look"), "depois": None}
             look = copy.deepcopy(self.projeto["looks"][cue["look"]])
+            if look.get("painel"):
+                antes = (self.estado.get("luz_logica") or {}).get("look")
+                r = self._luz_do_painel(ad, look, cue["look"], cue["id"], ctx)
+                r.setdefault("antes", antes)
+                r.setdefault("depois", cue["look"])
+                return r
             ov = cue.get("override_luz") or {}
             for zona in luz.ZONAS:
                 if zona in ov:
@@ -1360,6 +1380,22 @@ class Sessao:
             self.registrar("ajuste", "ajuste_rapido", origem=autor, antes=antes, depois=dict(aj, mics=self.estado["mics_override"]))
             return self.retrato()
 
+    def _luz_do_painel(self, ad, look, look_id, cue_id, ctx):
+        """Look que aponta para uma cena do painel: a cena entra inteira (o
+        plano logico de barras/cortina/zonas nao roda)."""
+        nome = str(look.get("painel"))
+        fn = getattr(ad, "cena_do_painel", None)
+        if fn is None:
+            r = {"estado": "pendente", "detalhe": "esta Ponte ainda não aplica cena do painel no teatro"}
+        else:
+            r = fn(nome, ctx) or {"estado": "ok"}
+        saiu = r.get("estado") in ("enviado", "simulado", "ok")
+        item = {"area": "painel", "nome": "Cena do painel", "pedido": nome, "estado": "executavel" if saiu else "pendente"}
+        if not saiu:
+            item["motivo"] = r.get("detalhe")
+        self.estado["luz_logica"] = {"look": look_id, "cue": cue_id, "itens": [item], "fade_s": 0, "canais": 0, "painel": nome}
+        return r
+
     @staticmethod
     def _com_beam(ad, look, r, ctx):
         """O beam da cena vai junto com a luz dela; cena sem beam FECHA o beam.
@@ -1385,6 +1421,13 @@ class Sessao:
             if vigente is None:
                 raise ErroApresentacao("nenhuma cena até aqui define a luz", 409)
             look = copy.deepcopy(self.projeto["looks"][vigente["look"]])
+            if look.get("painel"):
+                ctx = {"cue": cue["id"], "modo": self.estado["modo"], "autor": autor}
+                r = self._luz_do_painel(self._adaptadores(), look, vigente["look"], cue["id"], ctx)
+                self.estado["recompor_luz"] = False
+                self._salvar()
+                self.registrar("luz", "recompor:" + motivo, origem=autor, resultado=r.get("estado"), detalhe=r.get("detalhe"))
+                return dict(self.retrato(), resultado=r)
             ov = vigente.get("override_luz") or {}
             for zona in luz.ZONAS:
                 if zona in ov:
@@ -1910,6 +1953,10 @@ def nova_cena(projeto, apos_id=None, nome="Nova cena"):
 def _aplicar_mudancas_de_look(look, m):
     """Escreve em `look` o que `m` pede (barras, cortina, zonas, fade, beam).
     Compartilhada pelo `Guardar nesta cena` e por `salvar_look`."""
+    if look.get("painel") and any(m.get(k) is not None for k in ("barras", "cortina", "zonas", "beam")):
+        # O ajuste nunca chegaria ao palco: a cena do painel entra inteira.
+        raise ErroApresentacao("esta luz é a cena \"{}\" do painel: ajuste na aba Luz do painel e salve com o "
+                               "mesmo nome (o teatro usa a cena como ela estiver lá)".format(look["painel"]))
     b = m.get("barras")
     if isinstance(b, dict):
         rgbw = [max(0, min(255, int(x))) for x in list(b.get("rgbw") or [0, 0, 0, 0])[:4]]
