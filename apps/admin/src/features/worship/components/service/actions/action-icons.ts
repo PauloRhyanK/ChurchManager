@@ -13,6 +13,7 @@ import {
   SlidersHorizontal,
   Timer,
   Video,
+  Volume2,
   type LucideIcon,
 } from "lucide-react";
 import type { PonteAction, PonteActionType } from "../../../api/worship-api";
@@ -34,8 +35,12 @@ export const ACTION_ICON: Record<PonteActionType, LucideIcon> = {
   pix: QrCode,
 };
 
-/** O ícone de uma ação já escolhida (imagem tem o seu). */
-export const iconOf = (a: PonteAction): LucideIcon => (a.tipo === "midia" && a.de === "imagem" ? Image : ACTION_ICON[a.tipo]);
+/** Ícone do botão e da etiqueta de áudio. */
+export const AUDIO_ICON: LucideIcon = Volume2;
+
+/** O ícone de uma ação já escolhida (imagem e áudio têm o seu). */
+export const iconOf = (a: PonteAction): LucideIcon =>
+  a.tipo === "midia" && a.de === "imagem" ? Image : a.tipo === "midia" && a.de === "audio" ? AUDIO_ICON : ACTION_ICON[a.tipo];
 
 /** Classes da etiqueta e do ícone de cada cor. */
 export const TONE_CLASS: Record<ActionTone, string> = {

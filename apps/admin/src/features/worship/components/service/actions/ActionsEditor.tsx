@@ -2,11 +2,25 @@ import { Trash2, TriangleAlert } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import type { PonteAction, PonteCatalog } from "../../../api/worship-api";
-import { ACTION_META, ACTION_TYPES, MAX_ACTIONS, actionError, missingInCatalog, newAction } from "../../../lib/actions";
+import {
+  ACTION_META,
+  ACTION_TYPES,
+  AUDIO_META,
+  MAX_ACTIONS,
+  MAX_AUDIOS,
+  MAX_SCREEN_MEDIA,
+  actionError,
+  actionMeta,
+  mediaCount,
+  missingInCatalog,
+  newAction,
+  newMedia,
+  type ActionTypeMeta,
+} from "../../../lib/actions";
 import { SortableList } from "../SortableList";
 import { ActionFields } from "./ActionFields";
 import { Hint } from "./Hint";
-import { ACTION_ICON, TONE_CLASS, iconOf } from "./action-icons";
+import { ACTION_ICON, AUDIO_ICON, TONE_CLASS, iconOf } from "./action-icons";
 
 interface ActionsEditorProps {
   /** null: momento não montado; a lista vazia é "montado para não fazer nada". */
@@ -38,30 +52,53 @@ export function ActionsEditor({ actions, catalog, disabled = false, readOnly = f
     onChange(next);
   };
   const full = list.length >= MAX_ACTIONS;
+  const media = mediaCount(list);
+  // A fileira de tipos: o áudio é uma mídia com botão próprio, logo depois do telão.
+  const buttons: { key: string; meta: ActionTypeMeta; Icon: typeof AUDIO_ICON; make: () => PonteAction; limit: string | null }[] =
+    ACTION_TYPES.flatMap((tipo) => {
+      const item = {
+        key: tipo,
+        meta: ACTION_META[tipo],
+        Icon: ACTION_ICON[tipo],
+        make: () => newAction(tipo, catalog),
+        limit: tipo === "midia" && media.screen >= MAX_SCREEN_MEDIA ? "Este momento já tem um vídeo ou imagem no telão." : null,
+      };
+      if (tipo !== "midia") return [item];
+      return [
+        item,
+        {
+          key: "audio",
+          meta: AUDIO_META,
+          Icon: AUDIO_ICON,
+          make: () => newMedia("audio"),
+          limit: media.audio >= MAX_AUDIOS ? `No máximo ${MAX_AUDIOS} áudios por momento.` : null,
+        },
+      ];
+    });
 
   return (
     <div className="flex flex-col gap-3">
       {!readOnly && (
         <div role="toolbar" aria-label="Acrescentar ação" className="flex flex-wrap gap-1">
-          {ACTION_TYPES.map((tipo) => {
-            const meta = ACTION_META[tipo];
-            const Icon = ACTION_ICON[tipo];
+          {buttons.map(({ key, meta, Icon, make, limit }) => {
             const noCatalog = meta.needsCatalog && !catalog;
-            const blocked = disabled || full || noCatalog;
+            const blocked = disabled || full || noCatalog || !!limit;
             const hint = full
               ? `No máximo ${MAX_ACTIONS} ações por momento.`
-              : noCatalog
+              : limit
+                ? limit
+                : noCatalog
                 ? `${meta.label}: abra a Ponte no PC da igreja para trazer as opções.`
                 : `${meta.label} · ${meta.hint}`;
             return (
-              <Hint key={tipo} label={hint}>
+              <Hint key={key} label={hint}>
                 <button
                   type="button"
                   aria-label={`Acrescentar ${meta.label}`}
                   aria-disabled={blocked}
                   onClick={() => {
                     if (blocked) return;
-                    commit([...list, newAction(tipo, catalog)], [...keys, newKey()]);
+                    commit([...list, make()], [...keys, newKey()]);
                   }}
                   className={cn(
                     "inline-flex h-9 w-9 items-center justify-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -85,7 +122,7 @@ export function ActionsEditor({ actions, catalog, disabled = false, readOnly = f
           variant="cards"
           items={list.map((action, i) => ({ key: keys[i], action }))}
           disabled={disabled || readOnly}
-          labelOf={(item) => ACTION_META[item.action.tipo]?.label ?? item.action.tipo}
+          labelOf={(item) => actionMeta(item.action)?.label ?? item.action.tipo}
           onReorder={(next) =>
             commit(
               next.map((n) => n.action),
@@ -93,7 +130,7 @@ export function ActionsEditor({ actions, catalog, disabled = false, readOnly = f
             )
           }
           renderItem={({ action }, index) => {
-            const meta = ACTION_META[action.tipo];
+            const meta = actionMeta(action);
             if (!meta) return <span className="text-sm text-muted-foreground">Ação desconhecida: {String(action.tipo)}</span>;
             const Icon = iconOf(action);
             const gone = missingInCatalog(action, catalog);

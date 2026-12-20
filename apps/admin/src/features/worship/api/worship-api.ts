@@ -265,6 +265,7 @@ export async function revokePonteKey(): Promise<PonteKeyStatus> {
 export type TemploLuzes = "todas_ligadas" | "todas_desligadas" | Record<string, boolean>;
 export type PtzAcao = "seguir" | "parar" | "preset" | "preset_seguir";
 export type TelaoEstado = "visivel" | "preto" | "fechar";
+export type MediaKind = "video" | "imagem" | "audio";
 
 /**
  * Uma ação de um momento, no formato da tela `/etapas` da Ponte (chaves em
@@ -285,8 +286,11 @@ export type PonteAction =
   | { tipo: "abrir"; endereco: string; tocar?: boolean }
   | { tipo: "som"; acao: string }
   | { tipo: "pix"; ligar?: boolean; desfazer_min?: number }
-  /** Exatamente um entre `ref` (arquivo do PC) e `link` (https que a Ponte baixa). */
-  | { tipo: "midia"; de: "video" | "imagem"; ref?: string; link?: string; loop?: boolean; som?: boolean }
+  /**
+   * Exatamente um entre `ref` (arquivo do PC) e `link` (https que a Ponte baixa).
+   * `som` liga ou desliga sem perder o `volume` (0 a 100). Num momento: uma de telão e até três áudios.
+   */
+  | { tipo: "midia"; de: MediaKind; ref?: string; link?: string; loop?: boolean; som?: boolean; volume?: number }
   /** `null`: para o movimento. */
   | { tipo: "movimento"; id: string | null };
 
@@ -310,7 +314,7 @@ export interface PonteCatalog {
   letras: CatalogItem[];
   ptz: { preset: number; nome: string }[];
   som: CatalogItem[];
-  midias: { ref: string; nome: string; de: "video" | "imagem" }[];
+  midias: { ref: string; nome: string; de: MediaKind }[];
   movimentos: CatalogItem[];
   momentos: { id: string; nome: string; acoes: PonteAction[] }[];
 }

@@ -1,6 +1,6 @@
 import { Radio, TriangleAlert } from "lucide-react";
 import type { PonteAction, PonteCatalog } from "../../../api/worship-api";
-import { ACTION_META, actionSummary, missingInCatalog } from "../../../lib/actions";
+import { actionMeta, actionSummary, missingInCatalog } from "../../../lib/actions";
 import { formatWhen } from "../../../lib/format";
 import { Hint } from "./Hint";
 import { TONE_CLASS, iconOf } from "./action-icons";
@@ -22,7 +22,7 @@ export function ActionChips({ actions, catalog, changedOnPonte = false, changedO
     <span className="flex flex-wrap items-center gap-1">
       {actions?.length === 0 && <span className="text-[11px] text-muted-foreground">sem ações</span>}
       {actions?.map((a, i) => {
-        const meta = ACTION_META[a.tipo];
+        const meta = actionMeta(a);
         if (!meta) return null;
         const Icon = iconOf(a);
         const gone = missingInCatalog(a, catalog);

@@ -1,7 +1,8 @@
-import { Link2, Undo2, X } from "lucide-react";
+import { Link2, Undo2, Volume2, VolumeX, X } from "lucide-react";
 import { useId, type KeyboardEvent, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import type { PonteAction, PonteCatalog, PtzAcao } from "../../../api/worship-api";
@@ -174,6 +175,52 @@ const noSubmit = (e: KeyboardEvent<HTMLInputElement>) => {
   if (e.key === "Enter") e.preventDefault();
 };
 
+/** Volume de 0 a 100 com o botão de mudo ao lado (o `som`, que não perde o volume). */
+function VolumeField({
+  volume,
+  muted,
+  disabled,
+  onVolume,
+  onMuted,
+}: {
+  volume: number;
+  muted: boolean;
+  disabled: boolean;
+  onVolume: (v: number) => void;
+  onMuted: (muted: boolean) => void;
+}) {
+  return (
+    <div className="flex min-w-[12rem] flex-auto items-center gap-2">
+      <Hint label={muted ? "Sem som: toque para ligar" : "Com som: toque para tirar o som"}>
+        <button
+          type="button"
+          aria-label={muted ? "Ligar o som" : "Tirar o som"}
+          aria-pressed={muted}
+          disabled={disabled}
+          onClick={() => onMuted(!muted)}
+          className={cn(
+            "inline-flex h-8 w-8 flex-none items-center justify-center rounded-md hover:bg-accent disabled:opacity-50",
+            muted ? "text-destructive" : "text-sky-700 dark:text-sky-300",
+          )}
+        >
+          {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+        </button>
+      </Hint>
+      <Slider
+        aria-label="Volume"
+        min={0}
+        max={100}
+        step={1}
+        value={[volume]}
+        disabled={disabled}
+        onValueChange={([v]) => onVolume(v)}
+        className={cn("flex-1", muted && "opacity-40")}
+      />
+      <span className="w-9 flex-none text-right text-xs tabular-nums text-muted-foreground">{volume}%</span>
+    </div>
+  );
+}
+
 function Row({ children }: { children: ReactNode }) {
   return <div className="flex flex-wrap items-center gap-2">{children}</div>;
 }
@@ -318,10 +365,12 @@ export function ActionFields({ action: a, catalog, disabled, onChange }: FieldsP
 
     case "midia": {
       const byLink = a.link !== undefined;
+      const audio = a.de === "audio";
       const files = (catalog?.midias ?? []).filter((m) => m.de === a.de).map((m) => ({ value: m.ref, label: m.nome }));
       return (
         <div className="flex flex-col gap-2">
           <Row>
+            {!audio && (
             <Segmented
               label="Vídeo ou imagem"
               value={a.de}
@@ -335,6 +384,7 @@ export function ActionFields({ action: a, catalog, disabled, onChange }: FieldsP
                 onChange({ ...a, de, ...(byLink ? {} : { ref: keepRef ? a.ref : "" }) });
               }}
             />
+            )}
             <Segmented
               label="De onde vem"
               value={byLink ? "link" : "pc"}
@@ -365,8 +415,8 @@ export function ActionFields({ action: a, catalog, disabled, onChange }: FieldsP
             </div>
           ) : catalog ? (
             <CatalogSelect
-              label={a.de === "imagem" ? "Imagem do PC" : "Vídeo do PC"}
-              placeholder={a.de === "imagem" ? "Escolha a imagem" : "Escolha o vídeo"}
+              label={audio ? "Áudio do PC" : a.de === "imagem" ? "Imagem do PC" : "Vídeo do PC"}
+              placeholder={audio ? "Escolha o áudio" : a.de === "imagem" ? "Escolha a imagem" : "Escolha o vídeo"}
               value={a.ref ?? ""}
               disabled={disabled}
               options={files}
@@ -375,12 +425,18 @@ export function ActionFields({ action: a, catalog, disabled, onChange }: FieldsP
           ) : (
             <NoCatalog />
           )}
-          <Row>
-            {a.de === "video" && (
-              <ToggleRow label="Com o som do vídeo" checked={a.som !== false} disabled={disabled} onChange={(som) => onChange({ ...a, som })} />
-            )}
-            <ToggleRow label="Repetir" checked={!!a.loop} disabled={disabled} onChange={(loop) => onChange({ ...a, loop })} />
-          </Row>
+          {a.de !== "imagem" && (
+            <Row>
+              <VolumeField
+                volume={typeof a.volume === "number" ? a.volume : 100}
+                muted={a.som === false}
+                disabled={disabled}
+                onVolume={(volume) => onChange({ ...a, volume })}
+                onMuted={(muted) => onChange({ ...a, som: !muted })}
+              />
+              <ToggleRow label="Repetir" checked={!!a.loop} disabled={disabled} onChange={(loop) => onChange({ ...a, loop })} />
+            </Row>
+          )}
         </div>
       );
     }

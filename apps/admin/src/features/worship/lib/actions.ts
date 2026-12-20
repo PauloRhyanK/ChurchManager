@@ -1,4 +1,4 @@
-import type { PonteAction, PonteActionType, PonteCatalog } from "../api/worship-api";
+import type { MediaKind, PonteAction, PonteActionType, PonteCatalog } from "../api/worship-api";
 
 /**
  * Regras das ações de um momento (docs/api/ponte-acoes.md, seção 1): as mesmas
@@ -7,6 +7,9 @@ import type { PonteAction, PonteActionType, PonteCatalog } from "../api/worship-
 
 /** Teto da API e da Ponte. */
 export const MAX_ACTIONS = 12;
+/** Mídias que começam juntas num momento: uma no telão (vídeo ou imagem) e até três áudios. */
+export const MAX_SCREEN_MEDIA = 1;
+export const MAX_AUDIOS = 3;
 
 /** Cor da etiqueta: âmbar para luz, azul para vídeo e telão, neutro para o resto. */
 export type ActionTone = "amber" | "blue" | "neutral";
@@ -41,7 +44,7 @@ export const ACTION_META: Record<PonteActionType, ActionTypeMeta> = {
   luz: { label: "Luz do palco", hint: "Uma cena de luz salva na Ponte", tone: "amber", needsCatalog: true },
   templo: { label: "Luzes do templo", hint: "Uma cena das luzes do templo, ou luz por luz", tone: "amber", needsCatalog: true },
   movimento: { label: "Movimento", hint: "Movimento das luzes que se mexem", tone: "neutral", needsCatalog: true },
-  midia: { label: "Vídeo ou imagem", hint: "Vídeo ou imagem no telão: do PC da igreja ou por link", tone: "blue", needsCatalog: false },
+  midia: { label: "Vídeo ou imagem no telão", hint: "Vídeo ou imagem no telão: do PC da igreja ou por link", tone: "blue", needsCatalog: false },
   telao: { label: "Telão", hint: "Mostra, tela preta ou fecha", tone: "blue", needsCatalog: false },
   camera: { label: "Câmera", hint: "Cena do OBS na prévia ou no ar", tone: "neutral", needsCatalog: true },
   ptz: { label: "Câmera do teto", hint: "Seguir o pastor, parar ou ir a uma posição salva", tone: "neutral", needsCatalog: true },
@@ -52,6 +55,31 @@ export const ACTION_META: Record<PonteActionType, ActionTypeMeta> = {
   agenda: { label: "Agenda", hint: "Abre ou fecha a agenda no projetor", tone: "neutral", needsCatalog: false },
   pix: { label: "Pix", hint: "Mostra ou tira o Pix do telão", tone: "neutral", needsCatalog: false },
 };
+
+/** Áudio é uma `midia`, mas tem botão e nome próprios. */
+export const AUDIO_META: ActionTypeMeta = {
+  label: "Áudio",
+  hint: "Áudio que começa junto com o momento, com o seu volume",
+  tone: "blue",
+  needsCatalog: false,
+};
+
+/** Nome da ação na tela (áudio tem o seu). */
+export const actionMeta = (a: PonteAction): ActionTypeMeta | undefined =>
+  a.tipo === "midia" && a.de === "audio" ? AUDIO_META : ACTION_META[a.tipo];
+
+const isScreenMedia = (a: PonteAction) => a.tipo === "midia" && a.de !== "audio";
+const isAudio = (a: PonteAction) => a.tipo === "midia" && a.de === "audio";
+
+/** Quantas mídias de telão e de áudio a lista já tem (para travar os botões). */
+export function mediaCount(actions: PonteAction[]): { screen: number; audio: number } {
+  return { screen: actions.filter(isScreenMedia).length, audio: actions.filter(isAudio).length };
+}
+
+/** Uma mídia nova: vídeo (ou imagem) no telão, ou áudio. */
+export function newMedia(de: MediaKind): PonteAction {
+  return { tipo: "midia", de, ref: "", loop: false, som: true, volume: 100 };
+}
 
 /** Tipos que aceitam `desfazer_min`. */
 export const UNDOABLE: PonteActionType[] = ["pix", "camera", "agenda", "telao", "letras"];
@@ -104,7 +132,7 @@ export function newAction(tipo: PonteActionType, catalog: PonteCatalog | null): 
     case "pix":
       return { tipo, ligar: true };
     case "midia":
-      return { tipo, de: "video", ref: "", loop: false, som: true };
+      return newMedia("video");
     case "movimento":
       return { tipo, id: "" };
   }
@@ -157,10 +185,13 @@ export function actionError(a: PonteAction): string | null {
     case "pix":
       return null;
     case "midia": {
-      if (a.de !== "video" && a.de !== "imagem") return "Escolha vídeo ou imagem.";
+      if (a.de !== "video" && a.de !== "imagem" && a.de !== "audio") return "Escolha vídeo, imagem ou áudio.";
+      if (a.volume !== undefined && !isInt(a.volume, 0, 100)) return "Volume: de 0 a 100.";
       const hasRef = typeof a.ref === "string" && a.ref.length > 0;
       const hasLink = typeof a.link === "string" && a.link.length > 0;
-      if (hasRef === hasLink) return a.de === "video" ? "Escolha o vídeo ou cole um link." : "Escolha a imagem ou cole um link.";
+      if (hasRef === hasLink) {
+        return a.de === "video" ? "Escolha o vídeo ou cole um link." : a.de === "audio" ? "Escolha o áudio ou cole um link." : "Escolha a imagem ou cole um link.";
+      }
       if (hasRef) return isText(a.ref, 200) ? null : "Arquivo inválido.";
       return LINK_RE.test(a.link ?? "") ? null : "O link precisa começar com https:// (até 300 caracteres).";
     }
@@ -173,9 +204,12 @@ export function actionError(a: PonteAction): string | null {
 export function actionsError(actions: PonteAction[] | null): string | null {
   if (!actions) return null;
   if (actions.length > MAX_ACTIONS) return `No máximo ${MAX_ACTIONS} ações por momento.`;
+  const media = mediaCount(actions);
+  if (media.screen > MAX_SCREEN_MEDIA) return "Só um vídeo ou imagem no telão por momento.";
+  if (media.audio > MAX_AUDIOS) return `No máximo ${MAX_AUDIOS} áudios por momento.`;
   for (let i = 0; i < actions.length; i += 1) {
     const error = actionError(actions[i]);
-    if (error) return `${ACTION_META[actions[i].tipo]?.label ?? "Ação"}: ${error}`;
+    if (error) return `${actionMeta(actions[i])?.label ?? "Ação"}: ${error}`;
   }
   return null;
 }
@@ -212,7 +246,7 @@ export function actionBody(a: PonteAction): PonteAction {
     case "pix":
       return withUndo({ tipo: "pix", ligar: a.ligar ?? true }, a);
     case "midia": {
-      const base = { tipo: "midia" as const, de: a.de, loop: a.loop ?? false, som: a.som ?? true };
+      const base = { tipo: "midia" as const, de: a.de, loop: a.loop ?? false, som: a.som ?? true, volume: a.volume ?? 100 };
       return a.link ? { ...base, link: a.link } : { ...base, ref: a.ref ?? "" };
     }
     case "movimento":
@@ -268,10 +302,11 @@ export function actionSummary(a: PonteAction, catalog: PonteCatalog | null): str
     case "pix":
       return a.ligar === false ? "Tira o Pix" : "Pix";
     case "midia": {
-      const what = a.de === "imagem" ? "Imagem" : "Vídeo";
+      const what = a.de === "imagem" ? "Imagem" : a.de === "audio" ? "Áudio" : "Vídeo";
       if (a.link) return `${what} por link`;
       if (!a.ref) return `${what} a escolher`;
-      return catalog?.midias.find((m) => m.ref === a.ref)?.nome ?? a.ref;
+      const name = catalog?.midias.find((m) => m.ref === a.ref)?.nome ?? a.ref;
+      return a.de !== "imagem" && a.som !== false && typeof a.volume === "number" && a.volume < 100 ? `${name} · ${a.volume}%` : name;
     }
     case "movimento":
       if (a.id === null) return "Para o movimento";
