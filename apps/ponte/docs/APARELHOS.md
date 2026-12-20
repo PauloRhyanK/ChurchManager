@@ -13,7 +13,7 @@ byte a byte com o commit anterior.
 
 ## Como usar
 
-1. Escolha a luz.
+1. Abra **Configurações › Cadastro de luzes** (`/aparelhos`) e escolha a luz.
 2. Escolha o modelo, o modo e o endereço.
 3. Leia os **problemas** (vermelho: bloqueiam o Ativar) e os **avisos** (âmbar).
 4. Clique em **Revisar**, depois em **Ativar**, e confirme.
@@ -31,8 +31,29 @@ Valem para cena, mesa por canal e rede, como no v3.
 | Faixas proibidas do obturador | 0 |
 | `a_medir` | sem trava e sem rótulo |
 
-Modelo criado pelo usuário **não destrava** nada disso. Na tela, o seletor de função fica desabilitado nos
-canais travados.
+Num modelo do catálogo nada muda: ele é protegido, e só a cópia é editável. Na cópia, a tela segura as
+travas assim:
+
+- o seletor de função fica desabilitado nos canais sempre 0 (inclusive `sem_uso`) e no estrobo;
+- canal novo entra como `a_medir` (sem trava e sem rótulo; nenhum grupo o usa, só a mesa por canal);
+- **Tirar o último** fica desabilitado quando o último canal tem trava ou faixa proibida;
+- trocar a função de um canal com faixa proibida mantém a faixa.
+
+O que a tela **não** impede: um modelo novo (ou um modo novo numa cópia) descreve o aparelho como o usuário
+mandar. As funções que ele declarar como sempre 0 travam do mesmo jeito, mas a Ponte não tem como saber se a
+descrição bate com o aparelho real. Por isso, confira o manual antes de ativar um modelo próprio.
+
+## Grupos de luz
+
+Com um cadastro ativo, os grupos de luz que ele gera trocam os de mesmo id do `config.yaml` (só na memória).
+Saem do movimento:
+
+- os grupos do v3 (`frente`, `barra`, `teto`, `cortina`) que o cadastro não gera, por exemplo quando todas
+  as luzes do grupo foram tiradas ou o grupo foi renomeado;
+- qualquer outro grupo do `config.yaml` que encoste em canais de luzes do cadastro.
+
+Os modos de movimento que citam um grupo que saiu deixam de mexer nele. Um grupo próprio do `config.yaml`
+que o cadastro não conhece e que não encosta em nenhuma luz continua valendo.
 
 ## Identificar
 
@@ -49,28 +70,33 @@ Acende a luz para você saber qual é.
 ## PC do som
 
 - O PC do som busca o cadastro no principal quando o hash muda.
-- PC do som antigo (que não conhece o cadastro) recebe movimento `parado`, e o painel avisa para atualizá-lo.
+- PC do som antigo (que não conhece o cadastro) recebe movimento `parado`, e o painel do operador avisa
+  "Atualize o PC do som: ele ainda não conhece o cadastro".
+- Se o PC do som abrir depois de um Ativar, ele aplica o cadastro do principal assim que a Ponte termina de
+  abrir (tenta de novo a cada 30 s).
 - Se a busca falhar, a luz nunca para.
 
 ## Voltar atrás
 
 - **Voltar a uma versão** traz a versão escolhida como rascunho; depois é só **Ativar**.
-- Ativar a **semente** volta exatamente ao v3.
+- O primeiro **Ativar** guarda antes o mapa v3 como **versão 0**, que aparece na lista como
+  "versão 0 (mapa v3)". Voltar a ela e ativar volta exatamente ao v3.
 - Último recurso: apague `aparelhos/atual.json` e reinicie. A Ponte volta ao v3 fixo.
 - Não existe botão "desligar". Cadastro corrompido ou de versão desconhecida é ignorado, com aviso, e a
   Ponte segue no v3.
 
 ## Beam
 
-O Beam não entra no cadastro. Os canais 209–228 continuam reservados a ele (`/beam`,
-[BEAM-HB230.md](BEAM-HB230.md)). Mover uma luz para cima desses canais é conflito e bloqueia o Ativar.
+O Beam é uma luz do cadastro (HB1, modelo HB 230 7R, 20 canais), mas com motor próprio: quem escreve nos
+canais dele é só a tela `/beam` ([BEAM-HB230.md](BEAM-HB230.md)), e o resto sai 0. Mover o HB1 no cadastro
+move o endereço do Beam, e a tela `/beam` mostra o endereço em uso. Outra luz em cima dos canais do HB1 é
+conflito e bloqueia o Ativar. Sem o HB1 no cadastro, os canais 209–228 continuam reservados ao Beam.
 
 ## Câmeras
 
 - Só o **modelo** é cadastrado, pela "4K Conference Camera" (PTZ). A aba Câmeras é só de leitura.
 - A câmera PTZ é controlada por `ponte/camera_ptz.py` e pela tela `/camera`, configuradas por `camera_ptz`
-  no `config.yaml`. O cadastro ainda não alimenta isso. Esse controle não está neste branch: vive à parte,
-  fora do git, no PC da igreja.
+  no `config.yaml`. O cadastro só registra o modelo e ainda não alimenta esse controle.
 
 ## Onde ficam os arquivos
 
