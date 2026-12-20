@@ -29,6 +29,51 @@ function buildStatusFilter(
   }
 }
 
+/**
+ * Transação das cotas (alias `t`): não é de pedido de evento nem de link de
+ * ingresso (`sourceKey` `events-…` ou link do módulo EVENTS).
+ */
+const COTAS_TX_FILTER = Prisma.sql`
+  t.event_order_id IS NULL
+  AND t.type <> 'EVENT_CHECKOUT'
+  AND COALESCE(t.raw_payload_ref->'linkTracking'->>'sourceKey', '') NOT LIKE 'events-%'
+  AND NOT EXISTS (
+    SELECT 1 FROM financial_payment_links el
+    WHERE el.tenant_id = t.tenant_id
+      AND el.module = 'EVENTS'
+      AND el.provider_link_id = t.raw_payload_ref->>'asaasPaymentLinkId'
+  )`;
+
+/**
+ * Data do pagamento (alias `t`): `paymentDate` (AAAA-MM-DD) do `raw_payload_ref`,
+ * às 12:00 de Brasília (15:00 UTC, como o `created_at`); sem ela, `created_at`.
+ */
+const TX_PAID_AT = Prisma.sql`COALESCE(
+  CASE WHEN t.raw_payload_ref->>'paymentDate' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+    THEN (t.raw_payload_ref->>'paymentDate')::date + TIME '15:00'
+  END,
+  t.created_at)`;
+
+/**
+ * Pagador das cotas (alias `p`): tem assinatura, link do módulo de cotas com o
+ * CPF ou transação das cotas. Quem só comprou ingresso fica de fora.
+ */
+const COTAS_PAYER_FILTER = Prisma.sql`AND (
+  EXISTS (
+    SELECT 1 FROM financial_subscriptions s
+    WHERE s.tenant_id = p.tenant_id AND s.payer_profile_id = p.id
+  )
+  OR EXISTS (
+    SELECT 1 FROM financial_payment_links l
+    WHERE l.tenant_id = p.tenant_id AND l.module = 'COTAS' AND l.cpf = p.cpf
+  )
+  OR EXISTS (
+    SELECT 1 FROM financial_transactions t
+    WHERE t.tenant_id = p.tenant_id AND t.payer_profile_id = p.id
+      AND ${COTAS_TX_FILTER}
+  )
+)`;
+
 /** Escapa % e _ para uso em ILIKE com padrão controlado pelo servidor. */
 function ilikePattern(term: string): string {
   const trimmed = term.trim();
@@ -56,6 +101,10 @@ function planLabel(
   amountCents: number,
   currency: string,
 ): string {
+  if (amountCents <= 0) {
+    // Plano padrão criado sob demanda (sem valor): só o nome.
+    return name;
+  }
   const cur = currency === 'BRL' ? 'BRL' : currency;
   const amount =
     cur === 'BRL'
@@ -88,18 +137,24 @@ export class CotasOverviewService {
     const statusFilter = buildStatusFilter(status);
     const searchFilter = buildSearchFilter(q);
 
-    const idRows = await this.prisma.$queryRaw<{ id: string }[]>`
-      SELECT p.id
+    // Último pagamento confirmado das cotas por pagador (data do pagamento).
+    const lastCotasPayment = Prisma.sql`
+      SELECT t.payer_profile_id, MAX(${TX_PAID_AT}) AS last_at
+      FROM financial_transactions t
+      WHERE t.tenant_id = ${tenantId}::uuid
+        AND t.status = 'CONFIRMED'
+        AND t.payer_profile_id IS NOT NULL
+        AND ${COTAS_TX_FILTER}
+      GROUP BY t.payer_profile_id`;
+
+    const idRows = await this.prisma.$queryRaw<
+      { id: string; last_at: Date | null }[]
+    >`
+      SELECT p.id, lc.last_at
       FROM financial_payer_profiles p
-      LEFT JOIN (
-        SELECT payer_profile_id, MAX(created_at) AS last_at
-        FROM financial_transactions
-        WHERE tenant_id = ${tenantId}::uuid
-          AND status = 'CONFIRMED'
-          AND payer_profile_id IS NOT NULL
-        GROUP BY payer_profile_id
-      ) lc ON lc.payer_profile_id = p.id
+      LEFT JOIN (${lastCotasPayment}) lc ON lc.payer_profile_id = p.id
       WHERE p.tenant_id = ${tenantId}::uuid
+      ${COTAS_PAYER_FILTER}
       ${searchFilter}
       ${statusFilter}
       ORDER BY p.name ASC
@@ -110,15 +165,9 @@ export class CotasOverviewService {
     const countRows = await this.prisma.$queryRaw<{ c: bigint }[]>`
       SELECT COUNT(*)::bigint AS c
       FROM financial_payer_profiles p
-      LEFT JOIN (
-        SELECT payer_profile_id, MAX(created_at) AS last_at
-        FROM financial_transactions
-        WHERE tenant_id = ${tenantId}::uuid
-          AND status = 'CONFIRMED'
-          AND payer_profile_id IS NOT NULL
-        GROUP BY payer_profile_id
-      ) lc ON lc.payer_profile_id = p.id
+      LEFT JOIN (${lastCotasPayment}) lc ON lc.payer_profile_id = p.id
       WHERE p.tenant_id = ${tenantId}::uuid
+      ${COTAS_PAYER_FILTER}
       ${searchFilter}
       ${statusFilter}
     `;
@@ -136,20 +185,7 @@ export class CotasOverviewService {
     const orderMap = new Map(ids.map((id, i) => [id, i]));
     payers.sort((a, b) => orderMap.get(a.id)! - orderMap.get(b.id)!);
 
-    const lastGroups = await this.prisma.financialTransaction.groupBy({
-      by: ['payerProfileId'],
-      where: {
-        tenantId,
-        status: 'CONFIRMED',
-        payerProfileId: { in: ids },
-      },
-      _max: { createdAt: true },
-    });
-    const lastPaidMap = new Map(
-      lastGroups
-        .filter((g) => g.payerProfileId)
-        .map((g) => [g.payerProfileId!, g._max.createdAt]),
-    );
+    const lastPaidMap = new Map(idRows.map((r) => [r.id, r.last_at]));
 
     const subs = await this.prisma.financialSubscription.findMany({
       where: { tenantId, payerProfileId: { in: ids } },
@@ -163,30 +199,32 @@ export class CotasOverviewService {
       }
     }
 
-    const lastTxRows = await this.prisma.financialTransaction.findMany({
-      where: {
-        tenantId,
-        status: 'CONFIRMED',
-        payerProfileId: { in: ids },
-      },
-      orderBy: { createdAt: 'desc' },
-      select: {
-        payerProfileId: true,
-        rawPayloadRef: true,
-        amountCents: true,
-      },
-    });
+    // Transação do último pagamento das cotas (rótulo do plano).
+    const lastTxRows = await this.prisma.$queryRaw<
+      {
+        payer_profile_id: string;
+        raw_payload_ref: unknown;
+        amount_cents: number;
+      }[]
+    >`
+      SELECT DISTINCT ON (t.payer_profile_id)
+        t.payer_profile_id, t.raw_payload_ref, t.amount_cents
+      FROM financial_transactions t
+      WHERE t.tenant_id = ${tenantId}::uuid
+        AND t.status = 'CONFIRMED'
+        AND t.payer_profile_id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
+        AND ${COTAS_TX_FILTER}
+      ORDER BY t.payer_profile_id, ${TX_PAID_AT} DESC, t.created_at DESC
+    `;
     const lastTxByPayer = new Map<
       string,
       { rawPayloadRef: unknown; amountCents: number }
     >();
     for (const row of lastTxRows) {
-      if (row.payerProfileId && !lastTxByPayer.has(row.payerProfileId)) {
-        lastTxByPayer.set(row.payerProfileId, {
-          rawPayloadRef: row.rawPayloadRef,
-          amountCents: row.amountCents,
-        });
-      }
+      lastTxByPayer.set(row.payer_profile_id, {
+        rawPayloadRef: row.raw_payload_ref,
+        amountCents: Number(row.amount_cents),
+      });
     }
 
     const items = payers.map((p) => {

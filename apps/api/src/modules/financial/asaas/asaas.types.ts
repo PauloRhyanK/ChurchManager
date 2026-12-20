@@ -91,9 +91,12 @@ export interface AsaasSubscriptionUpdateInput {
 /** Resposta parcial — assinatura */
 export interface AsaasSubscriptionResponse {
   id: string;
-  endDate?: string;
+  /** `AAAA-MM-DD` */
+  endDate?: string | null;
   maxPayments?: number;
+  /** ACTIVE, EXPIRED ou INACTIVE */
   status?: string;
+  deleted?: boolean;
 }
 
 /** Resposta parcial — link de pagamentos criado */

@@ -29,6 +29,11 @@ import {
   normalizeSinglePaymentCharge,
 } from './payment-link-charge-intent';
 import { AsaasPaymentLinkBillingType } from './asaas/asaas.types';
+import { AsaasSubscriptionStatusService } from './asaas-subscription-status.service';
+import { ongoingSubscriptionWhere } from './subscription-status';
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 interface BaseResolvedLinkData {
   module: FinancialLinkModule;
@@ -79,6 +84,7 @@ export class PaymentLinksOrchestratorService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly generation: PaymentLinksGenerationService,
+    private readonly subscriptionStatus: AsaasSubscriptionStatusService,
   ) {}
 
   async createOrReusePublicCotasLink(tenant: Tenant, input: PublicCotasInput) {
@@ -87,7 +93,7 @@ export class PaymentLinksOrchestratorService {
 
     if (resolved.reuseMode === 'cpf_custom' && resolved.cpf) {
       if (input.confirmAdditional !== true) {
-        await this.assertNoActiveContribution(tenant.id, resolved.cpf);
+        await this.assertNoActiveContribution(tenant, resolved.cpf);
       }
     }
 
@@ -105,21 +111,38 @@ export class PaymentLinksOrchestratorService {
 
   /**
    * 409 `HAS_ACTIVE_CONTRIBUTION` quando o perfil do pagador (tenant + CPF) tem
-   * assinatura `ACTIVE`. O corpo leva só o e-mail mascarado.
+   * assinatura em vigor: `ACTIVE` e com fim (`currentPeriodEnd`) ainda não
+   * alcançado. Sem fim conhecido, confirma no Asaas antes de bloquear. O corpo
+   * leva só o e-mail mascarado.
    */
-  private async assertNoActiveContribution(tenantId: string, cpf: string) {
+  private async assertNoActiveContribution(tenant: Tenant, cpf: string) {
+    const now = new Date();
     const profile = await this.prisma.financialPayerProfile.findUnique({
-      where: { tenantId_cpf: { tenantId, cpf } },
+      where: { tenantId_cpf: { tenantId: tenant.id, cpf } },
       select: {
         email: true,
         subscriptions: {
-          where: { status: 'ACTIVE' },
-          select: { id: true },
-          take: 1,
+          where: ongoingSubscriptionWhere(now),
+          select: {
+            id: true,
+            asaasSubscriptionId: true,
+            currentPeriodEnd: true,
+          },
         },
       },
     });
-    if (profile && profile.subscriptions.length > 0) {
+    if (!profile || profile.subscriptions.length === 0) {
+      return;
+    }
+    const hasKnownEnd = profile.subscriptions.some((s) => s.currentPeriodEnd);
+    const ongoing =
+      hasKnownEnd ||
+      (await this.subscriptionStatus.refreshOngoing(
+        tenant,
+        profile.subscriptions,
+        now,
+      )).length > 0;
+    if (ongoing) {
       throw new ConflictException({
         code: HAS_ACTIVE_CONTRIBUTION,
         emailHint: maskEmail(profile.email),
@@ -183,9 +206,17 @@ export class PaymentLinksOrchestratorService {
   }
 
   async createOrReuseEventAutoLink(tenant: Tenant, input: EventAutoInput) {
-    const ticketType = await this.prisma.eventTicketType.findUnique({
-      where: { id: input.ticketTypeId },
-    });
+    // O ingresso tem de ser do evento da rota e da igreja do JWT; senão, 404.
+    const ticketType =
+      UUID_RE.test(input.ticketTypeId) && UUID_RE.test(input.eventId)
+        ? await this.prisma.eventTicketType.findFirst({
+            where: {
+              id: input.ticketTypeId,
+              eventId: input.eventId,
+              tenantId: tenant.id,
+            },
+          })
+        : null;
     if (!ticketType) {
       throw new NotFoundException('Ingresso não encontrado');
     }
