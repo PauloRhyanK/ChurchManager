@@ -192,9 +192,8 @@ perfis operador, supervisor e acompanhar, e guarda a lista só naquele PC.
   vez, e passa a se identificar ao principal.
 - Todo comando e toda gravação levam quem pediu até o registro e o diário.
 
-A proteção das rotas antigas (`operador.proteger_rotas_antigas`) passa a vir
-ligada, depois de uma conferência: o registro lista os aparelhos que usaram
-essas rotas num culto, para que sejam pareados antes.
+O registro lista os aparelhos que usaram as rotas antigas num culto, para que
+todos sejam pareados antes da etapa seguinte.
 
 ### 8.2 Registro
 

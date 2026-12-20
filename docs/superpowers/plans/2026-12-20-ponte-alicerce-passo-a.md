@@ -35,7 +35,7 @@
 
 - Ler ou gravar qualquer coisa pela Base no lugar dos arquivos de hoje.
 - Encaminhar ao principal a gravação feita num PC secundário.
-- Pessoas e aparelhos pareados na Base; perfis Dono e Técnico; ligar por padrão a proteção das rotas antigas.
+- Pessoas e aparelhos pareados na Base; perfis Dono e Técnico; parear os aparelhos que o registro mostrar nas rotas antigas.
 - Mover arquivos para `hoje/` e `este-pc/` (o passo A só cria `este-pc/par.json`).
 - Entregar a Base pelo instalador; juntar revisões divergentes de dois principais.
 
