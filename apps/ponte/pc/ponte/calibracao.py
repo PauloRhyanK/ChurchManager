@@ -244,6 +244,31 @@ class Sessao:
             self.terminar("erro ao mandar para a luz: " + str(erro)[:80])
             raise ErroCalibracao("a luz não aceitou o comando; a cena de antes foi devolvida")
 
+    def escurecer(self, enderecos):
+        """Apaga SO estas cabecas (os canais de acender em 0), sem mexer em
+        pan/tilt. Serve para a camera ver a diferenca entre acesa e escura
+        (ponte/mira_camera.py); acender() as liga de novo."""
+        with self._tranca:
+            enderecos = [self._conferir(e) for e in enderecos or []]
+            canais = {}
+            for e in enderecos:
+                for rel in self._dados["enderecos"][e]["acender"]:
+                    canais[int(e) + rel] = 0
+                if e in self._dados["acesos"]:
+                    self._dados["acesos"].remove(e)
+            self._dados["batimento"] = self._agora()
+            if not canais:
+                return
+            try:
+                self._d["aplicar"](canais)
+            except Exception as erro:
+                self.terminar("erro ao mandar para a luz: " + str(erro)[:80])
+                raise ErroCalibracao("a luz não aceitou o comando; a cena de antes foi devolvida")
+
+    def acesos(self):
+        with self._tranca:
+            return list(self._dados.get("acesos") or []) if self._ativa else []
+
     def acender(self, enderecos):
         with self._tranca:
             self._acender([self._conferir(e) for e in enderecos or []])

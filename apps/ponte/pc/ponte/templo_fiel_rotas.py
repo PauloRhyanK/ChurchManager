@@ -18,14 +18,22 @@ os ganchos:
   simulando()          Ponte em simulacao
   anotar(t, ok, d)     o historico
   mudou()              a calibracao mudou: refaz os movimentos do motor
+  obs()                cliente do OBS deste PC (ou None): a camera do palco
+  preparar_camera()    None se o OpenCV ja esta aqui, ou o motivo (e instala)
+  caminho_camera       <DADOS>/templo/camera.json: a fonte e onde cada X
+                       aparece na imagem ({fonte, marcas: {id: [x, y]}})
 """
 
 import copy
+import json
+import os
+import threading
 import time
 
-from flask import Blueprint, jsonify, request, send_from_directory
+from flask import Blueprint, Response, jsonify, request, send_from_directory
 
 from . import calibracao as mod_calibracao
+from . import mira_camera as mc
 from . import templo_fiel as tf
 
 CHAVES_SOBREPOSTAS = ("x", "y", "z", "calibracao", "posicao_estimada", "calibracao_pendente", "erro_m")
@@ -130,8 +138,106 @@ def geometria_para_movimentos(fiel, templo, unidades):
     return geo
 
 
-def criar(raiz, fiel, templo, unidades, sessao, barrar_operador, barrar_calibracao, bloqueio, pode, simulando, anotar, mudou):
+class Camera:
+    """A camera do palco para mirar (ponte/mira_camera.py): qual fonte do OBS
+    e onde cada X aparece na imagem. Um arquivo pequeno; trocar de camera
+    apaga os X dela (a imagem e outra)."""
+
+    def __init__(self, caminho):
+        self._caminho = caminho
+        self._tranca = threading.Lock()
+        self.d = {"fonte": None, "marcas": {}}
+        try:
+            with open(caminho, encoding="utf-8") as f:
+                lido = json.load(f)
+            if isinstance(lido, dict):
+                self.d.update({"fonte": lido.get("fonte"), "marcas": dict(lido.get("marcas") or {})})
+        except (OSError, ValueError):
+            pass
+
+    def _gravar(self):
+        if not self._caminho:
+            return
+        os.makedirs(os.path.dirname(self._caminho), exist_ok=True)
+        tmp = self._caminho + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self.d, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, self._caminho)
+
+    def trocar_fonte(self, fonte):
+        with self._tranca:
+            if fonte != self.d.get("fonte"):
+                self.d = {"fonte": fonte, "marcas": {}}
+                self._gravar()
+
+    def marcar(self, marca, x, y):
+        with self._tranca:
+            if x is None:
+                self.d["marcas"].pop(marca, None)
+            else:
+                x, y = float(x), float(y)
+                if not (0 <= x <= 1 and 0 <= y <= 1):
+                    raise ValueError("ponto fora da imagem")
+                self.d["marcas"][marca] = [round(x, 4), round(y, 4)]
+            self._gravar()
+
+
+def criar(raiz, fiel, templo, unidades, sessao, barrar_operador, barrar_calibracao, bloqueio, pode, simulando, anotar, mudou,
+          obs=None, preparar_camera=None, caminho_camera=None):
     bp = Blueprint("templo_fiel", __name__)
+    camera = Camera(caminho_camera)
+    mirador = mc.Mirador()
+
+    lista = {"em": 0.0, "valor": ([], None)}
+
+    def _cameras():
+        """(fontes de camera do OBS, motivo se nao da). Guardada por 15 s: a
+        tela le o retrato a cada 4 s e o OBS nao precisa responder sempre."""
+        if simulando():
+            return ["Câmera do palco (simulada)"], None
+        if time.monotonic() - lista["em"] < 15:
+            return lista["valor"]
+        cliente = obs() if obs else None
+        if cliente is None:
+            valor = ([], "este PC não fala com o OBS")
+        else:
+            try:
+                from . import rastreio
+                valor = (rastreio.cameras_do_obs(cliente), None)
+            except Exception as erro:
+                valor = ([], "o OBS não respondeu ({})".format(str(erro)[:60]))
+        lista.update(em=time.monotonic(), valor=valor)
+        return valor
+
+    def _fonte():
+        f = camera.d.get("fonte")
+        if f:
+            return f
+        fontes, _ = _cameras()
+        if len(fontes) == 1:
+            camera.trocar_fonte(fontes[0])
+            return fontes[0]
+        return None
+
+    def _foto():
+        """A foto da camera (numpy BGR)."""
+        if simulando():
+            r = sessao().retrato()
+            return mc.imagem_simulada(r.get("posicoes") or {}, sessao().acesos())
+        fonte = _fonte()
+        if not fonte:
+            raise mc.ErroCamera("escolha a câmera do palco")
+        cliente = obs() if obs else None
+        if cliente is None:
+            raise mc.ErroCamera("este PC não fala com o OBS")
+        return mc.foto_do_obs(cliente, fonte)
+
+    def _retrato_camera():
+        falta = preparar_camera() if preparar_camera else None
+        fontes, motivo = ([], None) if falta else _cameras()
+        return {"pronta": not falta and not motivo and bool(_fonte()), "motivo": falta or motivo,
+                "fontes": fontes, "fonte": camera.d.get("fonte"), "marcas": camera.d.get("marcas") or {},
+                "mira": mirador.retrato()}
 
     @bp.get("/calibrar")
     def pagina():
@@ -160,7 +266,7 @@ def criar(raiz, fiel, templo, unidades, sessao, barrar_operador, barrar_calibrac
                 "dimensoes": modelo.get("dimensoes"), "palco": tf._palco(modelo),
                 "plateia": [e for e in modelo.get("elementos") or [] if e.get("tipo") == "plateia"],
                 "minimo": tf.MIN_COMPLETO, "sessao": sessao().retrato(), "bloqueio": bloqueio(),
-                "simulacao": bool(simulando()), "pode_mudar": bool(pode())}
+                "simulacao": bool(simulando()), "pode_mudar": bool(pode()), "camera": _retrato_camera()}
 
     @bp.get("/api/templo-fiel")
     def api_ler():
@@ -175,6 +281,35 @@ def criar(raiz, fiel, templo, unidades, sessao, barrar_operador, barrar_calibrac
         if barrado:
             return barrado
         return jsonify(tf.publicado(templo.ativo(), fiel.d, unidades()))
+
+    @bp.get("/api/templo-fiel/camera.jpg")
+    def api_camera_jpg():
+        barrado = barrar_operador(False)
+        if barrado:
+            return barrado
+        try:
+            dados = mc.jpeg(_foto())
+        except Exception as erro:
+            return jsonify({"erro": str(erro)[:160]}), 409
+        return Response(dados, mimetype="image/jpeg", headers={"Cache-Control": "no-store"})
+
+    def _servo(u):
+        s = sessao()
+        bases = u["bases"]
+
+        def mover(dp, dt):
+            while dp or dt:                       # a sessao anda no maximo PASSO_MAX por vez
+                p = max(-mod_calibracao.PASSO_MAX, min(mod_calibracao.PASSO_MAX, dp))
+                t = max(-mod_calibracao.PASSO_MAX, min(mod_calibracao.PASSO_MAX, dt))
+                s.mover_juntos(bases, p, t)
+                dp, dt = dp - p, dt - t
+
+        def luz(acesa):
+            (s.acender if acesa else s.escurecer)(bases)
+
+        if simulando():
+            return mc.Servo(_foto, mover, luz, espera_mover=0.05, espera_luz=0.02)
+        return mc.Servo(_foto, mover, luz)
 
     def _unidade(dados):
         return next((u for u in unidades() if u["id"] == str(dados.get("unidade") or "")), None)
@@ -191,15 +326,56 @@ def criar(raiz, fiel, templo, unidades, sessao, barrar_operador, barrar_calibrac
         dados = dados if isinstance(dados, dict) else {}
         s = sessao()
         u = _unidade(dados)
-        precisa_unidade = acao in ("acender", "mover", "perto", "marcar", "desmarcar", "apagar")
+        precisa_unidade = acao in ("acender", "mover", "perto", "marcar", "desmarcar", "apagar", "camera_mirar")
         if precisa_unidade and u is None:
             return jsonify({"erro": "escolha a cabeça"}), 400
+        if acao not in ("batimento", "camera_fonte", "camera_marca", "camera_mirar"):
+            mirador.parar()                       # mexer à mão (ou sair) para a mira da camera
         try:
             if acao == "iniciar":
                 ok = dados.get("confirmado") is True
                 s.iniciar({c: ok for c in mod_calibracao.CONFIRMACOES}, tf.FAIXA)
             elif acao == "terminar":
+                mirador.parar()
                 s.terminar("terminada pela tela")
+            elif acao == "camera_fonte":
+                fontes, motivo = _cameras()
+                fonte = str(dados.get("fonte") or "")
+                if fonte not in fontes:
+                    return jsonify({"erro": motivo or "essa câmera não está no OBS"}), 400
+                camera.trocar_fonte(fonte)
+            elif acao == "camera_marca":
+                if not any(m["id"] == str(dados.get("marca") or "") for m in tf.marcas(templo.base.rascunho())):
+                    return jsonify({"erro": "X desconhecido"}), 400
+                camera.marcar(str(dados["marca"]), dados.get("x"), dados.get("y"))
+            elif acao == "camera_mirar":
+                falta = preparar_camera() if preparar_camera else None
+                if falta:
+                    return jsonify({"erro": falta}), 409
+                if not s.retrato().get("ativa"):
+                    return jsonify({"erro": "abra a calibração antes"}), 409
+                marca = _marca(dados) if dados.get("marca") else None
+                if marca is not None:
+                    ponto = (camera.d.get("marcas") or {}).get(marca["id"])
+                    if not ponto:
+                        return jsonify({"erro": "mostre antes onde este X aparece na câmera"}), 409
+                else:
+                    ponto = [float(dados.get("x")), float(dados.get("y"))]
+                    if not (0 <= ponto[0] <= 1 and 0 <= ponto[1] <= 1):
+                        return jsonify({"erro": "ponto fora da imagem"}), 400
+                depois = None
+                if marca is not None and dados.get("marcar") is True:
+                    def depois(u=u, marca=marca):
+                        """Chegou no X: grava a posicao real, como o botao de certo."""
+                        pos = (s.retrato().get("posicoes") or {}).get(str(u["bases"][0]))
+                        cab, tipo = _cabeca_do_modelo(templo.base.rascunho(), u)
+                        fiel.marcar(u["id"], marca, pos["pan"], pos["tilt"], cab, tipo)
+                        mudou()
+                        return {"marcou": True}
+                s.acender(u["bases"])
+                mirador.comecar(_servo(u), tuple(ponto), u["id"], marca and marca["id"], depois)
+            elif acao == "camera_parar":
+                mirador.parar()
             elif acao == "batimento":
                 s.batimento()
             elif acao == "acender":

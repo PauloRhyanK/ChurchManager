@@ -73,6 +73,21 @@ dela. A luz mexida sozinha vence o grupo; mexer no grupo desfaz só o que mudou 
 cabeças, cerca 64–192 (a faixa dos movimentos). Ver `MOVIMENTOS-FACEIS.md`. O assistente abaixo
 continua igual em **`/calibrar/avancado`**.
 
+## Joystick, X à escolha e mirar pela câmera (`/calibrar`, 20/12/2026)
+
+- **Joystick de arrastar** no lugar da cruz de setas: anda nos dois eixos ao mesmo tempo (diagonal). Quanto
+  mais longe do centro, mais rápido (curva quadrática; perto do centro é fino). Fino/Médio/Rápido muda o
+  máximo (5, 16 e 45 unidades por segundo). Toque rápido = um passo; setas do teclado também. "Girar" continua
+  valendo por cabeça.
+- **Qualquer X**: tocar num X do desenho passa a mirar nele. Para a cabeça que não alcança o corredor, há
+  2 X de reserva no fundo do palco (P4, P5), por último na lista.
+- **Câmera do OBS** (`ponte/mira_camera.py`): a imagem da câmera do palco aparece na tela. O alfinete diz onde
+  cada X aparece na imagem (uma vez por câmera; fica em `<DADOS>/templo/camera.json`). Tocar na imagem leva a
+  luz até ali. **Mirar sozinha** acha o feixe (foto com a cabeça acesa menos foto com ela escura), mede como
+  ele anda com um passo de pan e um de tilt e corrige até ficar em cima do X; aí grava o X e segue para o
+  próximo que a câmera conhece (com "Levar perto" no meio). Mexer à mão para a mira. Precisa do OpenCV do
+  Seguir: o PC instala sozinho na primeira vez que abre o `/calibrar`. Testado só em simulação.
+
 ## Calibração assistida (`/calibrar/avancado`)
 
 | Passo | O que se faz |
