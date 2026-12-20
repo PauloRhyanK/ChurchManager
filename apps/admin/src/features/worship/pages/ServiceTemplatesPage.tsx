@@ -41,7 +41,10 @@ const BLANK: ServiceTemplate = {
 
 const summary = (t: ServiceTemplate) => {
   const { totalMinutes } = momentTimes(t.startTime, t.moments);
-  return `${t.moments.length} ${t.moments.length === 1 ? "momento" : "momentos"} · ${formatMinutes(totalMinutes)} · começa às ${t.startTime}`;
+  const mounted = t.moments.filter((m) => Array.isArray(m.actions)).length;
+  return `${t.moments.length} ${t.moments.length === 1 ? "momento" : "momentos"} · ${formatMinutes(totalMinutes)} · começa às ${t.startTime}${
+    mounted ? ` · ${mounted} ${mounted === 1 ? "montado" : "montados"} para a Ponte` : ""
+  }`;
 };
 
 /** Cultos › Roteiro › Modelos de culto: criar, editar e excluir os pontos de partida de um culto. */
