@@ -16,6 +16,9 @@ const MOMENTS = [
   { name: 'Louvor', kind: 'WORSHIP', durationMinutes: 20 },
   { name: 'Palavra', kind: 'SERMON', durationMinutes: 45 },
 ];
+/** Como o modelo guarda e devolve: cada momento com `actions` (null = não montado). */
+const unmounted = <T extends object>(list: T[]) => list.map((m) => ({ ...m, actions: null }));
+const STORED = unmounted(MOMENTS);
 
 function build(saved = true) {
   const writes: { op: string; data?: Record<string, unknown> }[] = [];
@@ -60,8 +63,8 @@ test('lista: sem modelo salvo vem o Culto padrão embutido; com modelo salvo, s�
 test('criar do zero grava nome, horário e momentos; sem horário vale 19:00', async () => {
   const { svc, writes } = build();
   const out = await svc.createTemplate(TENANT_B, { name: 'Quarta', startTime: '19:30', moments: MOMENTS as never });
-  assert.deepEqual(writes[0].data, { tenantId: TENANT_B, name: 'Quarta', startTime: '19:30', moments: MOMENTS });
-  assert.deepEqual(out.moments, MOMENTS);
+  assert.deepEqual(writes[0].data, { tenantId: TENANT_B, name: 'Quarta', startTime: '19:30', moments: STORED });
+  assert.deepEqual(out.moments, STORED);
   const semHora = build();
   await semHora.svc.createTemplate(TENANT_B, { name: 'Quarta', moments: MOMENTS as never });
   assert.equal(semHora.writes[0].data?.startTime, '19:00');
@@ -71,7 +74,7 @@ test('criar a partir de um culto continua funcionando e copia o horário dele', 
   const { svc, writes } = build();
   await svc.createTemplate(TENANT_B, { name: 'Manhã', fromServiceId: SERVICE });
   assert.equal(writes[0].data?.startTime, '10:00');
-  assert.deepEqual(writes[0].data?.moments, [MOMENTS[0]]);
+  assert.deepEqual(writes[0].data?.moments, [STORED[0]]);
 });
 
 test('criar sem origem nem momentos, ou com os dois, responde 400 e não grava', async () => {
@@ -91,8 +94,8 @@ test('editar: só o que veio é alterado, e a lista de momentos é trocada intei
   assert.deepEqual(writes[0].data, { name: 'Domingo 19h' });
   const novo = [{ name: 'Abertura', kind: 'GENERIC', durationMinutes: 5 }];
   const out = await svc.updateTemplate(TENANT_B, TEMPLATE, { startTime: '18:00', moments: novo as never });
-  assert.deepEqual(writes[1].data, { startTime: '18:00', moments: novo });
-  assert.deepEqual(out.moments, novo);
+  assert.deepEqual(writes[1].data, { startTime: '18:00', moments: unmounted(novo) });
+  assert.deepEqual(out.moments, unmounted(novo));
 });
 
 test('modelo de outra igreja: editar e excluir respondem 404 e nada é escrito', async () => {

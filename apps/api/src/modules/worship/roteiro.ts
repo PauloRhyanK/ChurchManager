@@ -1,5 +1,6 @@
 // O roteiro do culto como uma lista só: momentos e músicas na mesma ordem.
 import { MOODS, deriveSong, type Mood, type WorshipRow } from './worship-document';
+import type { PonteAction } from './actions';
 import type { MomentKind } from './dto/service.dto';
 
 export interface RoteiroDraft {
@@ -8,6 +9,8 @@ export interface RoteiroDraft {
   kind: MomentKind;
   durationMinutes: number;
   songId: string | null;
+  /** Ausente: o item mantém as ações que tem (item novo fica `null`); `null` desmonta; lista grava. */
+  actions?: PonteAction[] | null;
 }
 
 /** Minutos que um item de música ocupa sem o áudio (ou pela duração do áudio, para cima). */
