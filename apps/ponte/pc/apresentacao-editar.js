@@ -84,6 +84,7 @@
   // -- desenho do cartao ------------------------------------------------------------
   function resumoLuz(c) {
     const look = A.projeto.looks[c.look] || {};
+    if (look.painel) return {cor: 'rgb(255,214,140)', texto: 'Cena do painel: ' + look.painel, propria: false};
     const b = estadoDaBarra(look);
     const corte = ((look.cortina || {}).intensidade_pct) || 0;
     const zonas = ZONAS.filter(([z]) => ((look.zonas || {})[z] || 0) > 0).map(([z, n]) => n + ' ' + look.zonas[z] + '%');
