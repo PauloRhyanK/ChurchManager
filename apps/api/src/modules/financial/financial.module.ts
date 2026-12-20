@@ -3,6 +3,7 @@ import { TenantsModule } from '../tenants/tenants.module';
 import { AuthModule } from '../auth/auth.module';
 import { AccessModule } from '../access/access.module';
 import { EventsModule } from '../events/events.module';
+import { LedgerBridgeModule } from '../ledger/bridge/ledger-bridge.module';
 import { AsaasClient } from './asaas/asaas.client';
 import { PayerProfilesService } from './payer-profiles.service';
 import { PaymentIntentsService } from './payment-intents.service';
@@ -26,6 +27,7 @@ import { TenantsMeEventsPaymentLinksController } from './tenants-me-events-payme
     AuthModule,
     AccessModule,
     forwardRef(() => EventsModule),
+    LedgerBridgeModule,
   ],
   controllers: [
     PublicFinancialController,
