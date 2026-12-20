@@ -1,0 +1,96 @@
+{
+  "formato": 1,
+  "ponteVersao": "704bd7b1c2d3",
+  "luz": [
+    { "id": "abertura", "nome": "Abertura", "cor": "#ffd27a", "grupo": "culto" },
+    { "id": "louvor", "nome": "Louvor", "cor": "#ffb347", "grupo": "culto" },
+    { "id": "oracao", "nome": "Oração", "cor": "#7aa8ff", "grupo": "culto" },
+    { "id": "palavra", "nome": "Palavra", "cor": "#fff4d6", "grupo": "culto" },
+    { "id": "blackout", "nome": "Blackout", "cor": "#000000", "grupo": "culto" },
+    { "id": "natal_azul", "nome": "Natal azul", "cor": "#2a4cff", "grupo": "teatro" }
+  ],
+  "templo": {
+    "luzes": [
+      { "id": "T1", "nome": "Amarelas da frente" },
+      { "id": "T2", "nome": "Amarelas do meio" },
+      { "id": "T3", "nome": "Amarelas do fundo" },
+      { "id": "T4", "nome": "Brancas da frente" },
+      { "id": "T5", "nome": "Brancas do meio" },
+      { "id": "T6", "nome": "Brancas do fundo" },
+      { "id": "T7", "nome": "Corredor" },
+      { "id": "T8", "nome": "Entrada" }
+    ],
+    "grupos": [
+      { "id": "amarelas", "nome": "Amarelas" },
+      { "id": "brancas", "nome": "Brancas" }
+    ],
+    "cenas": [
+      { "id": "todas_acesas", "nome": "Todas acesas" },
+      { "id": "meia_luz", "nome": "Meia-luz" },
+      { "id": "apagadas", "nome": "Apagadas" }
+    ]
+  },
+  "camera": [
+    { "id": "1. Geral", "nome": "1. Geral" },
+    { "id": "2. Louvor", "nome": "2. Louvor" },
+    { "id": "3. Palavra", "nome": "3. Palavra" }
+  ],
+  "letras": [{ "id": "Letras - Holyrics", "nome": "Letras - Holyrics" }],
+  "ptz": [
+    { "preset": 1, "nome": "Palco inteiro" },
+    { "preset": 3, "nome": "Púlpito" }
+  ],
+  "som": [
+    { "id": "micpastor", "nome": "Microfone do pastor" },
+    { "id": "louvorabre", "nome": "Abrir o louvor" }
+  ],
+  "midias": [
+    { "ref": "Contagem.mp4", "nome": "Contagem", "de": "video" },
+    { "ref": "natal-jovens.mp4", "nome": "natal-jovens", "de": "video" },
+    { "ref": "Das trevas a luz.mp4", "nome": "Das trevas a luz", "de": "video" },
+    { "ref": "ofertorio.png", "nome": "ofertorio", "de": "imagem" }
+  ],
+  "movimentos": [
+    { "id": "leque", "nome": "Leque lento" },
+    { "id": "varredura", "nome": "Varredura da plateia" }
+  ],
+  "momentos": [
+    {
+      "id": "pre_culto",
+      "nome": "Pré-culto",
+      "acoes": [
+        { "tipo": "midia", "de": "video", "ref": "Contagem.mp4", "loop": true, "som": false },
+        { "tipo": "luz", "cena": "oracao" },
+        { "tipo": "cronometro", "ate": "culto" },
+        { "tipo": "abrir", "endereco": "spotify:playlist:5QCrPwy3yw4zbJk5fOUeKq", "tocar": true }
+      ]
+    },
+    {
+      "id": "abertura",
+      "nome": "Abertura",
+      "acoes": [
+        { "tipo": "luz", "cena": "abertura" },
+        { "tipo": "camera", "cena": "1. Geral", "destino": "previa" }
+      ]
+    },
+    {
+      "id": "louvor",
+      "nome": "Louvor",
+      "acoes": [
+        { "tipo": "luz", "cena": "louvor" },
+        { "tipo": "camera", "cena": "2. Louvor", "destino": "previa" },
+        { "tipo": "movimento", "id": "leque" }
+      ]
+    },
+    {
+      "id": "pregacao",
+      "nome": "Pregação",
+      "acoes": [
+        { "tipo": "luz", "cena": "palavra" },
+        { "tipo": "camera", "cena": "3. Palavra", "destino": "previa" },
+        { "tipo": "ptz", "acao": "seguir" },
+        { "tipo": "movimento", "id": null }
+      ]
+    }
+  ]
+}
