@@ -44,6 +44,7 @@ def nova(tv_em, tabela, local="192.168.1.20", yaml_ip="192.168.1.53"):
     chegada._porta_aberta = lambda ip, porta, timeout=1.0: ip == tv_em["ip"]
     chegada._tabela_arp = lambda: tabela
     chegada._ip_local = lambda: local
+    chegada._tvs_webos = lambda espera=2.0: list(tv_em.get("webos", []))
     return c, pasta
 
 
@@ -86,6 +87,34 @@ primeira = c._tv_varrida_em
 c._ip_da_tv()
 conferir("nao varre de novo dentro do intervalo", c._tv_varrida_em == primeira and primeira > 0)
 
+
+# 3b) 20/12/2026: a TV no Wi-Fi (MAC diferente do cabo) se anuncia como webOS: serve
+tv = {"ip": "192.168.1.90", "webos": ["192.168.1.90"]}
+c, pasta = nova(tv, [("192.168.1.90", "a8235a112233")])
+conferir("TV no Wi-Fi (outro MAC) achada pelo anúncio webOS", c._ip_da_tv() == "192.168.1.90", c._tv_busca)
+conferir("o MAC do Wi-Fi fica guardado", c._tv_mac_visto == "a8235a112233")
+c._tv_varrida_em = 0.0
+tv["webos"] = []   # na volta seguinte o palpite (ultimo IP bom) ja basta, mesmo com outro MAC
+conferir("na volta seguinte o último IP com o MAC visto vale", c._ip_da_tv() == "192.168.1.90" and c._tv_varrida_em == 0.0)
+c2 = chegada.Chegada(pasta, {})
+conferir("ponte reiniciada lembra o MAC visto", c2._tv_mac_visto == "a8235a112233")
+
+# 3c) duas TVs LG, nenhuma com o MAC conhecido: nao escolhe no chute
+tv = {"ip": "192.168.1.91", "webos": ["192.168.1.90", "192.168.1.91"]}
+chegada._porta_aberta = lambda ip, porta, timeout=1.0: ip in ("192.168.1.90", "192.168.1.91")
+c, _ = nova(tv, [("192.168.1.90", "a8235a000001"), ("192.168.1.91", "a8235a000002")])
+chegada._porta_aberta = lambda ip, porta, timeout=1.0: ip in ("192.168.1.90", "192.168.1.91")
+conferir("duas TVs LG sem MAC conhecido: não chuta", c._ip_da_tv() is None)
+conferir("e o painel diz o que achou", "outro MAC" in c._tv_busca and "192.168.1.90" in c._tv_busca, c._tv_busca)
+c._tv_varrida_em = 0.0
+chegada._tabela_arp = lambda: [("192.168.1.90", "a8235a000001"), ("192.168.1.91", HEX)]
+conferir("com o MAC do yaml numa delas: escolhe essa", c._ip_da_tv() == "192.168.1.91")
+
+# 3d) nada na rede: a mensagem diz onde procurou
+c, _ = nova({"ip": None}, [])
+c._ip_da_tv()
+conferir("nada achado: diz onde procurou", "192.168.1.x" in c._tv_busca and "nenhum aparelho" in c._tv_busca, c._tv_busca)
+conferir("e isso aparece no item da TV", "nenhum aparelho" in c._mede_tv()[1], c._mede_tv()[1])
 
 # 5) projetando (Sunshine confirma) sem IP achado: os itens da chegada ficam verdes
 class VigiaFalso:

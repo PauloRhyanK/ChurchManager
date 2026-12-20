@@ -149,6 +149,36 @@ def _mac_confere(ip, mac, tabela):
     return True
 
 
+SSDP_GRUPO = ("239.255.255.250", 1900)
+# A TV LG (webOS) se anuncia como "segunda tela": e o mesmo anuncio que os
+# aplicativos de celular da LG usam para achar a TV, sem depender do MAC.
+SSDP_BUSCA = ("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\n"
+              "MX: 2\r\nST: urn:lge-com:service:webos-second-screen:1\r\n\r\n").encode("ascii")
+
+
+def _tvs_webos(espera=2.0):
+    """Os IPs que responderam ao anuncio SSDP como TV webOS. Lista vazia se a
+    rede nao deixar (o anuncio e multicast: so alcanca a mesma rede)."""
+    achados = []
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP) as s:
+            s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
+            s.settimeout(0.3)
+            s.sendto(SSDP_BUSCA, SSDP_GRUPO)
+            fim = time.time() + espera
+            while time.time() < fim:
+                try:
+                    dados, (ip, _porta) = s.recvfrom(4096)
+                except socket.timeout:
+                    continue
+                texto = dados.decode("utf-8", errors="ignore").lower()
+                if ("webos" in texto or "lge" in texto) and ip not in achados:
+                    achados.append(ip)
+    except OSError:
+        pass
+    return achados
+
+
 class Chegada:
     """Tudo do guia. Uma instancia por ponte.
 
@@ -184,7 +214,9 @@ class Chegada:
         self._tv_ip = None
         self._tv_varrida_em = 0.0   # quando varri a rede atras da TV pela ultima vez
         self._caminho_ip_tv = os.path.join(raiz, "_tv_ip.json")
+        self._tv_mac_visto = None   # o MAC em que a TV ja respondeu (no Wi-Fi e outro)
         self._tv_ip = self._ler_ip_da_tv()
+        self._tv_busca = ""         # o que a ultima busca achou na rede, para o painel
         self._vigia = None      # o vigia do retorno na TV, quando este PC tem um
         self._app_da_tv = (0.0, None)   # (quando perguntei, o que a TV disse que esta na tela)
         self._obs = None
@@ -455,19 +487,32 @@ class Chegada:
     def _ler_ip_da_tv(self):
         try:
             with open(self._caminho_ip_tv, encoding="utf-8") as arquivo:
-                ip = json.load(arquivo).get("ip")
+                dados = json.load(arquivo)
+            mac = dados.get("mac")
+            self._tv_mac_visto = mac if isinstance(mac, str) and len(_so_hex(mac)) == 12 else None
+            ip = dados.get("ip")
             return ip if isinstance(ip, str) else None
         except (OSError, ValueError, AttributeError):
             return None
 
-    def _guardar_ip_da_tv(self, ip):
-        """O ultimo IP bom sobrevive a reinicio da ponte."""
+    def _guardar_ip_da_tv(self, ip, tabela=None):
+        """O ultimo IP bom (e o MAC visto nele) sobrevive a reinicio da ponte."""
         self._tv_ip = ip
+        self._tv_busca = ""
+        for ip_da_linha, mac_da_linha in (tabela if tabela is not None else _tabela_arp()):
+            if ip_da_linha == ip and len(mac_da_linha) == 12:
+                self._tv_mac_visto = mac_da_linha
         try:
             with open(self._caminho_ip_tv, "w", encoding="utf-8") as arquivo:
-                json.dump({"ip": ip}, arquivo)
+                json.dump({"ip": ip, "mac": self._tv_mac_visto}, arquivo)
         except OSError:
             pass
+
+    def _e_a_tv(self, ip, mac, tabela):
+        """O MAC do IP e o do chegada.yaml ou o que a TV ja mostrou (o do Wi-Fi
+        e diferente do do cabo); sem entrada no ARP nao da para negar."""
+        return _mac_confere(ip, mac, tabela) or (
+            bool(self._tv_mac_visto) and _mac_confere(ip, self._tv_mac_visto, tabela))
 
     def _ip_da_tv(self):
         """Onde a TV esta agora, ou None. A rede da igreja muda o IP dela, entao:
@@ -483,28 +528,47 @@ class Chegada:
             if ip and ip not in palpites:
                 palpites.append(ip)
         for ip in _varrer(palpites, 3000, timeout=1.0):
-            if _mac_confere(ip, mac, tabela):
-                self._guardar_ip_da_tv(ip)
+            if self._e_a_tv(ip, mac, tabela):
+                self._guardar_ip_da_tv(ip, tabela)
                 return ip
         agora = time.time()
         if agora - self._tv_varrida_em < VARREDURA_INTERVALO:
             return None
         self._tv_varrida_em = agora
+        # 20/12/2026: "nao achei a TV na rede" com a TV ligada. A busca so
+        # aceitava o MAC do cabo; no Wi-Fi a TV tem outro e era descartada. Agora
+        # a propria TV diz quem e (SSDP do webOS), e o MAC dela fica guardado.
+        webos = [ip for ip in _tvs_webos() if _porta_aberta(ip, 3000, timeout=1.0)]
+        tabela = _tabela_arp()
+        if webos:
+            conhecidos = [m for m in (_so_hex(mac), self._tv_mac_visto) if m and len(m) == 12]
+            certo = [ip for ip in webos if any(i == ip and m in conhecidos for i, m in tabela)]
+            if certo or len(webos) == 1:
+                ip = (certo or webos)[0]
+                self._guardar_ip_da_tv(ip, tabela)
+                return ip
         faixas = []
         for base in (_ip_local(), conf.get("ip")):
             if base and base.rsplit(".", 1)[0] not in [f.rsplit(".", 1)[0] for f in faixas]:
                 faixas.append(base)
         achados = []
         for base in faixas:
-            achados += _varrer(_mesma_faixa(base), 3000, timeout=0.4)
+            achados += _varrer(_mesma_faixa(base), 3000, timeout=0.8)
         tabela = _tabela_arp()      # a varredura acabou de preenche-la
+        alvos = [m for m in (_so_hex(mac), self._tv_mac_visto) if m and len(m) == 12]
         for ip in achados:
-            if _so_hex(mac) and any(i == ip and m == _so_hex(mac) for i, m in tabela):
-                self._guardar_ip_da_tv(ip)
+            if any(i == ip and m in alvos for i, m in tabela):
+                self._guardar_ip_da_tv(ip, tabela)
                 return ip
-        if not _so_hex(mac) and len(achados) == 1:
-            self._guardar_ip_da_tv(achados[0])
+        if not alvos and len(achados) == 1:
+            self._guardar_ip_da_tv(achados[0], tabela)
             return achados[0]
+        redes = ", ".join(f.rsplit(".", 1)[0] + ".x" for f in faixas) or "nenhuma rede"
+        if achados:
+            self._tv_busca = "procurei em {}: {} com a porta da TV, mas com outro MAC (o do chegada.yaml e {})".format(
+                redes, ", ".join(achados[:4]), mac)
+        else:
+            self._tv_busca = "procurei em {}: nenhum aparelho com a porta da TV (3000) e nenhuma TV LG respondeu".format(redes)
         return None
 
     def _mede_tv(self):
@@ -520,7 +584,8 @@ class Chegada:
             ligada = bool(ip)
         if ligada:
             return True, "TV ligada e na rede ({})".format(ip)
-        return False, "nao achei a TV na rede (desligada ou em outro IP)"
+        return False, "nao achei a TV na rede (desligada ou em outro IP)" + (
+            ": " + self._tv_busca if self._tv_busca else "")
 
     def _mede_retorno_tv(self):
         """O retorno esta NO AR? Quem responde e o Sunshine (a TV esta
