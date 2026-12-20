@@ -487,7 +487,7 @@
     $('corpo').replaceChildren(
       el('section', {class: 'b-card'}, el('div', {class: 'b-par'}, el('div', {}, el('b', {texto: 'Usar o beam'}), el('p', {class: 'b-sub', texto: 'Desligue quando devolver o aparelho'})),
         bt(D.ligado ? 'Ligado' : 'Desligado', () => agir('ligar', {ligar: !D.ligado}), {style: D.ligado ? 'background:var(--verde-fundo);border-color:var(--verde);color:var(--verde)' : null, 'aria-pressed': String(D.ligado)})),
-      par('Endereço', '209 · 20 canais'), par('Este PC', D.simulacao ? 'Simulação' : 'Pronto', 'ok'), som ? par('PC do som', som[0], som[1]) : null,
+      par('Endereço', (Number.isInteger(D.base) ? D.base : 209) + ' · ' + (Number.isInteger(D.canais) ? D.canais : 20) + ' canais'), par('Este PC', D.simulacao ? 'Simulação' : 'Pronto', 'ok'), som ? par('PC do som', som[0], som[1]) : null,
       D.ligado ? bt(D.zonas ? 'Refazer as zonas escuras' : 'Marcar as zonas escuras', () => ir('zonas')) : null),
       el('section', {class: 'b-card'}, el('div', {class: 'b-par'}, el('b', {texto: 'Conferir no aparelho'}), el('span', {class: 'b-sub', texto: feitos + ' de ' + D.itens_conferencia.length})),
         el('p', {class: 'b-sub', texto: D.pronto ? 'Toque em Testar, olhe o beam e diga se funcionou. O feixe não abre nas zonas escuras.' : 'Marque as zonas escuras antes de testar.'}),

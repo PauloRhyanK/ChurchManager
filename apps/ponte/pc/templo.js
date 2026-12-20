@@ -198,6 +198,20 @@ async function carregar() {
   if (CE.nome === null && noAr && (R.cenas_luz || []).includes(noAr)) await abrirCena(noAr, true);
   desenharTudo();
   desenharCenas();
+  abrirPeloEndereco();
+}
+
+// /templo#modelo:<equipamento> (vem do /aparelhos): abre o modo Modelo com o
+// aparelho escolhido. Equipamento que nao existe no desenho: nao faz nada.
+function abrirPeloEndereco() {
+  const m = /^#modelo:(.+)$/.exec(location.hash || '');
+  if (!m) return;
+  let id;
+  try { id = decodeURIComponent(m[1]); } catch (e) { return; }
+  if (!(M.equipamentos || []).some(e => e.id === id)) return;
+  const b = document.querySelector('[data-modo="modelo"]');
+  if (b && modo !== 'modelo') b.click();
+  selEq = id; selEl = null; sel = new Set([id]); desenharTudo();
 }
 
 async function lerCena(nome) {

@@ -73,10 +73,49 @@ _estrobos = frozenset(b + GRUPOS["cortina"]["obturador"] for b in GRUPOS["cortin
 _obturadores = frozenset(b + GRUPOS["teto"]["obturador"] for b in GRUPOS["teto"]["bases"])
 _estado = {"ativo": False}
 
+# As travas que seguro() le: (canais sempre 0, {canal: ((menor, maior), ...)}).
+# Faixa inclusiva; o obturador do ST-710 (135 <= v < 240) e (135, 239).
+_TRAVAS_V3 = (_travados | _estrobos, {c: ((135, 239),) for c in _obturadores})
+# O cadastro de aparelhos em uso (aparelhos.derivar) e as travas dele. Sem
+# cadastro, vale o v3 fixo acima. Trocado de uma vez so por usar().
+_uso = {"derivado": None, "travas": _TRAVAS_V3}
+
 
 def ativo():
-    """Este PC usa o mapa v3? (so depois de adaptar_config reconhecer o config)"""
-    return _estado["ativo"]
+    """Este PC trava pelo mapa? Sim quando adaptar_config reconheceu o v3 no
+    config, ou quando ha um cadastro de aparelhos em uso."""
+    return _estado["ativo"] or _uso["derivado"] is not None
+
+
+def usar(derivado):
+    """Poe em uso o cadastro de aparelhos (o dict de aparelhos.derivar) ou,
+    com None, volta ao v3 fixo. None nao desliga o v3 que adaptar_config
+    reconheceu: um PC no v3 sem cadastro continua travado. Derivado torto
+    levanta ValueError e nada muda."""
+    if derivado is None:
+        _uso.update(derivado=None, travas=_TRAVAS_V3)
+        return
+    try:
+        zero = frozenset(int(c) for c in list(derivado["sempre_zero"]) + list(derivado["estrobos"]))
+        proibidos = {int(c): tuple((int(f[0]), int(f[1])) for f in faixas)
+                     for c, faixas in derivado["proibidos"].items()}
+        if not isinstance(derivado["grupos"], dict) or not isinstance(derivado["rotulos"], dict) \
+                or not isinstance(derivado["vinculos"], list) or not isinstance(derivado["hash"], str):
+            raise TypeError
+    except (TypeError, KeyError, IndexError, ValueError, AttributeError):
+        raise ValueError("cadastro de aparelhos ilegível")
+    _uso.update(derivado=derivado, travas=(zero, proibidos))
+
+
+def grupos_em_uso():
+    """Os grupos de luz do cadastro em uso; sem cadastro, GRUPOS."""
+    d = _uso["derivado"]
+    return GRUPOS if d is None else d["grupos"]
+
+
+def hash_em_uso():
+    d = _uso["derivado"]
+    return None if d is None else d["hash"]
 
 
 # -- a trava dos drivers ----------------------------------------------------------
@@ -86,12 +125,14 @@ def seguro(canal, valor):
     O estrobo so existe no movimento marcado perigoso, que escreve depois."""
     if beam.e_do_beam(canal):
         return 0
-    if not _estado["ativo"]:
+    if not ativo():
         return valor
-    if canal in _travados or canal in _estrobos:
+    zero, proibidos = _uso["travas"]
+    if canal in zero:
         return 0
-    if canal in _obturadores and 135 <= valor < 240:
-        return 0
+    for menor, maior in proibidos.get(canal, ()):
+        if menor <= valor < maior + 1:
+            return 0
     return valor
 
 
@@ -246,7 +287,10 @@ def luzes_do_grupo(nome, grupo):
 
 
 def rotulos():
-    """{canal: "F1 vermelho"} para a mesa por canal."""
+    """{canal: "F1 vermelho"} para a mesa por canal (do cadastro em uso, se houver)."""
+    d = _uso["derivado"]
+    if d is not None:
+        return dict(d["rotulos"])
     saida = {}
     for g, dados in GRUPOS.items():
         for luz, base in zip(dados["luzes"], dados["bases"]):
@@ -273,9 +317,50 @@ def canais_do_tipo(nome):
 def adaptar_modelo(modelo):
     """Desenho do templo salvo antes do v3: cada aparelho ganha o vinculo dele,
     pelo id do modelo da igreja (teto-1..6, fixa-1..6...). Quem nao e
-    reconhecido perde o endereco antigo, que hoje e de outra luz."""
-    if not _estado["ativo"] or not isinstance(modelo, dict):
+    reconhecido perde o endereco antigo, que hoje e de outra luz. Com um
+    cadastro de aparelhos em uso, os vinculos seguem o cadastro."""
+    if not ativo() or not isinstance(modelo, dict):
         return modelo
+    return _seguir_cadastro(_no_v3(modelo))
+
+
+def _seguir_cadastro(modelo):
+    """Desenho ainda sem o carimbo do cadastro em uso: cada aparelho do
+    cadastro (por `equipamento`) vai para o vinculo dele; o vinculo que ficou
+    sem ninguem sai. Quem o cadastro nao cita fica como esta."""
+    d = _uso["derivado"]
+    if d is None or modelo.get("aparelhos") == d["hash"]:
+        return modelo
+    m = copy.deepcopy(modelo)
+    novos = {v["equipamento"]: {k: v[k] for k in ("id", "adaptador", "universo", "endereco", "nome")}
+             for v in d["vinculos"] if isinstance(v, dict) and v.get("equipamento")}
+    equips = [e for e in m.get("equipamentos") or [] if isinstance(e, dict)]
+    largados, trazidos = set(), {}
+    for e in equips:
+        v = novos.get(e.get("id"))
+        if v is None:
+            continue
+        if e.get("vinculo") != v["id"]:
+            if e.get("vinculo"):
+                largados.add(e["vinculo"])
+            if isinstance(e.get("calibracao"), dict) and e["calibracao"].get("estado") == "validado":
+                e["calibracao"]["estado"] = "medido"        # endereco mudou: conferir de novo
+            e["vinculo"] = v["id"]
+        trazidos[v["id"]] = v
+    em_uso = {e.get("vinculo") for e in equips if e.get("vinculo")}
+    vinculos = []
+    for v in m.get("vinculos") or []:
+        vid = v.get("id") if isinstance(v, dict) else None
+        if vid in trazidos:
+            vinculos.append(dict(trazidos.pop(vid)))
+        elif not (vid in largados and vid not in em_uso):
+            vinculos.append(v)
+    m["vinculos"] = vinculos + [dict(v) for v in trazidos.values()]
+    m["aparelhos"] = d["hash"]
+    return m
+
+
+def _no_v3(modelo):
     if modelo.get("mapa_dmx") == VERSAO:
         return _corrigir_fixas(modelo)
     m = copy.deepcopy(modelo)

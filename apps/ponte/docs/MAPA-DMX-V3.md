@@ -1,6 +1,6 @@
 # Mapa DMX v3: cada luz no seu endereço
 
-Vale desde 16/12/2026. A fonte no código é `pc/ponte/mapa_luz.py`.
+Vale desde 16/12/2026. A fonte no código é `pc/ponte/mapa_luz.py`. Agora se muda em `/aparelhos` ([APARELHOS.md](APARELHOS.md)); sem cadastro ativo, vale este mapa.
 
 | Luz | Aparelho | Modo | Endereços |
 |---|---|---|---|
