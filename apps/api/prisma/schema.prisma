@@ -130,6 +130,22 @@ model Tenant {
   // ===== fim MEMBROS =====
 
   // ===== LEDGER — dono: fluxos do Financeiro (livro-caixa) =====
+  ledgerAccount        LedgerAccount[]
+  ledgerCategory       LedgerCategory[]
+  ledgerCostCenter     LedgerCostCenter[]
+  ledgerContact        LedgerContact[]
+  ledgerEntry          LedgerEntry[]
+  ledgerEntrySplit     LedgerEntrySplit[]
+  ledgerAttachment     LedgerAttachment[]
+  ledgerRecurrence     LedgerRecurrence[]
+  ledgerPeriodClose    LedgerPeriodClose[]
+  ledgerCashCount      LedgerCashCount[]
+  ledgerCashCountLine  LedgerCashCountLine[]
+  ledgerBudget         LedgerBudget[]
+  ledgerBudgetLine     LedgerBudgetLine[]
+  ledgerBankImport     LedgerBankImport[]
+  ledgerBankImportLine LedgerBankImportLine[]
+  ledgerSettings       LedgerSettings?
   // ===== fim LEDGER =====
 
   // ===== ESCALAS — dono: fluxos de Escalas =====
@@ -1354,6 +1370,513 @@ model AuditLog {
 // ===== fim MEMBROS =====
 
 // ===== LEDGER — dono: fluxos do Financeiro (livro-caixa) =====
+
+enum LedgerAccountKind {
+  BANK
+  CASH
+  GATEWAY
+  INVESTMENT
+}
+
+enum LedgerCategoryKind {
+  INCOME
+  EXPENSE
+}
+
+enum LedgerEntryKind {
+  INCOME
+  EXPENSE
+  TRANSFER
+}
+
+enum LedgerEntryStatus {
+  OPEN
+  PAID
+  CANCELED
+}
+
+enum LedgerApprovalStatus {
+  NOT_REQUIRED
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum LedgerEntrySource {
+  MANUAL
+  RECURRENCE
+  TITHE
+  CASH_COUNT
+  ASAAS
+  EVENT
+  CELL
+  IMPORT
+}
+
+enum LedgerPaymentMethod {
+  CASH
+  PIX
+  CREDIT_CARD
+  DEBIT_CARD
+  BOLETO
+  BANK_TRANSFER
+  CHECK
+  OTHER
+}
+
+enum LedgerCostCenterKind {
+  GENERAL
+  MINISTRY
+  BRANCH
+  EVENT
+  CELL
+  PROJECT
+}
+
+enum LedgerRecurrenceFrequency {
+  WEEKLY
+  BIWEEKLY
+  MONTHLY
+  BIMONTHLY
+  QUARTERLY
+  SEMIANNUAL
+  YEARLY
+}
+
+enum LedgerCashCountStatus {
+  DRAFT
+  COUNTED
+  CONFERRED
+  POSTED
+  CANCELED
+}
+
+model LedgerAccount {
+  id                  String            @id @default(uuid()) @db.Uuid
+  tenantId            String            @map("tenant_id") @db.Uuid
+  branchId            String?           @map("branch_id") @db.Uuid
+  name                String            @db.VarChar(120)
+  kind                LedgerAccountKind
+  bankName            String?           @map("bank_name") @db.VarChar(120)
+  agency              String?           @db.VarChar(20)
+  accountNumber       String?           @map("account_number") @db.VarChar(32)
+  pixKey              String?           @map("pix_key") @db.VarChar(140)
+  openingBalanceCents Int               @default(0) @map("opening_balance_cents")
+  openingBalanceDate  DateTime          @map("opening_balance_date") @db.Date
+  isDefault           Boolean           @default(false) @map("is_default")
+  active              Boolean           @default(true)
+  sortOrder           Int               @default(0) @map("sort_order")
+  archivedAt          DateTime?         @map("archived_at")
+  createdAt           DateTime          @default(now()) @map("created_at")
+  updatedAt           DateTime          @updatedAt @map("updated_at")
+
+  tenant       Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  entries      LedgerEntry[]       @relation("LedgerEntryAccount")
+  transfersIn  LedgerEntry[]       @relation("LedgerEntryTransferAccount")
+  periodCloses LedgerPeriodClose[]
+  cashCounts   LedgerCashCount[]
+  bankImports  LedgerBankImport[]
+
+  @@index([tenantId])
+  @@index([tenantId, branchId])
+  @@map("ledger_accounts")
+}
+
+/// Plano de contas em árvore (dois níveis na tela). code é opcional (ex.: "1.2").
+model LedgerCategory {
+  id         String             @id @default(uuid()) @db.Uuid
+  tenantId   String             @map("tenant_id") @db.Uuid
+  parentId   String?            @map("parent_id") @db.Uuid
+  kind       LedgerCategoryKind
+  name       String             @db.VarChar(120)
+  code       String?            @db.VarChar(20)
+  /// Chave estável das categorias do modelo padrão (ex.: "income.tithes"), usada por outros fluxos.
+  systemKey  String?            @map("system_key") @db.VarChar(64)
+  active     Boolean            @default(true)
+  sortOrder  Int                @default(0) @map("sort_order")
+  archivedAt DateTime?          @map("archived_at")
+  createdAt  DateTime           @default(now()) @map("created_at")
+  updatedAt  DateTime           @updatedAt @map("updated_at")
+
+  tenant      Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  parent      LedgerCategory?       @relation("LedgerCategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children    LedgerCategory[]      @relation("LedgerCategoryTree")
+  entries     LedgerEntry[]
+  budgetLines LedgerBudgetLine[]
+  countLines  LedgerCashCountLine[]
+
+  @@unique([tenantId, systemKey])
+  @@index([tenantId, kind])
+  @@index([parentId])
+  @@map("ledger_categories")
+}
+
+model LedgerCostCenter {
+  id         String               @id @default(uuid()) @db.Uuid
+  tenantId   String               @map("tenant_id") @db.Uuid
+  name       String               @db.VarChar(120)
+  code       String?              @db.VarChar(20)
+  kind       LedgerCostCenterKind @default(GENERAL)
+  branchId   String?              @map("branch_id") @db.Uuid
+  ministryId String?              @map("ministry_id") @db.Uuid
+  eventId    String?              @map("event_id") @db.Uuid
+  cellId     String?              @map("cell_id") @db.Uuid
+  active     Boolean              @default(true)
+  archivedAt DateTime?            @map("archived_at")
+  createdAt  DateTime             @default(now()) @map("created_at")
+  updatedAt  DateTime             @updatedAt @map("updated_at")
+
+  tenant      Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  splits      LedgerEntrySplit[]
+  budgetLines LedgerBudgetLine[]
+  countLines  LedgerCashCountLine[]
+
+  @@index([tenantId])
+  @@map("ledger_cost_centers")
+}
+
+/// Fornecedor, favorecido ou pagador externo. isCompany define CPF ou CNPJ em document.
+model LedgerContact {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  name       String    @db.VarChar(255)
+  isCompany  Boolean   @default(true) @map("is_company")
+  document   String?   @db.VarChar(14)
+  email      String?   @db.VarChar(255)
+  phone      String?   @db.VarChar(20)
+  pixKey     String?   @map("pix_key") @db.VarChar(140)
+  memberId   String?   @map("member_id") @db.Uuid
+  notes      String?   @db.Text
+  active     Boolean   @default(true)
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  tenant  Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  entries LedgerEntry[]
+
+  @@index([tenantId])
+  @@index([tenantId, document])
+  @@map("ledger_contacts")
+}
+
+model LedgerEntry {
+  id                 String               @id @default(uuid()) @db.Uuid
+  tenantId           String               @map("tenant_id") @db.Uuid
+  branchId           String?              @map("branch_id") @db.Uuid
+  kind               LedgerEntryKind
+  status             LedgerEntryStatus    @default(OPEN)
+  description        String               @db.VarChar(255)
+  /// Valor nominal, sempre positivo.
+  amountCents        Int                  @map("amount_cents")
+  interestCents      Int                  @default(0) @map("interest_cents")
+  fineCents          Int                  @default(0) @map("fine_cents")
+  discountCents      Int                  @default(0) @map("discount_cents")
+  /// Valor efetivo (nominal + juros + multa - desconto), preenchido ao pagar.
+  paidAmountCents    Int?                 @map("paid_amount_cents")
+  competenceDate     DateTime             @map("competence_date") @db.Date
+  dueDate            DateTime?            @map("due_date") @db.Date
+  paidAt             DateTime?            @map("paid_at") @db.Date
+  /// Conta do lançamento; em TRANSFER é a conta de origem.
+  accountId          String               @map("account_id") @db.Uuid
+  /// Só em TRANSFER: conta de destino.
+  transferAccountId  String?              @map("transfer_account_id") @db.Uuid
+  /// Nulo em TRANSFER.
+  categoryId         String?              @map("category_id") @db.Uuid
+  paymentMethod      LedgerPaymentMethod? @map("payment_method")
+  contactId          String?              @map("contact_id") @db.Uuid
+  /// Dizimista ou contribuinte (domínio Membros).
+  memberId           String?              @map("member_id") @db.Uuid
+  documentNumber     String?              @map("document_number") @db.VarChar(64)
+  notes              String?              @db.Text
+  source             LedgerEntrySource    @default(MANUAL)
+  /// Id de origem para lançamentos automáticos (idempotência).
+  sourceRef          String?              @map("source_ref") @db.VarChar(128)
+  recurrenceId       String?              @map("recurrence_id") @db.Uuid
+  installmentGroupId String?              @map("installment_group_id") @db.Uuid
+  installmentNumber  Int?                 @map("installment_number")
+  installmentTotal   Int?                 @map("installment_total")
+  approvalStatus     LedgerApprovalStatus @default(NOT_REQUIRED) @map("approval_status")
+  approvedById       String?              @map("approved_by_id") @db.Uuid
+  approvedByName     String?              @map("approved_by_name") @db.VarChar(255)
+  approvedAt         DateTime?            @map("approved_at")
+  approvalNote       String?              @map("approval_note") @db.VarChar(255)
+  cashCountId        String?              @map("cash_count_id") @db.Uuid
+  reconciledAt       DateTime?            @map("reconciled_at")
+  canceledAt         DateTime?            @map("canceled_at")
+  cancelReason       String?              @map("cancel_reason") @db.VarChar(255)
+  createdById        String?              @map("created_by_id") @db.Uuid
+  createdByName      String?              @map("created_by_name") @db.VarChar(255)
+  createdAt          DateTime             @default(now()) @map("created_at")
+  updatedAt          DateTime             @updatedAt @map("updated_at")
+
+  tenant          Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  account         LedgerAccount          @relation("LedgerEntryAccount", fields: [accountId], references: [id], onDelete: Restrict)
+  transferAccount LedgerAccount?         @relation("LedgerEntryTransferAccount", fields: [transferAccountId], references: [id], onDelete: Restrict)
+  category        LedgerCategory?        @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  contact         LedgerContact?         @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  recurrence      LedgerRecurrence?      @relation(fields: [recurrenceId], references: [id], onDelete: SetNull)
+  cashCount       LedgerCashCount?       @relation(fields: [cashCountId], references: [id], onDelete: SetNull)
+  splits          LedgerEntrySplit[]
+  attachments     LedgerAttachment[]
+  bankLines       LedgerBankImportLine[]
+
+  @@unique([tenantId, source, sourceRef])
+  @@index([tenantId, competenceDate])
+  @@index([tenantId, paidAt])
+  @@index([tenantId, status, dueDate])
+  @@index([tenantId, accountId])
+  @@index([tenantId, categoryId])
+  @@index([tenantId, memberId])
+  @@index([installmentGroupId])
+  @@map("ledger_entries")
+}
+
+/// Rateio por centro de custo. A soma dos amountCents é igual ao valor nominal do lançamento.
+model LedgerEntrySplit {
+  id           String @id @default(uuid()) @db.Uuid
+  tenantId     String @map("tenant_id") @db.Uuid
+  entryId      String @map("entry_id") @db.Uuid
+  costCenterId String @map("cost_center_id") @db.Uuid
+  amountCents  Int    @map("amount_cents")
+
+  tenant     Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  entry      LedgerEntry      @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  costCenter LedgerCostCenter @relation(fields: [costCenterId], references: [id], onDelete: Restrict)
+
+  @@unique([entryId, costCenterId])
+  @@index([tenantId, costCenterId])
+  @@map("ledger_entry_splits")
+}
+
+model LedgerAttachment {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  entryId        String   @map("entry_id") @db.Uuid
+  /// Chave no storage privado.
+  fileKey        String   @map("file_key") @db.VarChar(512)
+  fileName       String   @map("file_name") @db.VarChar(255)
+  contentType    String   @map("content_type") @db.VarChar(100)
+  sizeBytes      Int      @map("size_bytes")
+  uploadedById   String?  @map("uploaded_by_id") @db.Uuid
+  uploadedByName String?  @map("uploaded_by_name") @db.VarChar(255)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  entry  LedgerEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([entryId])
+  @@map("ledger_attachments")
+}
+
+/// Modelo de lançamento recorrente. template guarda os campos do lançamento e o rateio.
+model LedgerRecurrence {
+  id             String                    @id @default(uuid()) @db.Uuid
+  tenantId       String                    @map("tenant_id") @db.Uuid
+  kind           LedgerEntryKind
+  description    String                    @db.VarChar(255)
+  amountCents    Int                       @map("amount_cents")
+  frequency      LedgerRecurrenceFrequency
+  startDate      DateTime                  @map("start_date") @db.Date
+  endDate        DateTime?                 @map("end_date") @db.Date
+  /// Até que data os lançamentos já foram gerados.
+  generatedUntil DateTime?                 @map("generated_until") @db.Date
+  template       Json
+  active         Boolean                   @default(true)
+  createdById    String?                   @map("created_by_id") @db.Uuid
+  createdAt      DateTime                  @default(now()) @map("created_at")
+  updatedAt      DateTime                  @updatedAt @map("updated_at")
+
+  tenant  Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  entries LedgerEntry[]
+
+  @@index([tenantId, active])
+  @@map("ledger_recurrences")
+}
+
+/// Fechamento de período por conta e mês (Financeiro 4). status: OPEN ou CLOSED.
+model LedgerPeriodClose {
+  id                  String    @id @default(uuid()) @db.Uuid
+  tenantId            String    @map("tenant_id") @db.Uuid
+  accountId           String    @map("account_id") @db.Uuid
+  year                Int
+  month               Int
+  status              String    @default("CLOSED") @db.VarChar(16)
+  closingBalanceCents Int?      @map("closing_balance_cents")
+  closedById          String?   @map("closed_by_id") @db.Uuid
+  closedByName        String?   @map("closed_by_name") @db.VarChar(255)
+  closedAt            DateTime? @map("closed_at")
+  reopenedById        String?   @map("reopened_by_id") @db.Uuid
+  reopenedByName      String?   @map("reopened_by_name") @db.VarChar(255)
+  reopenedAt          DateTime? @map("reopened_at")
+  note                String?   @db.VarChar(255)
+
+  tenant  Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  account LedgerAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, year, month])
+  @@index([tenantId])
+  @@map("ledger_period_closes")
+}
+
+/// Contagem de culto com dupla conferência (Financeiro 3).
+model LedgerCashCount {
+  id                  String                @id @default(uuid()) @db.Uuid
+  tenantId            String                @map("tenant_id") @db.Uuid
+  branchId            String?               @map("branch_id") @db.Uuid
+  worshipServiceId    String?               @map("worship_service_id") @db.Uuid
+  /// Caixa ou conta de destino do dinheiro.
+  accountId           String                @map("account_id") @db.Uuid
+  title               String                @db.VarChar(255)
+  occurredAt          DateTime              @map("occurred_at")
+  status              LedgerCashCountStatus @default(DRAFT)
+  counterOneId        String?               @map("counter_one_id") @db.Uuid
+  counterOneName      String?               @map("counter_one_name") @db.VarChar(255)
+  counterTwoId        String?               @map("counter_two_id") @db.Uuid
+  counterTwoName      String?               @map("counter_two_name") @db.VarChar(255)
+  countedTotalCents   Int                   @default(0) @map("counted_total_cents")
+  conferredTotalCents Int?                  @map("conferred_total_cents")
+  differenceReason    String?               @map("difference_reason") @db.VarChar(255)
+  notes               String?               @db.Text
+  postedAt            DateTime?             @map("posted_at")
+  createdById         String?               @map("created_by_id") @db.Uuid
+  createdAt           DateTime              @default(now()) @map("created_at")
+  updatedAt           DateTime              @updatedAt @map("updated_at")
+
+  tenant  Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  account LedgerAccount         @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  lines   LedgerCashCountLine[]
+  entries LedgerEntry[]
+
+  @@index([tenantId, occurredAt])
+  @@map("ledger_cash_counts")
+}
+
+model LedgerCashCountLine {
+  id             String              @id @default(uuid()) @db.Uuid
+  tenantId       String              @map("tenant_id") @db.Uuid
+  cashCountId    String              @map("cash_count_id") @db.Uuid
+  categoryId     String              @map("category_id") @db.Uuid
+  costCenterId   String?             @map("cost_center_id") @db.Uuid
+  paymentMethod  LedgerPaymentMethod @map("payment_method")
+  amountCents    Int                 @map("amount_cents")
+  /// Dízimo identificado.
+  memberId       String?             @map("member_id") @db.Uuid
+  envelopeNumber String?             @map("envelope_number") @db.VarChar(32)
+  note           String?             @db.VarChar(255)
+
+  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  cashCount  LedgerCashCount   @relation(fields: [cashCountId], references: [id], onDelete: Cascade)
+  category   LedgerCategory    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  costCenter LedgerCostCenter? @relation(fields: [costCenterId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([cashCountId])
+  @@index([tenantId, memberId])
+  @@map("ledger_cash_count_lines")
+}
+
+/// Orçamento anual (Financeiro 6). status: DRAFT ou ACTIVE.
+model LedgerBudget {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  branchId  String?  @map("branch_id") @db.Uuid
+  year      Int
+  name      String   @db.VarChar(120)
+  status    String   @default("DRAFT") @db.VarChar(16)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  lines  LedgerBudgetLine[]
+
+  @@index([tenantId, year])
+  @@map("ledger_budgets")
+}
+
+model LedgerBudgetLine {
+  id           String  @id @default(uuid()) @db.Uuid
+  tenantId     String  @map("tenant_id") @db.Uuid
+  budgetId     String  @map("budget_id") @db.Uuid
+  categoryId   String  @map("category_id") @db.Uuid
+  costCenterId String? @map("cost_center_id") @db.Uuid
+  month        Int
+  amountCents  Int     @map("amount_cents")
+
+  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  budget     LedgerBudget      @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+  category   LedgerCategory    @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  costCenter LedgerCostCenter? @relation(fields: [costCenterId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([budgetId, month])
+  @@map("ledger_budget_lines")
+}
+
+/// Extrato bancário importado (Financeiro 6).
+model LedgerBankImport {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  fileName       String    @map("file_name") @db.VarChar(255)
+  periodStart    DateTime? @map("period_start") @db.Date
+  periodEnd      DateTime? @map("period_end") @db.Date
+  importedById   String?   @map("imported_by_id") @db.Uuid
+  importedByName String?   @map("imported_by_name") @db.VarChar(255)
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  tenant  Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  account LedgerAccount          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  lines   LedgerBankImportLine[]
+
+  @@index([tenantId])
+  @@map("ledger_bank_imports")
+}
+
+/// status: PENDING, MATCHED, CREATED, IGNORED. amountCents com sinal (crédito positivo).
+model LedgerBankImportLine {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  importId       String   @map("import_id") @db.Uuid
+  accountId      String   @map("account_id") @db.Uuid
+  fitId          String   @map("fit_id") @db.VarChar(128)
+  postedAt       DateTime @map("posted_at") @db.Date
+  amountCents    Int      @map("amount_cents")
+  memo           String?  @db.VarChar(255)
+  status         String   @default("PENDING") @db.VarChar(16)
+  matchedEntryId String?  @map("matched_entry_id") @db.Uuid
+
+  tenant       Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  bankImport   LedgerBankImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+  matchedEntry LedgerEntry?     @relation(fields: [matchedEntryId], references: [id], onDelete: SetNull)
+
+  @@unique([accountId, fitId])
+  @@index([tenantId, status])
+  @@map("ledger_bank_import_lines")
+}
+
+/// Uma linha por igreja.
+model LedgerSettings {
+  id                     String   @id @default(uuid()) @db.Uuid
+  tenantId               String   @unique @map("tenant_id") @db.Uuid
+  /// Despesa a partir deste valor nasce com aprovação pendente. Nulo = sem aprovação.
+  approvalThresholdCents Int?     @map("approval_threshold_cents")
+  /// Conta que recebe os pagamentos do Asaas (Financeiro 5).
+  gatewayAccountId       String?  @map("gateway_account_id") @db.Uuid
+  cotasCategoryId        String?  @map("cotas_category_id") @db.Uuid
+  eventsCategoryId       String?  @map("events_category_id") @db.Uuid
+  titheCategoryId        String?  @map("tithe_category_id") @db.Uuid
+  offeringCategoryId     String?  @map("offering_category_id") @db.Uuid
+  /// Repasse da filial para a sede, em centésimos de por cento (1000 = 10%). Financeiro 6.
+  remittancePercentBps   Int?     @map("remittance_percent_bps")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("ledger_settings")
+}
+
 // ===== fim LEDGER =====
 
 // ===== ESCALAS — dono: fluxos de Escalas =====
