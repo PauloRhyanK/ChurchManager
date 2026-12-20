@@ -2091,6 +2091,15 @@ def api_marcas_palco_acao(acao):
             sessao.terminar("terminada pela tela")
         elif acao == "batimento":
             sessao.batimento()
+        elif acao == "acender":
+            if unidade is None:
+                return jsonify({"erro": "escolha o par"}), 400
+            sessao.acender(unidade["bases"])
+        elif acao == "desmarcar":
+            if unidade is None:
+                return jsonify({"erro": "escolha o par"}), 400
+            _marcas_palco().desmarcar(unidade["id"], str(dados.get("marca") or ""))
+            _registrar_trajetos()
         elif acao == "mover":
             if unidade is None:
                 return jsonify({"erro": "escolha o par"}), 400
@@ -6402,9 +6411,18 @@ def _enderecos_moveis():
     saida = []
     for nome, g in (_config.get("grupos_de_luz") or {}).items():
         if isinstance(g, dict) and isinstance(g.get("pan"), int) and isinstance(g.get("tilt"), int):
+            # Para VER o feixe ao calibrar: obturador aberto e a paleta em branco.
+            acender = {}
+            if isinstance(g.get("obturador"), int) and isinstance(g.get("aberto"), int):
+                acender[g["obturador"]] = g["aberto"]
+            for c in (g.get("paleta") or g.get("cores") or []):
+                if isinstance(c, int):
+                    acender[c] = 255
+            if isinstance(g.get("brilho"), int):
+                acender[g["brilho"]] = 255
             for b in g.get("bases") or []:
                 if isinstance(b, int):
-                    saida.append({"endereco": b, "pan": g["pan"], "tilt": g["tilt"], "grupo": str(nome),
+                    saida.append({"endereco": b, "pan": g["pan"], "tilt": g["tilt"], "grupo": str(nome), "acender": acender,
                                   "universo": int((_config.get("luzes") or {}).get("universo") or 1)})
     return saida
 
@@ -10466,14 +10484,30 @@ class _AdaptadoresReais:
         if valor == "manter":
             return {"estado": "ok", "detalhe": "manter"}
         cliente = _contexto.get("holyrics")
+        if isinstance(acao, dict) and acao.get("tirar"):
+            if cliente is None:
+                return {"estado": "erro", "detalhe": "Holyrics desligado: tirar do telão à mão"}
+            self._parar_video(cliente, sempre=True)
+            if getattr(self, "tela_preta", False):
+                try:
+                    cliente.pedir("SetF10", {"enable": False})
+                except Exception:
+                    pass
+                self.tela_preta = False
+            return {"estado": "enviado", "detalhe": "telão limpo, vídeo parado"}
         if isinstance(acao, dict) and acao.get("tela_preta"):
             if cliente is None:
                 return {"estado": "erro", "detalhe": "Holyrics desligado: tela preta à mão"}
+            self._parar_video(cliente)
             cliente.pedir("SetF10", {"enable": True})
             self.tela_preta = True
             return {"estado": "enviado", "detalhe": "tela preta"}
         if not isinstance(acao, dict) or not (acao.get("acao") or acao.get("tipo")):
             return {"estado": "manual", "detalhe": "trocar à mão: {}".format(valor)}
+        if cliente is not None:
+            # 19/12/2026: o video de uma cena (o dos pastores, com o grilo) nao
+            # parava nunca. Qualquer outra coisa no telao para ele antes.
+            self._parar_video(cliente)
         if getattr(self, "tela_preta", False) and cliente is not None:
             # A cena anterior escureceu o telao: tira a tela preta antes de mostrar.
             try:
@@ -10492,12 +10526,26 @@ class _AdaptadoresReais:
             if mod_midia.arquivo_de_midia(raiz, acao.get("ref"), extensoes) is None:
                 return {"estado": "erro", "detalhe": "{} não está na pasta do Holyrics: trocar à mão".format(acao.get("ref"))}
             _projecao.mostrar({"tipo": acao["tipo"], "ref": acao["ref"], "titulo": os.path.basename(str(acao["ref"]))})
+            if acao["tipo"] == "video":
+                self.video = acao["ref"]
             return {"estado": "enviado", "detalhe": "{} no telão: {}".format("Vídeo" if acao["tipo"] == "video" else "Imagem", acao["ref"])}
         cliente = _contexto.get("holyrics")
         if cliente is None:
             return {"estado": "erro", "detalhe": "Holyrics desligado"}
         cliente.pedir(str(acao["acao"]), acao.get("dados") or {})
         return {"estado": "enviado", "detalhe": "Holyrics: {}".format(acao["acao"])}
+
+    def _parar_video(self, cliente, sempre=False):
+        """Para o player de midia do Holyrics e fecha o que esta no telao, se
+        uma cena pos video (ou sempre, no Tirar do telao). Nunca levanta erro."""
+        if not sempre and not getattr(self, "video", None):
+            return
+        for verbo, dados in (("MediaPlayerAction", {"action": "stop"}), ("CloseCurrentPresentation", {})):
+            try:
+                cliente.pedir(verbo, dados)
+            except Exception:
+                pass
+        self.video = None
 
     def cena_do_painel(self, nome, ctx):
         """A cena inteira do painel (looks_salvas.yaml), pelo mesmo caminho do
@@ -10813,7 +10861,7 @@ def _apres_pronto(pid):
     # telao
     usados = {}
     for c in projeto.get("cues") or []:
-        if c.get("projecao") and c["projecao"] not in ("manter", mod_apresentacao.TELA_PRETA):
+        if c.get("projecao") and c["projecao"] not in mod_apresentacao.FIXAS_DO_TELAO:
             usados.setdefault(c["projecao"], []).append(c["id"])
     mapa = (projeto.get("mapeamento") or {}).get("projecao") or {}
     achados = {n: _apres_achar_projecao(n) for n in usados if not mapa.get(n)}
@@ -11002,7 +11050,7 @@ def _apres_contexto(projeto):
     motor = _contexto.get("movimento")
     modos = [{"id": m["id"], "nome": m["nome"]} for m in (motor.catalogo() if motor else [])
              if not m.get("perigoso") and "teatro" in m.get("usos", ["teatro"])]
-    projecoes = sorted({c.get("projecao") for c in projeto.get("cues") or [] if c.get("projecao") not in (None, "", "manter", mod_apresentacao.TELA_PRETA)}
+    projecoes = sorted({c.get("projecao") for c in projeto.get("cues") or [] if c.get("projecao") not in (None, "", *mod_apresentacao.FIXAS_DO_TELAO)}
                        | set(((projeto.get("mapeamento") or {}).get("projecao") or {}).keys()))
     return {"looks": projeto.get("looks") or {}, "movimentos": projeto.get("movimentos") or {},
             "assets": projeto.get("assets") or {}, "projecoes": projecoes,
@@ -11287,6 +11335,18 @@ def api_apresentacao_acao(pid, acao):
             if modo != "simulacao" and not sessao.tocador_online():
                 _abrir_tocador_no_pc()
             return jsonify(corpo)
+        if acao == "parar-video":
+            # 19/12/2026: o video de uma cena nao parava. Para o player do
+            # Holyrics e limpa o telao, a qualquer momento do GO.
+            if not _pode_ao_vivo():
+                raise mod_apresentacao.ErroApresentacao("só o operador para o vídeo", 403)
+            modo = (sessao.estado or {}).get("modo") or "simulacao"
+            ad = _apres_adaptadores(modo)
+            if not isinstance(ad, _AdaptadoresReais):
+                return jsonify({"ok": True, "texto": "No Treino nenhum vídeo toca no telão"})
+            r = ad.projecao(mod_apresentacao.TIRAR, {"tirar": True}, {})
+            _anotar("Teatro: vídeo parado pelo operador", r.get("estado") == "enviado", r.get("detalhe") or "", autor)
+            return jsonify({"ok": r.get("estado") == "enviado", "texto": r.get("detalhe")}), (200 if r.get("estado") == "enviado" else 409)
         if acao == "abrir-tocador":
             if not _pode_ao_vivo():
                 raise mod_apresentacao.ErroApresentacao("só o operador abre o tocador", 403)

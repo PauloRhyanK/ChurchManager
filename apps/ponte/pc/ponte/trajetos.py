@@ -130,6 +130,12 @@ class Marcas:
             self.d.setdefault(str(unidade), {})[marca] = {"pan": int(round(pan)), "tilt": int(round(tilt))}
             self._gravar()
 
+    def desmarcar(self, unidade, marca):
+        """Tira so uma marca (a dada sem querer)."""
+        with self._tranca:
+            if (self.d.get(str(unidade)) or {}).pop(marca, None) is not None:
+                self._gravar()
+
     def apagar(self, unidade):
         with self._tranca:
             if self.d.pop(str(unidade), None) is not None:
