@@ -304,3 +304,12 @@ body.arrastando, body.arrastando * { cursor: grabbing !important; user-select: n
 .faixa-modo.ensaio_tecnico { background: var(--ambar-fundo); color: var(--ambar); border-bottom: 2px solid var(--ambar); }
 .faixa-modo.ao_vivo { background: var(--vermelho-fundo); color: var(--vermelho); border-bottom: 2px solid var(--vermelho); }
 .faixa-modo .btn { min-height: 40px; }
+
+/* 20/12/2026: Anterior/Seguinte no cartao da proxima cena (so escolhem; o GO executa) */
+.nav-cenas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.nav-cenas .btn { min-height: 48px; font-size: 16px; gap: 8px; }
+.nav-cenas .btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; }
+#cena-ant svg { transform: rotate(-90deg); }
+#cena-seg svg { transform: rotate(-90deg); }
+.ico.com-rotulo { width: auto; gap: 6px; padding: 0 10px; font-weight: 700; font-size: 14px; }
+body.editando .nav-cenas { display: none; }
