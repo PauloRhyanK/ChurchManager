@@ -249,6 +249,7 @@ function desenharMenu(d) {
       '<a href="/youtube">Transmissão no YouTube</a>' +
       '<a href="https://ponte.igrejaparaiso.com.br/miniatura" target="_blank" rel="noopener">Imagem da live (no site)</a>' +
       '<a href="/cenas">Montar uma cena de luz</a><a href="/movimentos">Movimentos das cabeças (3D)</a>' +
+      '<a href="/calibrar">Calibrar as cabeças (andar no palco)</a>' +
       '<a href="/seguir">Luz do teto seguindo alguém</a>' +
       '<a href="/baixar">Baixar o projeto para outro PC</a>';
     if ((d.ordens || []).length) {

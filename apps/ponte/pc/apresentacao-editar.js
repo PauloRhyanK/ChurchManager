@@ -102,7 +102,7 @@
     return 'Continua o que está tocando';
   }
   const resumoMics = (c) => c.mics_abertos.length ? 'Aberto: MIC ' + c.mics_abertos.join(', ') : 'Todos fechados';
-  const resumoTelao = (c) => (!c.projecao || c.projecao === 'manter') ? 'Manter como está' : 'Mostrar: ' + c.projecao.replace(/_/g, ' ');
+  const resumoTelao = (c) => (!c.projecao || c.projecao === 'manter') ? 'Manter como está' : c.projecao === 'tela_preta' ? 'Tela preta' : 'Mostrar: ' + c.projecao.replace(/_/g, ' ');
 
   function bloco(ic, titulo, resumo, tipo, extra) {
     const b = el('button', {class: 'bloco', type: 'button'}, el('span', {class: 'bloco-topo'}, icone(ic), el('b', {text: titulo})), extra || null, el('span', {class: 'bloco-resumo', text: resumo}));
@@ -404,7 +404,7 @@
     corpo.append(el('div', {class: 'rotulo-ajuste', text: 'Microfones do teatro (tocar abre ou fecha)'}), mics);
 
     const telas = el('div', {class: 'linha-botoes'});
-    const opcoes = ['manter'].concat(Object.keys(((A.projeto.mapeamento || {}).projecao) || {}));
+    const opcoes = ['manter', 'tela_preta'].concat(Object.keys(((A.projeto.mapeamento || {}).projecao) || {}).filter((p) => p !== 'tela_preta'));
     for (const p of opcoes) {
       const b = el('button', {class: 'opcao' + ((c.projecao || 'manter') === p ? ' marcada' : ''), type: 'button', text: p === 'manter' ? 'Manter como está' : (p.charAt(0).toUpperCase() + p.slice(1)).replace(/_/g, ' ')});
       b.addEventListener('click', () => editar('campos', {campos: {projecao: p}}));

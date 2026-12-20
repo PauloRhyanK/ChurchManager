@@ -1848,7 +1848,8 @@ function htmlAjustesDeLuz(p, o) {
     }).join('') +
     '<a class="seg seg-mais" href="/movimentos" title="Movimentos: montar no 3D, ponto a ponto" aria-label="Movimentos">+</a></div>' +
     '<div class="luz-opcoes"><label title="A troca de movimento esmaece em vez de saltar"><input type="checkbox" id="ck-suave"' + (p.luz.suave ? ' checked' : '') + '> Suave</label>' +
-    '<label title="Tocar num movimento junta ao que já roda; tocar de novo tira"><input type="checkbox" id="ck-somar"' + (somarLuz ? ' checked' : '') + '> Somar</label></div>';
+    '<label title="Tocar num movimento junta ao que já roda; tocar de novo tira"><input type="checkbox" id="ck-somar"' + (somarLuz ? ' checked' : '') + '> Somar</label>' +
+    '<a href="/calibrar" title="Calibrar as cabeças: andar no palco com o celular e marcar">Calibrar</a></div>';
   if (aj.ajustado) h += '<div class="chamada"><span class="nota">Ajustado: difere da cena salva "' + esc(aj.cena) + '".</span><span>' +
     botao('Desfazer', {tipo: 'luz_desfazer'}, 'peq') + ' <button type="button" class="bt peq" id="bt-salvar-cena">Salvar como cena…</button></span></div>';
   if (!ajustesAbertos) return h;

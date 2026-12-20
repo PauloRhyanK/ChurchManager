@@ -446,9 +446,11 @@ pr = r.get_json() or {}
 conferir("pronto responde luz, telão e som", r.status_code == 200 and [l["area"] for l in pr.get("linhas", [])] == ["luz", "telao", "som"], pr)
 conferir("pronto: Ponte de treino avisa que a luz não sai", pr.get("treino") and pr["linhas"][0]["estado"] == "aviso")
 conferir("pronto: ensaio bloqueado numa Ponte de treino", "simulação" in str(pr.get("ensaio")))
-sim_antes, local_antes, iso_antes = ponte.SIMULAR, ponte._e_local, ponte._config.get("_isolado")
+sim_antes, local_antes, pode_antes, iso_antes = ponte.SIMULAR, ponte._e_local, ponte._pode_ao_vivo, ponte._config.get("_isolado")
 try:
+    # celular pareado como operador (19/12/2026: ensaio e ao vivo pelo celular)
     ponte.SIMULAR = False; ponte._config["_isolado"] = False; ponte._e_local = lambda: False
+    ponte._pode_ao_vivo = lambda: True
     todas = {"equipe_tecnica": True, "salao_em_ensaio": True, "emissor_unico": True}
     with ponte.app.test_request_context("/"):
         m_ens = ponte._apres_bloqueio_modo("peca-de-teste", "ensaio_tecnico", {"confirmacoes": todas})
@@ -456,9 +458,13 @@ try:
         m_viv = ponte._apres_bloqueio_modo("peca-de-teste", "ao_vivo", {})
     conferir("celular pareado abre o ensaio de verdade com as 3 confirmações", not m_ens or "luz" in m_ens, m_ens)
     conferir("sem as confirmações o ensaio não abre", "confirme" in str(m_sem) or "luz" in str(m_sem), m_sem)
-    conferir("ao vivo continua só no PC da projeção", "PC da projeção" in str(m_viv), m_viv)
+    conferir("ao vivo do celular pede as confirmações", "confirme" in str(m_viv), m_viv)
+    ponte._pode_ao_vivo = lambda: False
+    with ponte.app.test_request_context("/"):
+        m_olha = ponte._apres_bloqueio_modo("peca-de-teste", "ao_vivo", {"confirmacoes": todas})
+    conferir("quem não opera não abre o ao vivo", "operador" in str(m_olha), m_olha)
 finally:
-    ponte.SIMULAR, ponte._e_local = sim_antes, local_antes
+    ponte.SIMULAR, ponte._e_local, ponte._pode_ao_vivo = sim_antes, local_antes, pode_antes
     ponte._config["_isolado"] = iso_antes
 conferir("nome do modo de treino", ap.NOMES_MODOS["simulacao"] == "Treino" and ap.NOMES_MODOS["ensaio_tecnico"] == "Ensaio de verdade")
 
