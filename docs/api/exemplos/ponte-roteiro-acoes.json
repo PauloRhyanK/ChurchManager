@@ -1,0 +1,194 @@
+{
+  "version": "a41c7be09d13",
+  "service": {
+    "id": "0f1b6f0e-5a55-4c3c-9d0e-5a2b7c9e1a01",
+    "date": "2026-12-21",
+    "startTime": "19:00",
+    "name": "Culto de domingo",
+    "endsAt": "20:25",
+    "moments": [
+      {
+        "name": "Pré-culto",
+        "kind": "PRE_SERVICE",
+        "startsAt": "18:40",
+        "durationMinutes": 20
+      },
+      {
+        "name": "Abertura",
+        "kind": "GENERIC",
+        "startsAt": "19:00",
+        "durationMinutes": 5
+      },
+      {
+        "name": "Grande é o Senhor",
+        "kind": "SONG",
+        "startsAt": "19:05",
+        "durationMinutes": 5
+      },
+      {
+        "name": "Apresentação dos jovens",
+        "kind": "PRESENTATION",
+        "startsAt": "19:10",
+        "durationMinutes": 8
+      },
+      {
+        "name": "Pregação",
+        "kind": "SERMON",
+        "startsAt": "19:18",
+        "durationMinutes": 40
+      }
+    ]
+  },
+  "sermon": null,
+  "songs": [],
+  "roteiro": [
+    {
+      "ordem": 1,
+      "tipo": "momento",
+      "id": "7c0e3f52-1111-4a6b-8f10-000000000001",
+      "nome": "Pré-culto",
+      "inicio": "18:40",
+      "duracaoMin": 20,
+      "momento": {
+        "kind": "PRE_SERVICE"
+      },
+      "acoes": [
+        {
+          "tipo": "midia",
+          "de": "video",
+          "ref": "Contagem.mp4",
+          "loop": true,
+          "som": false,
+          "volume": 100
+        },
+        {
+          "tipo": "luz",
+          "cena": "oracao"
+        },
+        {
+          "tipo": "templo",
+          "cena": "meia_luz"
+        },
+        {
+          "tipo": "abrir",
+          "endereco": "spotify:playlist:5QCrPwy3yw4zbJk5fOUeKq",
+          "tocar": true
+        }
+      ],
+      "acoesVersao": "5d2a90c1e7b4"
+    },
+    {
+      "ordem": 2,
+      "tipo": "momento",
+      "id": "7c0e3f52-1111-4a6b-8f10-000000000002",
+      "nome": "Abertura",
+      "inicio": "19:00",
+      "duracaoMin": 5,
+      "momento": {
+        "kind": "GENERIC"
+      },
+      "acoes": [
+        {
+          "tipo": "luz",
+          "cena": "abertura"
+        },
+        {
+          "tipo": "templo",
+          "luzes": "todas_ligadas"
+        },
+        {
+          "tipo": "camera",
+          "cena": "1. Geral",
+          "destino": "previa"
+        }
+      ],
+      "acoesVersao": "c09f4b7712ae"
+    },
+    {
+      "ordem": 3,
+      "tipo": "musica",
+      "id": "7c0e3f52-1111-4a6b-8f10-000000000003",
+      "nome": "Grande é o Senhor",
+      "inicio": "19:05",
+      "duracaoMin": 5,
+      "musica": {
+        "id": "b8a1d2c3-2222-4b7c-9a01-000000000001",
+        "titulo": "Grande é o Senhor",
+        "tom": "G",
+        "bpm": 128,
+        "clima": "CELEBRATION",
+        "holyricsId": null,
+        "audioUrl": null,
+        "duracaoSeg": 301,
+        "partes": []
+      },
+      "acoes": null,
+      "acoesVersao": "2be88ca4e6c0"
+    },
+    {
+      "ordem": 4,
+      "tipo": "momento",
+      "id": "7c0e3f52-1111-4a6b-8f10-000000000004",
+      "nome": "Apresentação dos jovens",
+      "inicio": "19:10",
+      "duracaoMin": 8,
+      "momento": {
+        "kind": "PRESENTATION"
+      },
+      "acoes": [
+        {
+          "tipo": "midia",
+          "de": "video",
+          "ref": "natal-jovens.mp4",
+          "loop": false,
+          "som": false,
+          "volume": 100
+        },
+        {
+          "tipo": "midia",
+          "de": "audio",
+          "ref": "trilha-natal.mp3",
+          "loop": false,
+          "som": true,
+          "volume": 80
+        },
+        {
+          "tipo": "luz",
+          "cena": "blackout"
+        },
+        {
+          "tipo": "templo",
+          "cena": "apagadas"
+        }
+      ],
+      "acoesVersao": "3b1e09c4d2aa"
+    },
+    {
+      "ordem": 5,
+      "tipo": "momento",
+      "id": "7c0e3f52-1111-4a6b-8f10-000000000005",
+      "nome": "Pregação",
+      "inicio": "19:18",
+      "duracaoMin": 40,
+      "momento": {
+        "kind": "SERMON",
+        "palavra": null
+      },
+      "acoes": [
+        {
+          "tipo": "luz",
+          "cena": "palavra"
+        },
+        {
+          "tipo": "templo",
+          "cena": "meia_luz"
+        },
+        {
+          "tipo": "ptz",
+          "acao": "seguir"
+        }
+      ],
+      "acoesVersao": "91f0a3d55e08"
+    }
+  ]
+}

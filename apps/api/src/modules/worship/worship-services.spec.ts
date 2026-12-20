@@ -202,7 +202,7 @@ test('modelo a partir do culto guarda o lugar da música, não a música', async
     { id: MOMENT, name: 'Rio de paz', kind: 'SONG', durationMinutes: 5, sortOrder: 0, songId: SONG_B, song: null },
   ];
   const out = await svc.createTemplate(TENANT_B, { name: 'Domingo', fromServiceId: SERVICE });
-  assert.deepEqual(out.moments, [{ name: 'Música', kind: 'SONG', durationMinutes: 5 }]);
+  assert.deepEqual(out.moments, [{ name: 'Música', kind: 'SONG', durationMinutes: 5, actions: null }]);
   assert.ok(writes.includes('template.create'));
 });
 

@@ -1,9 +1,12 @@
+import type { PonteAction } from './actions';
 import type { MomentKind } from './dto/service.dto';
 
 export interface TemplateMoment {
   name: string;
   kind: MomentKind;
   durationMinutes: number;
+  /** Culto montado: as ações do momento (`null` = não montado). */
+  actions: PonteAction[] | null;
 }
 
 /** Modelo embutido, oferecido enquanto a igreja não salva os seus. */
@@ -11,13 +14,13 @@ export const DEFAULT_TEMPLATE: { name: string; startTime: string; moments: Templ
   name: 'Culto padrão',
   startTime: '19:00',
   moments: [
-    { name: 'Pré-culto', kind: 'PRE_SERVICE', durationMinutes: 15 },
-    { name: 'Abertura', kind: 'GENERIC', durationMinutes: 5 },
-    { name: 'Louvor', kind: 'WORSHIP', durationMinutes: 17 },
-    { name: 'Avisos', kind: 'GENERIC', durationMinutes: 5 },
-    { name: 'Ofertório', kind: 'GENERIC', durationMinutes: 5 },
-    { name: 'Palavra', kind: 'SERMON', durationMinutes: 40 },
-    { name: 'Encerramento', kind: 'GENERIC', durationMinutes: 5 },
+    { name: 'Pré-culto', kind: 'PRE_SERVICE', durationMinutes: 15, actions: null },
+    { name: 'Abertura', kind: 'GENERIC', durationMinutes: 5, actions: null },
+    { name: 'Louvor', kind: 'WORSHIP', durationMinutes: 17, actions: null },
+    { name: 'Avisos', kind: 'GENERIC', durationMinutes: 5, actions: null },
+    { name: 'Ofertório', kind: 'GENERIC', durationMinutes: 5, actions: null },
+    { name: 'Palavra', kind: 'SERMON', durationMinutes: 40, actions: null },
+    { name: 'Encerramento', kind: 'GENERIC', durationMinutes: 5, actions: null },
   ],
 };
 
@@ -42,7 +45,8 @@ export interface ScheduleItem {
  * Horário de cada item do roteiro, na ordem. Os PRE_SERVICE do começo contam
  * para trás a partir do início do culto; o resto, para a frente. Música com
  * áudio dura o áudio (contado em segundos, para cinco músicas de 4:10 não
- * virarem 25 min); o resto dura o que foi escrito.
+ * virarem 25 min); o resto dura o que foi escrito. PRESENTATION conta como
+ * GENERIC: dura o que foi escrito e não abre o louvor.
  */
 export function computeSchedule<T extends ScheduleItem>(
   startTime: string,

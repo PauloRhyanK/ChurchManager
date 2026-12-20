@@ -24,6 +24,10 @@ As músicas deixaram de ficar dentro de um bloco "Louvor". Cada música agora é
 - **`songs`** são as músicas do roteiro na ordem em que aparecem; espaço reservado sem música não entra.
 - **Campo novo, `roteiro`:** o culto inteiro na ordem, pronto para o celular do músico e para a condução.
 
+## Culto montado (20/12/2026)
+
+Cada item de `roteiro` (momento ou música) ganhou `acoes` (a lista de ações que a Ponte roda naquele item, ou `null` quando o item não foi montado) e `acoesVersao` (a impressão digital dessa lista). `momento.kind` e `service.moments[].kind` podem valer `PRESENTATION`. Com a mesma chave, a Ponte publica o catálogo da igreja e devolve as ações mudadas nela. Nada foi tirado nem renomeado. O contrato completo está em [ponte-acoes.md](./ponte-acoes.md).
+
 ## `roteiro`
 
 Uma lista ordenada; cada item é um momento ou uma música.
@@ -43,7 +47,7 @@ Uma lista ordenada; cada item é um momento ou uma música.
 
 | Campo | Tipo | O que é |
 |---|---|---|
-| `kind` | `PRE_SERVICE` \| `GENERIC` \| `WORSHIP` \| `SERMON` | O tipo do momento. `WORSHIP` é o bloco "Louvor" antigo, ainda sem músicas |
+| `kind` | `PRE_SERVICE` \| `GENERIC` \| `WORSHIP` \| `SERMON` \| `PRESENTATION` | O tipo do momento. `WORSHIP` é o bloco "Louvor" antigo, ainda sem músicas. `PRESENTATION` (desde 20/12/2026) é um momento de apresentação; uma Ponte antiga trata como momento comum |
 | `palavra` | `{ titulo, pregador }` \| `null` | Só em `SERMON`: a palavra enviada para este culto |
 
 ### `musica`
