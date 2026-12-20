@@ -994,8 +994,8 @@ def _ler_cofre():
 def _do_papel(nome, papel):
     """O que cada papel recebe. Segredo so vai para quem precisa dele."""
     if nome == "base.json":
-        # A Base inteira, com os segredos. No passo A do Alicerce a web so
-        # guarda: o instalador ainda nao a entrega a papel nenhum.
+        # A Base inteira, com os segredos: nunca sai crua. O instalador
+        # entrega a de cada papel em _do_instalador/base.json (_base_do_papel).
         return False
     if nome == "config.yaml":
         return papel == "holyrics"          # token do Holyrics, senha do OBS, chave da web
@@ -1042,6 +1042,45 @@ def _guardar_base(conteudo):
                 sobram -= 1
     except Exception as erro:      # ilegivel, aninhada demais, disco cheio
         app.logger.warning("cofre: base.json nao guardada (%s)", type(erro).__name__)
+
+
+def _base_mais_nova():
+    """O pacote da Base de maior revisao guardado em PASTA_BASE, ou None.
+    Arquivo que nao abre e pulado (vale o seguinte). Nada do conteudo vai
+    ao log: a Base leva os segredos da igreja."""
+    try:
+        guardadas = sorted(((int(m.group(1)), n) for n in os.listdir(PASTA_BASE)
+                            for m in [_ARQ_DA_BASE.match(n)] if m), reverse=True)
+    except OSError:
+        return None
+    for _rev, nome in guardadas:
+        try:
+            with open(os.path.join(PASTA_BASE, nome), "r", encoding="utf-8") as arq:
+                pacote = json.load(arq)
+        except (OSError, ValueError):
+            app.logger.warning("instalar: Base %s nao abre; vai a anterior", nome)
+            continue
+        if isinstance(pacote, dict) and isinstance(pacote.get("documentos"), dict):
+            return pacote
+    return None
+
+
+def _base_do_papel(pacote, papel):
+    """A Base que o instalador entrega a cada papel. O principal (holyrics)
+    recebe tudo, com os segredos, como recebe o config.yaml. Os outros, sem
+    os documentos sensiveis (`sensiveis` continua com os nomes) e sem nenhum
+    `*_segredos`. Pacote sem a lista `sensiveis`: nao da para saber o que e
+    segredo, e so o principal recebe (None para os outros)."""
+    if papel == "holyrics":
+        return pacote
+    sensiveis = pacote.get("sensiveis")
+    if not isinstance(sensiveis, list) or not all(isinstance(n, str) for n in sensiveis):
+        return None
+    fora = set(sensiveis)
+    limpo = dict(pacote)
+    limpo["documentos"] = {nome: dados for nome, dados in (pacote.get("documentos") or {}).items()
+                           if nome not in fora and not str(nome).endswith("_segredos")}
+    return limpo
 
 
 @app.post("/api/cofre")
@@ -1184,6 +1223,13 @@ def instalar_pacote():
         # codigo, que estava logado; e o config.yaml do cofre, quando existe,
         # ja leva esta mesma chave. O instalador apaga o arquivo depois de usar.
         extras["_do_instalador/chave-web.txt"] = CHAVE.encode("utf-8")
+    # A Base inteira da igreja (Alicerce, passo B): o PC novo ja sobe com as
+    # cenas, o cadastro, o templo e as luzes, cada papel com o que pode ter.
+    # O base.json cru do cofre continua fora (_do_papel).
+    base = _base_mais_nova()
+    base = _base_do_papel(base, papel) if base is not None else None
+    if base is not None:
+        extras["_do_instalador/base.json"] = json.dumps(base, ensure_ascii=False).encode("utf-8")
     resposta = send_file(_zip_pc(extras), mimetype="application/zip", as_attachment=True,
                          download_name="ponte-do-culto-pc.zip")
     resposta.headers["Cache-Control"] = "no-store"

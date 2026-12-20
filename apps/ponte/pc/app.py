@@ -6324,6 +6324,68 @@ def _buscar_base(rev, id_da_base):
     return _pedir_ao_principal("GET", caminho, timeout=15.0, cabecalhos=cabecalhos)
 
 
+def _receber_base_do_instalador():
+    """PC novo: o instalador da web deixa a Base da igreja em
+    _do_instalador/base.json (sem segredos, fora do principal). Com a Base
+    daqui ainda na revisao 0, ela vale: os arquivos de exemplo do pacote vao
+    para antes-da-base/ (no principal) e dao lugar aos da igreja, menos o
+    config.yaml, que e o do cofre ou o do posto. Depois o importador confere
+    os arquivos, e o exemplo nao volta a Base. Falha em qualquer passo:
+    anota e deixa o arquivo para a proxima partida. Se a Base ja recebeu o
+    pacote e os arquivos nao, a excecao sobe: o _ligar_base para antes do
+    importador, que levaria o exemplo do pacote de volta a Base."""
+    caminho = os.path.join(DADOS, "_do_instalador", "base.json")
+    if _base is None or not os.path.isfile(caminho):
+        return
+    principal = _maquina["principal"] is None
+    try:
+        with open(caminho, "r", encoding="utf-8") as arq:
+            pacote = json.load(arq)
+        do_pacote = (str(pacote["id"]), int(pacote["rev"]))
+    except Exception as erro:      # noqa: BLE001
+        _registro.erro("Base do instalador não abre", erro, origem="base")
+        return
+    if _base.rev() != 0 and (_base.id(), _base.rev()) != do_pacote:
+        # Este PC ja tem a sua Base: a do instalador ficou para tras, e
+        # no principal leva os segredos. Sai daqui.
+        try:
+            os.remove(caminho)
+        except OSError:
+            pass
+        _registro.anotar("Base do instalador ignorada: este PC já tem a Base", origem="base",
+                         rev=_base.rev(), rev_do_instalador=do_pacote[1])
+        return
+    aplicada = False
+    try:
+        if _porta_base is None:
+            raise RuntimeError("porta da Base desligada")
+        _base.aplicar_de_fora(pacote)
+        aplicada = True
+        importador = None
+        if principal:
+            importador = mod_base_importar.Importador(_base, DADOS, caminhos={"config.yaml": CAMINHO_CONFIG},
+                                                      registrar=_registro.anotar)
+            importador.guardar_originais()
+        feitos = _porta_base.materializar(sobrescrever=True, exceto=("config",))
+        # Quem ja leu o exemplo ao subir le de novo (os modulos com ao_mudar).
+        _porta_base.avisar(feitos)
+        if importador is not None:
+            importador.importar_tudo()
+    except Exception as erro:      # noqa: BLE001
+        _registro.erro("Base do instalador não aplicada", erro, origem="base")
+        print("  [aviso] Base do instalador não aplicada: {}".format(erro))
+        if aplicada:
+            raise
+        return
+    _registro.anotar("Base recebida do instalador", origem="base", rev=_base.rev(), documentos=len(feitos))
+    print("  [base] Base da igreja recebida do instalador: revisão {}".format(_base.rev()))
+    try:
+        os.remove(caminho)
+    except OSError as erro:
+        _registro.anotar("arquivo da Base do instalador não apagado", nivel="aviso", origem="base",
+                         erro=type(erro).__name__)
+
+
 def _ligar_base(lacos=True):
     """Liga a Base deste PC. No principal: guarda os originais, importa os
     arquivos, confere com o config e passa a acompanha-los. Num secundario:
@@ -6340,6 +6402,7 @@ def _ligar_base(lacos=True):
                               avisar=lambda texto: _registro.anotar("aviso da Base", nivel="aviso",
                                                                     origem="base", detalhe=texto))
         _ligar_porta(_maquina["principal"] is None)
+        _receber_base_do_instalador()
         if _maquina["principal"] is None:
             _importador = mod_base_importar.Importador(
                 _base, DADOS, caminhos={"config.yaml": CAMINHO_CONFIG},
