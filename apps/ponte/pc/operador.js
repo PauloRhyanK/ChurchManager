@@ -317,7 +317,7 @@ function desenhar() {
 // em andamento ou com a live no ar; desliga no encerramento. O botao do topo
 // troca na mao, e a escolha vale ate o automatico mudar de ideia.
 let focoMao = null;          // {valor, auto}: escolha manual e o automatico daquela hora
-let gaveta = null;           // 'tx' | 'luz' | null: o que esta aberto por cima no foco
+let gaveta = null;           // 'tx' | 'luz' | 'som' | null: o que esta aberto por cima no foco
 let resumosAntes = '';
 // O foco tem dois jeitos (06/12/2026): 'projecao' (Louvor, Pregacao, culto,
 // live) e 'preparacao' (pre-culto: o checklist em evidencia, a transmissao
@@ -391,7 +391,12 @@ function desenharFoco(p, o) {
   const resumo = (id, rot, linha1, linha2, prob) => '<button type="button" class="resumo' + (prob ? ' ' + prob[0] : '') + (gaveta === id ? ' aberto' : '') +
     '" data-gaveta="' + id + '" aria-expanded="' + (gaveta === id) + '"><span class="rot-res">' + rot + '</span><span class="l1">' + linha1 + '</span>' +
     (linha2 ? '<span class="l2">' + linha2 + '</span>' : '') + '<span class="abrir-res" aria-hidden="true">›</span></button>';
-  const h = resumo('tx', 'Transmissão', tx, txSub, ptx) + resumo('luz', 'Luz' + (o.luz_fixa ? ' · fixa' : ''), esc(nomeCena), pl ? esc(pl[1]) : esc(mov), pl);
+  // Som (20/12/2026): no foco tambem vira uma linha que abre por cima; antes a
+  // area inteira ficava aberta e cobria as abas de Hoje.
+  const temSom = !!((somEstado.acoes || []).length || (somEstado.canais || []).length);
+  const psom = temSom && !somEstado.disponivel ? ['atencao', 'Mesa fora: ' + (somEstado.motivo || 'sem resposta')] : null;
+  const h = resumo('tx', 'Transmissão', tx, txSub, ptx) + resumo('luz', 'Luz' + (o.luz_fixa ? ' · fixa' : ''), esc(nomeCena), pl ? esc(pl[1]) : esc(mov), pl) +
+    (temSom ? resumo('som', 'Som', esc(resumoSom()), psom ? esc(psom[1]) : '', psom) : '');
   if (h !== resumosAntes) { resumosAntes = h; $('resumos').innerHTML = h; }
 }
 // Barra do celular (20/12/2026): Live, Luz e Som com o que esta valendo. No foco
@@ -406,6 +411,12 @@ function desenharBarraCel(p, o) {
   document.querySelector('[data-cel="tx"]').dataset.on = t && t.no_ar ? '1' : '0';
   document.querySelector('[data-cel="luz"]').dataset.on = l && cenaId && cenaId !== 'apagar' ? '1' : '0';
   document.querySelectorAll('[data-cel]').forEach(b => b.setAttribute('aria-expanded', String(gaveta === b.dataset.cel)));
+}
+function resumoSom() {
+  const mics = (somEstado.canais || []).filter(c => c.tipo === 'canal');
+  if (!somEstado.disponivel || !mics.length) return mics.length ? 'Microfones' : 'Ações da mesa';
+  const on = mics.filter(c => c.ligado);
+  return !on.length ? 'Nenhum microfone ligado' : on.length === 1 ? on[0].nome + ' ligado' : on.map(c => c.nome).join(', ') + ' ligados';
 }
 function textoSomCel() {
   if (!somEstado.disponivel) return somEstado.acoes && somEstado.acoes.length ? 'mesa fora' : '—';
@@ -3114,3 +3125,35 @@ document.addEventListener('click', async ev => {
 });
 setInterval(consultarSom, 5000);
 consultarSom();
+
+// -- Minimizar areas (20/12/2026) -----------------------------------------------
+// Fora do foco, Transmissao, Luz e Som podem ficar so com o titulo: a seta ao
+// lado do titulo recolhe e abre, e o aparelho lembra a escolha. No foco elas ja
+// viram resumo, e a gaveta aberta por cima sempre mostra tudo.
+(function minimizarAreas() {
+  const AREAS = {tx: '.area-tx', luz: '.area-luz', som: '.area-som'};
+  let fechadas = [];
+  try { fechadas = JSON.parse(lembrar('areas_minimizadas', '[]')) || []; } catch (e) { fechadas = []; }
+  Object.entries(AREAS).forEach(([id, sel]) => {
+    const area = document.querySelector(sel), titulo = area && area.querySelector('.cab .titulo-area');
+    if (!titulo) return;
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'bt-minimizar'; b.dataset.minimizar = id;
+    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+    titulo.before(b);
+    const aplicar = () => {
+      const min = fechadas.includes(id), nome = titulo.textContent.trim();
+      area.classList.toggle('minimizada', min);
+      b.setAttribute('aria-expanded', String(!min));
+      b.title = (min ? 'Abrir ' : 'Minimizar ') + nome; b.setAttribute('aria-label', b.title);
+    };
+    aplicar();
+    const alternar = () => {
+      fechadas = fechadas.includes(id) ? fechadas.filter(x => x !== id) : fechadas.concat(id);
+      guardar('areas_minimizadas', JSON.stringify(fechadas));
+      aplicar();
+    };
+    b.addEventListener('click', alternar);
+    titulo.addEventListener('click', () => { if (!document.body.classList.contains('foco')) alternar(); });
+  });
+})();
