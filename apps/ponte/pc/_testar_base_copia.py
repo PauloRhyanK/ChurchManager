@@ -83,6 +83,8 @@ conferir("par.json quebrado vira sem token", cp.ler_token(dados) is None)
 
 print("rota no app")
 import app   # noqa: E402
+app._carregar_maquina()
+app._ligar_base(lacos=False)
 cliente = app.app.test_client()
 conferir("rota local responde sem segredos", "config_segredos" not in cliente.get("/api/base/desde?rev=0").get_json()["documentos"])
 conferir("rota de fora sem pareamento e 403", cliente.get("/api/base/desde?rev=0", environ_base={"REMOTE_ADDR": "10.0.0.9"}).status_code == 403)

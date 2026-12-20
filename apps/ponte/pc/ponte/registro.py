@@ -104,7 +104,10 @@ class Registro:
             for chave, valor in campos.items():
                 chave = historico.limpar(chave, 80)
                 if chave not in linha:
-                    linha[chave] = _limpo(valor)
+                    # O rastro guarda o fim (tipo e mensagem do erro), ate
+                    # LIMITE_DO_RASTRO; o resto corta em 300, como o historico.
+                    linha[chave] = (historico.limpar(valor, None)[-LIMITE_DO_RASTRO:]
+                                    if chave == "rastro" and isinstance(valor, str) else _limpo(valor))
             dados = (json.dumps(linha, ensure_ascii=False) + "\n").encode("utf-8", "replace")
             dia = self._dia(instante)
             with self._tranca:

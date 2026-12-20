@@ -6197,7 +6197,13 @@ def _ligar_registro():
 
     threading.excepthook = _gancho
     import atexit
-    atexit.register(lambda: _registro.anotar("parada"))
+    def _anotar_parada():
+        try:
+            _registro.anotar("parada")
+        except Exception:      # noqa: BLE001
+            pass
+
+    atexit.register(_anotar_parada)
     try:
         versao = mod_versao.calcular(RAIZ)
     except Exception:      # noqa: BLE001

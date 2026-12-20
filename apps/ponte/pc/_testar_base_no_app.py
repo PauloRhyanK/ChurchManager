@@ -68,7 +68,7 @@ conferir("o ajuste chega a Base", "ajustes" in ponte._importador.acompanhar())
 do_ajuste = [linha for linha in ponte._base.revisoes() if linha["documento"] == "ajustes"][-1]
 conferir("com o autor do pedido", do_ajuste["quem"]["aparelho"] == "este PC" and do_ajuste["quem"]["posto"] == "Projeção",
          do_ajuste["quem"])
-r = cli.post("/api/configuracoes", json={"mudancas": {"obs.senha": "S3GREDO-AJUSTE"}}, headers=H)
+r = cli.post("/api/configuracoes", json={"mudancas": {"obs.senha": "S3GREDO-AJUSTE"}, "confirmado": True}, headers=H)
 conferir("segredo pela tela e aceito como hoje", r.status_code == 200, r.get_json())
 ponte._importador.acompanhar()
 
@@ -84,7 +84,7 @@ tudo = ""
 for pasta in (PASTA_BASE, os.path.join(ponte.DADOS, "registro")):
     for dentro, _, nomes in os.walk(pasta):
         for nome in nomes:
-            if nome != "segredos.json":
+            if nome not in ("segredos.json", "segredos.anterior.json"):
                 tudo += open(os.path.join(dentro, nome), encoding="utf-8", errors="replace").read()
 conferir("a senha do config so existe em segredos.json", "S3GREDO-DE-TESTE" not in tudo)
 conferir("a senha do ajuste so existe em segredos.json", "S3GREDO-AJUSTE" not in tudo)
@@ -96,7 +96,7 @@ conferir("o pacote para os outros PCs nao leva segredo",
 
 print("\n== nada derruba a rota")
 ponte._registro.anotar = lambda *a, **k: (_ for _ in ()).throw(OSError("disco cheio"))
-r = cli.post("/api/configuracoes", json={"mudancas": {"operador.versiculo.formato": "completo"}}, headers=H)
+r = cli.post("/api/configuracoes", json={"mudancas": {"operador.versiculo.formato": "texto"}}, headers=H)
 conferir("rota responde com o registro falhando", r.status_code == 200, r.status_code)
 
 print("\n{} falha(s)".format(len(FALHAS)))
