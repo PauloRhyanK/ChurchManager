@@ -759,6 +759,8 @@ try:
     confere("seguidor sem aparelhos: a URL nao tem aparelhos",
             principal["pedidos"] and "aparelhos" not in principal["pedidos"][-1], principal["pedidos"][-1:])
     confere("seguidor sem aparelhos: nao busca o cadastro", ativos() == 0)
+    confere("seguidor sem aparelhos: nao diz aplicado", "aplicado" not in principal["pedidos"][-1],
+            principal["pedidos"][-1:])
     del principal["pedidos"][:]
 
     # Hash novo: busca uma vez, guarda a copia e aplica. As travas seguem a luz.
@@ -771,6 +773,12 @@ try:
     confere("com aparelhos: o pedido do quadro diz aparelhos",
             any(p.startswith("/api/luz/quadro") and "aparelhos" in p for p in principal["pedidos"]),
             principal["pedidos"][:3])
+    quadros_pedidos = [p for p in principal["pedidos"] if p.startswith("/api/luz/quadro")]
+    confere("antes de aplicar: o quadro diz aplicado= vazio (nenhum cadastro aqui)",
+            quadros_pedidos and quadros_pedidos[0].endswith("&aplicado="), quadros_pedidos[:1])
+    confere("depois de aplicar: o quadro diz aplicado=<hash do principal>",
+            esperar(lambda: any(p.endswith("&aplicado=" + dm["hash"]) for p in principal["pedidos"])),
+            [p for p in principal["pedidos"] if p.startswith("/api/luz/quadro")][-1:])
     confere("depois disso, seguro(286, 180) == 0", mapa_luz.seguro(286, 180) == 0, mapa_luz.seguro(286, 180))
     confere("a copia ficou gravada como ativa no PC do som",
             rep_som.ativo() is not None and derivar(rep_som.ativo())["hash"] == dm["hash"])
@@ -830,6 +838,23 @@ try:
 
     confere("cadastro recusado: o aviso diz que segue com as travas de agora",
             any("segue com as travas de agora" in a for a in avisos_som), avisos_som)
+    del principal["pedidos"][:]
+    recusa._aplicar(recusa._buscar())
+    confere("cadastro recusado: o proximo quadro conta ao principal (aplicado= vazio, nao o dele)",
+            principal["pedidos"] and principal["pedidos"][-1].endswith("&aplicado=")
+            and "outro" not in principal["pedidos"][-1], principal["pedidos"][-1:])
+
+    # Hash ilegivel aqui: nao diz aplicado (o principal trata como antes).
+    def hash_quebrado():
+        raise RuntimeError("sem hash")
+
+    cego = mod_seguidor.Seguidor(url, Cliente(), aviso=avisos_som.append, aparelhos=type(
+        "R", (), {"hash": staticmethod(hash_quebrado), "receber": staticmethod(receber)})())
+    del principal["pedidos"][:]
+    cego._buscar()
+    confere("hash ilegivel: o pedido nao diz aplicado e nao levanta",
+            principal["pedidos"] and "aplicado" not in principal["pedidos"][-1]
+            and "aparelhos" in principal["pedidos"][-1], principal["pedidos"][-1:])
 
     # Hash diferente do anunciado depois de aplicar (catalogos de versoes
     # diferentes): o aviso nao diz "travas de agora", que ja mudaram.
@@ -844,6 +869,11 @@ try:
             mapa_luz.hash_em_uso() == dm["hash"] and len(avisos_som) == 1
             and "entrou" in avisos_som[0] and "difere" in avisos_som[0]
             and "travas de agora" not in avisos_som[0], avisos_som)
+    del principal["pedidos"][:]
+    difere._buscar()
+    confere("hash difere: o principal fica sabendo o hash daqui (diferente do dele)",
+            principal["pedidos"] and principal["pedidos"][-1].endswith("&aplicado=" + dm["hash"]),
+            principal["pedidos"][-1:])
 
     # Aplicou e falhou no fim (o hash local ja e o anunciado).
     mapa_luz.usar(None)

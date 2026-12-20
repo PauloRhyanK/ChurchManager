@@ -333,6 +333,7 @@
     }
     if (!S) return;
     if (S.som_desatualizado) f.append(faixaEl('ambar', 'aviso', 'Atualize o PC do som: ele ainda não conhece o cadastro.'));
+    else if (S.som_sem_cadastro) f.append(faixaEl('vermelho', 'aviso', 'O PC do som não aplicou o cadastro ativo: segue nos endereços antigos e nada se move. Veja o registro dele.'));
     if (ident) {
       const resta = Math.max(0, Math.ceil((ident.fim - Date.now()) / 1000));
       const texto = ident.sim
