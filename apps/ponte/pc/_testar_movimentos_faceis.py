@@ -45,7 +45,8 @@ conferir("beam comeca ja no ponto 1", linha_tempo.onde(tp, "uma", 0.0, do_inicio
 print("\n2. Unidades e marcas do palco")
 GRUPOS = mapa_luz.GRUPOS
 us = trajetos.unidades(GRUPOS)
-conferir("os tres pares do teto", [(u["id"], u["bases"]) for u in us] == [("1+6", [113, 193]), ("2+3", [129, 145]), ("4+5", [161, 177])],
+# 19/12/2026: cada cabeca e uma unidade (calibra sozinha); as marcas e cenas "1+6" antigas continuam valendo
+conferir("as seis cabecas do teto, cada uma sozinha", [(u["id"], u["nome"], u["bases"]) for u in us] == [(str(i), "T" + str(i), [b]) for i, b in zip(range(1, 7), (113, 129, 145, 161, 177, 193))],
          [(u["id"], u["bases"]) for u in us])
 conferir("a frente nao entra (sem pan/tilt)", all(u["grupo"] == "teto" for u in us))
 pasta = tempfile.mkdtemp()
@@ -83,7 +84,11 @@ try:
 except trajetos.ErroTrajeto:
     conferir("nome repetido recusado", True)
 modo, estimadas = trajetos.modo_de(c, us, mc)
-conferir("1+6 calibrado, 2+3 estimado", estimadas == ["2+3"], estimadas)
+conferir("marcas antigas do par: posição aproximada, pede calibrar cada cabeça", estimadas == ["1", "2", "3", "6"], estimadas)
+conferir("cena antiga \"1+6\" vira as cabeças 1 e 6", trajetos.expandir(["1+6", "2"], {"1", "2", "6"}) == ["1", "6", "2"])
+mc.marcar("6", "centro", 10, 10); mc.marcar("6", "esquerda", 20, 10); mc.marcar("6", "direita", 10, 20)
+conferir("a cabeça com marcas próprias deixa de seguir o par", trajetos.modo_de(c, us, mc)[0]["pontos"][0]["alvos"]["193"] != modo["pontos"][0]["alvos"]["193"])
+conferir("a cabeça com marcas próprias é calibrada", "6" not in trajetos.modo_de(c, us, mc)[1] and mc.pronta("6") and not mc.pronta("1"))
 conferir("alvo do 1+6 no X esquerdo", modo["pontos"][0]["alvos"]["113"] == [150.0, 140.0] == modo["pontos"][0]["alvos"]["193"], modo["pontos"][0]["alvos"])
 
 print("\n4. Motor (PC que alcanca a luz)")
@@ -288,7 +293,7 @@ import app as ponte   # noqa: E402
 cli = ponte.app.test_client()
 ponte._config["grupos_de_luz"] = GRUPOS          # o mapa v3, como o PC sobe
 j = cli.get("/api/movimentos").get_json()
-conferir("cada par leva os enderecos (o 3D acha as cabecas)", [u["bases"] for u in j["unidades"]] == [[113, 193], [129, 145], [161, 177]], j["unidades"])
+conferir("cada cabeça leva o endereço (o 3D acha as cabecas)", [u["bases"] for u in j["unidades"]] == [[113], [129], [145], [161], [177], [193]], j["unidades"])
 m = cli.get("/api/movimentos/templo").get_json()["modelo"]
 vinculos = {e.get("vinculo") for e in m["equipamentos"]}
 conferir("modelo do templo com palco e as 6 cabecas", any(e["tipo"] == "palco" for e in m["elementos"]) and {"dmx-113", "dmx-193", "dmx-129", "dmx-145", "dmx-161", "dmx-177"} <= vinculos)

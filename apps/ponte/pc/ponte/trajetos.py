@@ -45,7 +45,12 @@ class ErroTrajeto(Exception):
 
 
 def unidades(grupos):
-    """[{id, nome, grupo, bases, pan, tilt}] das cabecas moveis do config."""
+    """[{id, nome, grupo, bases, pan, tilt}] das cabecas moveis do config.
+
+    19/12/2026: CADA CABECA e uma unidade (id "1", nome "T1"). Antes o par
+    (1+6) andava e calibrava junto; as cabecas do par ficam penduradas em
+    lados opostos e uma so marca nao servia para as duas. Cenas e marcas
+    antigas ("1+6") continuam valendo: veja `expandir` e Marcas.pan_tilt."""
     saida = []
     for nome_grupo, g in (grupos or {}).items():
         if not isinstance(g, dict) or g.get("sem_movimento"):
@@ -56,20 +61,24 @@ def unidades(grupos):
         if not bases:
             continue
         luzes = [str(x) for x in g.get("luzes") or []]
-        passos = [int(p) for p in g.get("passos") or []]
-        juntas = {}
         for i, b in enumerate(bases):
-            chave = passos[i] if len(passos) == len(bases) else "b{}".format(b)
-            juntas.setdefault(chave, []).append(i)
-        for idx in juntas.values():
             if len(luzes) == len(bases):
-                rotulos = [re.sub(r"^[A-Za-z]+", "", luzes[i]) or luzes[i] for i in idx]
+                ident, nome = re.sub(r"^[A-Za-z]+", "", luzes[i]) or luzes[i], luzes[i]
             else:
-                rotulos = [str(bases[i]) for i in idx]
-            nome = "+".join(rotulos)
-            saida.append({"id": nome, "nome": nome, "grupo": str(nome_grupo), "bases": [bases[i] for i in idx],
+                ident = nome = str(b)
+            saida.append({"id": ident, "nome": nome, "grupo": str(nome_grupo), "bases": [b],
                           "pan": int(g["pan"]), "tilt": int(g["tilt"])})
     return sorted(saida, key=lambda u: [int(x) if x.isdigit() else 999 for x in u["id"].split("+")])
+
+
+def expandir(ids, ids_unidades):
+    """Ids de luz de cenas antigas ("1+6") -> as cabecas de agora ("1", "6")."""
+    saida = []
+    for u in ids or []:
+        u = str(u)
+        partes = [u] if u in ids_unidades or "+" not in u else [p for p in u.split("+") if p in ids_unidades]
+        saida.extend(p for p in partes if p in ids_unidades)
+    return list(dict.fromkeys(saida))
 
 
 # -- marcas do palco (calibracao simples) ------------------------------------------
@@ -144,13 +153,25 @@ class Marcas:
     def pronta(self, unidade):
         return _afim(self.d.get(str(unidade)) or {}) is not None
 
+    def _marcas_de(self, unidade):
+        """(marcas, proprias?): as da cabeca; sem elas, as do par antigo que a
+        continha (aproximadas: a cabeca do outro lado do par nao bate)."""
+        u = str(unidade)
+        if _afim(self.d.get(u) or {}) is not None:
+            return self.d[u], True
+        for chave, m in self.d.items():
+            if "+" in chave and u in chave.split("+") and _afim(m) is not None:
+                return m, False
+        return {}, False
+
     def pan_tilt(self, unidade, x, y):
         """({pan, tilt}, calibrado?) do ponto (x, y) do desenho."""
-        f = _afim(self.d.get(str(unidade)) or {})
+        marcas, proprias = self._marcas_de(unidade)
+        f = _afim(marcas)
         if f is None:
             return estimar(x, y), False
         v = {e: f[e][0] * x + f[e][1] * y + f[e][2] for e in ("pan", "tilt")}
-        return {e: round(max(0.0, min(255.0, v[e])), 1) for e in v}, True
+        return {e: round(max(0.0, min(255.0, v[e])), 1) for e in v}, proprias
 
     def retrato(self):
         with self._tranca:
@@ -167,8 +188,7 @@ def normalizar(bruto, ids_unidades, ids_beam=()):
     nome = " ".join(str(bruto.get("nome") or "").split())[:30]
     if not nome:
         raise ErroTrajeto("dê um nome ao movimento")
-    luzes = [str(u) for u in bruto.get("luzes") or [] if str(u) in ids_unidades]
-    luzes = list(dict.fromkeys(luzes))
+    luzes = expandir(bruto.get("luzes"), set(ids_unidades))
     beam = str(bruto.get("beam") or "") or None
     if beam is not None and beam not in ids_beam:
         beam = None
@@ -250,9 +270,10 @@ def modo_de(cena, lista_unidades, marcas):
     alvos: {base: [pan, tilt]}}]}, e quais unidades ficaram estimadas."""
     por_id = {u["id"]: u for u in lista_unidades}
     pontos, estimadas = [], set()
+    luzes = expandir(cena.get("luzes"), set(por_id))
     for p in cena.get("pontos") or []:
         alvos = {}
-        for uid in cena.get("luzes") or []:
+        for uid in luzes:
             u = por_id.get(uid)
             if u is None:
                 continue
