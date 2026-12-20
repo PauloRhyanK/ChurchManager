@@ -173,6 +173,13 @@ class Marcas:
         v = {e: f[e][0] * x + f[e][1] * y + f[e][2] for e in ("pan", "tilt")}
         return {e: round(max(0.0, min(255.0, v[e])), 1) for e in v}, proprias
 
+    def afim_proprio(self, unidade):
+        """{pan: [a, b, c], tilt: [a, b, c]} das marcas da propria cabeca, ou
+        None. O 3D da Mesa inverte isto para saber onde a cabeca aponta."""
+        marcas, proprias = self._marcas_de(unidade)
+        f = _afim(marcas) if proprias else None
+        return {e: [round(v, 6) for v in f[e]] for e in ("pan", "tilt")} if f else None
+
     def retrato(self):
         with self._tranca:
             return copy.deepcopy(self.d)

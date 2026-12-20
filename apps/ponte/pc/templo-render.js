@@ -52,6 +52,20 @@ const TemploRender = (() => {
 
   // Direcao estimada de pan/tilt SEM calibracao (rotulada "estimada" na tela):
   // 540 graus de pan e 270 de tilt em 0..255, 128/128 reto para baixo.
+  // Pelas 3 marcas do /calibrar (pan = a*x + b*y + c, idem tilt, x e y de 0 a
+  // 1 no retangulo do palco): o ponto do chao para onde a cabeca aponta.
+  function retanguloDoPalco(M) {
+    const d = M.dimensoes || {}, p = (M.elementos || []).find((x) => x.tipo === 'palco');
+    return p ? {x: +p.x, y: +p.y, w: +p.largura, h: +p.profundidade, z: (+p.z || 0) + (+p.altura || 0)} : {x: 0, y: 0, w: +d.largura || 1, h: Math.min(+d.profundidade || 1, 6), z: 0};
+  }
+  function alvoPelasMarcas(f, ret, pan, tilt) {
+    const [a1, b1, c1] = f.pan, [a2, b2, c2] = f.tilt, det = a1 * b2 - b1 * a2;
+    if (Math.abs(det) < 1e-9) return null;
+    const u = pan - c1, v = tilt - c2, x = (u * b2 - b1 * v) / det, y = (a1 * v - u * a2) / det;
+    if (!isFinite(x) || !isFinite(y)) return null;
+    const lim = (k) => Math.max(-0.5, Math.min(1.5, k));
+    return {x: ret.x + lim(x) * ret.w, y: ret.y + lim(y) * ret.h, z: ret.z, estimada: false};
+  }
   function alvoDePanTilt(e, pan, tilt) {
     const cal = e.calibracao;
     let phi, theta;
@@ -69,7 +83,7 @@ const TemploRender = (() => {
 
   function criar(canvas, opcoes) {
     const op = Object.assign({vista: 'palco', interativo: true, rotulos: true, cadeiras: true}, opcoes || {});
-    const R = {M: null, E: {}, sel: new Set(), vista: op.vista, zoom: 1, panX: 0, panY: 0, destaque: null, marcas: [], movimentos: []};
+    const R = {M: null, E: {}, marcasPalco: {}, sel: new Set(), vista: op.vista, zoom: 1, panX: 0, panY: 0, destaque: null, marcas: [], movimentos: []};
     let cam = null, alvosNaTela = [], aparelhosNaTela = [];
 
     function medidas() {
@@ -269,6 +283,7 @@ const TemploRender = (() => {
         if (forca <= 0.01) return;
         const cor = corDe(s.cor || '#fff4e0');
         let alvo = s.alvo ? {x: s.alvo.x, y: s.alvo.y, z: 0} : null;
+        if (!alvo && papel === 'movel' && s.pan != null && s.tilt != null && R.marcasPalco[e.vinculo]) alvo = alvoPelasMarcas(R.marcasPalco[e.vinculo], retanguloDoPalco(R.M), s.pan, s.tilt);
         if (!alvo && papel === 'movel' && s.pan != null && s.tilt != null) alvo = alvoDePanTilt(e, s.pan, s.tilt);
         if (!alvo) alvo = miraPadrao(R.M, e, papel);
         const zChao = palcoZ(alvo);
@@ -420,6 +435,7 @@ const TemploRender = (() => {
     return {
       modelo(M) { R.M = M; return this; },
       estado(E) { R.E = E || {}; return this; },
+      marcasDoPalco(m) { R.marcasPalco = m || {}; return this; },
       selecao(ids) { R.sel = new Set(ids || []); return this; },
       destacar(id) { R.destaque = id; return this; },
       marcas(lista) { R.marcas = lista || []; return this; },
@@ -483,5 +499,5 @@ const TemploRender = (() => {
     return unidades(M)[unidadeDe(e)];
   }
 
-  return {criar, VISTAS, caminhoDoMovimento, pontoDoMovimento, alvoDePanTilt, unidadeDe, unidades, companheiros, papelDe, corDe, hexA};
+  return {criar, VISTAS, caminhoDoMovimento, pontoDoMovimento, alvoDePanTilt, alvoPelasMarcas, retanguloDoPalco, unidadeDe, unidades, companheiros, papelDe, corDe, hexA};
 })();
