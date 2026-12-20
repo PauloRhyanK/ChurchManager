@@ -9,6 +9,8 @@ const TENANT_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const TENANT_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const SERVICE_B = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const sha = (v: string) => createHash('sha256').update(v).digest('hex');
+/** Item sem ações montadas (culto montado, 20/12/2026): `acoes` nula e a versão do JSON "null". */
+const SEM_ACOES = { acoes: null, acoesVersao: createHash('sha1').update('null').digest('hex').slice(0, 12) };
 
 const ROWS: WorshipRow[] = [
   { id: 'a', type: 'cue', target: 'VOCAL', text: 'solo', part: { kind: 'VERSE', mood: 'WORSHIP' }, time: 14.2 },
@@ -155,7 +157,7 @@ test('próximo culto: formato do contrato, com versão estável', async () => {
   assert.equal(out.songs.length, 1);
   // O roteiro, acrescentado: a ordem do culto inteiro.
   assert.deepEqual(out.roteiro, [
-    { ordem: 1, tipo: 'momento', id: 'm1', nome: 'Abertura', inicio: '19:00', duracaoMin: 3, momento: { kind: 'GENERIC' } },
+    { ordem: 1, tipo: 'momento', id: 'm1', nome: 'Abertura', inicio: '19:00', duracaoMin: 3, momento: { kind: 'GENERIC' }, ...SEM_ACOES },
     {
       ordem: 2, tipo: 'musica', id: 'm2', nome: 'Luz da Manhã', inicio: '19:03', duracaoMin: 4,
       musica: {
@@ -166,11 +168,13 @@ test('próximo culto: formato do contrato, com versão estável', async () => {
           { indice: 1, nome: 'Refrão', kind: 'CHORUS', inicioSeg: 44, fimSeg: 252.4 },
         ],
       },
+      ...SEM_ACOES,
     },
-    { ordem: 3, tipo: 'musica', id: 'm3', nome: 'Música', inicio: '19:07', duracaoMin: 4, musica: null },
+    { ordem: 3, tipo: 'musica', id: 'm3', nome: 'Música', inicio: '19:07', duracaoMin: 4, musica: null, ...SEM_ACOES },
     {
       ordem: 4, tipo: 'momento', id: 'm4', nome: 'Palavra', inicio: '19:11', duracaoMin: 40,
       momento: { kind: 'SERMON', palavra: { titulo: 'A luz', pregador: 'Pr. João' } },
+      ...SEM_ACOES,
     },
   ]);
   // A palavra: os campos de sempre continuam; `version` e `slides` são acréscimos.

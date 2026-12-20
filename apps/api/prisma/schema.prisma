@@ -114,6 +114,7 @@ model Tenant {
   worshipTemplates         WorshipServiceTemplate[]
   worshipServices          WorshipService[]
   worshipPonteKey          WorshipPonteKey?
+  worshipPonteCatalog      WorshipPonteCatalog?
   worshipSettings          WorshipSettings?
   worshipTimingCorrections WorshipTimingCorrection[]
   worshipSyncJobs          WorshipSyncJob[]
@@ -967,6 +968,8 @@ enum WorshipMomentKind {
   SERMON
   /// Uma música do roteiro (song_id); sem música, é um espaço reservado.
   SONG
+  /// Momento de apresentação (vídeo, teatro). Para horário e duração vale como GENERIC.
+  PRESENTATION
 }
 
 model WorshipSong {
@@ -1102,13 +1105,28 @@ model WorshipPonteKey {
   @@map("worship_ponte_keys")
 }
 
+/// O que a igreja tem, publicado pela Ponte do Culto (cenas, mídias, câmeras…),
+/// para o painel montar o culto pelo nome. Um por igreja; cada envio troca o anterior.
+model WorshipPonteCatalog {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @unique @map("tenant_id") @db.Uuid
+  data      Json
+  /// 12 primeiros caracteres do SHA-1 do catálogo guardado.
+  version   String   @db.VarChar(12)
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("worship_ponte_catalogs")
+}
+
 model WorshipServiceTemplate {
   id        String   @id @default(uuid()) @db.Uuid
   tenantId  String   @map("tenant_id") @db.Uuid
   name      String   @db.VarChar(120)
   /// HH:MM
   startTime String   @map("start_time") @db.VarChar(5)
-  /// [{ name, kind, durationMinutes }]
+  /// [{ name, kind, durationMinutes, actions }]
   moments   Json     @default("[]")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -1150,6 +1168,12 @@ model WorshipServiceMoment {
   sortOrder       Int               @default(0) @map("sort_order")
   /// Só em SONG: a música deste item do roteiro (nula = espaço reservado).
   songId          String?           @map("song_id") @db.Uuid
+  /// Culto montado: as ações que a Ponte roda neste momento (docs/api/ponte-acoes.md).
+  /// Nulo = não montado; [] = montado para não fazer nada.
+  actions          Json?
+  actionsUpdatedAt DateTime?         @map("actions_updated_at")
+  /// Quem mexeu por último nas ações: "painel" ou "ponte".
+  actionsSource    String?           @map("actions_source") @db.VarChar(16)
 
   service WorshipService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
   song    WorshipSong?   @relation(fields: [songId], references: [id], onDelete: Restrict)
