@@ -139,6 +139,126 @@ with ponte.app.test_request_context("/"):
     linhas = ponte._apres_pronto(PID)["linhas"]
 conferir("o Pronto? não pede mapa da tela preta", not any("tela_preta" in l["texto"] for l in linhas), linhas)
 
+print("\n== tela preta com o telão vazio (20/12/2026)")
+# No ensaio de 20/12 a cena depois do video de abertura deu "Projeção: erro":
+# o Holyrics de verdade recusa o F10 quando nao ha nada no telao.
+
+
+class HolyricsQueRecusa(HolyricsFalso):
+    """Como o Holyrics 2.30 da igreja: F10 so com alguma coisa no telao."""
+
+    def __init__(self, no_telao=False):
+        HolyricsFalso.__init__(self)
+        self.no_telao = no_telao
+
+    def pedir(self, acao, dados):
+        HolyricsFalso.pedir(self, acao, dados)
+        if acao in ("ShowImage", "ShowSlide", "PlayVideo"):
+            self.no_telao = True
+        elif acao == "CloseCurrentPresentation":
+            self.no_telao = False
+        elif acao == "SetF10" and not self.no_telao:
+            raise RuntimeError("No presentation available")
+
+
+class HolyricsFora(HolyricsFalso):
+    def pedir(self, acao, dados):
+        HolyricsFalso.pedir(self, acao, dados)
+        raise RuntimeError("o Holyrics nao respondeu a tempo")
+
+
+from ponte import midia as mod_midia   # noqa: E402
+
+PASTA_IMG = tempfile.mkdtemp()
+PRETA = ("ShowImage", {"file": "Ponte/tela-preta.png"})
+F10 = ("SetF10", {"enable": True})
+guardado_holy, guardado_pasta = ponte._contexto.get("holyrics"), ponte._pecas.get("pasta_imagens")
+ponte._pecas["pasta_imagens"] = lambda: PASTA_IMG
+try:
+    holy = ponte._contexto["holyrics"] = HolyricsQueRecusa(no_telao=True)
+    ad = ponte._AdaptadoresReais()
+    ad.video = "capa.mp4"
+    r = ad.projecao("tela_preta", {"tela_preta": True}, {})
+    conferir("depois de um vídeo: o F10 é recusado e entra a imagem preta",
+             r["estado"] == "enviado" and holy.pedidos == PARA + [F10, PRETA], (r, holy.pedidos))
+    arq = os.path.join(PASTA_IMG, "Ponte", "tela-preta.png")
+    cabeca = open(arq, "rb").read(24) if os.path.isfile(arq) else b""
+    conferir("a imagem preta nasce na pasta de imagens do Holyrics, 1920x1080",
+             cabeca[:8] == b"\x89PNG\r\n\x1a\n" and cabeca[16:24] == (1920).to_bytes(4, "big") + (1080).to_bytes(4, "big"), cabeca)
+    conferir("e é um PNG que abre", mod_midia.tipo_da_imagem(open(arq, "rb").read()) == ".png")
+    feita_em = os.path.getmtime(arq)
+    holy.pedidos.clear()
+    r = ad.projecao("tela_preta", {"tela_preta": True}, {})
+    conferir("cena seguinte também em tela preta: agora o F10 entra", r["estado"] == "enviado" and holy.pedidos == [F10], (r, holy.pedidos))
+    holy.pedidos.clear()
+    ad.projecao("slide", {"acao": "ShowSlide"}, {})
+    conferir("e a que vem depois tira o F10 antes de mostrar", holy.pedidos == [("SetF10", {"enable": False}), ("ShowSlide", {})], holy.pedidos)
+
+    holy = ponte._contexto["holyrics"] = HolyricsQueRecusa()
+    ad = ponte._AdaptadoresReais()
+    r = ad.projecao("tela_preta", {"tela_preta": True}, {})
+    conferir("telão vazio desde o começo: imagem preta, sem erro", r["estado"] == "enviado" and holy.pedidos == [F10, PRETA], (r, holy.pedidos))
+    conferir("a imagem não é regravada a cada cena", os.path.getmtime(arq) == feita_em)
+    holy.pedidos.clear()
+    ad.projecao("slide", {"acao": "ShowSlide"}, {})
+    conferir("depois da imagem preta a cena seguinte só mostra (não manda F10)", holy.pedidos == [("ShowSlide", {})], holy.pedidos)
+    holy.pedidos.clear()
+    holy.no_telao = False
+    ad.projecao("tela_preta", {"tela_preta": True}, {})
+    holy.pedidos.clear()
+    r = ad.projecao(ap.TIRAR, {"tirar": True}, {})
+    conferir("Tirar do telão fecha a imagem preta", r["estado"] == "enviado" and ("CloseCurrentPresentation", {}) in holy.pedidos
+             and holy.no_telao is False, holy.pedidos)
+
+    ponte._pecas["pasta_imagens"] = lambda: None
+    holy = ponte._contexto["holyrics"] = HolyricsQueRecusa()
+    r = ponte._AdaptadoresReais().projecao("tela_preta", {"tela_preta": True}, {})
+    conferir("sem a pasta de imagens: erro que manda fazer à mão", r["estado"] == "erro" and "à mão" in r["detalhe"]
+             and PRETA not in holy.pedidos, (r, holy.pedidos))
+    ponte._pecas["pasta_imagens"] = lambda: PASTA_IMG
+
+    ponte._contexto["holyrics"] = HolyricsFora()
+    try:
+        ponte._AdaptadoresReais().projecao("tela_preta", {"tela_preta": True}, {})
+        outro = None
+    except RuntimeError as erro:
+        outro = str(erro)
+    conferir("outra falha do Holyrics continua sendo erro", outro == "o Holyrics nao respondeu a tempo"
+             and PRETA not in ponte._contexto["holyrics"].pedidos, outro)
+    conferir("sem pasta, a função não inventa caminho", mod_midia.imagem_preta(None) is None
+             and mod_midia.imagem_preta(os.path.join(PASTA_IMG, "não existe")) is None)
+
+    # Os outros caminhos da tela preta (passo de midia, encerramento, botao do
+    # painel) usam a mesma funcao: F10 ou imagem preta.
+    holy = ponte._contexto["holyrics"] = HolyricsQueRecusa()
+    ponte._tela_preta()
+    conferir("_tela_preta com o telão vazio: imagem preta, sem erro", holy.pedidos == [F10, PRETA], holy.pedidos)
+    holy.pedidos.clear()
+    ponte._tela_preta()
+    conferir("_tela_preta com algo no telão: só o F10", holy.pedidos == [F10], holy.pedidos)
+    holy = ponte._contexto["holyrics"] = HolyricsQueRecusa()
+    ok, det, f10 = ponte._f10_ou_imagem_preta(holy)
+    conferir("_f10_ou_imagem_preta conta que não ligou o F10", ok and f10 is False and "imagem preta" in det, (ok, det, f10))
+    ponte._pecas["pasta_imagens"] = lambda: None
+    holy = ponte._contexto["holyrics"] = HolyricsQueRecusa()
+    try:
+        ponte._tela_preta()
+        msg = None
+    except RuntimeError as erro:
+        msg = str(erro)
+    conferir("_tela_preta sem pasta: erro que manda fazer à mão", msg and "à mão" in msg, msg)
+    ponte._pecas["pasta_imagens"] = lambda: PASTA_IMG
+    ponte._contexto["holyrics"] = HolyricsFora()
+    try:
+        ponte._tela_preta()
+        msg = None
+    except RuntimeError as erro:
+        msg = str(erro)
+    conferir("_tela_preta: outra falha do Holyrics continua erro", msg == "o Holyrics nao respondeu a tempo", msg)
+finally:
+    ponte._contexto["holyrics"] = guardado_holy
+    ponte._pecas["pasta_imagens"] = guardado_pasta
+
 print("\n== Ao vivo pelo celular")
 abertos = []
 guardado = (ponte.SIMULAR, ponte._config.get("_isolado"), ponte._abrir_tocador_no_pc)
