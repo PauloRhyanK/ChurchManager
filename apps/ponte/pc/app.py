@@ -10412,8 +10412,22 @@ class _AdaptadoresReais:
     def projecao(self, valor, acao, ctx):
         if valor == "manter":
             return {"estado": "ok", "detalhe": "manter"}
+        cliente = _contexto.get("holyrics")
+        if isinstance(acao, dict) and acao.get("tela_preta"):
+            if cliente is None:
+                return {"estado": "erro", "detalhe": "Holyrics desligado: tela preta à mão"}
+            cliente.pedir("SetF10", {"enable": True})
+            self.tela_preta = True
+            return {"estado": "enviado", "detalhe": "tela preta"}
         if not isinstance(acao, dict) or not (acao.get("acao") or acao.get("tipo")):
             return {"estado": "manual", "detalhe": "trocar à mão: {}".format(valor)}
+        if getattr(self, "tela_preta", False) and cliente is not None:
+            # A cena anterior escureceu o telao: tira a tela preta antes de mostrar.
+            try:
+                cliente.pedir("SetF10", {"enable": False})
+            except Exception:
+                pass
+            self.tela_preta = False
         if acao.get("tipo") in ("video", "imagem"):
             # Arquivo da pasta de midia do Holyrics, pelo mesmo caminho da aba
             # Midia do operador. Arquivo que falta NAO e trocado por outro.
@@ -10622,10 +10636,10 @@ def _apres_bloqueio_modo(pid, modo, dados):
         return None
     if SIMULAR or _config.get("_isolado"):
         return "esta Ponte está em simulação/treino: só o ensaio sem equipamento"
-    # O ensaio de verdade abre de um aparelho PAREADO (a rota ja exige), com as
-    # tres confirmacoes. O ao vivo continua so no PC da projecao (13/12/2026).
-    if modo == "ao_vivo" and not _e_local():
-        return "o ao vivo só se abre no PC da projeção"
+    # Ensaio e ao vivo abrem do PC da projecao ou do aparelho pareado como
+    # OPERADOR (o dono opera a peca pelo celular, 19/12/2026).
+    if not _pode_ao_vivo():
+        return "só o PC da projeção ou um aparelho pareado como operador"
     if _sessao_calibracao().ativa():
         return "a calibração está aberta: um emissor por vez"
     if modo == "ensaio_tecnico":
@@ -10637,12 +10651,18 @@ def _apres_bloqueio_modo(pid, modo, dados):
             return "confirme: equipe técnica presente, salão em ensaio e um emissor de luz só"
         return None
     if modo == "ao_vivo":
+        # A autorizacao tecnica do config.yaml virou as tres confirmacoes, as
+        # mesmas do ensaio (19/12/2026): quem opera confirma na hora.
         if not (_config.get("apresentacao") or {}).get("ao_vivo_autorizado"):
-            return ("ao vivo bloqueado: falta a autorização técnica (apresentacao.ao_vivo_autorizado: true "
-                    "no config.yaml deste PC)")
-        projeto = _apres["repo"].carregar(pid, dados.get("versao"))
-        if projeto.get("status") != "aprovada":
-            return "ao vivo só com a versão aprovada pela equipe técnica"
+            conf = dados.get("confirmacoes") or {}
+            if not all(conf.get(k) for k in ("equipe_tecnica", "salao_em_ensaio", "emissor_unico")):
+                return "confirme: equipe técnica presente, salão pronto e um emissor de luz só"
+        if not dados.get("aprovar_agora"):
+            projeto = _apres["repo"].carregar(pid, dados.get("versao"))
+            if projeto.get("status") != "aprovada":
+                return "ao vivo só com a versão aprovada pela equipe técnica"
+        else:
+            projeto = _apres["repo"].carregar(pid)
         bloqueios = [p for p in mod_apresentacao.pendencias(projeto, _config.get("grupos_de_luz") or {},
                                                             _apres_calibracao_validada())
                      if p["nivel"] == "bloqueia_ao_vivo" and p["tipo"] != "aprovacao"]
@@ -10650,6 +10670,50 @@ def _apres_bloqueio_modo(pid, modo, dados):
             return "há {} pendências que pedem decisão da equipe técnica antes do ao vivo".format(len(bloqueios))
         return None
     return "modo inválido"
+
+
+def _apres_aprovar_agora(pid, autor):
+    """Ao vivo pelo celular: o rascunho (o que foi editado no lapis) vira
+    versao nova se mudou, e a ultima versao fica aprovada. Devolve o numero."""
+    repo = _apres["repo"]
+    n = repo.indice(pid).get("atual")
+    try:
+        rascunho = repo.rascunho(pid)
+    except mod_apresentacao.ErroApresentacao:
+        rascunho = None
+    if rascunho and mod_apresentacao.comparar(repo.carregar(pid), rascunho):
+        n = repo.salvar_versao(pid, rascunho, autor, "ao vivo: mudanças do rascunho")
+    repo.aprovar(pid, n, autor)
+    _anotar("Apresentação: versão aprovada para o ao vivo", True, "{} v{}".format(pid, n), "apresentacao")
+    return n
+
+
+_tocador_no_pc = {"em": 0.0}
+
+
+def _abrir_tocador_no_pc(forcar=False):
+    """(ok, texto). O audio da peca toca no PC da projecao: abre o tocador
+    AQUI, num navegador que toca som sem toque na tela (como a agenda do
+    projetor), e ele liga sozinho (?auto=1). Quem opera fica no celular."""
+    if SIMULAR or _config.get("_isolado"):
+        return False, "Ponte de treino: o tocador não abre sozinho"
+    if not forcar and time.time() - _tocador_no_pc["em"] < 30:
+        return True, "o tocador já está abrindo"
+    try:
+        navegador = mod_agenda_projetor.achar_navegador()
+    except mod_agenda_projetor.ErroAgenda as erro:
+        return False, str(erro)
+    url = "http://127.0.0.1:{}/apresentacao/tocador?auto=1".format(_porta.get("valor") or 8700)
+    args = [navegador, "--app=" + url, "--new-window", "--user-data-dir=" + os.path.join(DADOS, "_navegador_tocador"),
+            "--no-first-run", "--no-default-browser-check", "--disable-session-crashed-bubble",
+            "--autoplay-policy=no-user-gesture-required"]
+    try:
+        subprocess.Popen(args, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except Exception as erro:
+        return False, "não abriu o tocador: " + str(erro)[:100]
+    _tocador_no_pc["em"] = time.time()
+    _anotar("Teatro: tocador aberto no PC da projeção", True, "", "apresentacao")
+    return True, "tocador aberto no PC da projeção"
 
 
 def _apres_pronto(pid):
@@ -10696,7 +10760,7 @@ def _apres_pronto(pid):
     # telao
     usados = {}
     for c in projeto.get("cues") or []:
-        if c.get("projecao") and c["projecao"] != "manter":
+        if c.get("projecao") and c["projecao"] not in ("manter", mod_apresentacao.TELA_PRETA):
             usados.setdefault(c["projecao"], []).append(c["id"])
     mapa = (projeto.get("mapeamento") or {}).get("projecao") or {}
     achados = {n: _apres_achar_projecao(n) for n in usados if not mapa.get(n)}
@@ -10716,7 +10780,7 @@ def _apres_pronto(pid):
     sessao = _apres_sessao(pid)
     online = bool(sessao.estado and sessao.tocador_online())
     if not online:
-        linha("som", "aviso", "abra o tocador no PC do som e toque em Ligar o tocador", "tocador")
+        linha("som", "aviso", "o tocador do PC da projeção está desligado: ele abre sozinho no ensaio e no ao vivo", "tocador")
     elif faltando:
         linha("som", "aviso", "{} áudio(s) do roteiro faltando: essas cenas seguem sem som".format(len(faltando)), "tecnica")
     else:
@@ -10726,7 +10790,10 @@ def _apres_pronto(pid):
     todas = {"equipe_tecnica": True, "salao_em_ensaio": True, "emissor_unico": True}
     return {"linhas": linhas, "treino": treino,
             "ensaio": _apres_bloqueio_modo(pid, "ensaio_tecnico", {"confirmacoes": todas}),
-            "ao_vivo": _apres_bloqueio_modo(pid, "ao_vivo", {})}
+            # o botao Ao vivo pede as confirmacoes, aprova a ultima versao e
+            # assume as pendencias: aqui so sobra o que ninguem resolve na hora
+            "ao_vivo": _apres_bloqueio_modo(pid, "ao_vivo", {"confirmacoes": todas, "aprovar_agora": True,
+                                                            "confirmo_pendencias": True})}
 
 
 @app.get("/api/apresentacao/<pid>/pronto")
@@ -10882,7 +10949,7 @@ def _apres_contexto(projeto):
     motor = _contexto.get("movimento")
     modos = [{"id": m["id"], "nome": m["nome"]} for m in (motor.catalogo() if motor else [])
              if not m.get("perigoso") and "teatro" in m.get("usos", ["teatro"])]
-    projecoes = sorted({c.get("projecao") for c in projeto.get("cues") or [] if c.get("projecao") not in (None, "", "manter")}
+    projecoes = sorted({c.get("projecao") for c in projeto.get("cues") or [] if c.get("projecao") not in (None, "", "manter", mod_apresentacao.TELA_PRETA)}
                        | set(((projeto.get("mapeamento") or {}).get("projecao") or {}).keys()))
     return {"looks": projeto.get("looks") or {}, "movimentos": projeto.get("movimentos") or {},
             "assets": projeto.get("assets") or {}, "projecoes": projecoes,
@@ -11143,6 +11210,8 @@ def api_apresentacao_acao(pid, acao):
             motivo = _apres_bloqueio_modo(pid, modo, dados)
             if motivo:
                 return jsonify({"erro": motivo, "bloqueado": True}), 403
+            if modo == "ao_vivo" and dados.get("aprovar_agora"):
+                dados["versao"] = _apres_aprovar_agora(pid, autor)
             corpo = sessao.abrir(dados.get("versao"), modo, autor)
             if op:
                 corpo = sessao.assumir(op, autor)
@@ -11151,13 +11220,25 @@ def api_apresentacao_acao(pid, acao):
                         os.path.exists(os.path.join(_apres["repo"].pasta(pid), "rascunho.json")):
                     corpo = sessao.usar_projeto(_apres["repo"].rascunho(pid), op, autor, {"op": "abrir_com_rascunho"})
             _anotar("Apresentação aberta", True, "{} — {}".format(mod_apresentacao.NOMES_MODOS[modo], pid), "apresentacao")
+            if modo != "simulacao" and not sessao.tocador_online():
+                # O audio da peca toca no PC da projecao: abre o tocador la.
+                ok_toc, texto_toc = _abrir_tocador_no_pc()
+                corpo = dict(corpo, tocador={"ok": ok_toc, "texto": texto_toc})
             return jsonify(corpo)
         if acao == "modo":
             modo = str(dados.get("modo") or "")
             motivo = _apres_bloqueio_modo(pid, modo, dict(dados, versao=(sessao.estado or {}).get("versao")))
             if motivo:
                 return jsonify({"erro": motivo, "bloqueado": True}), 403
-            return jsonify(sessao.trocar_modo(modo, autor))
+            corpo = sessao.trocar_modo(modo, autor)
+            if modo != "simulacao" and not sessao.tocador_online():
+                _abrir_tocador_no_pc()
+            return jsonify(corpo)
+        if acao == "abrir-tocador":
+            if not _pode_ao_vivo():
+                raise mod_apresentacao.ErroApresentacao("só o operador abre o tocador", 403)
+            ok_toc, texto_toc = _abrir_tocador_no_pc(forcar=True)
+            return jsonify({"ok": ok_toc, "texto": texto_toc}), (200 if ok_toc else 409)
         if acao == "encerrar":
             if sessao.estado and sessao.estado.get("modo") != "simulacao" and not getattr(g, "local", False) \
                     and not sessao.eh_operador(op):

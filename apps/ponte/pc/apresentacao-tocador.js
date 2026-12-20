@@ -145,4 +145,7 @@
     const laco = async () => { await ciclo(); setTimeout(laco, 300); };
     laco(); setInterval(desenhar, 250);
   });
+  // Aberto pela Ponte no PC da projecao (?auto=1), num navegador que toca som
+  // sem toque: liga sozinho.
+  if (new URLSearchParams(location.search).get('auto') === '1') $('ligar').click();
 })();
