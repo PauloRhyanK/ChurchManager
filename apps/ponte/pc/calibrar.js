@@ -130,7 +130,7 @@ function htmlInicio() {
     '<div class="f2"><label>Pan mín–máx<input class="campo-t" id="cerca-pan" value="108-148"></label><label>Tilt mín–máx<input class="campo-t" id="cerca-tilt" value="108-148"></label></div>' +
     '<p class="nota">Endereços do config: ' + (C.enderecos || []).map(e => e.endereco).join(', ') + ' (pan +' + ((C.enderecos[0] || {}).pan) + ', tilt +' + ((C.enderecos[0] || {}).tilt) + ')</p></details>';
   h += '<div class="linha-botoes"><button type="button" class="bt forte grande" id="abrir"' + (bloq || !C.pode_mudar ? ' disabled' : '') + '>Abrir a calibração</button>' +
-    (C.pode_mudar ? '' : '<span class="nota">Só no PC da projeção.</span>') + '</div>';
+    (C.pode_mudar ? '' : '<span class="nota">Só no PC da projeção ou no celular do operador.</span>') + '</div>';
   return h;
 }
 

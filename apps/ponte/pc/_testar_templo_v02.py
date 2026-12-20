@@ -409,8 +409,24 @@ r = cli.post("/api/calibracao/registrar", json={"tipo": "ponto", "medida": {"cab
 conferir("gravar ponto sem a calibracao aberta: recusado", r.status_code == 409)
 r = cli.post("/api/calibracao/aplicar_rascunho", json={}, headers=H).get_json()
 conferir("levar ao rascunho mantem o rascunho valido", r.get("ok") and r["problemas"] == [], r)
-r = cli.post("/api/calibracao/iniciar", json={"confirmacoes": OK3}, headers=H, environ_base={"REMOTE_ADDR": "192.168.0.50"})
-conferir("so o PC local calibra", r.status_code in (401, 403))
+LONGE = {"REMOTE_ADDR": "192.168.0.50"}
+r = cli.post("/api/calibracao/iniciar", json={"confirmacoes": OK3}, headers=H, environ_base=LONGE)
+conferir("aparelho nao pareado nao calibra", r.status_code in (401, 403))
+from ponte import acesso as _acesso_mod   # noqa: E402
+for _perfil, _pode in (("acompanhar", False), ("supervisor", False), ("operador", True)):
+    _token, _ = ponte._acesso.parear(ponte._acesso.gerar_codigo(_perfil), "Cel " + _perfil, "teste-cal-" + _perfil)
+    cli.set_cookie(_acesso_mod.COOKIE, _token)
+    r = cli.post("/api/calibracao/iniciar", json={"confirmacoes": OK3}, headers=H, environ_base=LONGE)
+    conferir("celular " + _perfil + (" calibra" if _pode else " nao calibra"), (r.status_code == 200) == _pode, r.status_code)
+    g = cli.get("/api/calibracao", environ_base=LONGE).get_json()
+    conferir("celular " + _perfil + ": pode_mudar " + str(_pode), g.get("pode_mudar") is _pode)
+    r = cli.post("/api/marcas-palco/batimento", json={}, headers=H, environ_base=LONGE)
+    conferir("celular " + _perfil + ": calibracao simples " + ("liberada" if _pode else "barrada"), (r.status_code == 200) == _pode, r.status_code)
+    r = cli.post("/api/calibracao/importar", json={"dados": {}}, headers=H, environ_base=LONGE)
+    conferir("celular " + _perfil + ": importar continua so no PC", r.status_code == 403)
+    cli.post("/api/calibracao/terminar", json={}, headers=H)
+    cli.delete_cookie(_acesso_mod.COOKIE)
+conferir("terminar a sessao do celular devolve o quadro de antes", ponte._contexto["luzes"].retrato()["canais"] == antes)
 hash_depois = hashlib.sha256(open(looks, "rb").read()).hexdigest() if os.path.exists(looks) else None
 conferir("cenas salvas intactas (mesmo hash)", hash_antes == hash_depois)
 

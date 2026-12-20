@@ -131,7 +131,7 @@
 
   function desenhar() {
     if (!D) return;
-    faixa(!D.pode_mudar ? 'Calibre no PC da projeção' : D.bloqueio ? D.bloqueio : D.simulacao ? 'Simulação: nada vai para as luzes' : '');
+    faixa(!D.pode_mudar ? 'Calibre no PC da projeção ou no celular do operador' : D.bloqueio ? D.bloqueio : D.simulacao ? 'Simulação: nada vai para as luzes' : '');
     (unidade && D.sessao.ativa ? telaMirar : telaInicio)();
   }
   $('voltar').innerHTML = I.voltar;
