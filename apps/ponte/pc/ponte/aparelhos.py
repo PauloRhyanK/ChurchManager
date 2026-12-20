@@ -340,7 +340,8 @@ def avisos(cad):
         modelo = modelo_de(cad, luz.get("modelo"))
         if modelo and modelo.get("confianca") == "a_medir":
             a_medir.setdefault(luz.get("modelo"), []).append(str(luz.get("id")))
-        if not luz.get("equipamento"):
+        # O Beam (motor proprio) nao tem posicao no desenho: a tela Beam e dele.
+        if not luz.get("equipamento") and not (modelo or {}).get("motor"):
             saida.append("{} sem posição no desenho do templo.".format(luz.get("id")))
     for mid, ids in a_medir.items():
         saida.append("O modelo {} ainda está a medir: {}.".format(modelo_de(cad, mid).get("nome") or mid,
@@ -591,13 +592,55 @@ def _para_o_motor(g):
     return {k: v for k, v in g.items() if k not in ("nome", "luzes")} if isinstance(g, dict) else g
 
 
+# Os grupos do mapa v3 que o cadastro gerencia (mapa_luz.GRUPOS).
+_GRUPOS_V3 = ("frente", "barra", "teto", "cortina")
+_DESLOCAMENTOS = ("brilho", "obturador", "pan", "tilt")
+
+
+def _canais_do_grupo(g):
+    """Os canais que o motor pode escrever num grupo do config: de cada base
+    ate o maior deslocamento que o grupo declara. Tolerante a config torto."""
+    if not isinstance(g, dict):
+        return set()
+    desl = [g.get(k) for k in _DESLOCAMENTOS]
+    for k in ("cores", "paleta"):
+        if isinstance(g.get(k), list):
+            desl.extend(g[k])
+    fim = 0
+    for x in desl:
+        try:
+            fim = max(fim, int(x))
+        except (TypeError, ValueError):
+            pass
+    canais = set()
+    for b in g.get("bases") or []:
+        try:
+            canais.update(range(int(b), int(b) + fim + 1))
+        except (TypeError, ValueError):
+            pass
+    return canais
+
+
+def _grupos_fora(grupos, d, cad):
+    """Os ids de config["grupos_de_luz"] que saem com o cadastro em uso
+    (Ruling 19): um grupo do v3 que o cadastro nao gera (sem nenhuma luz) e
+    qualquer outro grupo do config que encosta em canais de luzes do cadastro.
+    O motor escreve sem passar pelo seguro(): um grupo velho mexeria num canal
+    que agora e de outra luz."""
+    ocupados = set(ocupacao(cad))
+    return [gid for gid, g in grupos.items()
+            if gid not in d["grupos"] and (gid in _GRUPOS_V3 or _canais_do_grupo(g) & ocupados)]
+
+
 def aplicar(config, cad, movimento=None):
     """Poe o cadastro em uso neste PC e devolve o proprio config.
 
     Com `cad`: os grupos gerados trocam os de mesmo id em
-    config["grupos_de_luz"] (os outros grupos do config ficam), o mapa_luz e o
-    Beam passam a seguir o cadastro e o motor de movimento, se existe, recebe
-    os grupos novos quando eles mudaram para ele (so o nome nao conta).
+    config["grupos_de_luz"]; saem os grupos do v3 que o cadastro nao gera e os
+    do config que encostam em canais das luzes do cadastro (Ruling 19); os
+    outros grupos do config ficam. O mapa_luz e o Beam passam a seguir o
+    cadastro e o motor de movimento, se existe, recebe os grupos novos quando
+    eles mudaram para ele (so o nome nao conta).
     Sem `cad`: mapa v3 fixo e Beam no 209/20; o config nao muda.
 
     Quem chama passa um cadastro que passou por validar(). Se algo for
@@ -621,7 +664,12 @@ def aplicar(config, cad, movimento=None):
     grupos = config.get("grupos_de_luz")
     if not isinstance(grupos, dict):
         grupos = config["grupos_de_luz"] = {}
-    mudou = any(_para_o_motor(grupos.get(gid)) != _para_o_motor(g) for gid, g in d["grupos"].items())
+    fora = _grupos_fora(grupos, d, cad)
+    mudou = bool(fora) or any(_para_o_motor(grupos.get(gid)) != _para_o_motor(g) for gid, g in d["grupos"].items())
+    for gid in fora:
+        del grupos[gid]
+    if fora:
+        print("  [aparelhos] grupos de luz fora do cadastro saíram do movimento: " + ", ".join(sorted(fora)))
     for gid, g in d["grupos"].items():
         grupos[gid] = copy.deepcopy(g)
     if movimento is not None and mudou:
@@ -869,11 +917,13 @@ class Repositorio:
             if problemas:
                 raise ErroCadastro("O rascunho tem problemas: " + "; ".join(problemas[:5]))
             anterior = self._ativo()
-            if anterior is not None:
-                nome = "versoes/{}-v{}.json".format(datetime.datetime.now().strftime("%Y%m%d-%H%M%S"),
-                                                    int(anterior.get("versao") or 0))
-                self._escrever(nome, anterior)
-                self._podar()
+            # O primeiro Ativar guarda a semente (o v3, versao 0) antes: "Voltar a
+            # uma versao" sempre oferece o mapa v3 (Ruling 20).
+            guardar = anterior if anterior is not None else semente()
+            nome = "versoes/{}-v{}.json".format(datetime.datetime.now().strftime("%Y%m%d-%H%M%S"),
+                                                int(guardar.get("versao") or 0))
+            self._escrever(nome, guardar)
+            self._podar()
             novo = _limpo(rascunho)
             novo["versao"] = int((anterior or {}).get("versao") or 0) + 1
             novo["atualizado_em"] = datetime.datetime.now().isoformat(timespec="seconds")

@@ -203,7 +203,8 @@ try:
     cli.put("/api/aparelhos/rascunho", json=corpo(sem), headers=H)
     cli.post("/api/aparelhos/ativar", json={"confirmado": True}, headers=H)
     vs = cli.get("/api/aparelhos/versoes").get_json()["versoes"]
-    confere("uma versao guardada", len(vs) == 1, vs)
+    confere("duas versoes: a v1 e a semente (v0, Ruling 20)",
+            len(vs) == 2 and vs[0].endswith("-v1") and vs[1].endswith("-v0"), vs)
     r = cli.post("/api/aparelhos/versoes/{}/rascunho".format(vs[0]), headers=H)
     confere("voltar a uma versao: 200 e o rascunho tem T3 em 281", r.status_code == 200 and
             [x for x in repo.rascunho()["luzes"] if x["id"] == "T3"][0]["endereco"] == 281, r.get_json())

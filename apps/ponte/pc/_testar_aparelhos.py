@@ -108,6 +108,8 @@ confere("camera cam-1 na semente",
 confere("semente nao muda o catalogo", copy.deepcopy(MODELOS) == MODELOS and derivar(semente()) == d)
 confere("avisos da semente citam o modelo a medir", any("sog-h200rgb" in a or "SOG-H200RGB" in a for a in avisos(semente())),
         avisos(semente()))
+confere("avisos da semente nao pedem posicao do HB1 (motor proprio)",
+        not any("HB1" in a for a in avisos(semente())), avisos(semente()))
 
 
 def luz_de(cad, lid):
@@ -241,7 +243,12 @@ try:
     confere("ativar: mudancas contem a T3", "T3: endereço 145 → 281" in linhas or any("T3" in x for x in linhas), linhas)
     confere("ativar remove o rascunho", not rep.tem_rascunho())
     confere("sem rascunho: rascunho() == ativo", rep.rascunho() == rep.ativo())
-    confere("primeiro ativo: sem versoes", rep.versoes() == [], rep.versoes())
+    vs = rep.versoes()
+    confere("primeiro ativo: a semente (v3) guardada como versao 0 (Ruling 20)",
+            len(vs) == 1 and re.fullmatch(r"\d{8}-\d{6}-v0", vs[0]), vs)
+    confere("versao 0 vira rascunho == semente()",
+            rep.versao_para_rascunho(vs[0]) == [] and rep.rascunho() == semente())
+    rep.descartar_rascunho()
     try:
         rep.ativar()
         confere("ativar sem rascunho levanta", False)
@@ -263,8 +270,8 @@ try:
     confere("segunda ativacao: versao 2", novo2["versao"] == 2, novo2["versao"])
     confere("segunda ativacao: mudancas voltam a T3", any("T3: endereço 281 → 145" in x for x in linhas2), linhas2)
     vs = rep.versoes()
-    confere("versoes guarda a anterior com nome valido",
-            len(vs) == 1 and re.fullmatch(r"\d{8}-\d{6}-v1", vs[0]), vs)
+    confere("versoes guarda a anterior com nome valido, e a semente continua",
+            len(vs) == 2 and re.fullmatch(r"\d{8}-\d{6}-v1", vs[0]) and vs[1].endswith("-v0"), vs)
     confere("versao_para_rascunho devolve problemas vazios", rep.versao_para_rascunho(vs[0]) == [])
     confere("versao_para_rascunho: rascunho e a T3 movida", luz_de(rep.rascunho(), "T3")["endereco"] == 281)
     rep.descartar_rascunho()
@@ -537,6 +544,82 @@ try:
                     cfg == antes_cfg and mapa_luz.hash_em_uso() is None and (beam.BASE, beam.CANAIS) == (209, 20))
     finally:
         beam.usar_endereco = original
+
+    print("[7a] grupos que o cadastro nao gera saem do config (Ruling 19)")
+
+    def canais_do_grupo(g):
+        """Do primeiro ao ultimo canal que o motor escreve em cada luz do grupo."""
+        desl = [g.get(k) for k in ("brilho", "obturador", "pan", "tilt")]
+        desl += list(g.get("cores") or []) + list(g.get("paleta") or [])
+        fim = max([x for x in desl if isinstance(x, int)] or [0])
+        return {b + i for b in g.get("bases") or [] for i in range(fim + 1)}
+
+    def quadros_de_todos_os_modos(motor):
+        saida = {}
+        for nome in exemplo["movimentos"]:
+            motor.escolher(nome)
+            saida[nome] = [motor.aplicar(bytearray([128] * 512), t) for t in (0.1, 0.35, 0.6, 1.0, 1.7, 2.5, 4.2)]
+        motor.escolher(None)
+        return saida
+
+    # Caso 1 do revisor: C1-C4 tiradas e uma ST-710 9CH no 241.
+    sem_cortina = copy.deepcopy(semente())
+    sem_cortina["luzes"] = [x for x in sem_cortina["luzes"] if x["grupo"] != "cortina"]
+    sem_cortina["luzes"].append({"id": "N1", "modelo": "st-710", "modo": "9CH", "endereco": 241})
+    confere("sem C1-C4 e com a ST-710 no 241: valido", validar(sem_cortina) == [], validar(sem_cortina))
+    cfg = config_v3()
+    cfg["grupos_de_luz"]["torto"] = {"nome": "Torto", "bases": [380, 246], "brilho": 0}
+    extra = copy.deepcopy(cfg["grupos_de_luz"]["extra"])
+    motor = mod_movimento.Movimento(cfg["grupos_de_luz"], exemplo["movimentos"])
+    antes_q = quadros_de_todos_os_modos(motor)
+    confere("antes: o estrobo escreve no 242", any(q[241] != 128 for q in antes_q["estrobo"]),
+            [q[241] for q in antes_q["estrobo"]])
+    saida = io.StringIO()
+    with contextlib.redirect_stdout(saida):
+        aparelhos.aplicar(cfg, sem_cortina, motor)
+    confere("cortina (v3 sem luz no cadastro) saiu do config", "cortina" not in cfg["grupos_de_luz"],
+            sorted(cfg["grupos_de_luz"]))
+    confere("grupo do config em cima da N1 saiu", "torto" not in cfg["grupos_de_luz"], sorted(cfg["grupos_de_luz"]))
+    confere("grupo do config fora do cadastro e sem sobrepor fica", cfg["grupos_de_luz"].get("extra") == extra,
+            cfg["grupos_de_luz"].get("extra"))
+    confere("os grupos que o cadastro gera ficam", {"frente", "barra", "teto"} <= set(cfg["grupos_de_luz"]),
+            sorted(cfg["grupos_de_luz"]))
+    confere("o que saiu vai para o log", "cortina" in saida.getvalue() and "torto" in saida.getvalue(),
+            saida.getvalue())
+    tocam = {gid: sorted(canais_do_grupo(g) & set(range(241, 251))) for gid, g in cfg["grupos_de_luz"].items()}
+    confere("nenhum grupo do config toca 241-250", not any(tocam.values()), tocam)
+    depois_q = quadros_de_todos_os_modos(motor)
+    mexem = {nome: [i + 1 for q in qs for i in range(240, 250) if q[i] != 128] for nome, qs in depois_q.items()}
+    confere("nenhum modo (estrobo incluso) escreve em 241-250", not any(mexem.values()),
+            {k: v[:5] for k, v in mexem.items() if v})
+    confere("o teto continua se movendo", any(q[112] != 128 for q in depois_q[modo_teto]))
+    falso = _MotorFalso()
+    cfg = config_v3()
+    with contextlib.redirect_stdout(io.StringIO()):
+        aparelhos.aplicar(cfg, sem_cortina, falso)
+    confere("so grupos tirados (o resto igual): o motor e trocado", len(falso.trocas) == 1
+            and "cortina" not in falso.trocas[0], [sorted(t) for t in falso.trocas])
+
+    # Caso 2 do revisor: teto renomeado para moveis, T1 e T2 movidas.
+    renomeado = copy.deepcopy(semente())
+    next(g for g in renomeado["grupos"] if g["id"] == "teto")["id"] = "moveis"
+    for luz in renomeado["luzes"]:
+        if luz["grupo"] == "teto":
+            luz["grupo"] = "moveis"
+    luz_de(renomeado, "T1")["endereco"] = 313
+    luz_de(renomeado, "T2")["endereco"] = 329
+    confere("teto renomeado e T1/T2 movidas: valido", validar(renomeado) == [], validar(renomeado))
+    cfg = config_v3()
+    motor = mod_movimento.Movimento(cfg["grupos_de_luz"], exemplo["movimentos"])
+    with contextlib.redirect_stdout(io.StringIO()):
+        aparelhos.aplicar(cfg, renomeado, motor)
+    confere("teto saiu e moveis entrou", "teto" not in cfg["grupos_de_luz"]
+            and cfg["grupos_de_luz"]["moveis"]["bases"] == [313, 329, 145, 161, 177, 193],
+            sorted(cfg["grupos_de_luz"]))
+    depois_q = quadros_de_todos_os_modos(motor)
+    mexem = {nome: [i + 1 for q in qs for i in range(112, 142) if q[i] != 128] for nome, qs in depois_q.items()}
+    confere("nenhum modo escreve onde T1/T2 estavam (113-142)", not any(mexem.values()),
+            {k: v[:5] for k, v in mexem.items() if v})
 
     print("[7b] carregar_config")
     estado = tempfile.mkdtemp(prefix="ponte-estado-")
