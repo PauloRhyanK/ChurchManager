@@ -17,6 +17,11 @@ para esse arquivo.
 (corpo, codigo HTTP). Sem `par.json` ele pode devolver
 ({"erro": ..., "nao_autorizado": True}, 403) sem ir a rede: o retrato passa a
 dizer que este PC ainda nao foi pareado, que e a verdade.
+
+Passo B: num secundario, o que uma tela grava no modo base vai ao principal
+pelo `Encaminhador` (so as mudancas, `POST /api/base/gravar`), e a gravacao
+so termina quando a copia volta (`Copia.esperar`). O pareamento precisa ter
+o perfil `pc`.
 """
 
 import json
@@ -25,12 +30,18 @@ import tempfile
 import threading
 import time
 
+from . import formas
+from .loja import ErroDaBase
+
 PASTA_DO_PC = "este-pc"
 ARQUIVO_DO_PAR = "par.json"
 AVISO_DE_FALHA_A_CADA = 3600.0
+COOKIE = "ponte_aparelho"    # o mesmo de ponte/acesso.py
+PAUSA_AO_ESPERAR = 0.2
 
 ERRO_SEM_PAR = "este PC ainda não foi pareado com o principal"
 ERRO_BASE_DESLIGADA = "o principal está com a Base desligada"
+ERRO_SEM_CONTATO = "sem contato com o PC principal; nada foi gravado"
 
 
 class Copia:
@@ -91,6 +102,22 @@ class Copia:
             self._anotar("cópia da Base falhou", nivel="aviso", erro=motivo)
         return None
 
+    def esperar(self, rev, ate=5.0):
+        """Busca no principal (`uma_vez`) ate a revisao daqui chegar a `rev`,
+        ou ate passarem `ate` segundos. True se chegou. Busca pelo menos uma
+        vez: a revisao daqui pode ja ter o numero `rev` e ser outra (uma Base
+        que gravou sozinha enquanto o principal estava fora)."""
+        limite = time.monotonic() + max(0.0, float(ate))
+        while True:
+            self.uma_vez()
+            atual = _rev_de(self._base)
+            if atual is not None and atual >= rev:
+                return True
+            falta = limite - time.monotonic()
+            if falta <= 0:
+                return False
+            time.sleep(min(PAUSA_AO_ESPERAR, falta))
+
     def retrato(self):
         """{"ok": True/False/None, "em": instante da ultima copia boa ou None,
         "rev": revisao desta copia, "erro": texto em pt-BR ou None}."""
@@ -127,6 +154,52 @@ class Copia:
             self._registrar(o_que, **campos)
         except Exception:
             pass    # o registro nunca derruba a copia
+
+
+class Encaminhador:
+    """Num PC secundario, leva ao principal o que uma tela gravou no modo
+    base (a porta chama, ponte/base/porta.py) e espera a copia voltar.
+
+    `pedir(metodo, caminho, corpo, timeout=, cabecalhos=) -> (corpo, codigo)`
+    e o `_pedir_ao_principal` do app.py. `token`: o do pareamento, ou uma
+    funcao que o le (`lambda: ler_token(dados)`), para um pareamento feito com
+    a Ponte rodando valer sem reiniciar.
+
+    Chamado como `(nome, mudancas, rev_da_copia, quem)`, devolve a revisao do
+    principal. Recusa do principal ou principal fora: ErroDaBase, e nada muda
+    aqui (a copia local so muda quando volta do principal)."""
+
+    def __init__(self, pedir, copia, token, ate=5.0):
+        self._pedir = pedir
+        self._copia = copia
+        self._token = token
+        self.ate = ate
+
+    def __call__(self, nome, mudancas, rev_da_copia, quem):
+        token = self._token() if callable(self._token) else self._token
+        if not token:
+            raise ErroDaBase(ERRO_SEM_PAR + "; nada foi gravado")
+        try:
+            # Para a viagem: chave que nao e texto e data passam pelo JSON fiel.
+            corpo = {"documento": nome, "mudancas": formas.para_json(mudancas),
+                     "rev_da_copia": rev_da_copia, "quem": formas.para_json(quem or {})}
+        except TypeError as erro:
+            raise ErroDaBase("o documento '{}' tem um valor que a Base não guarda: {}".format(nome, erro)) from erro
+        try:
+            resposta, codigo = self._pedir("POST", "/api/base/gravar", corpo, timeout=10.0,
+                                           cabecalhos={"Cookie": "{}={}".format(COOKIE, token)})
+        except Exception:      # noqa: BLE001 (rede fora, tempo esgotado, resposta que nao e JSON)
+            raise ErroDaBase(ERRO_SEM_CONTATO) from None
+        resposta = resposta if isinstance(resposta, dict) else {}
+        if codigo != 200:
+            raise ErroDaBase(resposta.get("erro") or "o principal respondeu {}; nada foi gravado".format(codigo))
+        rev = resposta.get("rev")
+        if not isinstance(rev, int) or isinstance(rev, bool):
+            raise ErroDaBase("o principal respondeu sem a revisão")
+        if not self._copia.esperar(rev, self.ate):
+            # Gravou la; a copia chega na volta seguinte do laco.
+            self._copia._anotar("cópia ainda não voltou", nivel="aviso", documento=nome, rev=rev)
+        return rev
 
 
 def _rev_de(base):

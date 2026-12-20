@@ -3,10 +3,11 @@
     python parear_este_pc.py <codigo>
 
 No PC principal: Configuracoes > Aparelhos, gerar um codigo com o perfil
-Acompanhar. Aqui: rodar este comando com o codigo. O principal devolve o
-cookie `ponte_aparelho`, e o token dele fica em `este-pc/par.json`, na pasta
-de dados desta Ponte, so para o dono do arquivo. E com ele que este PC busca
-a copia da Base no principal.
+pc (PC da igreja). Aqui: rodar este comando com o codigo. O principal devolve
+o cookie `ponte_aparelho`, e o token dele fica em `este-pc/par.json`, na
+pasta de dados desta Ponte, so para o dono do arquivo. E com ele que este PC
+busca a copia da Base no principal e manda a ele o que grava pela Base (so o
+perfil pc grava; um PC pareado antes com outro perfil so recebe a copia).
 
 A pasta de dados e o endereco do principal saem do mesmo lugar que o app.py
 usa: `maquina.yaml` na pasta do programa, com `PONTE_PAPEL`,
@@ -102,7 +103,7 @@ def parear(principal, codigo, nome):
 def main(argumentos):
     if len(argumentos) != 1 or not "".join(argumentos[0].split()):
         print("Uso: python parear_este_pc.py <código>")
-        print("Gere o código no PC principal: Configurações › Aparelhos, perfil Acompanhar.")
+        print("Gere o código no PC principal: Configurações › Aparelhos, perfil pc.")
         return 2
     codigo = "".join(argumentos[0].split())
     papel, nome, principal = ler_maquina()
