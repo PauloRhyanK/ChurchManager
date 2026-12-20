@@ -11084,13 +11084,16 @@ def _apres_editar_rascunho(pid, dados, autor, rotulo, fn):
     if aberta:
         sessao.exigir_edicao(op)
     projeto, foco, extras = fn(repo.rascunho(pid))
+    # 19/12/2026: a sessao aceita ANTES de gravar. Gravando antes, uma recusa
+    # deixava o rascunho sem a cena e a lista com ela: nao se apagava mais.
+    estado_sessao = sessao.usar_projeto(projeto, op, autor, {"op": rotulo, "cue": foco, "foco": foco}) if aberta else None
     repo.salvar_rascunho(pid, projeto)
     corpo = {"foco": foco, "rascunho": projeto,
              "pendencias": mod_apresentacao.pendencias(projeto, _config.get("grupos_de_luz") or {},
                                                        _apres_calibracao_validada())}
     corpo.update(extras or {})
     if aberta:
-        corpo["estado_sessao"] = sessao.usar_projeto(projeto, op, autor, {"op": rotulo, "cue": foco, "foco": foco})
+        corpo["estado_sessao"] = estado_sessao
     else:
         sessao.registrar("edicao", rotulo, origem=autor, cue=foco, detalhe={"op": rotulo, "foco": foco})
     return corpo
@@ -11382,6 +11385,8 @@ def api_apresentacao_acao(pid, acao):
             # a seguir o rascunho (vale do proximo GO); sem sessao, monta direto.
             if dados.get("op") == "campos":
                 _apres_validar_campos_novos(dados.get("campos"))
+            if dados.get("op") == "cena_painel" and str(dados.get("painel") or "") not in (_contexto.get("looks") or {}):
+                raise mod_apresentacao.ErroApresentacao("essa cena não existe no painel")
 
             def aplicar(projeto):
                 novo, foco = mod_apresentacao.aplicar_edicao(projeto, str(dados.get("op") or ""), dados)

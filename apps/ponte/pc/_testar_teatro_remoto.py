@@ -63,6 +63,22 @@ p, c2 = ap.nova_cena(p, c1, "Escuro")
 repo.salvar_versao(PID, p, "teste", "v2")
 P = "/api/apresentacao/" + PID + "/"
 
+print("\n== cena nova do painel no lápis do teatro")
+ponte._contexto.setdefault("looks", {})["Z - Cena Nova"] = {1: 255}
+r = cli.post(P + "editar", json={"op": "cena_painel", "cue": c1, "painel": "Z - Cena Nova"}, headers=H)
+rasc = repo.rascunho(PID)
+lk = next(c for c in rasc["cues"] if c["id"] == c1)["look"]
+conferir("a cena do teatro passa a usar a cena nova do painel", r.status_code == 200 and rasc["looks"][lk]["painel"] == "Z - Cena Nova",
+         (r.status_code, r.get_json() if r.status_code != 200 else lk))
+cli.post(P + "editar", json={"op": "cena_painel", "cue": c2, "painel": "Z - Cena Nova"}, headers=H)
+rasc = repo.rascunho(PID)
+conferir("a segunda cena reusa a mesma luz", next(c for c in rasc["cues"] if c["id"] == c2)["look"] == lk
+         and sum(1 for l in rasc["looks"].values() if l.get("painel") == "Z - Cena Nova") == 1)
+r = cli.post(P + "editar", json={"op": "cena_painel", "cue": c1, "painel": "não existe"}, headers=H)
+conferir("cena que não existe no painel: recusada", r.status_code >= 400, r.status_code)
+conferir("o projeto lista as cenas do painel de agora", "Z - Cena Nova" in (cli.get("/api/apresentacao/" + PID, headers=H).get_json().get("cenas_luz") or []))
+conferir("apresentacao-editar.js oferece as cenas do painel", "editar('cena_painel'" in open(os.path.join(AQUI, "apresentacao-editar.js"), encoding="utf-8").read())
+
 print("\n== tela preta no telão da cena")
 r = cli.post(P + "editar", json={"op": "campos", "cue": c2, "campos": {"projecao": "tela_preta"}}, headers=H)
 rasc = repo.rascunho(PID)
