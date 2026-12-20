@@ -182,6 +182,21 @@ model Tenant {
   // ===== fim ESCALAS =====
 
   // ===== CÉLULAS — dono: fluxos de Células =====
+  cellNodeTypes          CellNodeType[]
+  cellNodes              CellNode[]
+  cellNodeLeaders        CellNodeLeader[]
+  cellLessons            CellLesson[]
+  cells                  Cell[]
+  cellLeaders            CellLeader[]
+  cellParticipants       CellParticipant[]
+  cellMeetings           CellMeeting[]
+  cellAttendances        CellAttendance[]
+  cellPlanningEvents     CellPlanningEvent[]
+  cellRecesses           CellRecess[]
+  cellRoleAssignments    CellRoleAssignment[]
+  cellTrainees           CellTrainee[]
+  cellConsolidations     CellConsolidation[]
+  cellConsolidationNotes CellConsolidationNote[]
   // ===== fim CÉLULAS =====
 
   @@map("tenants")
@@ -2714,4 +2729,408 @@ model ScaleMinistrySettings {
 // ===== fim ESCALAS =====
 
 // ===== CÉLULAS — dono: fluxos de Células =====
+/// Situação da célula.
+enum CellStatus {
+  ACTIVE
+  CLOSED
+  MULTIPLIED
+}
+
+enum CellFrequency {
+  WEEKLY
+  BIWEEKLY
+  MONTHLY
+}
+
+enum CellKind {
+  MIXED
+  MEN
+  WOMEN
+  COUPLES
+  YOUTH
+  TEENS
+  KIDS
+  SENIORS
+  OTHER
+}
+
+enum CellLeaderRole {
+  LEADER
+  ASSISTANT
+}
+
+enum CellPlanningEventType {
+  COMMUNION
+  EVANGELISM
+  PRAYER
+  PLANNING
+  OTHER
+}
+
+/// Funções fixas "responsável por organizar" (uma pessoa por função, sem data).
+enum CellRoleKey {
+  WORSHIP
+  HOSPITALITY
+  GROUP_ACTIVITY
+  WEEKLY_ATTENDANCE
+  CONNECTION_EVENTS
+}
+
+enum CellConsolidationStatus {
+  DECISION
+  TRIAGE
+  ASSIGNED
+  FOLLOWING
+  COMPLETED
+  INTERRUPTED
+}
+
+/// Nome dado a cada nível da hierarquia (ex.: Rede, Supervisão). `level` 1 = topo.
+model CellNodeType {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  name      String   @db.VarChar(80)
+  level     Int      @default(1)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  nodes  CellNode[]
+
+  @@unique([tenantId, level])
+  @@index([tenantId])
+  @@map("cell_node_types")
+}
+
+/// Nó da árvore de redes/supervisões. A célula pendura num nó (`Cell.nodeId`).
+model CellNode {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  typeId    String   @map("type_id") @db.Uuid
+  parentId  String?  @map("parent_id") @db.Uuid
+  name      String   @db.VarChar(120)
+  /// `ChurchBranch.id` (sem FK: outro domínio).
+  branchId  String?  @map("branch_id") @db.Uuid
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant   Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  type     CellNodeType     @relation(fields: [typeId], references: [id], onDelete: Restrict)
+  parent   CellNode?        @relation("CellNodeTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children CellNode[]       @relation("CellNodeTree")
+  leaders  CellNodeLeader[]
+  cells    Cell[]
+
+  @@index([tenantId, parentId])
+  @@map("cell_nodes")
+}
+
+/// Responsável(is) do nó (supervisor da supervisão, líder da rede...). `memberId` = `Member.id` (sem FK).
+model CellNodeLeader {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  nodeId    String   @map("node_id") @db.Uuid
+  memberId  String   @map("member_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  node   CellNode @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+
+  @@unique([nodeId, memberId])
+  @@index([tenantId, memberId])
+  @@map("cell_node_leaders")
+}
+
+/// Lição/material simples para o select "Lição da igreja".
+model CellLesson {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  title       String   @db.VarChar(200)
+  description String?  @db.Text
+  /// Chave no storage privado (`cells/lessons`); nunca URL.
+  fileKey     String?  @map("file_key") @db.VarChar(512)
+  fileName    String?  @map("file_name") @db.VarChar(255)
+  linkUrl     String?  @map("link_url") @db.VarChar(2048)
+  published   Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  tenant   Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  meetings CellMeeting[]
+
+  @@index([tenantId, published])
+  @@map("cell_lessons")
+}
+
+model Cell {
+  id                 String        @id @default(uuid()) @db.Uuid
+  tenantId           String        @map("tenant_id") @db.Uuid
+  nodeId             String?       @map("node_id") @db.Uuid
+  /// `ChurchBranch.id` (sem FK: outro domínio).
+  branchId           String?       @map("branch_id") @db.Uuid
+  /// Célula que originou esta por multiplicação.
+  originCellId       String?       @map("origin_cell_id") @db.Uuid
+  name               String        @db.VarChar(160)
+  kind               CellKind      @default(MIXED)
+  description        String?       @db.Text
+  /// 0 = domingo … 6 = sábado.
+  weekday            Int?
+  /// "HH:mm".
+  startsAt           String?       @map("starts_at") @db.VarChar(5)
+  endsAt             String?       @map("ends_at") @db.VarChar(5)
+  frequency          CellFrequency @default(WEEKLY)
+  zipCode            String?       @map("zip_code") @db.Char(8)
+  street             String?       @db.VarChar(255)
+  streetNumber       String?       @map("street_number") @db.VarChar(20)
+  complement         String?       @db.VarChar(120)
+  district           String?       @db.VarChar(120)
+  city               String?       @db.VarChar(120)
+  state              String?       @db.Char(2)
+  latitude           Float?
+  longitude          Float?
+  isOnline           Boolean       @default(false) @map("is_online")
+  onlineUrl          String?       @map("online_url") @db.VarChar(2048)
+  /// Aparece no buscador público (Onda 3).
+  isPublic           Boolean       @default(false) @map("is_public")
+  status             CellStatus    @default(ACTIVE)
+  closedAt           DateTime?     @map("closed_at")
+  closedReason       String?       @map("closed_reason") @db.VarChar(255)
+  multipliedAt       DateTime?     @map("multiplied_at")
+  /// Submetas.
+  multiplicationDate DateTime?     @map("multiplication_date") @db.Date
+  goalParticipants   Int?          @map("goal_participants")
+  newHostMemberId    String?       @map("new_host_member_id") @db.Uuid
+  createdById        String?       @map("created_by_id") @db.Uuid
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+
+  tenant         Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  node           CellNode?            @relation(fields: [nodeId], references: [id], onDelete: SetNull)
+  origin         Cell?                @relation("CellMultiplication", fields: [originCellId], references: [id], onDelete: SetNull)
+  offspring      Cell[]               @relation("CellMultiplication")
+  leaders        CellLeader[]
+  participants   CellParticipant[]
+  meetings       CellMeeting[]
+  planningEvents CellPlanningEvent[]
+  recesses       CellRecess[]
+  roles          CellRoleAssignment[]
+  trainees       CellTrainee[]
+  consolidations CellConsolidation[]
+
+  @@index([tenantId, status])
+  @@index([tenantId, nodeId])
+  @@index([tenantId, branchId])
+  @@map("cells")
+}
+
+/// Líder ou auxiliar da célula. `memberId` = `Member.id` (sem FK).
+model CellLeader {
+  id        String         @id @default(uuid()) @db.Uuid
+  tenantId  String         @map("tenant_id") @db.Uuid
+  cellId    String         @map("cell_id") @db.Uuid
+  memberId  String         @map("member_id") @db.Uuid
+  role      CellLeaderRole @default(LEADER)
+  createdAt DateTime       @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  cell   Cell   @relation(fields: [cellId], references: [id], onDelete: Cascade)
+
+  @@unique([cellId, memberId])
+  @@index([tenantId, memberId])
+  @@map("cell_leaders")
+}
+
+/// Participação na célula. Saiu = `leftAt` preenchido (ex-participante). Pode voltar: nova linha.
+model CellParticipant {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  cellId     String    @map("cell_id") @db.Uuid
+  memberId   String    @map("member_id") @db.Uuid
+  joinedAt   DateTime  @default(now()) @map("joined_at") @db.Date
+  leftAt     DateTime? @map("left_at") @db.Date
+  leftReason String?   @map("left_reason") @db.VarChar(255)
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  cell   Cell   @relation(fields: [cellId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, cellId, leftAt])
+  @@index([tenantId, memberId])
+  @@map("cell_participants")
+}
+
+/// Reunião/frequência semanal.
+model CellMeeting {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @map("tenant_id") @db.Uuid
+  cellId          String   @map("cell_id") @db.Uuid
+  date            DateTime @db.Date
+  canceled        Boolean  @default(false)
+  /// Motivo de "não houve reunião" (ex.: "Recesso").
+  cancelReason    String?  @map("cancel_reason") @db.VarChar(255)
+  speakerMemberId String?  @map("speaker_member_id") @db.Uuid
+  lessonId        String?  @map("lesson_id") @db.Uuid
+  otherTopic      String?  @map("other_topic") @db.VarChar(255)
+  /// 1 = triste, 2 = neutro, 3 = feliz.
+  godPresence     Int?     @map("god_presence")
+  happenings      String?  @db.Text
+  /// Chave no storage privado (`cells/meetings`); nunca URL.
+  photoKey        String?  @map("photo_key") @db.VarChar(512)
+  supervisorVisit Boolean  @default(false) @map("supervisor_visit")
+  decisionsCount  Int      @default(0) @map("decisions_count")
+  offeringCents   Int      @default(0) @map("offering_cents")
+  /// Lançamento do livro-caixa gerado pela oferta (Onda 3).
+  ledgerEntryId   String?  @map("ledger_entry_id") @db.Uuid
+  createdById     String?  @map("created_by_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  cell        Cell             @relation(fields: [cellId], references: [id], onDelete: Cascade)
+  lesson      CellLesson?      @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  attendances CellAttendance[]
+
+  @@unique([cellId, date])
+  @@index([tenantId, date])
+  @@map("cell_meetings")
+}
+
+/// Presença por pessoa. `isVisitor` = visitante naquela reunião (não é participante da célula).
+model CellAttendance {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  meetingId String   @map("meeting_id") @db.Uuid
+  memberId  String   @map("member_id") @db.Uuid
+  present   Boolean  @default(true)
+  isVisitor Boolean  @default(false) @map("is_visitor")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant  Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  meeting CellMeeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingId, memberId])
+  @@index([tenantId, memberId])
+  @@map("cell_attendances")
+}
+
+/// Evento de planejamento da célula (Onda 3).
+model CellPlanningEvent {
+  id          String                @id @default(uuid()) @db.Uuid
+  tenantId    String                @map("tenant_id") @db.Uuid
+  cellId      String                @map("cell_id") @db.Uuid
+  type        CellPlanningEventType @default(COMMUNION)
+  title       String                @db.VarChar(200)
+  description String?               @db.Text
+  allDay      Boolean               @default(false) @map("all_day")
+  startDate   DateTime              @map("start_date") @db.Date
+  endDate     DateTime?             @map("end_date") @db.Date
+  /// "HH:mm".
+  startTime   String?               @map("start_time") @db.VarChar(5)
+  endTime     String?               @map("end_time") @db.VarChar(5)
+  createdById String?               @map("created_by_id") @db.Uuid
+  createdAt   DateTime              @default(now()) @map("created_at")
+  updatedAt   DateTime              @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  cell   Cell   @relation(fields: [cellId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, cellId, startDate])
+  @@map("cell_planning_events")
+}
+
+/// Recesso: `cellId` nulo = recesso geral da igreja (Onda 3).
+model CellRecess {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  cellId    String?  @map("cell_id") @db.Uuid
+  startDate DateTime @map("start_date") @db.Date
+  endDate   DateTime @map("end_date") @db.Date
+  reason    String?  @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  cell   Cell?  @relation(fields: [cellId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, cellId, startDate])
+  @@map("cell_recesses")
+}
+
+/// Papéis da célula (Onda 3). Uma pessoa por função.
+model CellRoleAssignment {
+  id        String      @id @default(uuid()) @db.Uuid
+  tenantId  String      @map("tenant_id") @db.Uuid
+  cellId    String      @map("cell_id") @db.Uuid
+  role      CellRoleKey
+  memberId  String      @map("member_id") @db.Uuid
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  cell   Cell   @relation(fields: [cellId], references: [id], onDelete: Cascade)
+
+  @@unique([cellId, role])
+  @@map("cell_role_assignments")
+}
+
+/// Submeta "líderes em treinamento" (Onda 3).
+model CellTrainee {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  cellId    String   @map("cell_id") @db.Uuid
+  memberId  String   @map("member_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  cell   Cell   @relation(fields: [cellId], references: [id], onDelete: Cascade)
+
+  @@unique([cellId, memberId])
+  @@map("cell_trainees")
+}
+
+/// Consolidação: decisão → triagem → designado → acompanhando → concluída/interrompida (Onda 3).
+model CellConsolidation {
+  id                   String                  @id @default(uuid()) @db.Uuid
+  tenantId             String                  @map("tenant_id") @db.Uuid
+  /// Pessoa que decidiu (`Member.id`, sem FK).
+  memberId             String                  @map("member_id") @db.Uuid
+  cellId               String?                 @map("cell_id") @db.Uuid
+  meetingId            String?                 @map("meeting_id") @db.Uuid
+  status               CellConsolidationStatus @default(DECISION)
+  decisionDate         DateTime                @map("decision_date") @db.Date
+  source               String?                 @db.VarChar(120)
+  consolidatorMemberId String?                 @map("consolidator_member_id") @db.Uuid
+  supervisorMemberId   String?                 @map("supervisor_member_id") @db.Uuid
+  assignedAt           DateTime?               @map("assigned_at")
+  finishedAt           DateTime?               @map("finished_at")
+  interruptedReason    String?                 @map("interrupted_reason") @db.VarChar(255)
+  createdById          String?                 @map("created_by_id") @db.Uuid
+  createdAt            DateTime                @default(now()) @map("created_at")
+  updatedAt            DateTime                @updatedAt @map("updated_at")
+
+  tenant Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  cell   Cell?                   @relation(fields: [cellId], references: [id], onDelete: SetNull)
+  notes  CellConsolidationNote[]
+
+  @@index([tenantId, status])
+  @@index([tenantId, memberId])
+  @@map("cell_consolidations")
+}
+
+model CellConsolidationNote {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @map("tenant_id") @db.Uuid
+  consolidationId String   @map("consolidation_id") @db.Uuid
+  text            String   @db.Text
+  createdById     String?  @map("created_by_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  tenant        Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  consolidation CellConsolidation @relation(fields: [consolidationId], references: [id], onDelete: Cascade)
+
+  @@index([consolidationId])
+  @@map("cell_consolidation_notes")
+}
+
 // ===== fim CÉLULAS =====
