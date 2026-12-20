@@ -21,6 +21,11 @@ import { RequestLoggingInterceptor } from './common/request-logging.interceptor'
 import { ChurchModule } from './modules/church/church.module';
 import { WorshipModule } from './modules/worship/worship.module';
 import { SermonsModule } from './modules/sermons/sermons.module';
+import { AuditModule } from './modules/audit/audit.module';
+import { MembersModule } from './modules/members/members.module';
+import { LedgerModule } from './modules/ledger/ledger.module';
+import { SchedulesModule } from './modules/schedules/schedules.module';
+import { CellsModule } from './modules/cells/cells.module';
 
 @Module({
   imports: [
@@ -79,6 +84,12 @@ import { SermonsModule } from './modules/sermons/sermons.module';
     ChurchModule,
     WorshipModule,
     SermonsModule,
+    AuditModule,
+    // Gestão da igreja (Onda 0): cascas já registradas; cada fluxo só mexe na própria pasta.
+    MembersModule,
+    LedgerModule,
+    SchedulesModule,
+    CellsModule,
   ],
   providers: [
     // Reporta só o que não é HttpException (erros inesperados); a resposta
