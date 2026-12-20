@@ -5,6 +5,7 @@ export const MOMENT_KIND_LABEL: Record<MomentKind, string> = {
   GENERIC: "Momento",
   WORSHIP: "Louvor",
   SERMON: "Palavra",
+  PRESENTATION: "Apresentação",
   SONG: "Música",
 };
 export const MOMENT_KINDS = Object.keys(MOMENT_KIND_LABEL) as MomentKind[];

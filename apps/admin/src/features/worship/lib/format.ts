@@ -44,6 +44,19 @@ export function formatServiceLabel(date: string, startTime: string): string {
   return `${short.charAt(0).toUpperCase()}${short.slice(1)}, ${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")} · ${hour}`;
 }
 
+/** ISO → "hoje às 14:02", "ontem às 9:30" ou "20/12 às 14:02", no fuso do navegador. */
+export function formatWhen(iso: string | null | undefined, now = new Date()): string {
+  const at = iso ? new Date(iso) : null;
+  if (!at || Number.isNaN(at.getTime())) return "";
+  const hour = `${at.getHours()}:${String(at.getMinutes()).padStart(2, "0")}`;
+  const day = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (day(at) === day(now)) return `hoje às ${hour}`;
+  if (day(at) === day(yesterday)) return `ontem às ${hour}`;
+  return `${String(at.getDate()).padStart(2, "0")}/${String(at.getMonth() + 1).padStart(2, "0")} às ${hour}`;
+}
+
 /** Lê a duração de um arquivo de áudio no navegador; null se não der. */
 export function readAudioDuration(file: File): Promise<number | null> {
   return new Promise((resolve) => {
