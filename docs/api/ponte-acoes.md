@@ -29,7 +29,7 @@ Um objeto com `tipo` e os campos daquele tipo. No máximo **12 ações por momen
 | `som` | `acao` | id da ação de mesa, `^[a-z0-9]{1,32}$` |
 | `pix` | `ligar` | booleano (padrão `true`) |
 | `midia` (novo) | `de`, `ref` **ou** `link`, `loop`, `som`, `volume` | `de`: `video`, `imagem` ou `audio`. `ref`: texto de 1 a 200, exatamente como veio em `catalogo.midias[].ref`. `link`: `https://` com até 300 caracteres, que a Ponte baixa antes do culto. Exatamente um entre `ref` e `link`. `loop` booleano (padrão `false`). `som` booleano (padrão `true`): liga ou desliga o som sem perder o volume. `volume` inteiro de 0 a 100 (padrão `100`). A API guarda sempre os cinco campos; em `imagem`, `loop`, `som` e `volume` são aceitos e ignorados |
-| `movimento` (novo) | `id` | id de um movimento salvo, `^[\w-]{1,60}$`, ou `null` para parar o movimento |
+| `movimento` (novo) | `id` | id de um movimento salvo, como vem em `catalogo.movimentos[].id` (na Ponte são 8 caracteres hexadecimais, por exemplo `3fa9c1d2`; a regra aceita `^[\w-]{1,60}$`), ou `null` para parar o movimento |
 
 Campo opcional em `pix`, `camera`, `agenda`, `telao` e `letras`: `desfazer_min`, inteiro de 1 a 120 (a ação se desfaz sozinha depois desses minutos).
 
@@ -147,7 +147,7 @@ x-ponte-key: ponte_…
 - `base`: a `acoesVersao` que a Ponte tinha quando o operador começou a editar.
 - **200:** `{ "acoesVersao": "…", "version": "…" }` (a nova do momento e a nova do culto). A API marca `actionsSource = "ponte"`.
 - **409:** o momento mudou no painel desde `base`. Corpo: `{ "message": "…", "acoes": [ … ] | null, "acoesVersao": "…" }` com o que está valendo. A Ponte mostra o aviso e deixa o operador escolher: ficar com o que veio ou mandar de novo com a `base` nova.
-- **404:** culto ou momento não existe mais.
+- **404:** culto ou momento não existe mais. O corpo traz `"codigo": "momento_inexistente"`; um 404 sem esse código quer dizer que o ChurchManager ainda não tem esta rota (não foi atualizado).
 - A chave da Ponte só muda **ações** de um momento que já existe. Criar, apagar, renomear e reordenar momentos continua só no painel.
 
 ## 6. Regras de convivência
@@ -157,3 +157,6 @@ x-ponte-key: ponte_…
 - **Durante o culto:** vale o que está na Ponte. Mudança que chega do painel com o culto em andamento não troca o que já está carregado (regra de "congelar no culto" que a Ponte já tem).
 - **Opção que sumiu:** uma ação que aponta para uma cena, vídeo ou movimento que não existe mais no PC vira passo com erro, sem parar os outros passos. No painel, a ação aparece marcada como "não existe mais na igreja".
 - **Ponte antiga:** ignora `acoes` e segue como hoje.
+- **Luz fixa da Ponte:** com a "luz fixa" ligada no PC (ela vem ligada de fábrica), as ações `luz` e `movimento` que chegam do ChurchManager também ficam paradas, como as da própria Ponte. As outras ações rodam. É uma trava do operador e vale para tudo.
+- **Item que casa com uma etapa da ordem da Ponte:** quando o item tem `acoes` (lista), a Ponte roda só essas ações; a etapa da ordem que casaria pelo nome apenas acompanha o ponteiro, sem rodar os passos dela.
+- **Ponte lendo o culto de um arquivo** (`repertorio.fonte: arquivo`, sem ChurchManager): o que for mudado na `/etapas` fica só naquele PC.
