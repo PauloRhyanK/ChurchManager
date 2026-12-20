@@ -27,6 +27,8 @@ ROTULOS = {
     "musica": "Música ambiente",
     "templo": "Luzes do templo",
     "camera": "Câmera PTZ",
+    "movimento": "Movimento de luz",
+    "invalida": "Ação do culto",
 }
 
 PAINEIS = ("movimento", "palavra", "plano")
@@ -83,6 +85,12 @@ def _um_passo(numero, tipo, dados, contexto, nome_da_cue=""):
             return _passo_templo(numero, rotulo, dados, contexto)
         if tipo == "camera":
             return _passo_camera(numero, rotulo, dados, contexto)
+        if tipo == "movimento":
+            return _passo_movimento(numero, rotulo, dados, contexto)
+        if tipo == "invalida":
+            # Acao do culto montado que nao vale neste PC (formato novo, campo
+            # errado): so ela fica vermelha, as outras rodam.
+            return _resultado(numero, rotulo, "erro", str(dados or "ação inválida")[:200])
         return _resultado(
             numero, rotulo, "erro", "tipo de passo desconhecido: {}".format(tipo)
         )
@@ -236,7 +244,11 @@ def _passo_som(numero, rotulo, dados, contexto, nome_da_cue):
 def _passo_midia(numero, rotulo, dados, contexto):
     """Projeta no telao o video/imagem escolhido numa vaga do Plano do dia.
     A ref da vaga e "<tipo>:<caminho>" ("video:Fundos/azul.mp4"). Vaga vazia
-    pula o passo; com `senao: tela_preta` escurece o telao em vez de pular."""
+    pula o passo; com `senao: tela_preta` escurece o telao em vez de pular.
+
+    Sem vaga, com `ref` ou `link` (culto montado, 20/12/2026), projeta direto."""
+    if isinstance(dados, dict) and "vaga" not in dados and ("ref" in dados or "link" in dados):
+        return _passo_midia_direta(numero, rotulo, dados, contexto)
     vaga = contexto.get("vaga")
     projetar = contexto.get("projetar_midia")
     if vaga is None or projetar is None:
@@ -262,6 +274,46 @@ def _passo_midia(numero, rotulo, dados, contexto):
         tipo, caminho, dados.get("loop") is True, dados.get("contagem") == "culto"
     )
     return _resultado(numero, rotulo, "ok", detalhe or caminho)
+
+
+def _passo_midia_direta(numero, rotulo, dados, contexto):
+    """{"de": "video"|"imagem", "ref": "x.mp4"} (acervo do Holyrics) ou
+    {"de": ..., "link": "https://…"} (baixado antes pela Ponte). Arquivo que
+    sumiu, ou link que ainda nao baixou: so este passo da erro.
+    `midia_do_link(link, de)` vem do app.py e levanta com o motivo quando o
+    arquivo nao esta pronto."""
+    projetar = contexto.get("projetar_midia")
+    if projetar is None:
+        return _resultado(numero, rotulo, "pulado", "sem telão neste PC")
+    tipo = str(dados.get("de") or "")
+    if tipo not in TIPOS_DE_MIDIA:
+        return _resultado(numero, rotulo, "erro", "mídia: vídeo ou imagem")
+    if dados.get("link"):
+        achar = contexto.get("midia_do_link")
+        if achar is None:
+            return _resultado(numero, rotulo, "pulado", "este PC não baixa mídia por link")
+        caminho = achar(str(dados["link"]), tipo)
+    else:
+        caminho = str(dados.get("ref") or "").strip()
+    if not caminho:
+        return _resultado(numero, rotulo, "erro", "falta o arquivo da mídia")
+    detalhe = projetar(tipo, caminho, dados.get("loop") is True, False) or caminho
+    if tipo == "video" and dados.get("som") is False:
+        # NAO TESTADO: a Ponte ainda nao sabe tirar o som do video pelo Holyrics.
+        detalhe += " (pedido sem som: confira o volume no Holyrics)"
+    return _resultado(numero, rotulo, "ok", detalhe)
+
+
+def _passo_movimento(numero, rotulo, dados, contexto):
+    """Toca um movimento de luz salvo (tela /movimentos) pelo id, ou para o
+    movimento com id null. `movimento_salvo(id_ou_None) -> texto` vem do
+    app.py, com as mesmas travas da tela (calibracao aberta, beam)."""
+    tocar = contexto.get("movimento_salvo")
+    if tocar is None:
+        return _resultado(numero, rotulo, "pulado", "sem movimentos de luz neste PC")
+    ident = dados.get("id") if isinstance(dados, dict) else dados
+    ident = None if ident in (None, "") else str(ident)
+    return _resultado(numero, rotulo, "ok", tocar(ident) or ("movimento parado" if ident is None else ident))
 
 
 def _passo_abrir_painel(numero, rotulo, dados):

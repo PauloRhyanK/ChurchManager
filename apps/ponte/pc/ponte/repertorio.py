@@ -650,3 +650,32 @@ class FonteCultos:
         segue a ordem do culto dela, como sempre."""
         from .roteiro import normalizar
         return normalizar((self._resposta or {}).get("roteiro"))
+
+    def acoes_aceitas(self, momento_id, acoes, acoes_versao, versao=None):
+        """Acoes de um momento que ja valem no ChurchManager (a Ponte mandou e
+        ele aceitou, ou o operador ficou com a do painel num conflito): entram
+        no culto lido sem esperar a proxima leitura (culto montado, 20/12/2026).
+        Com `versao` (a nova do culto inteiro), a proxima leitura durante o
+        culto nao vira "versao nova" so por causa do que a Ponte mandou."""
+        import copy
+        resposta = self._resposta
+        if not isinstance(resposta, dict):
+            return False
+        achou = False
+        for item in resposta.get("roteiro") or []:
+            if isinstance(item, dict) and str(item.get("id")) == str(momento_id):
+                item["acoes"] = copy.deepcopy(acoes)
+                item["acoesVersao"] = acoes_versao
+                achou = True
+        if not achou:
+            return False
+        if versao:
+            resposta["version"] = versao
+            if self._pendente is not None and self._pendente.get("version") == versao:
+                self._resposta, self._pendente = self._pendente, None   # a "nova" era so a nossa
+        try:
+            with open(self._caminho, "w", encoding="utf-8") as arquivo:
+                json.dump(self._resposta, arquivo, ensure_ascii=False)
+        except (OSError, TypeError):
+            pass
+        return True

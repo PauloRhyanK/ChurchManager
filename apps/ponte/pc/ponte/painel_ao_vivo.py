@@ -348,7 +348,10 @@ class PainelAoVivo:
         do_cultos = repertorio.roteiro() if repertorio is not None and hasattr(repertorio, "roteiro") else None
         versao = repertorio.versao() if repertorio is not None else ""
         if do_cultos:
-            roteiro.carregar(do_cultos, "cultos", ("cultos", versao, repr([(i["tipo"], i["id"]) for i in do_cultos])))
+            # A versao das acoes entra na assinatura: mudar o que um momento
+            # faz (culto montado) recarrega a fila, mantendo o lugar.
+            roteiro.carregar(do_cultos, "cultos", ("cultos", versao, repr(
+                [(i["tipo"], i["id"], i.get("acoes_versao")) for i in do_cultos])))
         else:
             momentos = ordem.get("momentos") or []
             cues = self._dep("cues") or {}
@@ -375,6 +378,25 @@ class PainelAoVivo:
                 roteiro.ir(alvo)
         return roteiro
 
+    def _acoes_da_musica(self, corpo):
+        """Trocar de musica pelo louvor (operador) tambem roda as acoes do
+        item dela no culto montado, quando ha."""
+        rodar_montado = self._d.get("rodar_item_montado")
+        condutor = self._dep("condutor")
+        if rodar_montado is None or condutor is None:
+            return
+        musica = (condutor.retrato().get("musica") or {}).get("id")
+        roteiro = self._roteiro_em_dia()
+        if musica is None or roteiro is None:
+            return
+        indice = roteiro.achar("musica", musica)
+        item = roteiro.item(indice) if indice is not None else None
+        if item is None:
+            return
+        resultado = rodar_montado(item, None)
+        if resultado is not None and not resultado.get("ok"):
+            corpo["detalhe"] = "; ".join(x for x in (corpo.get("detalhe"), "ações do momento: " + str(resultado.get("detalhe") or "")) if x)
+
     def _cue_do_item(self, item):
         config = self._dep("config") or {}
         return mod_roteiro.achar_cue(item, self._dep("cues") or {}, (config.get("roteiro") or {}).get("momentos"),
@@ -398,12 +420,19 @@ class PainelAoVivo:
             return {"erro": "item desconhecido do roteiro"}, 404
         condutor, transporte = self._dep("condutor"), self._dep("transporte")
         ir_para_cue = self._d.get("ir_para_cue")
+        # Culto montado (20/12/2026): item com `acoes` roda as acoes dele no
+        # lugar do momento padrao que casaria. None = nao montado, como sempre.
+        rodar_montado = self._d.get("rodar_item_montado")
         ordem = self._dep("ordem_agora") or {}
         detalhe, ok = "tudo certo", True
         if item["tipo"] == "musica":
-            if ordem.get("atual_id") not in self.momentos_do_louvor() and ir_para_cue is not None:
-                cues = self._dep("cues") or {}
-                louvor = next((c for c in self.momentos_do_louvor() if c in cues), None)
+            cues = self._dep("cues") or {}
+            louvor = next((c for c in self.momentos_do_louvor() if c in cues), None)
+            montado = rodar_montado(item, louvor) if rodar_montado is not None else None
+            if montado is not None:
+                if not montado.get("ok"):
+                    ok, detalhe = False, montado.get("detalhe") or ""
+            elif ordem.get("atual_id") not in self.momentos_do_louvor() and ir_para_cue is not None:
                 if louvor is not None:
                     ir_para_cue(louvor)
             if condutor is not None:
@@ -421,7 +450,11 @@ class PainelAoVivo:
                 if transporte is not None:
                     transporte.parar()
             cue = self._cue_do_item(item)
-            if cue is not None and ir_para_cue is not None and ordem.get("atual_id") != cue:
+            montado = rodar_montado(item, cue) if rodar_montado is not None else None
+            if montado is not None:
+                if not montado.get("ok"):
+                    ok, detalhe = False, montado.get("detalhe") or ""
+            elif cue is not None and ir_para_cue is not None and ordem.get("atual_id") != cue:
                 resultado = ir_para_cue(cue)
                 if isinstance(resultado, dict) and resultado.get("ok") is False:
                     ok, detalhe = False, resultado.get("detalhe") or ""
@@ -710,7 +743,10 @@ class PainelAoVivo:
         if tipo == "louvor_repetir_refrao":
             return condutor.repetir_refrao(quem)
         if tipo == "louvor_musica":
-            return condutor.ir_musica(str(dados.get("para") or "proxima"))
+            corpo, codigo = condutor.ir_musica(str(dados.get("para") or "proxima"))
+            if codigo == 200 and isinstance(corpo, dict):
+                self._acoes_da_musica(corpo)
+            return corpo, codigo
         if tipo == "louvor_comecou":
             return condutor.comecou()
         if tipo == "louvor_acertar":

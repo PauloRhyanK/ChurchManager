@@ -19,6 +19,7 @@ num item (trocar camera e luz, por a musica no telao, soltar o VS) e o
 painel_ao_vivo.py.
 """
 
+import copy
 import threading
 import time
 import unicodedata
@@ -61,8 +62,25 @@ def _hora(valor):
     return "{:02d}:{:02d}".format(hora, minuto) if 0 <= hora <= 23 and 0 <= minuto <= 59 else None
 
 
+MAX_ACOES = 12
+
+
+def acoes_do_item(valor):
+    """O campo `acoes` de um item (culto montado, docs/api/ponte-acoes.md):
+    lista de acoes no formato de tela (ate 12) ou None (momento nao montado).
+    Nada e validado aqui: cada acao e conferida na hora de rodar, e a que nao
+    vale vira um passo com erro sem parar as outras."""
+    if not isinstance(valor, list):
+        return None
+    return [copy.deepcopy(a) for a in valor if isinstance(a, dict)][:MAX_ACOES]
+
+
 def normalizar(bruto):
-    """O `roteiro` do ChurchManager -> a fila da ponte. None se nao veio."""
+    """O `roteiro` do ChurchManager -> a fila da ponte. None se nao veio.
+
+    Desde 20/12/2026 cada item traz `acoes` (lista ou None) e `acoesVersao`
+    (culto montado). Um `kind` que a Ponte nao conhece (PRESENTATION) vale
+    momento comum."""
     if not isinstance(bruto, list) or not bruto:
         return None
     itens = []
@@ -89,6 +107,10 @@ def normalizar(bruto):
             "momento": str(do_momento or "") or None,
             "cue": None,
             "musica": None,
+            # Culto montado: o que a Ponte roda ao entrar no item, no lugar do
+            # momento padrao dela. None = como sempre.
+            "acoes": acoes_do_item(cru.get("acoes")),
+            "acoes_versao": str(cru.get("acoesVersao") or "")[:40] or None,
         }
         if musica is not None:
             partes = []
@@ -119,12 +141,13 @@ def do_local(momentos, musicas, momentos_do_louvor, minutos_de=None):
     for momento in momentos or []:
         minutos = minutos_de(momento["id"]) if minutos_de else None
         itens.append({"tipo": "momento", "id": "m:" + str(momento["id"]), "nome": str(momento.get("nome") or momento["id"]),
-                      "inicio": None, "duracao_min": minutos, "momento": None, "cue": str(momento["id"]), "musica": None})
+                      "inicio": None, "duracao_min": minutos, "momento": None, "cue": str(momento["id"]), "musica": None,
+                      "acoes": None, "acoes_versao": None})
         if not postas and str(momento["id"]) in (momentos_do_louvor or []):
             postas = True
             for musica in musicas or []:
                 itens.append({"tipo": "musica", "id": str(musica["id"]), "nome": musica["titulo"], "inicio": None,
-                              "duracao_min": None, "momento": None, "cue": None,
+                              "duracao_min": None, "momento": None, "cue": None, "acoes": None, "acoes_versao": None,
                               "musica": {"id": str(musica["id"]), "titulo": musica["titulo"],
                                          "tom": musica.get("tom"), "bpm": musica.get("bpm"), "clima": None,
                                          "holyrics_id": musica.get("holyrics_id"), "audio_url": None, "partes": []}})
@@ -188,6 +211,9 @@ class Roteiro:
             if assinatura == self._assinatura:
                 return False
             antigo = self._itens[self._atual] if self._atual is not None and self._atual < len(self._itens) else None
+            # A hora em que o culto entrou no item atual continua valendo: mudar
+            # as acoes de um momento nao zera a contagem dele.
+            entrou = self._entradas.get(self._atual) if antigo is not None else None
             self._itens, self._origem, self._assinatura = list(itens or []), origem, assinatura
             self._entradas = {}
             self._atual = None
@@ -195,7 +221,7 @@ class Roteiro:
                 for indice, item in enumerate(self._itens):
                     if item["tipo"] == antigo["tipo"] and item["id"] == antigo["id"]:
                         self._atual = indice
-                        self._entradas[indice] = self._agora()
+                        self._entradas[indice] = entrou if entrou is not None else self._agora()
                         break
             return True
 

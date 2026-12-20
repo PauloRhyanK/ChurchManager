@@ -111,6 +111,25 @@ body { font-size: 15px; }
 .e-aviso.erro { background: var(--vermelho-fundo); border-color: var(--vermelho); color: #FFB3B4; }
 
 .e-antes { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+
+/* Culto de hoje (culto montado no ChurchManager, 20/12/2026) */
+.e-modos { flex: 0 1 auto; }
+.e-modos .e-bt { flex: 0 1 auto; min-height: 40px; font-size: 14px; }
+.e-cat { display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center; color: var(--suave); flex: none; }
+.e-cat.ok { color: var(--verde); }
+.e-cat.erro { color: var(--ambar); }
+.e-origem.cm { background: var(--verde-fundo); color: #7BE3B0; }
+.e-agora { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 99px; background: var(--azul-fundo); color: #9DB9FF; }
+.e-mudou.espera { background: var(--suave); }
+.e-mudou.erro { background: #FF8A8C; }
+.e-envio { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; color: var(--suave); }
+.e-envio.ok { color: var(--verde); }
+.e-envio.espera { color: var(--ambar); }
+.e-envio.erro { color: #FF8A8C; }
+.e-conflito { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 12px; background: var(--vermelho-fundo); border: 1px solid #7A2A30; color: #FFB3B4; font-size: 14px; }
+.e-conflito span { color: #F3C9CB; font-size: 13px; }
+.e-acao.invalida { border-color: #7A2A30; }
+.e-acao.invalida .e-txt span { color: #FF8A8C; }
 @media (max-width: 480px) {
   .e-acao { gap: 4px; padding-left: 4px; }
   .e-sigla { width: 32px; height: 32px; font-size: 10px; }
