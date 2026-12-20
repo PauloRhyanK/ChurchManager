@@ -120,7 +120,7 @@
     for (const l of p.linhas) {
       let fazer = null;
       if (l.acao === 'tecnica') fazer = el('a', {href: '/apresentacao/tecnica', text: 'Resolver'});
-      if (l.acao === 'tocador') fazer = el('a', {href: '/apresentacao/tocador', target: '_blank', text: 'Abrir tocador'});
+      if (l.acao === 'tocador') fazer = el('span', {class: 'suave pequeno', text: 'no PC da projeção'});
       caixa.append(el('div', {class: 'linha-pronto ' + l.estado, title: NOME_AREA[l.area] || l.area},
         icone(ICONE_AREA[l.area] || 'alerta'), el('span', {}, el('b', {text: NOME_AREA[l.area] + ' '}), l.texto), fazer));
     }
@@ -141,8 +141,10 @@
       () => abrirSessao(i.id, 'simulacao'));
     const ensaiar = escolha('ensaio', 'Ensaiar de verdade', 'Luz, telão e som da igreja obedecem ao GO.', 'luz',
       () => pedirConfirmacoes((conf) => abrirSessao(i.id, 'ensaio_tecnico', {confirmacoes: conf})));
-    const aoVivo = escolha('aovivo', 'Ao vivo', 'Com público. Abre no PC da projeção, na Área técnica.', 'escudo',
-      () => { location.href = '/apresentacao/tecnica'; });
+    // Ao vivo pelo celular (19/12/2026): as tres confirmacoes, e a ultima
+    // versao (com o que foi editado no lapis) fica aprovada na hora.
+    const aoVivo = escolha('aovivo', 'Ao vivo', 'Com público. Usa a última versão, com o que você editou.', 'escudo',
+      () => pedirConfirmacoes((conf) => abrirSessao(i.id, 'ao_vivo', {confirmacoes: conf, aprovar_agora: true, confirmo_pendencias: true})));
     const editar = el('button', {class: 'btn mais-editar', type: 'button'}, icone('lapis'), 'Editar cenas');
     editar.addEventListener('click', async () => {
       try { sessionStorage.setItem('apresentacao.editar', '1'); await abrirSessao(i.id, 'simulacao'); } catch (e) { aviso(e.message, true); }
@@ -240,8 +242,18 @@
     const semSom = !estado.playback.online;
     if (avisos.length || semSom) {
       f.textContent = avisos.join(' '); f.className = 'faixa' + (semSom ? ' erro' : ''); f.hidden = false; f.dataset.rede = '1';
-      if (semSom) f.append((avisos.length ? ' ' : ''), el('b', {text: 'Som desligado: as cenas seguem SEM áudio. '}),
-        el('a', {href: '/apresentacao/tocador', target: '_blank', style: 'color:inherit', text: 'Abra o tocador no PC do som e toque em Ligar o tocador.'}));
+      if (semSom) {
+        // O audio toca no PC da projecao: o botao abre o tocador LA, de longe.
+        const abrir = el('button', {class: 'btn', type: 'button', text: 'Abrir o tocador no PC da projeção'});
+        abrir.addEventListener('click', async () => {
+          abrir.disabled = true;
+          try { const r = await api('/api/apresentacao/' + encodeURIComponent(pid) + '/abrir-tocador', {}); aviso(r.texto || 'tocador aberto'); }
+          catch (e) { aviso(e.message, true); }
+          setTimeout(() => { abrir.disabled = false; }, 8000);
+        });
+        f.append((avisos.length ? ' ' : ''), el('b', {text: 'Som desligado: as cenas seguem SEM áudio. '}),
+          estado.modo === 'simulacao' ? el('span', {text: 'No Treino o som não toca.'}) : abrir);
+      }
     }
     desenharAssumir();
 

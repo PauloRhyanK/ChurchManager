@@ -457,9 +457,9 @@
   // -- bloco: Telao ------------------------------------------------------------------------
   function blocoTelao(c) {
     const atual = c.projecao || 'manter';
-    const opcoes = [['manter', 'Manter como está']];
-    for (const p of opc.projecoes) opcoes.push([p, bonito(p)]);
-    if (!opc.projecoes.includes(atual) && atual !== 'manter') opcoes.push([atual, bonito(atual)]);
+    const opcoes = [['manter', 'Manter como está'], ['tela_preta', 'Tela preta']];
+    for (const p of opc.projecoes) if (p !== 'tela_preta') opcoes.push([p, bonito(p)]);
+    if (!opc.projecoes.includes(atual) && !['manter', 'tela_preta'].includes(atual)) opcoes.push([atual, bonito(atual)]);
     opcoes.push(['__novo__', 'Outro nome…']);
     const sel = seletor('Telão', opcoes, atual, (v) => {
       if (v !== '__novo__') { campos(c.id, {projecao: v}); return; }
