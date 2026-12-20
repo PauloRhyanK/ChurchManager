@@ -104,7 +104,7 @@ conferir("_config usa o ajuste", _no_config(CAMPO) == novo, (antes, _no_config(C
 conferir("espelho no _ajustes.json", (_json(os.path.join(app.DADOS, "_ajustes.json")) or {}).get(CAMPO) == novo)
 conferir("versão de antes guardada neste PC", len(app._ajustes.versoes()) >= 1)
 r = cliente.post("/api/configuracoes", json={"mudancas": {"obs.senha": "S3GREDO-AJUSTE"}, "confirmado": True}, headers=H)
-conferir("segredo salvo", r.status_code == 200, r.get_json())
+conferir("segredo salvo", r.status_code == 200, r.status_code if r.status_code == 200 else r.get_json())
 conferir("segredo do ajuste fica à parte",
          "S3GREDO" not in json.dumps(app._base.ler("ajustes")) and "S3GREDO" not in _texto_do_diario())
 conferir("segredo vale no _config", _no_config("obs.senha") == "S3GREDO-AJUSTE")

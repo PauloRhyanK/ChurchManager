@@ -110,12 +110,12 @@ conferir("os três valem pela Base", all(app._porta_base.modo(n) == "base" for n
 print("\n== cadastro de aparelhos")
 r = _publicar_cadastro_de_exemplo(cliente)
 ultima = app._base.revisoes()[-1]
-conferir("Ativar responde", r.status_code == 200, (r.status_code, r.get_json()))
+conferir("Ativar responde", r.status_code == 200, r.status_code if r.status_code == 200 else r.get_json())
 conferir("cadastro publicado vira revisão", app._base.ler("aparelhos") is not None and ultima["documento"] == "aparelhos"
-         and ultima["quem"]["aparelho"] == "este PC", ultima)
+         and ultima["quem"]["aparelho"] == "este PC", (ultima.get("documento"), ultima.get("quem")))
 conferir("espelho no atual.json", _endereco_t3(json.load(open(ATUAL, encoding="utf-8"))) == 281)
 conferir("versão de antes guardada neste PC", len(app._aparelhos.versoes()) == 1, app._aparelhos.versoes())
-cliente.put("/api/aparelhos/rascunho", json=_corpo(_movida(mod_aparelhos.semente(), "T3", 150)), headers=H)
+cliente.put("/api/aparelhos/rascunho", json=_corpo(mod_aparelhos.semente()), headers=H)
 rev = app._base.rev()
 app._importador.acompanhar()
 conferir("rascunho nunca vai à Base", "aparelhos_rascunho" not in app._base.nomes() and app._base.rev() == rev
