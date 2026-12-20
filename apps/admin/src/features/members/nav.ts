@@ -14,6 +14,7 @@ export const membersNav: ModuleNav = {
     { title: "Importar", url: "/pessoas/importar" },
     { title: "Duplicados", url: "/pessoas/duplicados" },
     { title: "Relatórios", url: "/pessoas/relatorios" },
+    { title: "Teste de reconhecimento", url: "/pessoas/reconhecimento-teste", modules: ["MEMBERS"], level: "EDIT" },
     { title: "Configurações", url: "/pessoas/configuracoes" },
   ],
 };

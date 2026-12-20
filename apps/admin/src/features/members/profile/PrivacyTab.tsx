@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { usePermissions } from "@/features/access/hooks/use-permissions";
 import { api } from "@/lib/api";
 import { formatDate } from "@/lib/format";
+import { FaceCard } from "../face/FaceCard";
 import { errorText } from "../shared/helpers";
 import { membersApi } from "../shared/members-api";
 import { SelectField } from "../shared/SelectField";
@@ -86,7 +87,6 @@ export function PrivacyTab({ member, canEdit }: { member: MemberDetail; canEdit:
                     {c.collectedBy ? ` · ${c.collectedBy}` : ""}
                   </p>
                 )}
-                {p === "BIOMETRICS" && member.hasFaceProfile && <p className="text-xs font-medium">Há dados faciais guardados.</p>}
                 {canEdit &&
                   (c ? (
                     <Button size="sm" variant="outline" className="text-destructive" onClick={() => setRevoking(c)}>
@@ -102,6 +102,8 @@ export function PrivacyTab({ member, canEdit }: { member: MemberDetail; canEdit:
           );
         })}
       </div>
+
+      <FaceCard member={member} canEdit={canEdit} hasConsent={!!active("BIOMETRICS")} />
 
       {history.length > 0 && (
         <Card>
