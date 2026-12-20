@@ -1,6 +1,7 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Route, Routes } from "react-router-dom";
 import NotFound from "@/pages/NotFound";
 import { PermissionRoute } from "@/routes/PermissionRoute";
+import OverviewPage from "./overview/OverviewPage";
 import EntriesPage from "./entries/EntriesPage";
 import TithesPage from "./tithes/TithesPage";
 import PayablesPage from "./payables/PayablesPage";
@@ -18,9 +19,7 @@ import LedgerSettingsPage from "./settings/LedgerSettingsPage";
 export default function LedgerRoutes() {
   return (
     <Routes>
-      {/* Enquanto a visão geral (./overview/OverviewPage) for marcador, o índice abre as cotas.
-          Quando ela existir, troque o Navigate por <OverviewPage />. */}
-      <Route index element={<Navigate to="cotas" replace />} />
+      <Route index element={<OverviewPage />} />
       <Route path="lancamentos" element={<EntriesPage />} />
       <Route path="dizimos" element={<TithesPage />} />
       <Route path="agenda" element={<PayablesPage />} />
