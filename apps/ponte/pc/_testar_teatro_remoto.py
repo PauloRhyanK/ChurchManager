@@ -178,7 +178,8 @@ ok, texto = ponte._abrir_tocador_no_pc()
 conferir("em treino não abre navegador", ok is False and "treino" in texto, texto)
 
 print("\n== calibrar: links")
-for arq in ("operador.js", "painel.html", "ao-vivo.js", "cenas.html", "configuracoes.html", "templo.html"):
+# operador.html: o link foi para o menu Montar da luz (20/12/2026)
+for arq in ("operador.html", "painel.html", "ao-vivo.js", "cenas.html", "configuracoes.html", "templo.html"):
     with open(os.path.join(AQUI, arq), encoding="utf-8") as f:
         conferir(arq + " leva ao /calibrar", 'href="/calibrar"' in f.read())
 conferir("a tela /calibrar abre", cli.get("/calibrar").status_code == 200)
