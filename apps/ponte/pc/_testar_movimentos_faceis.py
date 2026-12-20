@@ -88,6 +88,9 @@ conferir("marcas antigas do par: posição aproximada, pede calibrar cada cabeç
 conferir("cena antiga \"1+6\" vira as cabeças 1 e 6", trajetos.expandir(["1+6", "2"], {"1", "2", "6"}) == ["1", "6", "2"])
 mc.marcar("6", "centro", 10, 10); mc.marcar("6", "esquerda", 20, 10); mc.marcar("6", "direita", 10, 20)
 conferir("a cabeça com marcas próprias deixa de seguir o par", trajetos.modo_de(c, us, mc)[0]["pontos"][0]["alvos"]["193"] != modo["pontos"][0]["alvos"]["193"])
+_f6 = mc.afim_proprio("6")
+conferir("o 3D recebe a conta da cabeça calibrada (e não a do par antigo)", _f6 is not None and mc.afim_proprio("1") is None
+         and abs(_f6["pan"][0] * .5 + _f6["pan"][1] * .5 + _f6["pan"][2] - 10) < 1e-6, _f6)
 conferir("a cabeça com marcas próprias é calibrada", "6" not in trajetos.modo_de(c, us, mc)[1] and mc.pronta("6") and not mc.pronta("1"))
 conferir("alvo do 1+6 no X esquerdo", modo["pontos"][0]["alvos"]["113"] == [150.0, 140.0] == modo["pontos"][0]["alvos"]["193"], modo["pontos"][0]["alvos"])
 
@@ -340,6 +343,8 @@ conferir("beam que não abre: a tela diz por quê", r.status_code == 200 and "de
 cli.post("/api/movimentos/parar", json={}, headers={"X-Ponte-Operador": "1"})
 ponte._contexto.pop("beam", None)
 ponte._contexto["movimento"] = motor_antes
+conferir("a Mesa recebe as marcas do palco por cabeça", isinstance(cli.get("/api/templo").get_json().get("marcas_palco"), dict)
+         and "marcasDoPalco" in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "templo.js"), encoding="utf-8").read())
 for pagina in ("/movimentos", "/templo-render.js", "/movimentos.js"):
     conferir("abre " + pagina, cli.get(pagina).status_code == 200)
 

@@ -175,6 +175,7 @@ function membrosDosAlvos(alvos) {
 
 function redesenhar() {
   render.modelo(M).estado(estadoVirtual(movPrevia ? performance.now() / 1000 : null)).selecao([...sel]);
+  if (render.marcasDoPalco) render.marcasDoPalco((R && R.marcas_palco) || {});
   render.movimentos((M.movimentos || []).map(mv => Object.assign({}, mv, {selecionado: editMov && editMov.id === mv.id}))
     .concat(editMov && !(M.movimentos || []).some(m => m.id === editMov.id) ? [Object.assign({}, editMov, {selecionado: true})] : []));
   render.desenhar();
