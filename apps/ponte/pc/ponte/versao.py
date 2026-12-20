@@ -20,7 +20,14 @@ import os
 DA_IGREJA = ("config.yaml", "maquina.yaml", "chegada.yaml", "looks_salvas.yaml", "patch.yaml",
              # as copias de antes do mapa DMX v3 (ponte/mesa.py)
              "looks_salvas.antes-do-mapa-v3.yaml", "patch.antes-do-mapa-v3.yaml")
-PASTAS_FORA = ("__pycache__", ".venv", "venv", "obs", "_versao_anterior", "_do_instalador",
+# As pastas de dados da Base (Alicerce, passo A), sempre na raiz. Copia de
+# ponte/base/catalogo.py PASTAS_DE_DADOS (este arquivo nao importa a Base; o
+# teste _testar_base_catalogo.py confere que as duas listas batem). Ficam fora
+# SO na raiz: "base" tambem e o nome do pacote ponte/base/, que e do projeto e
+# tem de chegar aos PCs pela atualizacao.
+PASTAS_DE_DADOS = ("base", "hoje", "este-pc", "registro", "antes-da-base")
+PASTAS_FORA = PASTAS_DE_DADOS + (
+               "__pycache__", ".venv", "venv", "obs", "_versao_anterior", "_do_instalador",
                ".git", "acervo",
                # dados que a Ponte cria (redesenho, etapa 2): historico por dia,
                # modelo do templo, versoes dos ajustes e o estado do treino.
@@ -33,10 +40,15 @@ PASTAS_FORA = ("__pycache__", ".venv", "venv", "obs", "_versao_anterior", "_do_i
 FINAIS_FORA = (".log", ".wav", ".mp3", ".m4a", ".pyc", ".pem", ".key", ".flac", ".db", ".db-wal", ".db-shm")
 
 
+def _pasta_fora(nome, na_raiz):
+    """A pasta `nome` nao entra no projeto. As de dados so contam na raiz."""
+    return nome in PASTAS_FORA and (na_raiz or nome not in PASTAS_DE_DADOS)
+
+
 def e_do_projeto(relativo):
     """`relativo` com barra normal. True se o arquivo faz parte do projeto."""
     partes = relativo.split("/")
-    if any(p in PASTAS_FORA for p in partes[:-1]):
+    if any(_pasta_fora(p, i == 0) for i, p in enumerate(partes[:-1])):
         return False
     nome = partes[-1]
     if len(partes) == 1 and nome in DA_IGREJA:
@@ -52,7 +64,7 @@ def listar(raiz):
     """Os arquivos do projeto em `raiz`, como caminhos relativos ordenados."""
     achados = []
     for pasta, subpastas, arquivos in os.walk(raiz):
-        subpastas[:] = [d for d in subpastas if d not in PASTAS_FORA]
+        subpastas[:] = [d for d in subpastas if not _pasta_fora(d, pasta == raiz)]
         for nome in arquivos:
             relativo = os.path.relpath(os.path.join(pasta, nome), raiz).replace(os.sep, "/")
             if e_do_projeto(relativo):

@@ -108,6 +108,50 @@ Bearer viram `[email]`, `[telefone]` etc. Testes: `python pc/_testar_erros.py`.
 - PC da igreja: `erros: dsn: "..."` no `config.yaml` (ou `SENTRY_DSN` no Windows),
   ambiente `pc`. O release é a versão do projeto (a impressão de `versao.py`).
 
+## Base da igreja (passo A)
+
+A Base guarda num lugar só os dados da igreja (configuração, cenas, cadastro de
+aparelhos, modelo do templo, luzes do salão), com número de revisão, autor e
+desfazer em cada mudança. No passo A ela anda **ao lado** dos arquivos de hoje: o
+programa continua lendo `config.yaml`, `_ajustes.json` e os outros, e **nenhuma tela
+muda**. O PC principal confere esses arquivos a cada 5 segundos e leva cada mudança
+para a Base; os PCs secundários buscam a cópia no principal; o cofre leva a Base à
+versão web, que guarda as 21 últimas revisões e ainda não a entrega ao instalador.
+Desenho completo na
+[especificação do Alicerce](../../docs/superpowers/specs/2026-12-20-ponte-alicerce-design.md).
+
+Pastas novas, na pasta de dados da Ponte (a própria `pc/` nos PCs da igreja). A
+atualização automática não toca nelas:
+
+| Pasta | O que guarda |
+|---|---|
+| `base/` | Um JSON por documento, `segredos.json` (senhas, tokens e credenciais), `_rev.json` e o diário das mudanças em `revisoes/` |
+| `registro/` | Um arquivo por dia (`AAAA-MM-DD.log`), uma linha por acontecimento: partida e parada, comandos, equipamentos, revisões, cópias e erros. Sem segredos; guarda 30 dias |
+| `antes-da-base/` | Cópia dos arquivos originais, feita uma vez, na primeira importação |
+| `este-pc/` | O pareamento deste PC com o principal (`par.json`) |
+
+**Desligar:** `base: desligada` no `maquina.yaml` desliga a Base, o importador e a
+cópia naquele PC. O registro continua. O padrão é ligada.
+
+**Ordem da atualização:** a versão web vai antes dos PCs (é dela que eles se
+atualizam). Uma web antiga trataria o `base.json` do cofre como um arquivo qualquer e
+o entregaria ao instalador.
+
+Roteiro da conferência na igreja:
+
+1. Atualizar o PC principal e rodar `python verificar_base.py`. Esperado:
+   `Base igual à configuração de hoje.`
+2. Em cada PC secundário atualizado: gerar um código de pareamento no principal
+   (Configurações › Aparelhos, perfil Acompanhar) e rodar
+   `python parear_este_pc.py <código>`. Depois `python verificar_base.py`, que lista
+   os caminhos em que aquele PC difere do principal; guardar essa lista, que é a
+   entrada do passo B.
+3. Rodar um culto normalmente.
+4. Depois do culto, no principal: abrir `http://localhost:8700/api/base/estado` e
+   conferir `"diferencas": []` e `"falhas": {}`; guardar o arquivo do dia em
+   `registro/`.
+5. O PC do som, enquanto estiver na versão antiga, fica fora deste roteiro.
+
 ## Instalar num PC novo
 
 O jeito de um arquivo só: abrir `https://ponte.igrejaparaiso.com.br/instalar` no PC

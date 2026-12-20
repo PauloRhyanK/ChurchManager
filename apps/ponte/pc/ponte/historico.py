@@ -21,9 +21,10 @@ _SEGREDO = re.compile(r"(token|chave|key|senha|password|secret)\s*[=:]\s*\S+", r
 _LONGO = re.compile(r"\b[A-Za-z0-9_\-]{32,}\b")
 
 
-def limpar(texto):
+def limpar(texto, limite=300):
+    """Tira o que parece segredo e corta em `limite` caracteres (None: sem corte)."""
     texto = _SEGREDO.sub(lambda m: m.group(1) + "=***", str(texto or ""))
-    return _LONGO.sub("***", texto)[:300]
+    return _LONGO.sub("***", texto)[:limite]
 
 
 class Historico:
