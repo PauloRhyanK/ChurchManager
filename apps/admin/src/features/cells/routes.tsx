@@ -1,6 +1,8 @@
 import { Route, Routes } from "react-router-dom";
 import NotFound from "@/pages/NotFound";
 import CellsPage from "./list/CellsPage";
+import CellDetailPage from "./detail/CellDetailPage";
+import MeetingFormPage from "./meeting/MeetingFormPage";
 import MyCellPage from "./mine/MyCellPage";
 import SupervisionPage from "./supervision/SupervisionPage";
 import ConsolidationPage from "./consolidation/ConsolidationPage";
@@ -20,6 +22,9 @@ export default function CellsRoutes() {
       <Route path="consolidacao" element={<ConsolidationPage />} />
       <Route path="relatorios" element={<CellsReportsPage />} />
       <Route path="configuracoes" element={<CellsSettingsPage />} />
+      <Route path=":id" element={<CellDetailPage />} />
+      <Route path=":id/frequencia/nova" element={<MeetingFormPage />} />
+      <Route path=":id/frequencia/:mid" element={<MeetingFormPage />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
   );
