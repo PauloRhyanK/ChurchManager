@@ -1984,6 +1984,21 @@ def api_movimentos():
     return jsonify(_movimentos_retrato())
 
 
+def _afins_por_vinculo():
+    """{"dmx-<base>": afim} das cabecas calibradas no /calibrar (19/12/2026: o
+    3D da Mesa desenhava duas cabecas no mesmo ponto divergindo)."""
+    saida = {}
+    try:
+        for u in _unidades_moveis():
+            f = _marcas_palco().afim_proprio(u["id"])
+            if f:
+                for b in u["bases"]:
+                    saida["dmx-{}".format(b)] = f
+    except Exception:
+        return {}
+    return saida
+
+
 @app.get("/api/movimentos/templo")
 def api_movimentos_templo():
     """O modelo do templo (so para o desenho 3D da tela de movimentos). Uma
@@ -6230,6 +6245,7 @@ def api_templo():
                     "virtual": {"cena": cena, "cor_por_grupo": luz},
                     "beam": _beam_resumo(),
                     "cores_salvas": _cores_salvas(),
+                    "marcas_palco": _afins_por_vinculo(),
                     "estudio": {"real": _estudio_real(), "ate": _estudio["real_ate"] or None, "percurso": _percurso.get("id")},
                     "cenas_luz": sorted(str(n) for n in looks if str(n) != "apagar"),
                     # Os grupos do config (cortina, teto, barra...): a mesa edita a
