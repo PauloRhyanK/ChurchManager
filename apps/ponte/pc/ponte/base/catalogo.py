@@ -74,6 +74,7 @@ CATALOGO = (
     _doc("marcas_palco", "base", "_marcas_palco.json"),
     _doc("movimentos_criados", "base", "_movimentos_criados.json"),
     _doc("musicas_preparadas", "base", "_musicas_preparadas.json"),  # fila para o Holyrics, nao zera por culto
+    _doc("pessoas", "base", "_aparelhos.json"),                 # pessoas e aparelhos pareados (ponte/acesso.py)
     _doc("seguir_calibracao", "base", "_seguir_calibracao.json"),
     _doc("trajetos", "base", "_trajetos.json"),
     # --- segredos ---
@@ -98,7 +99,7 @@ CATALOGO = (
     # --- este_pc: so faz sentido naquela maquina ---
     _doc("maquina", "este_pc", "maquina.yaml", "yaml"),
     _doc("agenda_projetor", "este_pc", "_agenda_projetor.json"),  # em qual monitor deste PC abre a agenda
-    _doc("aparelhos_pareados", "este_pc", "_aparelhos.json"),   # "aparelhos" e o cadastro de luzes
+    _doc("acesso_deste_pc", "este_pc", "este-pc/acesso.json"),  # codigos, ultimo uso e intervencao (ponte/acesso.py)
     _doc("atualizou", "este_pc", "_atualizou.json"),
     _doc("midia_links", "este_pc", "_midia_links.json"),        # downloads no disco deste PC
     _doc("obs_stream_anterior", "este_pc", "_obs_stream_anterior.json"),

@@ -6113,7 +6113,9 @@ def _conf_operador():
     return _config.get("operador") or {}
 
 
-_acesso = mod_acesso.Acesso(os.path.join(DADOS, "_aparelhos.json"))
+# Pessoas e aparelhos pareados: o documento `pessoas` da Base (pela porta);
+# codigos, ultimo uso e intervencao ficam em este-pc/acesso.json.
+_acesso = mod_acesso.Acesso(os.path.join(DADOS, "_aparelhos.json"), documento=_doc("pessoas"))
 
 
 def _e_local():
@@ -6146,12 +6148,13 @@ def _barrar_operador(escrita):
 
 
 def _pode_ao_vivo():
-    """PC da projecao ou aparelho pareado como operador (Celular, PC do som).
-    Supervisor e quem so acompanha nao mexem nas luzes de verdade."""
+    """PC da projecao ou aparelho pareado como operador, tecnico ou dono
+    (Celular, PC do som). Supervisor, quem so acompanha e outro PC da Ponte
+    nao mexem nas luzes de verdade."""
     if _e_local():
         return True
     aparelho = _acesso.quem(request.cookies.get(mod_acesso.COOKIE))
-    return bool(aparelho and aparelho["perfil"] == "operador")
+    return bool(aparelho and aparelho["perfil"] in mod_acesso.COMANDAM)
 
 
 def _barrar_nao_local():
@@ -7490,7 +7493,9 @@ def pagina_parear():
 def api_parear():
     dados = request.get_json(silent=True) or {}
     try:
-        token, aparelho = _acesso.parear(dados.get("codigo"), dados.get("nome"), request.remote_addr or "")
+        # `papel` vem do parear_este_pc.py: o posto de um aparelho com o perfil pc.
+        token, aparelho = _acesso.parear(dados.get("codigo"), dados.get("nome"), request.remote_addr or "",
+                                         posto=_POSTO_DO_PAPEL.get(str(dados.get("papel") or "")))
     except ValueError as erro:
         return jsonify({"erro": str(erro)}), 403
     _anotar("Aparelho pareado: " + aparelho["nome"], True, aparelho["perfil"], "acesso")
