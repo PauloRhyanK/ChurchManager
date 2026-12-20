@@ -1838,6 +1838,8 @@ def api_beam_acao(acao):
             _anotar("Beam: zonas escuras marcadas (livre 360°)", True, "", _autor())
         elif acao == "conferir":
             controle.conferir(dados.get("item"), dados.get("certo"))
+        elif acao == "foco":
+            controle.focar(dados.get("indice"), dados.get("valor"))
         elif acao == "rotular":
             controle.rotular(dados.get("roda"), dados.get("numero"), dados)
         else:

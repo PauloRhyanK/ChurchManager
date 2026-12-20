@@ -39,6 +39,25 @@ CORES = 14
 GOBOS = 17
 COR, OBTURADOR, DIMMER, GOBO, PRISMA, PRISMA_GIRO, _NULO, FROST, DIMMER2, PAN, PAN_FINO, TILT, TILT_FINO = range(13)
 ABERTO = 105            # 104-107 = aberto. Fora disso ha estrobo: so 0 e 105 saem daqui
+# FOCO (19/12/2026): o feixe saia desfocado. O manual nao foi conferido e o
+# foco e um destes dois canais: o 7o (215, hoje sem uso) ou o 9o (217, que
+# recebia o mesmo valor do dimmer). A pessoa escolhe olhando o aparelho; o
+# escolhido recebe so o valor do foco. Nenhum dos dois e reset, lampada,
+# macro ou estrobo.
+FOCO_CANDIDATOS = (_NULO, DIMMER2)
+
+
+def ler_foco(bruto):
+    """{"indice": 6|8, "valor": 0-255} ou None (sem ajuste de foco)."""
+    if not isinstance(bruto, dict):
+        return None
+    try:
+        indice, valor = int(bruto.get("indice")), int(bruto.get("valor"))
+    except (TypeError, ValueError):
+        return None
+    if indice not in FOCO_CANDIDATOS:
+        return None
+    return {"indice": indice, "valor": max(0, min(255, valor))}
 
 MOVIMENTOS = ("parado", "circulo", "pendulo", "entre", "trajeto")
 GOBO_MODOS = ("fixo", "tremendo", "roda")
@@ -314,7 +333,8 @@ class MotorBeam:
                 return
             d = {"estado": normalizar(pedido["estado"]), "aberto": pedido.get("aberto") is True,
                  "area": ler_area(pedido.get("area")), "mirar": pedido.get("mirar") is True,
-                 "troca": pedido.get("troca"), "zonas": ler_zonas(pedido.get("zonas"))}
+                 "troca": pedido.get("troca"), "zonas": ler_zonas(pedido.get("zonas")),
+                 "foco": ler_foco(pedido.get("foco"))}
             if d["mirar"]:
                 self._mira_ate = agora + PRAZO_DA_MIRA
                 d["estado"]["mov"] = "parado"
@@ -440,6 +460,9 @@ class MotorBeam:
                 # o mestre, e assim a forca nunca passa do pedido.
                 s[OBTURADOR] = ABERTO
                 s[DIMMER] = s[DIMMER2] = int(round(255 * e["forca"] / 100.0))
+            if d.get("foco"):
+                # o canal escolhido como foco leva so o foco (aberto ou fechado)
+                s[d["foco"]["indice"]] = d["foco"]["valor"]
             pos = self._pos if self._pos is not None else {"pan": self._saida[PAN], "tilt": self._saida[TILT]}
             for eixo, grosso, fino in (("pan", PAN, PAN_FINO), ("tilt", TILT, TILT_FINO)):
                 v = max(0, min(65535, int(round(pos[eixo] * 256))))
@@ -511,7 +534,7 @@ class Controle:
         self.aberto = False
         self.efeito = None
         self.d = {"ligado": False, "area": None, "lados": None, "posicoes": [], "efeitos": [],
-                  "cores": {}, "gobos": {}, "conferencia": {}, "estado": dict(PADRAO), "marcas_zonas": {}}
+                  "cores": {}, "gobos": {}, "conferencia": {}, "estado": dict(PADRAO), "marcas_zonas": {}, "foco": {}}
         self.zonas = None
         try:
             with open(caminho, encoding="utf-8") as arq:
@@ -558,6 +581,9 @@ class Controle:
                    "agil": self._t() - self._mexido < 10.0}
             if self.zonas is not None:
                 fio["zonas"] = copy.deepcopy(self.zonas)
+            foco = ler_foco(self.d.get("foco"))
+            if foco:
+                fio["foco"] = foco
             return fio
 
     def pronto(self):
@@ -782,6 +808,19 @@ class Controle:
             self._gravar()
 
     # -- conferencia no aparelho --------------------------------------------------
+    def focar(self, indice, valor):
+        """Escolhe o canal do foco (6 ou 8; None = sem ajuste) e o valor."""
+        with self._tranca:
+            if indice in (None, "", 0, "0"):
+                self.d["foco"] = {}
+            else:
+                foco = ler_foco({"indice": indice, "valor": valor if valor is not None else 128})
+                if foco is None:
+                    raise ErroBeam("o foco é o canal {} ou o {}".format(BASE + _NULO, BASE + DIMMER2))
+                self.d["foco"] = foco
+            self._gravar()
+            self._avisar()
+
     def conferir(self, item, certo):
         with self._tranca:
             if item not in CONFERENCIA:
