@@ -97,7 +97,7 @@ from ponte import culto_rotas as mod_culto_rotas
 from ponte import midia_link as mod_midia_link
 from ponte import vigia_tv as mod_vigia_tv
 from ponte import youtube as mod_youtube
-from ponte.cues import executar
+from ponte.cues import NADA_A_FAZER_HOLYRICS, executar
 from ponte.holyrics import ClienteHolyrics
 from ponte.obs import ClienteOBS
 
@@ -7722,11 +7722,45 @@ def _projetar_midia(tipo, ref, loop=False, contagem=False):
     return texto
 
 
+def _recusa_sem_apresentacao(erro):
+    """O Holyrics recusa o F10 sem nada no telao ("No presentation available")."""
+    return any(frase in str(erro).lower() for frase in NADA_A_FAZER_HOLYRICS)
+
+
+def _mostrar_imagem_preta():
+    """Tela preta sem o F10 (20/12/2026): a imagem preta da pasta de imagens do
+    Holyrics, criada na primeira vez. Devolve (ok, detalhe)."""
+    try:
+        ref = mod_midia.imagem_preta(_pasta_imagens())
+    except OSError as erro:
+        return False, "não consegui criar a imagem preta ({}): tela preta à mão".format(type(erro).__name__)
+    if ref is None:
+        return False, "sem a pasta de imagens do Holyrics: tela preta à mão"
+    _projecao.mostrar({"tipo": "imagem", "ref": ref, "titulo": "Tela preta"}, guardar=False)
+    return True, "tela preta (imagem preta: não havia nada no telão)"
+
+
+def _f10_ou_imagem_preta(cliente):
+    """Escurece o telao: F10 quando ha apresentacao no ar; sem nada no telao o
+    Holyrics recusa o F10 e entra a imagem preta. Outra falha continua erro.
+    Devolve (ok, detalhe, f10_ligado)."""
+    try:
+        cliente.pedir("SetF10", {"enable": True})
+    except Exception as erro:
+        if not _recusa_sem_apresentacao(erro):
+            raise
+        ok, detalhe = _mostrar_imagem_preta()
+        return ok, detalhe, False
+    return True, "aceito pelo Holyrics", True
+
+
 def _tela_preta():
     cliente = _contexto.get("holyrics")
     if cliente is None:
         raise RuntimeError("o telão está desligado neste PC")
-    cliente.pedir("SetF10", {"enable": True})
+    ok, detalhe, _ = _f10_ou_imagem_preta(cliente)
+    if not ok:
+        raise RuntimeError(detalhe)
 
 
 def _leitores_da_foto(leitura=None):
@@ -9334,9 +9368,19 @@ def _acao_do_operador(dados):
             if cliente is None:
                 return {"erro": "o telão está desligado neste PC"}, 400
             ligar = bool(dados.get("ligar"))
-            cliente.pedir("SetF10", {"enable": ligar})
-            resultado = {"ok": True, "titulo": "Telão preto" if ligar else "Telão de volta",
-                         "detalhe": "aceito pelo Holyrics"}
+            if ligar:
+                ok, detalhe, _ = _f10_ou_imagem_preta(cliente)
+                if not ok:
+                    return {"erro": detalhe}, 409
+            else:
+                detalhe = "aceito pelo Holyrics"
+                try:
+                    cliente.pedir("SetF10", {"enable": False})
+                except Exception as erro:
+                    if not _recusa_sem_apresentacao(erro):
+                        raise
+                    detalhe = "não havia nada no telão"
+            resultado = {"ok": True, "titulo": "Telão preto" if ligar else "Telão de volta", "detalhe": detalhe}
         elif tipo == "luz_cena":
             corpo, codigo = _acao_do_painel({"tipo": "cena_luz", "cena": dados.get("cena")}, _autor())
             if codigo != 200:
@@ -9458,8 +9502,7 @@ def _acao_do_operador(dados):
                     cliente = _contexto.get("holyrics")
                     if cliente is None:
                         return {"erro": "o telão está desligado neste PC"}, 400
-                    cliente.pedir("SetF10", {"enable": True})
-                    ok, texto = True, "aceito pelo Holyrics"
+                    ok, texto, _ = _f10_ou_imagem_preta(cliente)
                 elif passo.get("acao") == "pausar":
                     ok, texto = mod_sistema.tecla_play_pause(isolado=bool(_config.get("_isolado")))
                 elif passo.get("acao") == "desligar_pc":
@@ -11013,7 +11056,15 @@ class _AdaptadoresReais:
             if cliente is None:
                 return {"estado": "erro", "detalhe": "Holyrics desligado: tela preta à mão"}
             self._parar_video(cliente)
-            cliente.pedir("SetF10", {"enable": True})
+            try:
+                cliente.pedir("SetF10", {"enable": True})
+            except Exception as erro:
+                # 20/12/2026: sem nada no telao o Holyrics recusa o F10 ("No
+                # presentation available"), e e assim que o telao fica depois de
+                # parar o video da cena anterior. Ai quem escurece e uma imagem preta.
+                if not _recusa_sem_apresentacao(erro):
+                    raise
+                return self._imagem_preta()
             self.tela_preta = True
             return {"estado": "enviado", "detalhe": "tela preta"}
         if not isinstance(acao, dict) or not (acao.get("acao") or acao.get("tipo")):
@@ -11060,6 +11111,13 @@ class _AdaptadoresReais:
             except Exception:
                 pass
         self.video = None
+
+    def _imagem_preta(self):
+        """Tela preta sem o F10: uma imagem preta da pasta de imagens do
+        Holyrics (criada na primeira vez). A cena seguinte que mostra outra
+        coisa troca a imagem; Tirar do telao e CloseCurrentPresentation fecham."""
+        ok, detalhe = _mostrar_imagem_preta()
+        return {"estado": "enviado" if ok else "erro", "detalhe": detalhe}
 
     def cena_do_painel(self, nome, ctx):
         """A cena inteira do painel (looks_salvas.yaml), pelo mesmo caminho do
