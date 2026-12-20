@@ -13,8 +13,10 @@ O PC secundario se identifica com um pareamento feito uma vez, pelo comando
 `<dados>/este-pc/par.json`. `ler_token` e `gravar_token` sao o unico caminho
 para esse arquivo.
 
-`buscar(rev, id_da_base)` e de quem cria a Copia (o app.py) e devolve
-(corpo, codigo HTTP). Sem `par.json` ele pode devolver
+`buscar(rev, id_da_base, marca)` e de quem cria a Copia (o app.py) e devolve
+(corpo, codigo HTTP). `marca` e a da revisao em que esta copia esta
+(`Base.marca()`, ou None): com ela o principal ve se esta copia gravou
+sozinha enquanto ele estava fora (`pacote_desde`). Sem `par.json` ele pode devolver
 ({"erro": ..., "nao_autorizado": True}, 403) sem ir a rede: o retrato passa a
 dizer que este PC ainda nao foi pareado, que e a verdade.
 
@@ -22,6 +24,11 @@ Passo B: num secundario, o que uma tela grava no modo base vai ao principal
 pelo `Encaminhador` (so as mudancas, `POST /api/base/gravar`), e a gravacao
 so termina quando a copia volta (`Copia.esperar`). O pareamento precisa ter
 o perfil `pc`.
+
+Quando o principal volta e esta copia tinha mudancas que ele nao tem, o
+pacote vem inteiro com "divergiu": as mudancas so daqui vao para
+base/conflito/ (`Base.guardar_conflito`), a copia passa a ser a do principal
+e o registro avisa. A Ponte nao mistura sozinha.
 """
 
 import json
@@ -42,6 +49,7 @@ PAUSA_AO_ESPERAR = 0.2
 ERRO_SEM_PAR = "este PC ainda não foi pareado com o principal"
 ERRO_BASE_DESLIGADA = "o principal está com a Base desligada"
 ERRO_SEM_CONTATO = "sem contato com o PC principal; nada foi gravado"
+AVISO_DE_CONFLITO = "a Base deste PC tinha mudanças que o principal não tem"
 
 
 class Copia:
@@ -56,6 +64,7 @@ class Copia:
         self._linha = None
         self._parar = threading.Event()
         self._estado = {"ok": None, "em": None, "rev": _rev_de(base), "erro": None}
+        self._conflito = None            # {"em", "pasta", "revisoes"} da ultima divergencia
 
     def uma_vez(self):
         """A revisao depois de aplicar o que veio do principal; None se falhou.
@@ -67,9 +76,9 @@ class Copia:
                 return self._falhou("a cópia não foi gravada ({})".format(type(erro).__name__))
 
     def _uma_vez(self):
-        rev_antes, id_antes = self._base.rev(), self._base.id()
+        rev_antes, id_antes, marca = self._base.rev(), self._base.id(), self._base.marca()
         try:
-            corpo, codigo = self._buscar(rev_antes, id_antes)
+            corpo, codigo = self._buscar(rev_antes, id_antes, marca)
         except Exception as erro:
             # Rede fora, principal desligado, tempo esgotado. O texto do erro
             # de rede nao leva o endereco nem o token.
@@ -82,10 +91,21 @@ class Copia:
             return self._falhou("o principal respondeu {}".format(codigo))
         if not isinstance(corpo, dict) or not isinstance(corpo.get("rev"), int) or isinstance(corpo.get("rev"), bool):
             return self._falhou("o principal respondeu sem a Base")
+        divergiu, pasta = corpo.get("divergiu") is True, None
+        if divergiu:
+            try:
+                pasta = self._base.guardar_conflito(corpo)
+            except Exception as erro:
+                # Sem guardar o que so daqui tinha, a copia nao troca nada.
+                return self._falhou("as mudanças só deste PC não foram guardadas ({})".format(type(erro).__name__))
         try:
-            rev = self._base.aplicar_de_fora(corpo)
+            rev = self._base.aplicar_de_fora(corpo, substituir=divergiu)
         except Exception as erro:
             return self._falhou("a cópia recebida não foi gravada ({})".format(type(erro).__name__))
+        if pasta is not None:
+            linhas = _linhas_em(os.path.join(pasta, "revisoes.jsonl"))
+            self._conflito = {"em": time.time(), "pasta": pasta, "revisoes": linhas}
+            self._anotar(AVISO_DE_CONFLITO, nivel="aviso", pasta=pasta, revisoes=linhas)
         self._falha_avisada_em = None
         self._estado = {"ok": True, "em": time.time(), "rev": rev, "erro": None}
         if rev != rev_antes or _id_de(self._base) != id_antes:
@@ -120,8 +140,12 @@ class Copia:
 
     def retrato(self):
         """{"ok": True/False/None, "em": instante da ultima copia boa ou None,
-        "rev": revisao desta copia, "erro": texto em pt-BR ou None}."""
-        return dict(self._estado)
+        "rev": revisao desta copia, "erro": texto em pt-BR ou None,
+        "conflito": {"em", "pasta", "revisoes"} da ultima vez que esta copia
+        divergiu do principal, ou None}."""
+        retrato = dict(self._estado)
+        retrato["conflito"] = dict(self._conflito) if self._conflito else None
+        return retrato
 
     # -- laco em linha de fundo ------------------------------------------------------
     def comecar(self):
@@ -200,6 +224,34 @@ class Encaminhador:
             # Gravou la; a copia chega na volta seguinte do laco.
             self._copia._anotar("cópia ainda não voltou", nivel="aviso", documento=nome, rev=rev)
         return rev
+
+
+def pacote_desde(base, rev, de_id=None, marca=None):
+    """O que o principal responde a `GET /api/base/desde`, sem segredos.
+
+    Com `marca` (a da revisao `rev` da copia, mesmo id), confere se a copia
+    tem a mesma historia que esta Base. Se esta Base nao tem aquela revisao,
+    ou tem outra marca para ela, a copia gravou sozinha (assumiu enquanto
+    este PC estava fora): vai tudo (`desde(0)`) com "divergiu": true, e a
+    copia guarda em conflito/ o que so ela tinha antes de trocar tudo."""
+    if marca and (de_id is None or str(de_id) == base.id()):
+        try:
+            rev_da_copia = int(rev)
+        except (TypeError, ValueError):
+            raise ErroDaBase("revisão inválida: {!r}".format(rev)) from None
+        if rev_da_copia > 0 and base.marca(rev_da_copia) != str(marca):
+            pacote = base.desde(0, com_segredos=False)
+            pacote["divergiu"] = True
+            return pacote
+    return base.desde(rev, com_segredos=False, de_id=de_id)
+
+
+def _linhas_em(caminho):
+    try:
+        with open(caminho, "r", encoding="utf-8") as arquivo:
+            return sum(1 for linha in arquivo if linha.strip())
+    except OSError:
+        return None
 
 
 def _rev_de(base):

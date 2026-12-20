@@ -6312,12 +6312,16 @@ def _conferir_base():
     return diferencas
 
 
-def _buscar_base(rev, id_da_base):
-    """A copia da Base no principal (so o que mudou depois de `rev`)."""
+def _buscar_base(rev, id_da_base, marca=None):
+    """A copia da Base no principal (so o que mudou depois de `rev`). `marca`
+    (a da revisao daqui) deixa o principal ver se esta copia divergiu."""
     import urllib.parse
     token = mod_base_copia.ler_token(DADOS)
     cabecalhos = {"Cookie": "{}={}".format(mod_acesso.COOKIE, token)} if token else None
-    caminho = "/api/base/desde?" + urllib.parse.urlencode({"rev": int(rev or 0), "id": id_da_base or ""})
+    consulta = {"rev": int(rev or 0), "id": id_da_base or ""}
+    if marca:
+        consulta["marca"] = marca
+    caminho = "/api/base/desde?" + urllib.parse.urlencode(consulta)
     return _pedir_ao_principal("GET", caminho, timeout=15.0, cabecalhos=cabecalhos)
 
 
@@ -6413,7 +6417,9 @@ def api_base_estado():
 
 @app.get("/api/base/desde")
 def api_base_desde():
-    """O principal entrega aos secundarios o que mudou na Base. Sem segredos."""
+    """O principal entrega aos secundarios o que mudou na Base. Sem segredos.
+    Com `marca`, a copia que divergiu recebe tudo com "divergiu": true
+    (ponte/base/copia.py, pacote_desde)."""
     barrado = _barrar_base()
     if barrado:
         return barrado
@@ -6423,7 +6429,8 @@ def api_base_desde():
         rev = max(0, int(request.args.get("rev") or 0))
     except ValueError:
         return jsonify({"erro": "revisão inválida"}), 400
-    return jsonify(_base.desde(rev, com_segredos=False, de_id=request.args.get("id") or None))
+    return jsonify(mod_base_copia.pacote_desde(_base, rev, de_id=request.args.get("id") or None,
+                                               marca=request.args.get("marca") or None))
 
 
 @app.get("/api/base/historico")
