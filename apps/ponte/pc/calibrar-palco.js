@@ -58,13 +58,13 @@
 
   function telaInicio() {
     $('voltar').href = '/movimentos';
-    $('tit').replaceChildren(el('h1', {texto: 'Calibrar'}), el('span', {texto: '3 marcas por par de cabeças'}));
+    $('tit').replaceChildren(el('h1', {texto: 'Calibrar'}), el('span', {texto: '3 marcas por cabeça'}));
     $('topo-dir').replaceChildren(el('a', {class: 'm-bt', href: '/calibrar/avancado', style: 'font-size:13px;min-height:36px', texto: 'Avançado'}));
     const pode = D.pode_mudar && !D.bloqueio;
     const linhas = D.unidades.map((u) => {
       const n = u.marcas.length;
       return el('div', {class: 'm-par'}, el('span', {class: 'nome', style: u.calibrada ? 'color:var(--verde)' : null, texto: u.nome}),
-        el('span', {style: 'flex:1;display:flex;flex-direction:column;gap:6px'}, el('b', {texto: 'Par ' + u.nome}),
+        el('span', {style: 'flex:1;display:flex;flex-direction:column;gap:6px'}, el('b', {texto: 'Cabeça ' + u.nome}),
           el('span', {style: 'display:flex;align-items:center;gap:8px'}, barras(u, -1), el('span', {style: 'font-size:12px;color:' + (u.calibrada ? 'var(--verde)' : n ? '#8FB0FF' : '#A3ADBF'), texto: u.calibrada ? 'Pronto' : n ? n + ' de 3' : 'Falta'}))),
         bt(ic(u.calibrada ? 'refazer' : 'ir'), () => comecar(u), {class: 'm-bt m-ic', disabled: !ok || !pode, title: u.calibrada ? 'Refazer' : 'Calibrar', 'aria-label': (u.calibrada ? 'Refazer ' : 'Calibrar ') + u.nome,
           style: !u.calibrada && n ? 'border-color:var(--azul);background:var(--azul-fundo)' : null}));
@@ -76,7 +76,7 @@
       el('div', {class: 'm-par'}, el('span', {class: 'nome', style: 'color:var(--ambar)', texto: 'Beam'}), el('span', {style: 'flex:1;display:flex;flex-direction:column;gap:2px'}, el('b', {texto: 'Beam'}),
         el('span', {style: 'font-size:12px;color:#A3ADBF', texto: 'Usa zonas escuras'})), el('a', {class: 'm-bt m-ic', href: '/beam#zonas', title: 'Zonas escuras', 'aria-label': 'Zonas escuras do beam', html: I.ir})));
     const primeiro = D.unidades.find((u) => !u.calibrada);
-    $('rodape').replaceChildren(bt([ic('mira'), primeiro ? 'Começar pelo ' + primeiro.nome : 'Tudo calibrado'], () => primeiro && comecar(primeiro),
+    $('rodape').replaceChildren(bt([ic('mira'), primeiro ? 'Começar pela ' + primeiro.nome : 'Tudo calibrado'], () => primeiro && comecar(primeiro),
       {class: 'm-bt m-azul cresce', disabled: !ok || !pode || !primeiro}));
   }
 
@@ -106,9 +106,15 @@
   // anda soma e vai no proximo (ate 10 por eixo, o maximo da sessao). Segurar
   // a seta repete. No celular, toque rapido nao vira zoom.
   let falta = {p: 0, t: 0}, andando = false, repetir = null;
-  function andar(dp, dt) {
-    const n = PASSOS.find((p) => p[0] === passo)[2];
-    falta.p += dp * n; falta.t += dt * n; enviar();
+  // A seta segue o que a pessoa VE (19/12/2026: "movendo pra cima ele vai pro
+  // lado"). Cada cabeca guarda neste aparelho quantas vezes girou e se espelha.
+  const setas = (id) => { try { return JSON.parse(localStorage.getItem('calibrar.setas.' + id)) || {r: 0, m: false}; } catch (e) { return {r: 0, m: false}; } };
+  const guardarSetas = (id, v) => localStorage.setItem('calibrar.setas.' + id, JSON.stringify(v));
+  function andar(dx, dy) {
+    const n = PASSOS.find((p) => p[0] === passo)[2], s = setas(unidade);
+    let x = s.m ? -dx : dx, y = dy;
+    for (let i = 0; i < s.r; i++) [x, y] = [-y, x];
+    falta.p += x * n; falta.t += y * n; enviar();
   }
   async function enviar() {
     if (andando || (!falta.p && !falta.t) || !unidade) return;
@@ -133,13 +139,13 @@
     const j = await pedir('marcar', {unidade: u.id, marca: k});
     if (!j) return;
     const nova = D.unidades.find((x) => x.id === u.id);
-    if (nova.calibrada) { avisar('Par ' + u.nome + ' pronto'); unidade = null; }
+    if (nova.calibrada) { avisar(u.nome + ' pronta'); unidade = null; }
     desenhar();
   }
   function telaMirar() {
     const u = D.unidades.find((x) => x.id === unidade), agora = proxima(u);
     $('voltar').href = '#';
-    $('tit').replaceChildren(el('h1', {texto: 'Par ' + u.nome}), el('span', {texto: 'Marca ' + Math.min(agora + 1, 3) + ' de 3'}));
+    $('tit').replaceChildren(el('h1', {texto: 'Cabeça ' + u.nome}), el('span', {texto: 'Marca ' + Math.min(agora + 1, 3) + ' de 3'}));
     $('topo-dir').replaceChildren(barras(u, agora));
     const k = ORDEM[agora];
     $('corpo').replaceChildren(palco(u, agora),
@@ -149,6 +155,9 @@
         el('span'), seta('desce', 'Inclinar para o outro', 0, 1), el('span')),
       el('div', {class: 'm-seg', role: 'radiogroup', 'aria-label': 'Tamanho do passo', style: 'max-width:240px;margin:0 auto;width:100%'},
         PASSOS.map(([id, n]) => el('button', {type: 'button', role: 'radio', 'aria-checked': String(passo === id), texto: n, onclick: () => { passo = id; desenhar(); }}))),
+      el('div', {class: 'm-refazer'}, el('span', {texto: 'A seta vai para o lado errado?'}),
+        bt('Girar setas', () => { const s = setas(u.id); s.r = (s.r + 1) % 4; guardarSetas(u.id, s); avisar('Setas giradas: teste ▲ de novo'); }, {class: 'm-bt', style: 'font-size:13px;min-height:36px'}),
+        bt('Inverter lados', () => { const s = setas(u.id); s.m = !s.m; guardarSetas(u.id, s); avisar('Esquerda e direita trocadas'); }, {class: 'm-bt', style: 'font-size:13px;min-height:36px'})),
       u.marcas.length ? el('div', {class: 'm-refazer'}, el('span', {texto: 'Marcou sem querer?'}),
         ORDEM.filter(([m]) => u.marcas.includes(m)).map(([m, nome]) => bt([ic('refazer'), 'Refazer ' + nome], () => desmarcar(u, m), {class: 'm-bt', style: 'font-size:13px;min-height:36px'}))) : null);
     $('rodape').replaceChildren(bt([ic('parar'), 'Parar e devolver a luz'], terminar, {class: 'm-bt m-perigo cresce'}));

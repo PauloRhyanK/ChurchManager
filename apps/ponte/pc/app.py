@@ -1827,7 +1827,7 @@ def api_beam_acao(acao):
             _anotar("Beam: efeito \"{}\" salvo na Mesa de luz".format(x["nome"]), True, "", _autor())
             return jsonify(dict(_beam_resumo(), criado=x["id"]))
         elif acao == "mirar":
-            controle.mirar(dados.get("pan"), dados.get("tilt"))
+            controle.mirar(dados.get("pan"), dados.get("tilt"), dados.get("forca"))
         elif acao == "sair-da-mira":
             controle.sair_da_mira()
         elif acao == "area":
@@ -1934,7 +1934,8 @@ def _movimentos_retrato():
     for c in _cenas_mov().todas():
         _, estimadas = mod_trajetos.modo_de(c, us, marcas)
         tp = mod_linha_tempo.tempos(c["pontos"])
-        cenas.append(dict(c, estimadas=estimadas, duracao=mod_linha_tempo.duracao(tp, c["fim"]) if tp else 0))
+        cenas.append(dict(c, luzes=mod_trajetos.expandir(c.get("luzes"), {u["id"] for u in us}), estimadas=estimadas,
+                          duracao=mod_linha_tempo.duracao(tp, c["fim"]) if tp else 0))
     agente = hasattr(_contexto.get("luzes"), "retrato")
     recente = _estudio_visto["em"] is not None and time.time() - _estudio_visto["em"] < 10
     return {"cenas": cenas, "no_ar": (motor.atual() if motor else None),

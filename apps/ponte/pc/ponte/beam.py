@@ -62,7 +62,8 @@ def ler_foco(bruto):
 MOVIMENTOS = ("parado", "circulo", "pendulo", "entre", "trajeto")
 GOBO_MODOS = ("fixo", "tremendo", "roda")
 PRISMAS = ("sem", "parado", "girando")
-FORCA_DE_MIRA = 10      # % maxima enquanto se marca a area
+FORCA_DE_MIRA = 30      # % da mira ao marcar area e zonas (19/12/2026: em 10% parecia apagado)
+FORCA_DE_MIRA_MAX = 60  # a tela escolhe 10, 30 ou 60; nunca passa disto
 PRAZO_DA_MIRA = 8.0     # s sem noticia da tela: a mira fecha sozinha
 
 VEL_ABERTO = 45.0       # unidades DMX por segundo com o feixe aberto
@@ -338,7 +339,7 @@ class MotorBeam:
             if d["mirar"]:
                 self._mira_ate = agora + PRAZO_DA_MIRA
                 d["estado"]["mov"] = "parado"
-                d["estado"]["forca"] = min(d["estado"]["forca"], FORCA_DE_MIRA)
+                d["estado"]["forca"] = min(d["estado"]["forca"], FORCA_DE_MIRA_MAX)
             if self._d is None:
                 self._pos = None if self._fim is None else self._pos
                 self._fim = None
@@ -517,6 +518,13 @@ class Saida:
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 CONFERENCIA = ("abrir", "girar", "fino", "cores", "gobos", "prisma", "frost")
 FORMAS = 17             # desenhos que a tela oferece para dar nome a um gobo
+
+
+def _forca_da_mira(forca):
+    try:
+        return max(5, min(FORCA_DE_MIRA_MAX, int(forca)))
+    except (TypeError, ValueError):
+        return FORCA_DE_MIRA
 
 
 class Controle:
@@ -761,7 +769,7 @@ class Controle:
                 return str(erro)
 
     # -- area liberada ----------------------------------------------------------
-    def mirar(self, pan=None, tilt=None):
+    def mirar(self, pan=None, tilt=None, forca=None):
         """Feixe fraco e parado, sem cerca, para marcar a area. Cada chamada
         renova o prazo; sem noticia da tela, fecha sozinho."""
         with self._tranca:
@@ -770,7 +778,7 @@ class Controle:
             self._mira_ate = self._t() + PRAZO_DA_MIRA
             p = {"pan": 128 if pan is None else pan, "tilt": 128 if tilt is None else tilt} if novo or pan is not None else {}
             base = {"mov": "parado", "cor": 0, "cor_gira": False, "gobo": 0, "gobo_modo": "fixo", "prisma": "sem",
-                    "frost": False, "forca": FORCA_DE_MIRA}
+                    "frost": False, "forca": _forca_da_mira(forca)}
             self._por(dict(base, **p), novo)
             self.efeito, self.aberto = None, True
             self._avisar()
