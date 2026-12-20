@@ -313,6 +313,37 @@ export class AsaasClient {
   }
 
   /**
+   * Consulta assinatura (status ACTIVE/EXPIRED/INACTIVE, `deleted`, `endDate`).
+   * `null` quando o Asaas responde 404.
+   * @see https://docs.asaas.com/reference/recuperar-uma-unica-assinatura
+   */
+  async getSubscription(input: {
+    apiKey: string;
+    subscriptionId: string;
+  }): Promise<AsaasSubscriptionResponse | null> {
+    const res = await fetch(
+      `${this.baseUrl}/subscriptions/${encodeURIComponent(input.subscriptionId)}`,
+      {
+        method: 'GET',
+        headers: this.headers(input.apiKey),
+      },
+    );
+    if (res.status === 404) {
+      return null;
+    }
+    const data = (await res.json().catch(() => ({}))) as AsaasSubscriptionResponse & {
+      errors?: Array<{ description?: string }>;
+    };
+    if (!res.ok) {
+      const msg =
+        data.errors?.[0]?.description ??
+        `Asaas subscriptions GET ${res.status}`;
+      throw new InternalServerErrorException(msg);
+    }
+    return data;
+  }
+
+  /**
    * Remove assinatura no Asaas (soft delete; remove parcelas pendentes/vencidas).
    * @see https://docs.asaas.com/reference/remove-subscription
    */

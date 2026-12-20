@@ -4,6 +4,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { TenantCredentialsService } from '../tenants/tenant-credentials.service';
 import { AsaasClient } from './asaas/asaas.client';
 import { computeSubscriptionEndDateYmd } from './payment-link-subscription-end';
+import { subscriptionEndOfDay } from './subscription-status';
 
 /**
  * O `endDate` em POST /paymentLinks limita o link; a assinatura criada no checkout
@@ -86,6 +87,7 @@ export class AsaasSubscriptionDurationSyncService {
       this.logger.log(
         `Assinatura Asaas ${subId}: endDate=${endDate} (${months} meses, link ${linkId})`,
       );
+      await this.storeLocalSubscriptionEnd(tenant.id, subId, endDate);
       return { applied: true, endDate, months };
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -93,6 +95,28 @@ export class AsaasSubscriptionDurationSyncService {
         `Falha ao definir endDate na assinatura ${subId} (link ${linkId}): ${msg}`,
       );
       throw e;
+    }
+  }
+
+  /**
+   * Guarda o fim em `financial_subscriptions.current_period_end`, que decide se a
+   * assinatura ainda está em vigor (409 `HAS_ACTIVE_CONTRIBUTION`). Falha aqui só
+   * vai para o log: o PUT no Asaas já foi feito.
+   */
+  private async storeLocalSubscriptionEnd(
+    tenantId: string,
+    asaasSubscriptionId: string,
+    endDateYmd: string,
+  ): Promise<void> {
+    try {
+      await this.prisma.financialSubscription.updateMany({
+        where: { tenantId, asaasSubscriptionId },
+        data: { currentPeriodEnd: subscriptionEndOfDay(endDateYmd) },
+      });
+    } catch (e) {
+      this.logger.warn(
+        `Fim da assinatura ${asaasSubscriptionId} não gravado localmente: ${e instanceof Error ? e.message : String(e)}`,
+      );
     }
   }
 }

@@ -17,6 +17,7 @@ import { successUrlAllowedByPublicOrigins } from '../tenants/public-web-origin.u
 import { planLabelFromRawPayloadRef } from './asaas-payment-meta.patch';
 import { buildContributorAccessEmail } from './contributor-access.email';
 import { toPrismaLinkMode } from './payment-links-reuse.types';
+import { effectiveSubscriptionStatus } from './subscription-status';
 
 /** `aud` do JWT de contribuidor — nunca aceito pelos guards do painel. */
 export const CONTRIBUTOR_AUDIENCE = 'contributor';
@@ -248,6 +249,7 @@ export class ContributorAccessService {
     return {
       payer: { name: profile.name, emailHint: maskEmail(profile.email) },
       subscriptions: subs.map((s) => {
+        // `ACTIVE` com o fim já passado aparece como `EXPIRED`.
         const last = s.transactions[0];
         const valueCents = last?.amountCents ?? s.plan.amountCents;
         const label =
@@ -255,7 +257,7 @@ export class ContributorAccessService {
           s.plan.name;
         return {
           id: s.id,
-          status: s.status,
+          status: effectiveSubscriptionStatus(s.status, s.currentPeriodEnd),
           valueCents,
           label,
           createdAt: s.createdAt.toISOString(),

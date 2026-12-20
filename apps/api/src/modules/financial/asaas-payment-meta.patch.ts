@@ -1,3 +1,5 @@
+import { validYmd } from './subscription-status';
+
 /**
  * Campos opcionais do object `payment` nos webhooks Asaas v3
  * (além dos já usados para criar financial_transactions).
@@ -15,6 +17,10 @@ export type AsaasPaymentWebhookFields = {
   /** ID do payment link no Asaas. */
   paymentLink?: string;
   installmentNumber?: number | null;
+  /** Datas `AAAA-MM-DD` (nulas enquanto a cobrança não foi paga). */
+  clientPaymentDate?: string | null;
+  paymentDate?: string | null;
+  confirmedDate?: string | null;
 };
 
 /** Grava metadados Asaas em `raw_payload_ref` (merge superficial). */
@@ -39,6 +45,15 @@ export function paymentAsaasMetaPatch(
     payment.installmentNumber !== null
   ) {
     out.installmentNumber = payment.installmentNumber;
+  }
+  // Data em que a pessoa pagou: `clientPaymentDate` (boleto/PIX/cartão),
+  // depois `paymentDate` e `confirmedDate`. Usada como "último pagamento".
+  const paidOn =
+    validYmd(payment.clientPaymentDate) ??
+    validYmd(payment.paymentDate) ??
+    validYmd(payment.confirmedDate);
+  if (paidOn) {
+    out.paymentDate = paidOn;
   }
   return out;
 }

@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import {
   Injectable,
   UnauthorizedException,
@@ -20,11 +21,26 @@ import {
   type AsaasPaymentWebhookFields,
 } from './asaas-payment-meta.patch';
 import { EventOrdersService } from '../events/event-orders.service';
+import { parseEventOrderExternalReference } from '../events/event-order-external-reference';
+import {
+  PAYMENT_STATUS_EVENTS,
+  isOlderThanAppliedStatusEvent,
+  nextPaymentStatus,
+  statusEventPatch,
+  webhookEventAt,
+} from './asaas-payment-status';
+import {
+  subscriptionEndOfDay,
+  subscriptionStatusFromAsaas,
+  validYmd,
+} from './subscription-status';
 
 /** Payload webhook Asaas v3 (campos usados pelo handler). */
 export interface AsaasWebhookBody {
   id?: string;
   event?: string;
+  /** Data do evento, `"AAAA-MM-DD HH:mm:ss"`. */
+  dateCreated?: string;
   payment?: {
     id?: string;
     status?: string;
@@ -36,17 +52,64 @@ export interface AsaasWebhookBody {
     description?: string;
     paymentLink?: string;
     installmentNumber?: number | null;
+    clientPaymentDate?: string | null;
+    paymentDate?: string | null;
+    confirmedDate?: string | null;
+    deleted?: boolean;
   };
   subscription?: {
     id?: string;
     customer?: string;
+    status?: string;
+    deleted?: boolean;
+    endDate?: string | null;
   };
 }
+
+/** Status local que muda a assinatura (texto livre; ver `subscription-status.ts`). */
+interface SubscriptionLifecyclePatch {
+  status?: string;
+  currentPeriodEnd?: Date;
+}
+
+/** Plano criado sob demanda quando a igreja não tem nenhum ativo. */
+export const DEFAULT_SUBSCRIPTION_PLAN_NAME = 'Contribuição mensal';
 
 function isPrismaUniqueViolation(e: unknown): boolean {
   return (
     e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002'
   );
+}
+
+/**
+ * Comparação em tempo constante: os dois lados viram digests SHA-256 do mesmo
+ * tamanho, então um token de tamanho diferente não sai antes.
+ */
+function webhookTokenMatches(
+  received: string | undefined,
+  expected: string,
+): boolean {
+  if (typeof received !== 'string') {
+    return false;
+  }
+  const digest = (value: string) => createHash('sha256').update(value).digest();
+  return timingSafeEqual(digest(received), digest(expected));
+}
+
+/** Grava o evento para deduplicação; `false` se já existia (P2002). */
+async function recordWebhookEvent(
+  tx: Prisma.TransactionClient,
+  data: Prisma.FinancialWebhookEventUncheckedCreateInput,
+): Promise<boolean> {
+  try {
+    await tx.financialWebhookEvent.create({ data });
+    return true;
+  } catch (e) {
+    if (isPrismaUniqueViolation(e)) {
+      return false;
+    }
+    throw e;
+  }
 }
 
 function mergeRawPayloadRef(
@@ -114,7 +177,7 @@ export class AsaasWebhookService {
     const expected = this.tenantCredentials.getDecryptedWebhookToken(
       encryptedToken,
     );
-    if (headerToken !== expected) {
+    if (!webhookTokenMatches(headerToken, expected)) {
       throw new UnauthorizedException('Token inválido');
     }
   }
@@ -157,7 +220,26 @@ export class AsaasWebhookService {
         return this.handlePaymentCreated(raw, body, tenant, idempotencyKey);
       case 'SUBSCRIPTION_CREATED':
         return this.handleSubscriptionCreated(raw, body, tenant, idempotencyKey);
+      case 'SUBSCRIPTION_UPDATED':
+      case 'SUBSCRIPTION_INACTIVATED':
+      case 'SUBSCRIPTION_DELETED':
+        return this.handleSubscriptionCreated(
+          raw,
+          body,
+          tenant,
+          idempotencyKey,
+          eventType,
+        );
       default:
+        if (PAYMENT_STATUS_EVENTS.has(eventType)) {
+          return this.handlePaymentStatusEvent(
+            raw,
+            body,
+            tenant,
+            idempotencyKey,
+            eventType,
+          );
+        }
         return this.handleUnknownEvent(raw, body, tenantId, idempotencyKey, eventType);
     }
   }
@@ -226,15 +308,29 @@ export class AsaasWebhookService {
         : null;
 
       if (shouldConfirm) {
+        const eventAt = webhookEventAt(body.dateCreated);
         const rows = await tx.financialTransaction.findMany({
           where: { tenantId: tenant.id, asaasPaymentId: paymentId },
         });
         for (const row of rows) {
-          const nextRef = mergeRawPayloadRef(row.rawPayloadRef, combinedPatch);
+          // Estorno é final, e um pagamento entregue fora de ordem (anterior ao
+          // estorno ou chargeback já aplicado) não volta a confirmar.
+          const keepStatus =
+            row.status === 'REFUNDED' ||
+            isOlderThanAppliedStatusEvent(row.rawPayloadRef, eventAt);
+          if (keepStatus) {
+            this.logger.warn(
+              `Webhook ${ctx.eventType}: transação ${row.id} fica ${row.status} (evento anterior ao último aplicado ou estorno)`,
+            );
+          }
+          const nextRef = mergeRawPayloadRef(row.rawPayloadRef, {
+            ...combinedPatch,
+            ...(keepStatus ? {} : statusEventPatch(ctx.eventType, eventAt)),
+          });
           await tx.financialTransaction.update({
             where: { id: row.id },
             data: {
-              status: 'CONFIRMED',
+              ...(keepStatus ? {} : { status: 'CONFIRMED' }),
               payerProfileId: payer?.id ?? row.payerProfileId,
               subscriptionId: internalSubId ?? row.subscriptionId,
               rawPayloadRef: nextRef,
@@ -242,9 +338,42 @@ export class AsaasWebhookService {
           });
         }
         if (rows.length === 0) {
-          this.logger.warn(
-            `Webhook ${ctx.eventType}: sem financial_transactions para payment ${paymentId}`,
-          );
+          const externalReference = body.payment?.externalReference?.trim();
+          if (
+            externalReference &&
+            parseEventOrderExternalReference(externalReference)
+          ) {
+            // A transação de pedido de evento nasce no checkout, com o pedido.
+            this.logger.warn(
+              `Webhook ${ctx.eventType}: sem financial_transactions para payment ${paymentId} (pedido de evento)`,
+            );
+          } else {
+            // Pagamento entregue antes do PAYMENT_CREATED (envio não sequencial):
+            // cria a transação já confirmada; o PAYMENT_CREATED tardio só a completa.
+            const value = body.payment?.value;
+            await tx.financialTransaction.create({
+              data: {
+                tenantId: tenant.id,
+                asaasPaymentId: paymentId,
+                payerProfileId: payer?.id ?? null,
+                subscriptionId: internalSubId,
+                type: 'PAYMENT_CREATED',
+                amountCents:
+                  value !== undefined && value !== null
+                    ? Math.round(Number(value) * 100)
+                    : 0,
+                status: 'CONFIRMED',
+                billingType: body.payment?.billingType ?? 'UNDEFINED',
+                rawPayloadRef: mergeRawPayloadRef(null, {
+                  ...combinedPatch,
+                  ...statusEventPatch(ctx.eventType, eventAt),
+                }),
+              },
+            });
+            this.logger.warn(
+              `Webhook ${ctx.eventType}: payment ${paymentId} chegou antes do PAYMENT_CREATED; transação criada como confirmada`,
+            );
+          }
         }
       } else if (payer) {
         await tx.financialTransaction.updateMany({
@@ -397,52 +526,77 @@ export class AsaasWebhookService {
     return { ok: true, duplicate: false };
   }
 
+  /**
+   * Eventos de assinatura (`SUBSCRIPTION_CREATED/UPDATED/INACTIVATED/DELETED`):
+   * grava status e fim (`endDate`) em `financial_subscriptions`. Assinatura já
+   * conhecida é atualizada sem consultar o cliente no Asaas; desconhecida só é
+   * criada (com o pagador) quando o evento a deixa ativa ou é a criação.
+   */
   private async handleSubscriptionCreated(
     raw: unknown,
     body: AsaasWebhookBody,
     tenant: Tenant,
     idempotencyKey: string,
+    eventType = 'SUBSCRIPTION_CREATED',
   ): Promise<{ ok: true; duplicate: boolean }> {
     const customerId = body.subscription?.customer;
     if (!customerId) {
       throw new BadRequestException('Payload sem subscription.customer');
     }
 
-    const customer = await this.fetchAsaasCustomer(tenant, customerId);
     const subscriptionId = body.subscription?.id ?? null;
+    const asaasSubId = subscriptionId?.trim() || null;
+    const endYmd = validYmd(body.subscription?.endDate);
+    const lifecycle: SubscriptionLifecyclePatch = {
+      status: subscriptionStatusFromAsaas(eventType, body.subscription),
+      ...(endYmd ? { currentPeriodEnd: subscriptionEndOfDay(endYmd) } : {}),
+    };
+
+    const known = asaasSubId
+      ? await this.prisma.financialSubscription.findUnique({
+          where: { asaasSubscriptionId: asaasSubId },
+          select: { id: true },
+        })
+      : null;
+    const createIfMissing =
+      eventType === 'SUBSCRIPTION_CREATED' || lifecycle.status === 'ACTIVE';
+    const customer =
+      known || !createIfMissing
+        ? null
+        : await this.fetchAsaasCustomer(tenant, customerId);
 
     const txOutcome = await this.prisma.$transaction(async (tx) => {
-      try {
-        await tx.financialWebhookEvent.create({
-          data: {
-            tenantId: tenant.id,
-            idempotencyKey,
-            eventType: 'SUBSCRIPTION_CREATED',
-            paymentId: subscriptionId,
-            payload: raw as object,
-          },
-        });
-      } catch (e) {
-        if (isPrismaUniqueViolation(e)) {
-          return 'duplicate' as const;
-        }
-        throw e;
+      const recorded = await recordWebhookEvent(tx, {
+        tenantId: tenant.id,
+        idempotencyKey,
+        eventType,
+        paymentId: subscriptionId,
+        payload: raw as object,
+      });
+      if (!recorded) {
+        return 'duplicate' as const;
       }
 
-      const payer = await this.upsertPayerFromAsaasCustomer(
-        tx,
-        tenant.id,
-        customerId,
-        customer,
-      );
-      const asaasSubId = subscriptionId?.trim();
-      if (asaasSubId) {
+      const payer = customer
+        ? await this.upsertPayerFromAsaasCustomer(
+            tx,
+            tenant.id,
+            customerId,
+            customer,
+          )
+        : null;
+      if (asaasSubId && (known || customer)) {
         await this.syncSubscriptionByAsaasId(
           tx,
           tenant.id,
           customerId,
           asaasSubId,
           payer?.id ?? null,
+          lifecycle,
+        );
+      } else if (asaasSubId) {
+        this.logger.warn(
+          `Webhook ${eventType}: assinatura ${asaasSubId} desconhecida e não ativa; só registrada`,
         );
       }
       return 'processed' as const;
@@ -450,6 +604,89 @@ export class AsaasWebhookService {
 
     if (txOutcome === 'duplicate') {
       return { ok: true, duplicate: true };
+    }
+    return { ok: true, duplicate: false };
+  }
+
+  /**
+   * Atraso, remoção, restauração, estorno e chargeback: atualiza o status das
+   * `financial_transactions` da cobrança (sem GET no Asaas).
+   *
+   * Pedido de evento: só a transação muda. O pedido não é cancelado nem tem o
+   * estoque devolvido aqui, e bilhete já emitido não é cancelado: PIX/boleto
+   * vencido ainda pode ser pago, e cobrança removida pode ser restaurada.
+   */
+  private async handlePaymentStatusEvent(
+    raw: unknown,
+    body: AsaasWebhookBody,
+    tenant: Tenant,
+    idempotencyKey: string,
+    eventType: string,
+  ): Promise<{ ok: true; duplicate: boolean }> {
+    const paymentId = body.payment?.id;
+    if (!paymentId) {
+      throw new BadRequestException('Payload sem payment.id');
+    }
+    const eventAt = webhookEventAt(body.dateCreated);
+    const metaPatch = buildPaymentRawPayloadPatch(
+      body.payment?.externalReference,
+      body.payment,
+    );
+
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      const recorded = await recordWebhookEvent(tx, {
+        tenantId: tenant.id,
+        idempotencyKey,
+        eventType,
+        paymentId,
+        payload: raw as object,
+      });
+      if (!recorded) {
+        return null;
+      }
+
+      const rows = await tx.financialTransaction.findMany({
+        where: { tenantId: tenant.id, asaasPaymentId: paymentId },
+      });
+      if (rows.length === 0) {
+        this.logger.warn(
+          `Webhook ${eventType}: sem financial_transactions para payment ${paymentId}`,
+        );
+      }
+      const orderChanges: Array<{ orderId: string; from: string; to: string }> =
+        [];
+      for (const row of rows) {
+        const next = isOlderThanAppliedStatusEvent(row.rawPayloadRef, eventAt)
+          ? null
+          : nextPaymentStatus(eventType, body.payment?.status, row.status);
+        await tx.financialTransaction.update({
+          where: { id: row.id },
+          data: {
+            ...(next ? { status: next } : {}),
+            rawPayloadRef: mergeRawPayloadRef(row.rawPayloadRef, {
+              ...metaPatch,
+              ...(next ? statusEventPatch(eventType, eventAt) : {}),
+            }),
+          },
+        });
+        if (next && row.eventOrderId) {
+          orderChanges.push({
+            orderId: row.eventOrderId,
+            from: row.status,
+            to: next,
+          });
+        }
+      }
+      return orderChanges;
+    });
+
+    if (outcome === null) {
+      return { ok: true, duplicate: true };
+    }
+    for (const change of outcome) {
+      this.logger.warn(
+        `Pagamento ${paymentId} do pedido de evento ${change.orderId}: ${change.from} → ${change.to} (${eventType}); pedido e bilhetes não foram alterados`,
+      );
     }
     return { ok: true, duplicate: false };
   }
@@ -542,7 +779,10 @@ export class AsaasWebhookService {
 
   /**
    * Garante `financial_subscriptions` para um `sub_…` do Asaas, usando o primeiro
-   * `financial_plans` activo do tenant como plano de referência (MVP).
+   * `financial_plans` ativo do tenant como plano de referência (criado sob
+   * demanda se faltar). Status e fim só mudam por `lifecycle` (eventos de
+   * assinatura); eventos de cobrança não reativam assinatura encerrada.
+   * `DELETED` é final.
    */
   private async syncSubscriptionByAsaasId(
     tx: Prisma.TransactionClient,
@@ -550,40 +790,106 @@ export class AsaasWebhookService {
     asaasCustomerId: string,
     asaasSubscriptionId: string,
     payerProfileId: string | null,
+    lifecycle: SubscriptionLifecyclePatch = {},
   ): Promise<string | null> {
     const trimmed = asaasSubscriptionId.trim();
     if (!trimmed) {
       return null;
     }
 
-    const plan = await tx.financialPlan.findFirst({
-      where: { tenantId, isActive: true },
-      orderBy: { createdAt: 'asc' },
-      select: { id: true },
+    const existing = await tx.financialSubscription.findUnique({
+      where: { asaasSubscriptionId: trimmed },
+      select: { id: true, tenantId: true, status: true },
     });
-    if (!plan) {
+    if (existing && existing.tenantId !== tenantId) {
       this.logger.warn(
-        `Tenant ${tenantId}: sem financial_plans activos; não persiste assinatura Asaas ${trimmed}`,
+        `Assinatura Asaas ${trimmed} pertence a outra igreja; webhook do tenant ${tenantId} ignorado para ela`,
       );
       return null;
     }
 
+    const statusUpdate =
+      lifecycle.status && existing?.status !== 'DELETED'
+        ? { status: lifecycle.status }
+        : {};
+    const endUpdate = lifecycle.currentPeriodEnd
+      ? { currentPeriodEnd: lifecycle.currentPeriodEnd }
+      : {};
+
+    if (existing) {
+      await tx.financialSubscription.update({
+        where: { id: existing.id },
+        data: {
+          ...(payerProfileId ? { payerProfileId } : {}),
+          ...statusUpdate,
+          ...endUpdate,
+        },
+      });
+      return existing.id;
+    }
+
+    const planId = await this.resolveSubscriptionPlanId(tx, tenantId);
+    // upsert: outra entrega simultânea pode ter criado a mesma assinatura.
     const row = await tx.financialSubscription.upsert({
       where: { asaasSubscriptionId: trimmed },
       create: {
         tenantId,
-        planId: plan.id,
+        planId,
         payerProfileId,
         asaasCustomerId,
         asaasSubscriptionId: trimmed,
-        status: 'ACTIVE',
+        status: lifecycle.status ?? 'ACTIVE',
+        ...endUpdate,
       },
       update: {
         ...(payerProfileId ? { payerProfileId } : {}),
-        status: 'ACTIVE',
+        ...statusUpdate,
+        ...endUpdate,
       },
     });
     return row.id;
+  }
+
+  /**
+   * Primeiro plano ativo da igreja; sem nenhum, cria o plano padrão (antes só
+   * o seed criava, e sem ele a assinatura não era gravada). O lock por igreja
+   * evita dois planos em entregas simultâneas.
+   */
+  private async resolveSubscriptionPlanId(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+  ): Promise<string> {
+    const findActive = () =>
+      tx.financialPlan.findFirst({
+        where: { tenantId, isActive: true },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true },
+      });
+    const plan = await findActive();
+    if (plan) {
+      return plan.id;
+    }
+    const lockKey = `financial_default_plan:${tenantId}`;
+    await tx.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext(${lockKey}))) AS l`;
+    const raced = await findActive();
+    if (raced) {
+      return raced.id;
+    }
+    const created = await tx.financialPlan.create({
+      data: {
+        tenantId,
+        name: DEFAULT_SUBSCRIPTION_PLAN_NAME,
+        description:
+          'Criado automaticamente para registrar as assinaturas do Asaas',
+        amountCents: 0,
+        interval: 'MONTHLY',
+      },
+      select: { id: true },
+    });
+    this.logger.log(
+      `Tenant ${tenantId}: plano padrão "${DEFAULT_SUBSCRIPTION_PLAN_NAME}" criado para assinaturas do Asaas`,
+    );
+    return created.id;
   }
 
   private async fetchAsaasCustomer(

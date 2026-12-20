@@ -13,6 +13,7 @@ import { PublicFinancialController } from './public-financial.controller';
 import { AsaasWebhookController } from './asaas-webhook.controller';
 import { AsaasWebhookService } from './asaas-webhook.service';
 import { AsaasSubscriptionDurationSyncService } from './asaas-subscription-duration-sync.service';
+import { AsaasSubscriptionStatusService } from './asaas-subscription-status.service';
 import { CotasOverviewService } from './cotas-overview.service';
 import { ContributorAccessService } from './contributor-access.service';
 import { TenantsMeCotasController } from './tenants-me-cotas.controller';
@@ -42,6 +43,7 @@ import { TenantsMeEventsPaymentLinksController } from './tenants-me-events-payme
     PaymentLinkPresetsService,
     AsaasWebhookService,
     AsaasSubscriptionDurationSyncService,
+    AsaasSubscriptionStatusService,
     CotasOverviewService,
     ContributorAccessService,
   ],

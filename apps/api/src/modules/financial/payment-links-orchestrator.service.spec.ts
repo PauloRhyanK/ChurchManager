@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Tenant } from '@prisma/client';
 import { PaymentLinksOrchestratorService } from './payment-links-orchestrator.service';
+
+/** Consulta ao Asaas das assinaturas sem fim conhecido: não deve ocorrer. */
+const noSubscriptionRefresh = {
+  refreshOngoing: async () => {
+    throw new Error('não deveria consultar assinatura no Asaas');
+  },
+};
 
 function tenant(): Tenant {
   return {
@@ -55,6 +62,7 @@ test('orchestrator: reutiliza link existente por reuseKey', async () => {
   const service = new PaymentLinksOrchestratorService(
     prisma as never,
     generation as never,
+    noSubscriptionRefresh as never,
   );
   const out = await service.createOrReusePublicCotasLink(tenant(), {
     reuseMode: 'preset_global',
@@ -97,6 +105,7 @@ test('orchestrator: cria e persiste link quando não encontra', async () => {
   const service = new PaymentLinksOrchestratorService(
     prisma as never,
     generation as never,
+    noSubscriptionRefresh as never,
   );
   const out = await service.createOrReusePublicCotasLink(tenant(), {
     reuseMode: 'preset_global',
@@ -144,6 +153,7 @@ test('orchestrator: preset 1 mês normaliza para pagamento único ao criar', asy
   const service = new PaymentLinksOrchestratorService(
     prisma as never,
     generation as never,
+    noSubscriptionRefresh as never,
   );
   await service.createOrReusePublicCotasLink(tenant(), {
     reuseMode: 'preset_global',
@@ -209,6 +219,7 @@ test('orchestrator: não reutiliza link antigo RECURRENT 1 mês — gera novo DE
   const service = new PaymentLinksOrchestratorService(
     prisma as never,
     generation as never,
+    noSubscriptionRefresh as never,
   );
   const out = await service.createOrReusePublicCotasLink(tenant(), {
     reuseMode: 'preset_global',
@@ -227,8 +238,15 @@ test('orchestrator: não reutiliza link antigo RECURRENT 1 mês — gera novo DE
 
 const CPF = '52998224725';
 
+type SubscriptionRow = {
+  id: string;
+  asaasSubscriptionId: string | null;
+  currentPeriodEnd: Date | null;
+};
+
 function cpfCustomPrisma(opts: {
   activeSubscription: boolean;
+  subscriptions?: SubscriptionRow[];
   others?: Array<{ id: string; providerLinkId: string }>;
   existing?: Record<string, unknown> | null;
 }) {
@@ -242,7 +260,15 @@ function cpfCustomPrisma(opts: {
     financialPayerProfile: {
       findUnique: async () => ({
         email: 'paulo@gmail.com',
-        subscriptions: opts.activeSubscription ? [{ id: 'sub-1' }] : [],
+        subscriptions: opts.subscriptions ?? (opts.activeSubscription
+          ? [
+              {
+                id: 'sub-1',
+                asaasSubscriptionId: 'sub_asaas_1',
+                currentPeriodEnd: new Date(Date.now() + 30 * 86_400_000),
+              },
+            ]
+          : []) as SubscriptionRow[],
       }),
     },
     financialPaymentLink: {
@@ -294,6 +320,7 @@ test('orchestrator cpf_custom: assinatura ativa sem confirmAdditional → 409 HA
   const service = new PaymentLinksOrchestratorService(
     prisma as never,
     generation as never,
+    noSubscriptionRefresh as never,
   );
   await assert.rejects(
     () => service.createOrReusePublicCotasLink(tenant(), cpfInput()),
@@ -315,6 +342,7 @@ test('orchestrator cpf_custom: confirmAdditional false também → 409', async (
   const service = new PaymentLinksOrchestratorService(
     prisma as never,
     { create: async () => ({}) } as never,
+    noSubscriptionRefresh as never,
   );
   await assert.rejects(
     () =>
@@ -348,6 +376,7 @@ test('orchestrator cpf_custom: assinatura ativa + confirmAdditional → gera lin
   const service = new PaymentLinksOrchestratorService(
     prisma as never,
     generation as never,
+    noSubscriptionRefresh as never,
   );
   const out = await service.createOrReusePublicCotasLink(
     tenant(),
@@ -391,6 +420,7 @@ test('orchestrator cpf_custom: falha no Asaas ao remover link antigo não derrub
   const service = new PaymentLinksOrchestratorService(
     prisma as never,
     generation as never,
+    noSubscriptionRefresh as never,
   );
   const out = await service.createOrReusePublicCotasLink(tenant(), cpfInput());
   assert.equal(out.id, 'link-new');
@@ -424,6 +454,7 @@ test('orchestrator cpf_custom: reaproveita link igual ativo e ainda desativa os 
   const service = new PaymentLinksOrchestratorService(
     prisma as never,
     generation as never,
+    noSubscriptionRefresh as never,
   );
   const out = await service.createOrReusePublicCotasLink(tenant(), cpfInput());
   assert.equal(out.id, 'link-same');
@@ -459,6 +490,7 @@ test('orchestrator cpf_custom: link igual desativado → gera novo e atualiza a 
   const service = new PaymentLinksOrchestratorService(
     prisma as never,
     generation as never,
+    noSubscriptionRefresh as never,
   );
   const out = await service.createOrReusePublicCotasLink(tenant(), cpfInput());
   assert.equal(out.id, 'link-fresh');
@@ -496,6 +528,7 @@ test('orchestrator preset_global: não consulta assinatura nem desativa links', 
   const service = new PaymentLinksOrchestratorService(
     prisma as never,
     generation as never,
+    noSubscriptionRefresh as never,
   );
   const out = await service.createOrReusePublicCotasLink(tenant(), {
     reuseMode: 'preset_global',
@@ -503,4 +536,112 @@ test('orchestrator preset_global: não consulta assinatura nem desativa links', 
     value: 50,
   });
   assert.equal(out.id, 'link-global');
+});
+
+test('orchestrator cpf_custom: assinatura ACTIVE sem fim conhecido e encerrada no Asaas → sem 409', async () => {
+  const { prisma, calls } = cpfCustomPrisma({
+    activeSubscription: true,
+    subscriptions: [
+      { id: 'sub-1', asaasSubscriptionId: 'sub_asaas_1', currentPeriodEnd: null },
+    ],
+  });
+  const refreshed: unknown[] = [];
+  const subscriptionStatus = {
+    refreshOngoing: async (_t: unknown, subs: unknown[]) => {
+      refreshed.push(...subs);
+      return [];
+    },
+  };
+  const service = new PaymentLinksOrchestratorService(
+    prisma as never,
+    {
+      create: async () => ({
+        id: 'link-new',
+        url: 'https://www.asaas.com/c/new',
+        metadata: { source: 'cotas', tenant: 'igreja-teste' },
+      }),
+      remove: async () => undefined,
+    } as never,
+    subscriptionStatus as never,
+  );
+  const out = await service.createOrReusePublicCotasLink(tenant(), cpfInput());
+  assert.equal(out.id, 'link-new');
+  assert.equal(refreshed.length, 1);
+  assert.equal(calls.created.length, 1);
+});
+
+test('orchestrator cpf_custom: assinatura ACTIVE sem fim conhecido e ativa no Asaas → 409', async () => {
+  const { prisma } = cpfCustomPrisma({
+    activeSubscription: true,
+    subscriptions: [
+      { id: 'sub-1', asaasSubscriptionId: 'sub_asaas_1', currentPeriodEnd: null },
+    ],
+  });
+  const service = new PaymentLinksOrchestratorService(
+    prisma as never,
+    { create: async () => ({}) } as never,
+    { refreshOngoing: async () => ['sub-1'] } as never,
+  );
+  await assert.rejects(
+    () => service.createOrReusePublicCotasLink(tenant(), cpfInput()),
+    ConflictException,
+  );
+});
+
+const EVENT_ID = '11111111-1111-4111-8111-111111111111';
+const TICKET_TYPE_ID = '22222222-2222-4222-8222-222222222222';
+
+test('orchestrator evento: ingresso de outro evento ou igreja → 404', async () => {
+  let where: Record<string, unknown> | undefined;
+  const prisma = {
+    eventTicketType: {
+      findFirst: async (args: { where: Record<string, unknown> }) => {
+        where = args.where;
+        return null;
+      },
+    },
+  };
+  const service = new PaymentLinksOrchestratorService(
+    prisma as never,
+    {} as never,
+    noSubscriptionRefresh as never,
+  );
+  await assert.rejects(
+    () =>
+      service.createOrReuseEventAutoLink(tenant(), {
+        eventId: EVENT_ID,
+        ticketTypeId: TICKET_TYPE_ID,
+        fallbackName: 'Evento',
+      }),
+    NotFoundException,
+  );
+  assert.deepEqual(where, {
+    id: TICKET_TYPE_ID,
+    eventId: EVENT_ID,
+    tenantId: tenant().id,
+  });
+});
+
+test('orchestrator evento: id que não é UUID → 404 sem consultar o banco', async () => {
+  const prisma = {
+    eventTicketType: {
+      findFirst: async () => {
+        throw new Error('não deveria consultar');
+      },
+    },
+  };
+  const service = new PaymentLinksOrchestratorService(
+    prisma as never,
+    {} as never,
+    noSubscriptionRefresh as never,
+  );
+  await assert.rejects(
+    () =>
+      service.createOrReuseEventAutoLink(tenant(), {
+        eventId: 'abc',
+        ticketTypeId: TICKET_TYPE_ID,
+        fallbackName: 'Evento',
+      }),
+    NotFoundException,
+  );
 });

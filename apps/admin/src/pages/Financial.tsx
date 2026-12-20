@@ -49,6 +49,19 @@ function statusLabel(status: QuotaStatus) {
   return "Aguardando";
 }
 
+/** Só o dia: o último pagamento vem da data de pagamento do Asaas (sem hora). */
+function formatDay(iso: string | null) {
+  if (!iso) return "—";
+  try {
+    return new Intl.DateTimeFormat("pt-BR", {
+      dateStyle: "short",
+      timeZone: "America/Sao_Paulo",
+    }).format(new Date(iso));
+  } catch {
+    return "—";
+  }
+}
+
 function formatDate(iso: string | null) {
   if (!iso) return "—";
   try {
@@ -78,8 +91,11 @@ function paymentStatusLabel(status: string) {
     AWAITING_RISK_ANALYSIS: "Em análise",
     OVERDUE: "Em atraso",
     REFUNDED: "Reembolsado",
+    REFUND_IN_PROGRESS: "Estorno em andamento",
+    DELETED: "Removida",
     CHARGEBACK_REQUESTED: "Chargeback pedido",
     CHARGEBACK_DISPUTE: "Chargeback em disputa",
+    AWAITING_CHARGEBACK_REVERSAL: "Chargeback: aguardando repasse",
     DUNNING_RECEIVED: "Recuperação",
     DUNNING_REQUESTED: "Recuperação pedida",
   };
@@ -224,7 +240,7 @@ const Financial = () => {
                         {statusLabel(row.quotaStatus)}
                       </Badge>
                     </TableCell>
-                    <TableCell>{formatDate(row.lastPaymentAt)}</TableCell>
+                    <TableCell>{formatDay(row.lastPaymentAt)}</TableCell>
                     <TableCell className="text-right">
                       <Button
                         type="button"
