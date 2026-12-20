@@ -2045,14 +2045,14 @@ def api_marcas_palco():
                                  for u in _unidades_moveis()],
                     "marcas": {k: list(v) for k, v in mod_trajetos.MARCAS.items()},
                     "sessao": _sessao_calibracao().retrato(), "bloqueio": _bloqueio_da_calibracao(),
-                    "simulacao": bool(SIMULAR or _config.get("_isolado")), "pode_mudar": bool(getattr(g, "local", False))})
+                    "simulacao": bool(SIMULAR or _config.get("_isolado")), "pode_mudar": _pode_calibrar()})
 
 
 @app.post("/api/marcas-palco/<acao>")
 def api_marcas_palco_acao(acao):
-    """So no PC local, como a calibracao de sempre: a sessao (ponte/calibracao.py)
+    """PC local ou celular do operador: a sessao (ponte/calibracao.py)
     guarda a cena de antes e a devolve sozinha."""
-    barrado = _barrar_nao_local()
+    barrado = _barrar_calibracao()
     if barrado:
         return barrado
     dados = request.get_json(silent=True)
@@ -5968,6 +5968,22 @@ def _barrar_nao_local():
     return None
 
 
+def _barrar_calibracao():
+    """Calibrar e andar no palco com o celular: PC da projecao ou aparelho
+    pareado como operador. A sessao (ponte/calibracao.py) para sozinha e
+    devolve a cena de antes se o aparelho sumir (sem batimento)."""
+    barrado = _barrar_operador(True)
+    if barrado:
+        return barrado
+    if not _pode_ao_vivo():
+        return jsonify({"erro": "calibrar só no PC da projeção ou num aparelho pareado como operador"}), 403
+    return None
+
+
+def _pode_calibrar():
+    return _pode_ao_vivo()
+
+
 @app.get("/configuracoes")
 def pagina_configuracoes():
     return send_from_directory(RAIZ, "configuracoes.html")
@@ -6417,7 +6433,7 @@ def api_calibracao():
             med["pares"][str(fim)] = {"cabecas": [c["id"]], "mesmo_lado": True, "origem": "modelo"}
     return jsonify({"sessao": _sessao_calibracao().retrato(), "medicoes": med, "enderecos": _enderecos_moveis(),
                     "cabecas": cabecas, "previa": previa, "bloqueio": _bloqueio_da_calibracao(),
-                    "origem": _origem_da_calibracao(), "pode_mudar": bool(getattr(g, "local", False)),
+                    "origem": _origem_da_calibracao(), "pode_mudar": _pode_calibrar(),
                     "modelo": {"dimensoes": modelo.get("dimensoes"), "elementos": modelo.get("elementos"),
                                "equipamentos": modelo.get("equipamentos"), "grupos": modelo.get("grupos"),
                                "tipos_de_equipamento": modelo.get("tipos_de_equipamento"), "vinculos": modelo.get("vinculos")}})
@@ -6435,8 +6451,9 @@ def api_calibracao_exportar():
 
 @app.post("/api/calibracao/<acao>")
 def api_calibracao_acao(acao):
-    """Tudo aqui e so do PC local. Mexer na luz so com a sessao aberta."""
-    barrado = _barrar_nao_local()
+    """PC local ou celular do operador (importar so no PC local). Mexer na luz
+    so com a sessao aberta."""
+    barrado = _barrar_nao_local() if acao == "importar" else _barrar_calibracao()
     if barrado:
         return barrado
     dados = request.get_json(silent=True) or {}
