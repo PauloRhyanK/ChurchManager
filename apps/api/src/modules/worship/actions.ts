@@ -6,6 +6,17 @@
 import { createHash } from 'node:crypto';
 
 export const MAX_ACTIONS = 12;
+/** Várias mídias ao mesmo tempo: por momento, uma de telão (vídeo ou imagem) e até três áudios. */
+export const MAX_SCREEN_MEDIA = 1;
+export const MAX_AUDIO_MEDIA = 3;
+
+/** O que passa do limite de mídias da lista (já normalizada), ou `null`. */
+export function mediaLimitProblem(actions: PonteAction[]): string | null {
+  const midias = actions.filter((a) => a.tipo === 'midia');
+  if (midias.filter((a) => a.de !== 'audio').length > MAX_SCREEN_MEDIA) return 'no máximo uma mídia de telão (vídeo ou imagem) por momento';
+  if (midias.filter((a) => a.de === 'audio').length > MAX_AUDIO_MEDIA) return `no máximo ${MAX_AUDIO_MEDIA} áudios por momento`;
+  return null;
+}
 
 /** Uma ação já reconstruída campo a campo: `tipo` e os campos daquele tipo. */
 export type PonteAction = { tipo: string } & Record<string, unknown>;
@@ -178,9 +189,9 @@ const RULES = new Map<string, Rule>([
     montar: (a) => ({ ligar: bool(a.ligar, true, 'pix: ligar') }),
   }],
   ['midia', {
-    campos: ['de', 'ref', 'link', 'loop', 'som'],
+    campos: ['de', 'ref', 'link', 'loop', 'som', 'volume'],
     montar: (a) => {
-      const de = oneOf(a.de, ['video', 'imagem'], 'midia: de');
+      const de = oneOf(a.de, ['video', 'imagem', 'audio'], 'midia: de');
       if ((a.ref !== undefined) === (a.link !== undefined)) fail('midia: informe ref (arquivo da igreja) ou link (só um dos dois)');
       let origem: Raw;
       if (a.ref !== undefined) {
@@ -189,7 +200,14 @@ const RULES = new Map<string, Rule>([
         if (typeof a.link !== 'string' || a.link.length > 300 || !LINK.test(a.link)) fail('midia: link é um endereço https:// com até 300 caracteres');
         origem = { link: a.link };
       }
-      return { de, ...origem, loop: bool(a.loop, false, 'midia: loop'), som: bool(a.som, true, 'midia: som') };
+      // Os cinco campos sempre; em imagem, loop, som e volume são aceitos e ignorados pela Ponte.
+      return {
+        de,
+        ...origem,
+        loop: bool(a.loop, false, 'midia: loop'),
+        som: bool(a.som, true, 'midia: som'),
+        volume: a.volume === undefined ? 100 : integer(a.volume, 0, 100, 'midia: volume'),
+      };
     },
   }],
   ['movimento', {
@@ -222,7 +240,7 @@ export function normalizeActions(value: unknown): PonteAction[] {
   if (!Array.isArray(value)) fail('as ações são uma lista');
   const list = value as unknown[];
   if (list.length > MAX_ACTIONS) fail(`até ${MAX_ACTIONS} ações por momento`);
-  return list.map((raw, i) => {
+  const out = list.map((raw, i) => {
     try {
       return normalizeAction(raw);
     } catch (error) {
@@ -230,6 +248,9 @@ export function normalizeActions(value: unknown): PonteAction[] {
       throw error;
     }
   });
+  const media = mediaLimitProblem(out);
+  if (media) fail(media);
+  return out;
 }
 
 /** O que há de errado na lista, em pt-BR, ou `null` se ela vale (para o validador dos DTOs). */

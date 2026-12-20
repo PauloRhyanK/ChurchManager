@@ -2,7 +2,7 @@
 // oferecer as opções pelo nome. Contrato em docs/api/ponte-acoes.md, seção 2.
 // Módulo puro, como `actions.ts` (de onde vêm as regras das ações).
 import { createHash } from 'node:crypto';
-import { ActionsError, MAX_ACTIONS, PonteAction, fail, integer, isObject, normalizeAction, oneOf, onlyKeys, text } from './actions';
+import { ActionsError, MAX_ACTIONS, PonteAction, fail, integer, isObject, mediaLimitProblem, normalizeAction, oneOf, onlyKeys, text } from './actions';
 
 export const CATALOG_MAX_BYTES = 256 * 1024;
 const MAX_ITEMS = 300;
@@ -25,7 +25,7 @@ export interface PonteCatalog {
   letras: Named[];
   ptz: { preset: number; nome: string }[];
   som: Named[];
-  midias: { ref: string; nome: string; de: 'video' | 'imagem' }[];
+  midias: { ref: string; nome: string; de: 'video' | 'imagem' | 'audio' }[];
   movimentos: Named[];
   momentos: (Named & { acoes: PonteAction[] })[];
 }
@@ -59,7 +59,9 @@ function validActions(value: unknown, at: string): PonteAction[] {
   const out: PonteAction[] = [];
   for (const raw of value as unknown[]) {
     try {
-      out.push(normalizeAction(raw));
+      const action = normalizeAction(raw);
+      // Mídia além do limite do momento também é descartada, como ação inválida.
+      if (mediaLimitProblem([...out, action]) === null) out.push(action);
     } catch (error) {
       if (!(error instanceof ActionsError)) throw error;
     }
@@ -109,7 +111,7 @@ export function normalizeCatalog(body: unknown): PonteCatalog {
       return {
         ref: ident(item.ref, `${at}.ref`),
         nome: label(item.nome, `${at}.nome`),
-        de: oneOf(item.de, ['video', 'imagem'], `${at}.de`),
+        de: oneOf(item.de, ['video', 'imagem', 'audio'], `${at}.de`),
       };
     }),
     movimentos: list(b.movimentos, 'movimentos', MAX_ITEMS, named),
