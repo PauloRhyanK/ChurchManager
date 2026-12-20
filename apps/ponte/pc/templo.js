@@ -482,8 +482,8 @@ function htmlRodapeCena() {
     (movs.length ? '<label class="t-mov-padrao">Movimento ao escolher a cena<select class="campo-t" id="cena-mov"><option value="">nenhum</option>' +
       movs.map(m => '<option value="' + esc(m.id) + '"' + (m.id === CE.movimento ? ' selected' : '') + '>' + esc(m.nome) + '</option>').join('') + '</select></label>' : '') +
     '<div class="linha-botoes">' +
-    (CE.nome ? '<button type="button" class="bt forte" id="cena-salvar"' + (R.pode_mudar ? '' : ' disabled title="Só no PC da projeção"') + '>Salvar</button>' : '') +
-    '<button type="button" class="bt' + (CE.nome ? '' : ' forte') + '" id="cena-salvar-nova"' + (R.pode_mudar ? '' : ' disabled title="Só no PC da projeção"') + '>Salvar como nova…</button>' +
+    (CE.nome ? '<button type="button" class="bt forte" id="cena-salvar"' + (R.pode_ao_vivo ? '' : ' disabled title="Só no PC da projeção ou num aparelho de operador"') + '>Salvar</button>' : '') +
+    '<button type="button" class="bt' + (CE.nome ? '' : ' forte') + '" id="cena-salvar-nova"' + (R.pode_ao_vivo ? '' : ' disabled title="Só no PC da projeção ou num aparelho de operador"') + '>Salvar como nova…</button>' +
     (sujo() ? '<button type="button" class="bt peq" id="cena-descartar">Descartar mudanças</button>' : '') + '</div>' +
     '<p class="nota">Salvar não acende nada: a cena só vai para o palco quando alguém escolher.</p></div>';
 }

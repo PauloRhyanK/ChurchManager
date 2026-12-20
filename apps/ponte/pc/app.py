@@ -6666,8 +6666,9 @@ def api_templo_estudio(oque):
     verdade e um modo EXPLICITO, confirmado, com prazo, so do PC local; no
     culto em andamento pede outra confirmacao. Comeca do quadro no ar, nunca
     de um quadro vazio. Ao vivo e teste de cabecas tambem do aparelho pareado
-    como operador (17/12/2026); salvar e calibrar, so no PC local."""
-    if oque in ("real", "aplicar", "ao-vivo", "percurso") and _pode_ao_vivo():
+    como operador (17/12/2026); salvar a cena tambem (19/12/2026: editar as
+    cenas do teatro pelo celular); calibrar, so no PC local."""
+    if oque in ("real", "aplicar", "ao-vivo", "percurso", "salvar-cena") and _pode_ao_vivo():
         barrado = _barrar_operador(True)
     else:
         barrado = _barrar_nao_local()
