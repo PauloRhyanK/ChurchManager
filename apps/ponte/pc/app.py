@@ -91,6 +91,10 @@ from ponte import seguidor as mod_seguidor
 from ponte import dependencias as mod_dependencias
 from ponte import erros as mod_erros
 from ponte import versao as mod_versao
+from ponte import catalogo as mod_catalogo
+from ponte import culto_montado as mod_culto_montado
+from ponte import culto_rotas as mod_culto_rotas
+from ponte import midia_link as mod_midia_link
 from ponte import vigia_tv as mod_vigia_tv
 from ponte import youtube as mod_youtube
 from ponte.cues import executar
@@ -427,6 +431,9 @@ def montar_contexto(config):
     # midia no telao, tela preta e a tecla de musica. Na simulacao, sem tecla.
     contexto["vaga"] = lambda vaga_id: _plano.vaga(vaga_id)
     contexto["projetar_midia"] = lambda tipo, ref, loop, contagem: _projetar_midia(tipo, ref, loop, contagem)
+    # Culto montado (20/12/2026): midia por link (baixada antes) e movimento de luz salvo.
+    contexto["midia_do_link"] = lambda link, de: _midia_do_link(link, de)
+    contexto["movimento_salvo"] = lambda ident: _tocar_movimento_do_culto(ident)
     contexto["tela_preta"] = _tela_preta
     # Midias ao vivo (ponte/midias_ao_vivo.py): audio no tocador do PC e o
     # volume do video do telao, para a acao "midia" do culto montado.
@@ -738,6 +745,7 @@ def _transicionar(indice_alvo, versao_cliente=None, confirmado_no_painel=False):
         pronta, aviso = _sem_luz(cue), None
         if not (confirmado_no_painel and cue.get("confirmar") is True):
             pronta, aviso = _sem_criticos(pronta)
+        _parar_audios_dos_momentos()
         resultados = executar(pronta, _contexto)
     finally:
         _tranca_de_cue.release()
@@ -3746,6 +3754,17 @@ def _resumo_do_momento(cue):
             alvo = str((passo["abrir"] or {}).get("endereco") or "")
             frase = ("abre o Spotify" if alvo.startswith("spotify:") else "abre " + alvo.split("/")[2] if alvo.count("/") >= 2 else "abre " + alvo) + \
                 (" e toca" if (passo["abrir"] or {}).get("tocar") else "")
+        elif "midia" in passo and isinstance(passo["midia"], dict) and "vaga" not in passo["midia"]:
+            dados = passo["midia"]
+            qual = {"video": "o vídeo", "audio": "o áudio"}.get(dados.get("de"), "a imagem")
+            frase = (qual + " " + os.path.basename(str(dados["ref"]))) if dados.get("ref") else qual + " do link"
+            frase = ("toca " + frase) if dados.get("de") == "audio" else "põe " + frase + " no telão"
+        elif "movimento" in passo:
+            ident = (passo["movimento"] or {}).get("id") if isinstance(passo["movimento"], dict) else passo["movimento"]
+            achado = _cenas_mov().achar(ident) if ident else None
+            frase = ("toca o movimento " + str((achado or {}).get("nome") or ident)) if ident else "para o movimento de luz"
+        elif "invalida" in passo:
+            frase = "uma ação que não vale aqui"
         if frase and frase not in frases:
             frases.append(frase)
     if not frases:
@@ -4142,8 +4161,9 @@ def _sem_luz(cue):
     cue = _com_luz_do_plano(_com_hora_do_culto(cue))
     if not isinstance(cue, dict) or not _luz_fixa() or cue.get("luz_do_momento") is True:
         return cue
-    passos = [p for p in (cue.get("passos") or []) if not (isinstance(p, dict) and "luzes" in p)]
-    if not passos:
+    # O movimento de luz (culto montado) conta como luz: com a luz fixa, sai junto.
+    passos = [p for p in (cue.get("passos") or []) if not (isinstance(p, dict) and ("luzes" in p or "movimento" in p))]
+    if not passos and not cue.get("_montado"):
         return cue      # a cue e SO de luz (um botao de cena): e pedido explicito, roda
     return dict(cue, passos=passos)
 
@@ -7334,10 +7354,14 @@ _TIPO_DO_KIND = {"pre_service": "preparacao", "worship": "louvor", "sermon": "pa
 
 
 def _acoes_da_cue(cue_id):
-    cue = _cues_por_id.get(cue_id) or {}
-    passos = [p for p in (cue.get("passos") or []) if isinstance(p, dict)]
+    return _acoes_dos_passos((_cues_por_id.get(cue_id) or {}).get("passos"))
+
+
+def _acoes_dos_passos(passos):
+    passos = [p for p in (passos or []) if isinstance(p, dict)]
     return [{"indice": i, "texto": _resumo_do_momento({"passos": [p]}) or "passo " + str(i + 1),
-             "critico": mod_operador.passo_critico(p), "luz": "luzes" in p} for i, p in enumerate(passos)]
+             "critico": mod_operador.passo_critico(p), "luz": "luzes" in p or "movimento" in p}
+            for i, p in enumerate(passos)]
 
 
 def _programacao():
@@ -7362,10 +7386,16 @@ def _programacao():
                     mod_operador.tipo_do_momento(mod_operador.sem_acento(item["nome"]).replace(" ", "_"), {}, {}))
         if idx == atual:
             atual_prog = len(saida)
+        # Culto montado: o item com `acoes` aponta para a cue dele ("item:<id>"),
+        # que o "Ações do momento" e o momento_aplicar entendem. `cue_padrao`
+        # e o momento da ordem que casa (so para o ponteiro andar).
+        acoes = _acoes_do_item(item)
+        montada = mod_culto_montado.cue_do_item(item, acoes) if isinstance(acoes, list) else None
         saida.append({"indice": len(saida), "roteiro": idx, "id": item["id"], "nome": item["nome"], "tipo": tipo,
-                      "cue": cue, "hora": item.get("inicio"),
-                      "resumo": _resumo_do_momento(_cues_por_id.get(cue) or {}) if cue else "",
-                      "acoes": _acoes_da_cue(cue) if cue else []})
+                      "cue": montada["id"] if montada else cue, "cue_padrao": cue, "montado": montada is not None,
+                      "hora": item.get("inicio"),
+                      "resumo": _resumo_do_momento(montada or _cues_por_id.get(cue) or {}) if (montada or cue) else "",
+                      "acoes": _acoes_dos_passos(montada["passos"]) if montada else (_acoes_da_cue(cue) if cue else [])})
     if atual is not None and atual_prog is None:
         # O item atual e uma musica: vale o momento de antes dela (o louvor).
         antes = [p for p in saida if p["roteiro"] < atual]
@@ -7384,11 +7414,20 @@ def _marcar_item_do_roteiro(item_id):
     alvo = next((p for p in prog["itens"] if p["id"] == item_id), None)
     if alvo is None:
         return {"erro": "esse item não está mais no roteiro"}, 404
-    if alvo["cue"] and alvo["cue"] in _ordem["momentos"]:
+    cue = alvo["cue_padrao"] if "cue_padrao" in alvo else alvo.get("cue")
+    if alvo.get("montado") and _conf_operador().get("momento_executa", True):
+        # Culto montado: as acoes do item no lugar das da cue (docs/api/ponte-acoes.md).
+        item = _pecas["roteiro"].item(alvo["roteiro"])
+        acoes = _acoes_do_item(item)
+        corpo, codigo = _entrar_no_item_montado(item, acoes if isinstance(acoes, list) else [], cue)
+        if codigo == 200:
+            _pecas["roteiro"].ir(alvo["roteiro"])
+        return corpo, codigo
+    if cue and cue in _ordem["momentos"]:
         if _conf_operador().get("momento_executa", True):
-            corpo, codigo = _entrar_no_momento(alvo["cue"], None)    # tocar no momento executa (spec 4.1)
+            corpo, codigo = _entrar_no_momento(cue, None)    # tocar no momento executa (spec 4.1)
         else:
-            corpo, codigo = _marcar_momento(alvo["cue"])
+            corpo, codigo = _marcar_momento(cue)
         if codigo != 200:
             return corpo, codigo         # recusado: o roteiro nao anda
         _pecas["roteiro"].ir(alvo["roteiro"])
@@ -7778,6 +7817,7 @@ def _entrar_no_momento(momento_id, versao=None):
         if codigo != 200:
             return corpo, codigo
         nome = str(cue.get("nome", momento_id))
+        _parar_audios_dos_momentos()
         resultados = executar(dict(pronta, passos=normais, nome=nome), _contexto)
         _luz_escolhida["cena"] = _luz_do_momento({"passos": normais}) or _luz_escolhida["cena"]
         pergunta = mod_momentos.pergunta(criticos) if criticos else None
@@ -7799,7 +7839,7 @@ def _confirmar_criticos(momento_id, confirmado, mesmo_assim=False):
     salvaguardas dos botoes Transmitir/Encerrar. Chave de outro canal: 409
     `canal_errado` e a pergunta continua pendente."""
     pendente = _momento_pendente["valor"]
-    if not pendente or pendente["momento"] != momento_id or _ordem_agora().get("atual_id") != momento_id:
+    if not pendente or pendente["momento"] != momento_id or not _momento_vigente(momento_id):
         return {"erro": "o momento mudou; toque nele de novo"}, 409
     if not pendente.get("criticos"):
         return {"erro": "não há nada esperando confirmação"}, 409
@@ -7829,7 +7869,7 @@ def _desfazer_momento(momento_id):
     ponteiro. Nao desfaz transmissao, gravacao nem musica."""
     pendente = _momento_pendente["valor"]
     if (not pendente or pendente["momento"] != momento_id or _agora() > pendente["desfazer_ate"]
-            or _ordem_agora().get("atual_id") != momento_id):
+            or not _momento_vigente(momento_id)):
         return {"erro": "o tempo para desfazer passou"}, 409
     if not _tranca_de_cue.acquire(blocking=False):
         return {"erro": "outra ação ainda está rodando. Espere um instante.", "ocupado": True}, 409
@@ -7886,12 +7926,394 @@ def _plano_ja_passou(momento_id):
 def _retrato_do_pendente(atual_id):
     """Pergunta e prazo do Desfazer do ultimo momento tocado, enquanto valem."""
     pendente = _momento_pendente["valor"]
-    if not pendente or pendente["momento"] != atual_id:
+    if not pendente or (pendente["momento"] != atual_id and not (
+            str(pendente["momento"]).startswith("item:") and _momento_vigente(pendente["momento"]))):
         return None
     desfazer_ate = pendente["desfazer_ate"] if _agora() <= pendente["desfazer_ate"] else None
     if pendente.get("pergunta") is None and desfazer_ate is None:
         return None
     return {"momento": pendente["momento"], "pergunta": pendente.get("pergunta"), "desfazer_ate": desfazer_ate}
+
+
+# -- culto montado no ChurchManager (20/12/2026) --------------------------------------
+# docs/api/ponte-acoes.md e apps/ponte/docs/CULTO-MONTADO.md. O item do roteiro
+# que chega com `acoes` roda essas acoes no lugar das do momento padrao que
+# casaria (mesmo motor da /etapas: ajustes -> cues -> momentos). O operador
+# muda na /etapas ("Culto de hoje"); a mudanca vale na hora, fica no disco e
+# volta ao ChurchManager quando a rede deixa. So no PC principal.
+_culto = {"mudancas": None, "catalogo": None, "links": None, "cliente": None, "versao": None}
+
+
+def _culto_servico():
+    """O id do culto lido do ChurchManager, ou None."""
+    fonte = _fonte_cultos()
+    culto = fonte.culto() if fonte is not None else None
+    return str(culto["id"]) if isinstance(culto, dict) and culto.get("id") else None
+
+
+def _acoes_do_item(item):
+    """As acoes que valem para um item do roteiro: a mudanca feita na Ponte
+    (enquanto o ChurchManager nao devolve a versao aceita) ou as que vieram.
+    None = item nao montado (roda o momento padrao, como sempre)."""
+    if not isinstance(item, dict):
+        return None
+    mudancas, servico = _culto["mudancas"], _culto_servico()
+    if mudancas is not None and servico:
+        tem, acoes = mudancas.acoes(servico, item)
+        if tem:
+            return acoes
+    return item.get("acoes")
+
+
+def _item_do_roteiro(item_id):
+    roteiro = _pecas.get("roteiro")
+    if roteiro is None:
+        return None
+    return next((i for i in roteiro.itens() if str(i.get("id")) == str(item_id)), None)
+
+
+def _cue_montada(item_id):
+    """A cue ("item:<id>") de um item montado do roteiro, ou None."""
+    item = _item_do_roteiro(item_id)
+    acoes = _acoes_do_item(item)
+    return mod_culto_montado.cue_do_item(item, acoes) if isinstance(acoes, list) else None
+
+
+def _momento_vigente(chave):
+    """O momento do Desfazer/pergunta ainda e o de agora? "item:<id>" (item
+    montado sem momento na ordem) olha o ponteiro do roteiro."""
+    chave = str(chave or "")
+    if chave.startswith("item:"):
+        roteiro = _pecas.get("roteiro")
+        atual = roteiro.item() if roteiro is not None else None
+        return bool(atual) and str(atual.get("id")) == chave[5:]
+    return _ordem_agora().get("atual_id") == chave
+
+
+def _entrar_no_item_montado(item, acoes, cue_id=None):
+    """Como _entrar_no_momento, com as acoes do item no lugar das da cue: luz
+    fixa, criticos esperando o Sim, foto para o Desfazer. Se o item casa com
+    um momento da ordem (`cue_id`), o ponteiro dela anda (sem rodar a cue).
+    Devolve (corpo, codigo)."""
+    if not _tranca_de_cue.acquire(blocking=False):
+        return {"erro": "outra ação ainda está rodando. Espere um instante.", "ocupado": True}, 409
+    try:
+        montada = mod_culto_montado.cue_do_item(item, acoes)
+        with _tranca_ordem:
+            na_ordem = bool(cue_id) and cue_id in _ordem["momentos"]
+        chave = cue_id if na_ordem else montada["id"]
+        if cue_id == "plano_do_dia":
+            _esquecer_musica_ambiente()
+        _musica_ambiente_do_dia()
+        pronta = _sem_luz(montada)
+        sem_luz = len(pronta.get("passos") or []) < len(montada["passos"])
+        passos = [p for p in (pronta.get("passos") or []) if isinstance(p, dict)]
+        normais, criticos = mod_momentos.separar(passos)
+        leitura = {}
+        foto = mod_momentos.foto(_leitores_da_foto(leitura), normais)
+        foto["sem_estudio"] = bool(leitura.get("sem_estudio"))
+        if na_ordem and _ordem_agora().get("atual_id") != cue_id:
+            corpo, codigo = _marcar_momento(cue_id)
+            if codigo != 200:
+                return corpo, codigo
+        nome = montada["nome"]
+        cena_antes = _cena_no_ar()
+        _parar_audios_dos_momentos()
+        resultados = executar(dict(pronta, passos=normais, nome=nome), _contexto) if normais else []
+        _luz_escolhida["cena"] = _luz_do_momento({"passos": normais}) or _luz_escolhida["cena"]
+        pergunta = mod_momentos.pergunta(criticos) if criticos else None
+        desfazer_ate = _agora() + mod_momentos.JANELA_DESFAZER_S
+        _momento_pendente["valor"] = {"momento": chave, "nome": nome, "criticos": criticos, "pergunta": pergunta,
+                                      "foto": foto, "desfazer_ate": desfazer_ate, "normais": normais}
+    finally:
+        _tranca_de_cue.release()
+    # "Desfazer depois de X min" (pix, camera, agenda, telao, letras): o contrato promete.
+    _agendar_desfazer(montada, cena_antes)
+    _pedir_estado_ja()
+    detalhe = _o_que_falhou(resultados) if resultados else ("nada a fazer" if not criticos else "esperando o Sim")
+    if sem_luz:
+        detalhe += "; luz fixa ligada: as ações de luz não rodaram"
+    return {"ok": all(p["estado"] != "erro" for p in resultados), "momento": chave, "titulo": "Momento: " + nome,
+            "detalhe": detalhe, "passos": resultados, "paineis": _paineis_de(resultados), "pergunta": pergunta,
+            "desfazer_ate": desfazer_ate, "montado": True}, 200
+
+
+def _rodar_item_montado(item, cue_id):
+    """Gancho do painel ao vivo (ponte/painel_ao_vivo.py) e do musico. None =
+    item nao montado (segue o momento padrao); senao {"ok", "detalhe"}."""
+    acoes = _acoes_do_item(item)
+    if not isinstance(acoes, list):
+        return None
+    corpo, codigo = _entrar_no_item_montado(item, acoes, cue_id)
+    if codigo != 200:
+        return {"ok": False, "detalhe": corpo.get("erro") or "o momento não entrou"}
+    return {"ok": bool(corpo.get("ok")), "detalhe": corpo.get("detalhe") or ""}
+
+
+_pecas["rodar_item_montado"] = _rodar_item_montado
+
+
+def _tocar_movimento_do_culto(ident):
+    """Passo "movimento" (ponte/cues.py): como Tocar/Parar da /movimentos,
+    com as mesmas travas (calibracao aberta recusa; o beam passa por
+    _beam_do_movimento, que confere zonas e lampada)."""
+    motor = _contexto.get("movimento")
+    if motor is None:
+        raise RuntimeError("o motor de movimento não carregou neste PC")
+    if ident is None:
+        motor.escolher(None)
+        if _contexto.get("beam") is not None:
+            _contexto["beam"].parar_movimento()
+        _reenviar_luz()
+        return "movimento parado"
+    if _sessao_calibracao().ativa():
+        raise RuntimeError("calibração aberta em /calibrar: termine lá antes")
+    cena = _cenas_mov().achar(ident)
+    if cena is None:
+        raise RuntimeError("esse movimento não existe mais neste PC")
+    _registrar_trajetos()
+    _escolher_modo("t_" + ident)
+    _seguir_cede()
+    _reenviar_luz()
+    return "movimento no ar: " + str(cena.get("nome") or ident)
+
+
+def _midia_do_link(link, de):
+    """O arquivo baixado de um link: ref na pasta do Holyrics (video, imagem)
+    ou o caminho completo (audio, para o tocador de ponte/midias_ao_vivo.py)."""
+    if _culto["links"] is None:
+        raise RuntimeError("este PC não baixa mídia por link")
+    return _culto["links"].caminho(link, de) if de == "audio" else _culto["links"].ref(link, de)
+
+
+def _parar_audios_dos_momentos():
+    """Contrato: ao entrar em outro momento, os audios que um momento comecou
+    param (os tocados a mao pelo operador seguem). Sem o tocador, nada."""
+    parar = _contexto.get("parar_audios")
+    if parar is None:
+        return
+    try:
+        parar()
+    except Exception as erro:
+        print("  [midias] não parei os áudios do momento anterior: {}".format(erro))
+
+
+def _acervo_de_audio():
+    """[{ref, nome}] dos audios que o tocador conhece (ponte/midias_ao_vivo.py,
+    de outra sessao). Sem o modulo, nenhum: o catalogo nao publica audio."""
+    try:
+        from ponte import midias_ao_vivo
+    except ImportError:
+        return []
+    acervo = getattr(midias_ao_vivo, "acervo_de_audio", None)
+    try:
+        return [{"ref": str(a["ref"]), "nome": str(a.get("nome") or a["ref"])} for a in (acervo() if acervo else [])
+                if isinstance(a, dict) and a.get("ref")]
+    except Exception as erro:
+        print("  [midias] acervo de áudio: {}".format(erro))
+        return []
+
+
+def _links_do_culto():
+    """[(de, link)] que o culto de hoje e as etapas deste PC usam."""
+    pares = []
+    roteiro = _pecas.get("roteiro")
+    for item in (roteiro.itens() if roteiro is not None else []):
+        acoes = _acoes_do_item(item)
+        if isinstance(acoes, list):
+            pares += mod_culto_montado.links_das_acoes(acoes)
+    for cue in list(_cues_por_id.values()):
+        for p in cue.get("passos") or []:
+            dados = p.get("midia") if isinstance(p, dict) else None
+            if isinstance(dados, dict) and dados.get("link") and dados.get("de") in ("video", "imagem", "audio"):
+                pares.append((dados["de"], str(dados["link"])))
+    vistos, saida = set(), []
+    for par in pares:
+        if par not in vistos:
+            vistos.add(par)
+            saida.append(par)
+    return saida[:40]
+
+
+def _dados_do_catalogo():
+    """O que a Ponte tem para os momentos do culto (secao 2 do contrato).
+    Roda na thread do catalogo: pode esperar o OBS e o estudio de som."""
+    looks = _contexto.get("looks") or {}
+    teatro, cores = _luz_teatro(), _cores_das_cenas()
+    luz = [{"id": str(n), "nome": _nome_de_luz(n), "cor": ((cores.get(str(n)) or [{}])[0] or {}).get("cor"),
+            "teatro": str(n) in teatro} for n in sorted(looks, key=str) if str(n) != "apagar"]
+    templo = {"luzes": [], "grupos": [], "cenas": []}
+    adaptador = _contexto.get("luzes_templo")
+    if adaptador is not None:
+        try:
+            templo["luzes"] = [{"id": l.get("id"), "nome": l.get("nome")} for l in adaptador.listar() if isinstance(l, dict)]
+            grupos = adaptador.retrato_grupos() if hasattr(adaptador, "retrato_grupos") else {}
+            templo["grupos"] = [{"id": x.get("id"), "nome": x.get("nome")} for x in grupos.get("grupos") or []]
+            templo["cenas"] = [{"id": x.get("id"), "nome": x.get("nome")} for x in grupos.get("cenas") or []]
+        except Exception as erro:
+            print("  [catalogo] luzes do templo: {}".format(erro))
+    with _tranca_estado:
+        cenas_obs = list((_estado.get("obs") or {}).get("cenas") or [])
+    fontes = []
+    cliente = _contexto.get("obs_saude") or _contexto.get("obs")
+    if cliente is not None:
+        try:
+            fontes = [str(i.get("inputName")) for i in (cliente.pedir("GetInputList") or {}).get("inputs") or []
+                      if isinstance(i, dict) and i.get("inputName")]
+        except Exception:
+            fontes = []
+    for cue in list(_cues_por_id.values()):
+        for p in cue.get("passos") or []:
+            if isinstance(p, dict) and isinstance(p.get("obs_fonte"), dict) and p["obs_fonte"].get("fonte"):
+                fontes.append(str(p["obs_fonte"]["fonte"]))
+    fontes = sorted(set(fontes), key=lambda f: (0 if "letra" in f.lower() else 1, f.lower()))
+    som = []
+    if _som_dono() or _som["estudio"] is not None:
+        corpo, codigo = _som_pedir("GET", "acoes", timeout=3.0)
+        liberadas = _som_acoes_do_operador()
+        if codigo == 200 and isinstance(corpo, dict):
+            som = [{"id": a.get("id"), "nome": a.get("nome")} for a in corpo.get("acoes") or []
+                   if isinstance(a, dict) and a.get("id") in liberadas]
+    raiz = _pasta_imagens()
+    acervo = mod_midia.acervo_do_holyrics(raiz) if raiz else {}
+    midias = [{"ref": v["ref"], "nome": os.path.splitext(v["nome"])[0], "de": "video"} for v in acervo.get("videos") or []] + \
+             [{"ref": i["ref"], "nome": os.path.splitext(i["nome"])[0], "de": "imagem"} for i in acervo.get("imagens") or []] + \
+             [{"ref": a["ref"], "nome": a["nome"], "de": "audio"} for a in _acervo_de_audio()]
+    momentos = [{"id": m["id"], "nome": m["nome"], "acoes": _acoes_atuais_do_momento(m["id"])["passos_tela"]}
+                for m in _ordem_agora().get("momentos") or [] if m.get("id") != "plano_do_dia"]
+    if _culto["versao"] is None:
+        _culto["versao"] = mod_versao.calcular(RAIZ)
+    return {"ponteVersao": _culto["versao"], "luz": luz, "templo": templo,
+            "camera": [{"id": c, "nome": _nome_de_cena(c) or c} for c in cenas_obs], "letras": fontes,
+            "ptz": _nomes_da_camera(), "som": som, "midias": midias,
+            "movimentos": [{"id": c["id"], "nome": c.get("nome") or c["id"]} for c in _cenas_mov().todas()],
+            "momentos": momentos}
+
+
+def _culto_opcoes():
+    """O que a /etapas oferece nos tipos novos (midia e movimento)."""
+    raiz = _pasta_imagens()
+    acervo = mod_midia.acervo_do_holyrics(raiz) if raiz else {}
+    return {"midia_pasta": bool(raiz),
+            "videos": [{"ref": v["ref"], "nome": v["nome"]} for v in (acervo.get("videos") or [])[:300]],
+            "imagens": [{"ref": i["ref"], "nome": i["nome"]} for i in (acervo.get("imagens") or [])[:300]],
+            "audios": _acervo_de_audio()[:300], "tocador_audio": _contexto.get("tocar_audio") is not None,
+            "movimentos": [{"id": c["id"], "nome": c.get("nome") or c["id"]} for c in _cenas_mov().todas()]}
+
+
+def _culto_retrato():
+    """GET /api/culto-montado: os itens do culto carregado e o que cada um faz."""
+    base = {"opcoes": _culto_opcoes(), "pode_mudar": bool(getattr(g, "local", False)),
+            "catalogo": _culto["catalogo"].retrato() if _culto["catalogo"] is not None else None,
+            "links": _culto["links"].retrato() if _culto["links"] is not None else []}
+    fonte, ao = _fonte_cultos(), _ao_vivo["valor"]
+    if _maquina["principal"] is not None:
+        return dict(base, ligado=False, texto="O culto montado mora no PC da projeção.")
+    if fonte is None or ao is None:
+        return dict(base, ligado=False, texto="Esta Ponte não lê o ChurchManager (repertorio.fonte: cultos no config).")
+    roteiro = ao._roteiro_em_dia()
+    servico = _culto_servico()
+    if roteiro is None or roteiro.origem != "cultos" or not servico:
+        return dict(base, ligado=False, texto="O ChurchManager ainda não mandou o roteiro do culto.")
+    envios = _culto["mudancas"].retrato(servico) if _culto["mudancas"] is not None else {}
+    louvor = next((c for c in ao.momentos_do_louvor() if c in _cues_por_id), None)
+    atual = roteiro.atual()
+    itens = []
+    for indice, item in enumerate(roteiro.itens()):
+        cue = ao._cue_do_item(item) if item["tipo"] == "momento" else louvor
+        padrao = _acoes_atuais_do_momento(cue) if cue else {"passos_tela": [], "nao_traduzidos": 0}
+        acoes = _acoes_do_item(item)
+        envio = envios.get(str(item["id"]))
+        erros = []
+        for a in acoes if isinstance(acoes, list) else []:
+            try:
+                mod_ajustes.validar_acoes([a])
+                erros.append(None)
+            except (ValueError, TypeError) as erro:
+                erros.append(str(erro) or "inválida")
+        itens.append({"id": item["id"], "tipo": item["tipo"], "nome": item["nome"], "hora": item.get("inicio"),
+                      "atual": indice == atual, "acoes": acoes, "erros": erros, "montado": isinstance(acoes, list),
+                      "acoes_versao": item.get("acoes_versao"), "origem": "ponte" if envio else ("churchmanager" if isinstance(item.get("acoes"), list) else None),
+                      "padrao": {"cue": cue, "nome": (_cues_por_id.get(cue) or {}).get("nome", cue) if cue else None,
+                                 "passos_tela": padrao["passos_tela"], "nao_traduzidos": padrao["nao_traduzidos"]},
+                      "envio": envio})
+    estado = fonte.estado()
+    return dict(base, ligado=True, servico=estado.get("culto"), itens=itens, envia=_culto["cliente"] is not None,
+                congelado=_estado_do_culto.retrato()["estado"] == "culto", pendente_versao=bool(estado.get("pendente")))
+
+
+def _culto_salvar(itens, bases, confirmado):
+    """POST /api/culto-montado/salvar (ja validado em ponte/culto_rotas.py)."""
+    servico, mudancas = _culto_servico(), _culto["mudancas"]
+    if not servico or mudancas is None:
+        return {"erro": "não há culto do ChurchManager carregado neste PC"}, 409
+    por_id = {str(i["id"]): i for i in (_pecas["roteiro"].itens() if _pecas.get("roteiro") is not None else [])}
+    if any(k not in por_id for k in itens):
+        return {"erro": "esse momento não está mais no culto: recarregue a tela"}, 404
+    if _estado_do_culto.retrato()["estado"] == "culto" and not confirmado:
+        return {"erro": "O culto está em andamento: a mudança vale na hora.", "confirmar": True, "durante_culto": True}, 409
+    for ident, acoes in itens.items():
+        item = por_id[ident]
+        mudancas.guardar(servico, ident, item["nome"], acoes, bases.get(ident) or item.get("acoes_versao"))
+    _anotar("Ações do culto mudadas na Ponte", True, ", ".join(por_id[k]["nome"] for k in itens)[:200], _autor())
+    return {"ok": True, "envia": _culto["cliente"] is not None}, 200
+
+
+def _culto_resolver(item_id, escolha):
+    """POST /api/culto-montado/conflito: depois de um 409, o operador escolhe."""
+    servico, mudancas = _culto_servico(), _culto["mudancas"]
+    if not servico or mudancas is None:
+        return {"erro": "não há culto do ChurchManager carregado neste PC"}, 409
+    conflito = mudancas.resolver(servico, item_id, escolha)
+    if conflito is None:
+        return {"erro": "não há conflito neste momento"}, 409
+    if escolha == "ficar":
+        fonte = _fonte_cultos()
+        if fonte is not None:
+            fonte.acoes_aceitas(item_id, conflito.get("acoes"), conflito.get("acoesVersao"))
+        return {"ok": True, "titulo": "Ficou o que veio do ChurchManager"}, 200
+    return {"ok": True, "titulo": "Mandando de novo"}, 200
+
+
+def _culto_ligar():
+    """No main(), depois do painel ao vivo: o envio das mudancas, o catalogo
+    e a midia por link. So no PC principal."""
+    if _maquina["principal"] is not None:
+        return
+    _culto["links"] = mod_midia_link.MidiaPorLink(os.path.join(DADOS, "_midia_links.json"), _pasta_imagens,
+                                                  raiz_audio=lambda: os.path.join(DADOS, "_midia_audio"))
+    _culto["links"].comecar(_links_do_culto)
+    fonte = _fonte_cultos()
+    if fonte is None:
+        return
+    conf = dict(_config.get("repertorio") or {})
+    for chave, valor in (_config.get("cultos") or {}).items():
+        conf.setdefault(chave, valor)
+    cliente = None
+    if conf.get("url") and conf.get("slug") and not conf.get("arquivo"):
+        cliente = mod_culto_montado.ClienteChurchManager(conf["url"], conf["slug"], conf.get("chave"))
+    _culto["cliente"] = cliente
+
+    def aceito(servico, momento, acoes, acoes_versao, versao):
+        if _culto_servico() == str(servico):
+            fonte.acoes_aceitas(momento, acoes, acoes_versao, versao)
+
+    _culto["mudancas"] = mod_culto_montado.MudancasDaPonte(
+        os.path.join(DADOS, "_culto_acoes.json"),
+        cliente.enviar_acoes if cliente is not None else (lambda *_: (0, {})), aceito=aceito,
+        anotar=lambda titulo, ok, detalhe: _anotar(titulo, ok, detalhe, "ponte"))
+    if cliente is None:
+        print("  [culto montado] culto lido de arquivo: as mudanças ficam só neste PC")
+        return
+    _culto["mudancas"].comecar()
+    _culto["catalogo"] = mod_catalogo.Publicador(
+        cliente, lambda: mod_catalogo.montar(_dados_do_catalogo()), pode=lambda: _maquina["principal"] is None)
+    _culto["catalogo"].comecar()
+    print("  [culto montado] catálogo e mudanças vão para o ChurchManager")
+
+
+app.register_blueprint(mod_culto_rotas.criar(
+    _barrar_operador, _barrar_nao_local, _culto_retrato, _culto_salvar, _culto_resolver))
 
 
 def _canal_da_igreja():
@@ -8285,6 +8707,18 @@ def _conferencia_do_plano(conferidos):
         gb = int(disco / 1024)
         estado = "erro" if gb < mod_ao_vivo.DISCO_VERMELHO_GB else ("atencao" if gb < mod_ao_vivo.DISCO_AMARELO_GB else "ok")
         itens.append({"id": "disco", "rotulo": "Disco", "estado": estado, "dica": "Disco do notebook: {} GB livres".format(gb), "manual": False})
+    # Midia por link do culto montado: baixada antes do culto (so aparece quando ha).
+    links = _culto["links"].retrato() if _culto["links"] is not None else []
+    if links:
+        prontos = sum(1 for x in links if x["estado"] == "pronto")
+        com_erro = [x for x in links if x["estado"] == "erro"]
+        estado = "erro" if com_erro else ("ok" if prontos == len(links) else "atencao")
+        dica = "Mídia por link: {} de {} pronta{}".format(prontos, len(links), "s" if len(links) > 1 else "")
+        if com_erro:
+            dica += " · " + str(com_erro[0]["nome"]) + ": " + str(com_erro[0].get("erro") or "não baixou")
+        elif prontos < len(links):
+            dica += " · baixando"
+        itens.append({"id": "midia_link", "rotulo": "Mídia", "estado": estado, "dica": dica, "manual": False})
     for m in _conferencia_manual():
         feito = bool(conferidos.get(m["id"]))
         itens.append({"id": m["id"], "rotulo": m["rotulo"], "estado": "ok" if feito else "manual",
@@ -8500,7 +8934,8 @@ def _acao_do_operador(dados):
                          "detalhe": "os momentos não trocam a luz" if dados.get("ligar") else "os momentos voltam a trocar a luz"}
         elif tipo == "momento_aplicar":
             momento = str(dados.get("momento") or "")
-            cue = _cues_por_id.get(momento)
+            # "item:<id>": as acoes de um item do culto montado (Ações do momento, Testar da /etapas).
+            cue = _cue_montada(momento[5:]) if momento.startswith("item:") else _cues_por_id.get(momento)
             if cue is None:
                 return {"erro": "esse momento não existe"}, 404
             passos = [p for p in (cue.get("passos") or []) if isinstance(p, dict)]
@@ -11901,6 +12336,10 @@ def main():
         # O painel antigo nao depende de nada disto: se a parte nova nao
         # montar, a ponte sobe mesmo assim e /painel-antigo continua valendo.
         print("  [aviso] painel ao vivo desligado: {}".format(erro))
+    try:
+        _culto_ligar()      # culto montado no ChurchManager (docs/CULTO-MONTADO.md)
+    except Exception as erro:
+        print("  [aviso] culto montado desligado: {}".format(erro))
     threading.Thread(target=_vigiar_atualizacao, daemon=True).start()
     if _maquina["principal"] is not None:
         _procurador["valor"] = mod_achar.Procurador(
