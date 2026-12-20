@@ -193,10 +193,33 @@ _aparelhos = mod_aparelhos.Repositorio(os.path.join(DADOS, "aparelhos"))
 
 def _aplicar_ativo(cad):
     """Ativar sem reiniciar (spec §4.2): o config de base (de onde os ajustes
-    da tela refazem o _config), o _config e o motor de movimento."""
+    da tela refazem o _config), o _config e o motor de movimento.
+
+    No principal, as cenas de movimento (trajetos) sao montadas de novo com os
+    grupos novos: o motor guardava as de antes, presas aos enderecos velhos.
+    O PC do som recebe as dele pelo quadro, ja nos enderecos do principal."""
     mod_aparelhos.aplicar(_config_base["valor"], cad)
     mod_aparelhos.aplicar(_config, cad, _contexto.get("movimento"))
     _aparelhos_quadro.clear()
+    if _contexto.get("seguidor") is None:
+        try:
+            _registrar_trajetos()
+        except Exception as erro:
+            print("[aviso] cenas de movimento não remontadas depois de ativar o cadastro: {}".format(erro))
+
+
+def _receber_cadastro(cad):
+    """O PC do som recebeu o cadastro do principal (spec §4.3): guarda a copia
+    e aplica como o Ativar daqui. Copia recusada: False.
+
+    O seguidor nasce dentro de montar_contexto, antes de main() pôr o
+    _contexto no ar. Ate la o motor de movimento nao e alcancavel daqui e
+    ficaria nos grupos velhos para sempre: recusa, e o seguidor tenta de novo
+    em 30 s."""
+    if _contexto.get("seguidor") is None:
+        print("[seguidor] a Ponte ainda está abrindo: o cadastro do principal entra na próxima tentativa")
+        return False
+    return bool(_aparelhos.guardar_copia(cad) and (_aplicar_ativo(cad) or True))
 
 
 def carregar_config():
@@ -349,9 +372,7 @@ def montar_contexto(config):
                 beam=contexto["beam_motor"],
                 # Segue o cadastro de aparelhos do principal (spec §4.3): guarda
                 # a copia e aplica como o Ativar daqui. Copia recusada: False.
-                aparelhos=__import__("types").SimpleNamespace(
-                    hash=mod_mapa_luz.hash_em_uso,
-                    receber=lambda cad: bool(_aparelhos.guardar_copia(cad) and (_aplicar_ativo(cad) or True))),
+                aparelhos=__import__("types").SimpleNamespace(hash=mod_mapa_luz.hash_em_uso, receber=_receber_cadastro),
             )
             # Se apresenta ao principal (nome, papel, versao), como os outros pedidos.
             contexto["seguidor"].apresentar = lambda: {
@@ -1502,7 +1523,7 @@ def luz_quadro():
     if quem not in ("127.0.0.1", "::1") and _som_sem_cadastro():
         # PC do som sem o cadastro, que mudou um endereco: como o mapa3.
         corpo["modo"] = "parado"
-        for chave in ("estudio", "seguir", "criados"):
+        for chave in ("estudio", "seguir", "criados", "trajetos"):
             corpo.pop(chave, None)
     return jsonify(corpo)
 
@@ -3821,6 +3842,8 @@ def _retrato_do_painel():
         "atualizacao": _retrato_da_atualizacao(),
         "maquinas": _maquinas_do_painel(),
         "luz_mapa_antigo": _som_com_mapa_antigo(),
+        # O PC do som nao conhece o cadastro de aparelhos ativo (Ruling 22).
+        "luz_sem_cadastro": _som_sem_cadastro(),
     }
     # Daqui para baixo so se ACRESCENTA: o painel antigo e uma versao web
     # antiga leem as chaves de cima e ignoram o resto.
