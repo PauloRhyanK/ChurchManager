@@ -1906,14 +1906,26 @@ def _escolher_modo(nome):
         motor.recomecar_trajeto(nome)
     escolhido = motor.escolher(nome)
     if nome and nome.startswith("t_"):
-        cena = _cenas_mov().achar(nome[2:])
-        controle = _contexto.get("beam")
-        if cena and cena.get("beam") and controle is not None and controle.d["ligado"] and not _sessao_calibracao().ativa():
-            efeito = controle.efeito_de(cena["beam"]) or {}
-            motivo = _beam_pedido({"efeito": cena["beam"], "forca": (efeito.get("estado") or {}).get("forca")})
-            if motivo:
-                _anotar("Beam não abriu no movimento " + cena["nome"], False, motivo, "ponte")
+        _beam_do_movimento(_cenas_mov().achar(nome[2:]))
     return escolhido
+
+
+def _beam_do_movimento(cena):
+    """Abre o beam escolhido no movimento. Devolve o motivo quando nao abriu
+    (19/12/2026: o Testar nao abria o beam; agora diz por que)."""
+    if not cena or not cena.get("beam"):
+        return None
+    controle = _contexto.get("beam")
+    if controle is None or not controle.d["ligado"]:
+        motivo = "o beam está desligado na Ponte (Beam › Configurar)"
+    elif _sessao_calibracao().ativa():
+        motivo = "calibração aberta"
+    else:
+        efeito = controle.efeito_de(cena["beam"]) or {}
+        motivo = _beam_pedido({"efeito": cena["beam"], "forca": (efeito.get("estado") or {}).get("forca")})
+    if motivo:
+        _anotar("Beam não abriu no movimento " + str(cena.get("nome") or ""), False, motivo, "ponte")
+    return motivo
 
 
 def _reenviar_luz():
@@ -2031,8 +2043,11 @@ def api_movimentos_acao(acao):
             if motor.atual() == "t_ffffffff":
                 motor.recomecar_trajeto("t_ffffffff")
             motor.escolher("t_ffffffff")
+            motivo = _beam_do_movimento(cena)
             _seguir_cede()
             _reenviar_luz()
+            if motivo:
+                return jsonify(dict(_movimentos_retrato(), aviso="Beam não abriu: " + motivo))
         elif acao == "parar":
             motor.escolher(None)
             if _contexto.get("beam") is not None:

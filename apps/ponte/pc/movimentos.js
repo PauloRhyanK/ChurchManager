@@ -336,7 +336,8 @@
   async function testar() {
     if (!R.luzes.length) { avisar('Escolha ao menos uma luz', true); return; }
     if (!await confirmar('Testar no palco?', 'As cabeças escolhidas vão andar de verdade. O botão Parar, na lista, devolve a cena.', 'Testar')) return;
-    if (await pedir('testar', {cena: cenaDaTela()})) avisar('No palco');
+    const j = await pedir('testar', {cena: cenaDaTela()});
+    if (j) avisar(j.aviso || 'No palco', !!j.aviso);
   }
   async function salvar() {
     if (!R.nome.trim()) { avisar('Dê um nome ao movimento', true); $('tit').querySelector('input').focus(); return; }
