@@ -62,6 +62,10 @@ _ID_ASSET = re.compile(r"[A-Za-z0-9_-]{1,40}")
 # Telao fixo, sem mapear nada: a tela preta do Holyrics (F10). A proxima cena
 # que mostra imagem, video ou slide tira a tela preta.
 TELA_PRETA = "tela_preta"
+# "Tirar do telao" (19/12/2026): para o video (e o som dele) e fecha o que o
+# Holyrics mostra, sem escurecer. Fixo como a tela preta: nao se mapeia.
+TIRAR = "tirar_telao"
+FIXAS_DO_TELAO = ("manter", TELA_PRETA, TIRAR)
 
 
 class ErroApresentacao(Exception):
@@ -256,7 +260,7 @@ def projeto_do_pacote(dados, arquivos_presentes, pid=None):
     mics = [{"id": int(m["id"]), "usuarios": list(m.get("usuarios") or [])} for m in dados.get("mics") or []]
     patch = dict(dados.get("patch") or {})
     mapa_mic = patch.get("mic_logico_para_canal_x32") or {}
-    projecoes = sorted({c["projecao"] for c in cues if c["projecao"] not in ("manter", TELA_PRETA)})
+    projecoes = sorted({c["projecao"] for c in cues if c["projecao"] not in FIXAS_DO_TELAO})
     projeto = {
         "formato": FORMATO,
         "id": pid or slug(evento.get("nome")),
@@ -786,6 +790,8 @@ class AdaptadoresSimulados:
                 "vídeo" if acao["tipo"] == "video" else "imagem", acao.get("ref"))}
         if isinstance(acao, dict) and acao.get("tela_preta"):
             return {"estado": "simulado", "detalhe": "tela preta (virtual)"}
+        if isinstance(acao, dict) and acao.get("tirar"):
+            return {"estado": "simulado", "detalhe": "telão limpo, vídeo parado (virtual)"}
         if isinstance(acao, dict) and acao.get("acao"):
             return {"estado": "simulado", "detalhe": "Holyrics (virtual): {}".format(acao["acao"])}
         return {"estado": "manual", "detalhe": "trocar à mão: {}".format(valor)}
@@ -1221,6 +1227,8 @@ class Sessao:
         def fazer_projecao():
             if cue["projecao"] == TELA_PRETA:
                 return ad.projecao(TELA_PRETA, {"tela_preta": True}, ctx)
+            if cue["projecao"] == TIRAR:
+                return ad.projecao(TIRAR, {"tirar": True}, ctx)
             acao = ((self.projeto.get("mapeamento") or {}).get("projecao") or {}).get(cue["projecao"])
             if not acao and cue["projecao"] != "manter" and self._achar_projecao:
                 # Ninguem escolheu na area tecnica: o arquivo de mesmo nome.
@@ -1900,7 +1908,7 @@ def aplicar_edicao(projeto, op, dados):
         if "projecao" in campos:
             nome = str(campos["projecao"] or "manter").strip()
             mapa = ((projeto.get("mapeamento") or {}).get("projecao") or {})
-            if nome not in ("manter", TELA_PRETA) and nome not in mapa:
+            if nome not in FIXAS_DO_TELAO and nome not in mapa:
                 if not _NOME_DE_TELAO.match(nome):
                     raise ErroApresentacao("nome de telão: use letras minúsculas, números, _ e -")
                 projeto = copy.deepcopy(projeto)

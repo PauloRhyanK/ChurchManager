@@ -274,7 +274,9 @@ s.esperar()
 conferir("balancar volta ao centro", s.retrato()["posicoes"]["113"]["tilt"] == 125)
 escritos.clear()
 s.terminar("teste")
-conferir("terminar devolve o quadro de antes", escritos and escritos[-1] == quadro_cena, escritos[-1:])
+# 19/12: pan/tilt mexidos que nao estavam na cena voltam a 0 (canal fora do quadro = 0)
+conferir("terminar devolve o quadro de antes", escritos and {k: v for k, v in escritos[-1].items() if k in quadro_cena} == quadro_cena
+         and all(v == 0 for k, v in escritos[-1].items() if k not in quadro_cena), escritos[-1:])
 conferir("fechada nao aceita comando", not s.ativa())
 s.iniciar(OK3)
 escritos.clear()
@@ -396,8 +398,10 @@ r = cli.post("/api/templo/estudio/real", json={"ligar": True, "confirmado": True
 conferir("com a calibracao aberta, o estudio nao manda nada (um emissor)", r.status_code == 409)
 cli.post("/api/calibracao/mover", json={"endereco": base, "dpan": 4, "dtilt": 0, "id_comando": "a"}, headers=H)
 agora = ponte._contexto["luzes"].retrato()["canais"]
-conferir("mexeu so no pan daquele endereco", int(agora.get(str(base), 0)) == int(antes.get(str(base), 128)) + 4
-         and all(agora.get(k) == v for k, v in antes.items() if k not in (str(base), str(base + 1))))
+_acende = {str(base + r) for r in (5, 6, 7, 8, 9)}      # 19/12: a cabeca em uso acende (obturador aberto, branco)
+conferir("mexeu so no pan daquele endereco e acendeu so ela", int(agora.get(str(base), 0)) == int(antes.get(str(base), 128)) + 4
+         and all(agora.get(k) == v for k, v in antes.items() if k not in {str(base), str(base + 1)} | _acende)
+         and int(agora.get(str(base + 5), 0)) == 255 and not any(135 <= int(v) <= 239 for k, v in agora.items() if k in _acende), agora)
 r = cli.post("/api/calibracao/registrar", json={"tipo": "ponto", "medida": {"cabeca": "teto-2", "endereco": base, "x": 6, "y": 2, "marca": "a",
                                                                             "pan": 1, "tilt": 1}}, headers=H).get_json()
 p = r["medicoes"]["pontos"]["teto-2"][0]
