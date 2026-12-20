@@ -364,6 +364,7 @@
     const proxAto = cueDe(estado.proximo_ato_id);
     if (proxAto && cue && cue.subcue && proxAto.id !== cue.id) { ato.hidden = false; ato.textContent = 'Depois: ato ' + proxAto.id + ' · ' + proxAto.nome + ' — ' + proxAto.gatilho; }
     else ato.hidden = true;
+    desenharNavCenas();
   }
 
   function desenharGo() {
@@ -431,15 +432,42 @@
     for (const b of document.querySelectorAll('.linha')) b.parentElement.hidden = q && !b.dataset.busca.includes(q);
   }
 
-  async function selecionar(id) {
+  // Anterior/Seguinte (20/12/2026): no celular trocar de cena pedia abrir o
+  // roteiro pelo icone do canto. Andam a partir da cena que o GO vai executar;
+  // so selecionam (quem executa e o GO). Chegar na proxima da ordem tira a selecao.
+  function vizinha(passo) {
+    if (!projeto || !estado) return null;
+    const cues = projeto.cues;
+    let i = indiceDe(estado.alvo_id);
+    if (i < 0) i = passo < 0 ? cues.length : -1;
+    const c = cues[i + passo];
+    return c ? c.id : null;
+  }
+  function desenharNavCenas() {
+    const pode = !!(estado && estado.sou_operador) && !(window.Editor && Editor.ativo());
+    for (const [id, passo] of [['cena-ant', -1], ['cena-seg', 1]]) {
+      const alvo = vizinha(passo), b = $(id);
+      b.disabled = !pode || !alvo;
+      b.title = alvo ? (passo < 0 ? 'Anterior: ' : 'Seguinte: ') + alvo + ' · ' + cueDe(alvo).nome + '. Só escolhe; o GO executa.' : '';
+    }
+  }
+  function andarCena(passo) {
+    const alvo = vizinha(passo);
+    if (alvo) selecionar(alvo, {semAlternar: true});
+  }
+
+  async function selecionar(id, opcoes) {
     if (window.Editor && Editor.ativo()) { Editor.focar(id); $('roteiro').classList.remove('aberto'); return; }
     if (!estado || !estado.sou_operador) { aviso('Assuma a operação para selecionar.', true); return; }
+    const semAlternar = opcoes && opcoes.semAlternar;
+    const cue = semAlternar ? (id === estado.proxima_id ? '' : id) : (id === estado.selecionada_id ? '' : id);
     try {
-      estado = await api(base() + '/selecionar', {cue: id === estado.selecionada_id ? '' : id});
+      estado = await api(base() + '/selecionar', {cue});
       Object.assign(estado, {sou_operador: true, pode_comandar: true});
       desenhar();
       $('roteiro').classList.remove('aberto');
       if (estado.selecionada_id) aviso('Selecionada ' + id + '. Nada foi executado: o GO executa.');
+      else if (semAlternar) aviso('De volta à ordem: ' + id + '. O GO executa.');
     } catch (e) { aviso(e.message, true); }
   }
 
@@ -591,6 +619,8 @@
     if (!confirm('Encerrar a sessão? O log fica guardado.')) return;
     try { await api(base() + '/encerrar', {}); agendar(0); } catch (e) { aviso(e.message, true); }
   });
+  $('cena-ant').addEventListener('click', () => andarCena(-1));
+  $('cena-seg').addEventListener('click', () => andarCena(1));
   $('abrir-roteiro').addEventListener('click', () => { $('roteiro').classList.add('aberto'); $('busca').focus(); });
   $('fechar-roteiro').addEventListener('click', () => $('roteiro').classList.remove('aberto'));
   $('busca').addEventListener('input', filtrar);
