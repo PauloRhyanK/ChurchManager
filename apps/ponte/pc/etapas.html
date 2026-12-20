@@ -10,7 +10,12 @@
 <body>
 <header class="e-topo">
   <a class="e-bt e-ic e-transp" id="voltar" href="/operador" title="Voltar ao operador" aria-label="Voltar ao operador"></a>
-  <div class="e-tit"><h1>Etapas do culto</h1><span>Cada etapa faz tudo de uma vez quando o operador toca nela</span></div>
+  <div class="e-tit"><h1 id="titulo">Etapas do culto</h1><span id="subtitulo">Cada etapa faz tudo de uma vez quando o operador toca nela</span></div>
+  <div class="e-seg e-modos" id="modos" role="group" aria-label="O que mostrar">
+    <button type="button" class="e-bt" data-modo="padrao" aria-pressed="true" title="As etapas padrão da ordem do culto">Etapas padrão</button>
+    <button type="button" class="e-bt" data-modo="culto" aria-pressed="false" title="Os momentos do culto de hoje montado no ChurchManager">Culto de hoje</button>
+  </div>
+  <span class="e-cat" id="catalogo" role="img" hidden></span>
   <span class="e-nota" id="msg" role="status" aria-live="polite"></span>
   <button type="button" class="e-bt e-forte" id="salvar" disabled>Salvar</button>
 </header>

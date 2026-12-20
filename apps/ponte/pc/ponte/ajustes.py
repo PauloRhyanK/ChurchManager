@@ -92,7 +92,75 @@ def _tipos_dos_momentos(valor):
     return saida
 
 
-TIPOS_DE_PASSO = ("camera", "luz", "telao", "letras", "agenda", "abrir", "cronometro", "pix", "som", "templo", "ptz")
+TIPOS_DE_PASSO = ("camera", "luz", "telao", "letras", "agenda", "abrir", "cronometro", "pix", "som", "templo", "ptz",
+                  "midia", "movimento")
+# "midia" e "movimento" (20/12/2026, culto montado; docs/api/ponte-acoes.md):
+#   {"tipo": "midia", "de": "video"|"imagem"|"audio", "ref": "x.mp4" | "link": "https://…",
+#    "loop": false, "som": true, "volume": 100}
+#   Por momento: uma midia de telao (video ou imagem) e ate tres audios.
+#   {"tipo": "movimento", "id": "ab12cd34"}   (id null para o movimento)
+_LINK_DE_MIDIA = re.compile(r"^https://[^\s\"'<>]{1,292}$")
+_ID_MOVIMENTO = re.compile(r"^[\w\-]{1,60}$")
+TIPOS_DE_MIDIA = ("video", "imagem", "audio")
+MAX_MIDIA_TELAO = 1
+MAX_AUDIOS = 3
+
+
+def _passo_midia(p):
+    """Video ou imagem: do acervo do Holyrics (`ref`, como veio no catalogo) ou
+    por `link`, que a Ponte baixa antes do culto. Exatamente um dos dois."""
+    de = str(p.get("de") or "")
+    if de not in TIPOS_DE_MIDIA:
+        raise ValueError("mídia: vídeo, imagem ou áudio")
+    ref = p.get("ref")
+    link = p.get("link")
+    tem_ref, tem_link = ref not in (None, ""), link not in (None, "")
+    if tem_ref == tem_link:
+        raise ValueError("mídia: escolha um arquivo ou cole um link (um dos dois)")
+    limpo = {"tipo": "midia", "de": de}
+    if tem_ref:
+        ref = str(ref).strip()
+        if not 1 <= len(ref) <= 200:
+            raise ValueError("mídia: nome do arquivo de 1 a 200 caracteres")
+        limpo["ref"] = ref
+    else:
+        link = str(link).strip()
+        if len(link) > 300 or not _LINK_DE_MIDIA.match(link):
+            raise ValueError("mídia: o link precisa começar com https://")
+        limpo["link"] = link
+    for campo, padrao in (("loop", False), ("som", True)):
+        valor = p.get(campo, padrao)
+        if valor is None:
+            valor = padrao
+        if not isinstance(valor, bool):
+            raise ValueError("mídia: {} é sim ou não".format("repetir" if campo == "loop" else "som"))
+        limpo[campo] = valor
+    volume = p.get("volume", 100)
+    if volume is None:
+        volume = 100
+    if isinstance(volume, bool) or not isinstance(volume, (int, float)) or volume != int(volume) or not 0 <= volume <= 100:
+        raise ValueError("mídia: volume de 0 a 100")
+    limpo["volume"] = int(volume)
+    return limpo
+
+
+def conferir_midias(passos):
+    """O limite do contrato: uma midia de telao e ate tres audios por momento."""
+    telao = sum(1 for p in passos if p.get("tipo") == "midia" and p.get("de") in ("video", "imagem"))
+    audios = sum(1 for p in passos if p.get("tipo") == "midia" and p.get("de") == "audio")
+    if telao > MAX_MIDIA_TELAO or audios > MAX_AUDIOS:
+        raise ValueError("mídia: no máximo um vídeo ou imagem e três áudios por momento")
+
+
+def _passo_movimento(p):
+    """Um movimento de luz salvo (tela /movimentos) pelo id, ou None para parar."""
+    ident = p.get("id")
+    if ident is None:
+        return {"tipo": "movimento", "id": None}
+    ident = str(ident).strip()
+    if not _ID_MOVIMENTO.match(ident):
+        raise ValueError("movimento: escolha um movimento salvo")
+    return {"tipo": "movimento", "id": ident}
 # "ptz": a camera PTZ do teto (ponte/camera_ptz.py). "camera" aqui e a CENA do
 # OBS (nome antigo da tela); no motor, o passo da PTZ e que se chama "camera".
 ACOES_PTZ = ("seguir", "parar", "preset", "preset_seguir")
@@ -236,6 +304,10 @@ def _acoes_dos_momentos(valor):
                 limpos.append(_passo_templo_tela(p))
             elif p["tipo"] == "ptz":
                 limpos.append(_passo_ptz(p))
+            elif p["tipo"] == "midia":
+                limpos.append(_passo_midia(p))
+            elif p["tipo"] == "movimento":
+                limpos.append(_passo_movimento(p))
             else:
                 if not str(p.get("cena") or "").strip() or not str(p.get("fonte") or "").strip():
                     raise ValueError("letras na transmissão: cena e fonte do OBS")
@@ -248,12 +320,22 @@ def _acoes_dos_momentos(valor):
                 if not 1 <= n <= 120:
                     raise ValueError("desfazer: de 1 a 120 minutos")
                 limpo["desfazer_min"] = n
+        conferir_midias(limpos)
         saida[str(momento)] = {"antes_min": antes, "passos": limpos} if antes else limpos
     return saida
 
 
 # Acoes que sabem se desfazer sozinhas depois de X minutos.
 DESFAZ = ("pix", "camera", "agenda", "telao", "letras")
+
+
+def validar_acoes(passos):
+    """Uma lista de acoes no formato de tela (a de um momento do culto montado,
+    docs/api/ponte-acoes.md), com as regras de _acoes_dos_momentos. Devolve a
+    lista limpa ou levanta ValueError com o texto para a tela."""
+    if not isinstance(passos, list):
+        raise ValueError("esperava uma lista de ações")
+    return _acoes_dos_momentos({"culto": passos})["culto"]
 
 
 def passos_do_momento(valor):
@@ -311,6 +393,16 @@ def tela_da_cue(passos):
                     tela.append({"tipo": "templo", "cena": _cena_do_templo(dados["cena"])})
                 else:
                     tela.append({"tipo": "templo", "luzes": _luzes_do_templo(dados)})
+            except ValueError:
+                perdidos += 1
+        elif tipo == "midia" and isinstance(dados, dict) and "vaga" not in dados:
+            try:
+                tela.append(_passo_midia(dados))
+            except ValueError:
+                perdidos += 1
+        elif tipo == "movimento":
+            try:
+                tela.append(_passo_movimento(dados if isinstance(dados, dict) else {"id": dados}))
             except ValueError:
                 perdidos += 1
         elif tipo == "camera" and isinstance(dados, dict):
@@ -374,6 +466,14 @@ def passos_da_cue(passos):
                 saida.append({"camera": {"seguir": False}})
             else:
                 saida.append({"camera": {"preset": p["preset"], "seguir": p["acao"] == "preset_seguir"}})
+        elif p["tipo"] == "midia":
+            # Passo "midia" direto (sem vaga do Plano do dia): ponte/cues.py.
+            dados = {"de": p["de"], "loop": bool(p.get("loop")), "som": p.get("som", True) is not False,
+                     "volume": int(p.get("volume", 100))}
+            dados.update({"ref": p["ref"]} if p.get("ref") else {"link": p["link"]})
+            saida.append({"midia": dados})
+        elif p["tipo"] == "movimento":
+            saida.append({"movimento": {"id": p.get("id")}})
         else:
             saida.append({"obs_fonte": {"cena": p["cena"], "fonte": p["fonte"], "visivel": p["visivel"]}})
     return saida
