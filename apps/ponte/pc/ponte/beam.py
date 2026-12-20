@@ -690,6 +690,32 @@ class Controle:
             self._gravar()
             return x
 
+    def criar_efeito(self, nome, campos, ident=None, posicao=None):
+        """Efeito montado na Mesa de luz, sem mexer no que esta no ar: cor,
+        gobo, movimento e forca, partindo de uma posicao salva (ou do efeito
+        que esta sendo editado). Devolve o efeito."""
+        with self._tranca:
+            self._exigir()
+            nome = self._nome("efeitos", nome, ident)
+            x = self._achar("efeitos", ident) if ident else None
+            if x is None and len(self.d["efeitos"]) >= 40:
+                raise ErroBeam("chegou ao limite de 40: apague algum antes")
+            base = dict(x["estado"]) if x else dict(PADRAO, pan=self.d["estado"]["pan"], tilt=self.d["estado"]["tilt"])
+            if posicao:
+                p = self._achar("posicoes", posicao)
+                base.update(pan=p["pan"], tilt=p["tilt"])
+            campos = {k: v for k, v in (campos if isinstance(campos, dict) else {}).items()
+                      if k in ("cor", "cor_gira", "gobo", "gobo_modo", "prisma", "frost", "mov", "forca", "tamanho", "velocidade")}
+            if campos.get("mov") in ("entre", "trajeto"):
+                campos.pop("mov")       # esses precisam de pontos: so na tela do beam
+            estado = normalizar(campos, base)
+            if x is None:
+                x = {"id": uuid.uuid4().hex[:8]}
+                self.d["efeitos"].append(x)
+            x.update(nome=nome, estado=estado)
+            self._gravar()
+            return x
+
     def apagar(self, lista, ident):
         with self._tranca:
             self.d[lista].remove(self._achar(lista, ident))
@@ -861,7 +887,13 @@ class Controle:
             return {"ligado": self.d["ligado"], "area": self.pronto(), "aberto": self.aberto, "efeito": self.efeito,
                     "cor": self.cor_de(self.d["estado"]), "forca": self.d["estado"]["forca"],
                     "efeitos": [{"id": x["id"], "nome": x["nome"], "cor": self.cor_de(x["estado"]),
-                                 "forca": x["estado"]["forca"]} for x in self.d["efeitos"]]}
+                                 "forca": x["estado"]["forca"],
+                                 "estado": {k: x["estado"].get(k) for k in ("cor", "cor_gira", "gobo", "mov", "forca")}}
+                                for x in self.d["efeitos"]],
+                    # Para montar efeito na Mesa de luz: as posicoes salvas e as
+                    # cores conferidas no aparelho (numero -> hex).
+                    "posicoes": [{"id": x["id"], "nome": x["nome"]} for x in self.d["posicoes"]],
+                    "cores": dict(self.d["cores"]), "pronto": self.pronto()}
 
     def retrato(self):
         with self._tranca:
