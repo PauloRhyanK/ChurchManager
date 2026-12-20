@@ -186,9 +186,27 @@ def _doc(nome):
     return _porta_base.documento(nome) if _porta_base is not None else None
 
 
+def _pela_porta(nome, caminho):
+    """A porta cuida de `nome`: no modo base, sempre; no modo arquivo, so
+    quando `caminho` e o arquivo dela. Quem trocou a constante do caminho (um
+    teste com CAMINHO_MARCAS na pasta dele) continua com o arquivo que pediu."""
+    if _porta_base is None:
+        return False
+    if _porta_base.modo(nome) == "base":
+        return True
+    doc = mod_base_porta.catalogo.documento(nome)
+    return doc is not None and os.path.abspath(caminho) == os.path.abspath(os.path.join(DADOS, *doc.origem.split("/")))
+
+
+def _doc_em(nome, caminho):
+    """A alca de `nome` para um modulo que recebe `caminho`, ou None quando o
+    caminho nao e o arquivo da porta (o modulo fica no arquivo que pediu)."""
+    return _doc(nome) if _pela_porta(nome, caminho) else None
+
+
 def _ler_doc(nome, caminho, padrao=None):
     """O documento `nome` pela porta; sem ela, o JSON ou YAML em `caminho`."""
-    if _porta_base is not None:
+    if _pela_porta(nome, caminho):
         return _porta_base.ler(nome, padrao)
     try:
         with open(caminho, "r", encoding="utf-8-sig") as arq:
@@ -201,7 +219,7 @@ def _ler_doc(nome, caminho, padrao=None):
 def _gravar_doc(nome, caminho, dados, quem=None):
     """Grava o documento `nome` pela porta (revisao ou None); sem ela, no
     arquivo `caminho`. Recusa ou falha: ErroDaBase ou OSError, e nada muda."""
-    if _porta_base is not None:
+    if _pela_porta(nome, caminho):
         return _porta_base.gravar(nome, dados, quem)
     provisorio = caminho + ".novo"
     with open(provisorio, "w", encoding="utf-8", newline="") as arq:
@@ -5940,9 +5958,9 @@ def _montar_seguir(cliente=None):
         cliente or (_contexto.get("obs") if SIMULAR else None)
         or ClienteOBS(*_args_obs(), timeout=2.0, tentativas=1),
         conf.get("fonte"), detector, _contexto.get("movimento"),
-        mod_rastreio.Calibracao(CAMINHO_SEGUIR, documento=_doc("seguir_calibracao")), grupo.get("bases") or [],
+        mod_rastreio.Calibracao(CAMINHO_SEGUIR, documento=_doc_em("seguir_calibracao", CAMINHO_SEGUIR)), grupo.get("bases") or [],
         fps=conf.get("fps", 6), largura=conf.get("largura", 416))
-    if _doc("seguir_calibracao") is not None:
+    if _doc_em("seguir_calibracao", CAMINHO_SEGUIR) is not None:
         # Depois da calibracao (que recarrega antes): pontos mudados por outro
         # caminho valem no Seguir sem religar.
         mod_doc_na_memoria.inscrever(_doc("seguir_calibracao"), rastreador, "recalibrou")
