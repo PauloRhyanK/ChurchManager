@@ -82,6 +82,8 @@ from ponte import cofre as mod_cofre
 from ponte import espelho as mod_espelho
 from ponte import luzes as mod_luzes
 from ponte import luzes_templo as mod_luzes_templo
+from ponte import templo_fiel as mod_templo_fiel
+from ponte import templo_fiel_rotas as mod_templo_fiel_rotas
 from ponte import mesa as mod_mesa
 from ponte import movimento as mod_movimento
 from ponte import seguidor as mod_seguidor
@@ -1873,6 +1875,7 @@ def _cenas_mov():
 def _marcas_palco():
     if _trajetos["marcas"] is None:
         _trajetos["marcas"] = mod_trajetos.Marcas(os.path.join(DADOS, "_marcas_palco.json"))
+        _trajetos["marcas"].geometria = mod_templo_fiel_rotas.geometria_para_movimentos(_fiel, _templo, _unidades_moveis)
     return _trajetos["marcas"]
 
 
@@ -6198,7 +6201,10 @@ def api_configuracoes_restaurar():
     return jsonify({"ok": True})
 
 
-_templo = mod_templo.Repositorio(os.path.join(DADOS, "templo"), lambda: _config)
+_fiel = mod_templo_fiel.Fiel(os.path.join(DADOS, "templo", "fiel.json"))
+# O modelo sempre com a calibracao do salao por cima (ponte/templo_fiel_rotas.py).
+_templo = mod_templo_fiel_rotas.ComCalibracao(mod_templo.Repositorio(os.path.join(DADOS, "templo"), lambda: _config),
+                                               _fiel, lambda: _unidades_moveis(), lambda: _apres_luzes_templo())
 
 
 @app.get("/templo")
@@ -6495,9 +6501,10 @@ def _medicoes():
     return mod_calibracao.Medicoes(CAMINHO_MEDICOES)
 
 
-@app.get("/calibrar")
+@app.get("/calibrar/palco")
 def pagina_calibrar():
-    # 19/12/2026: a calibracao simples (3 marcas por par). O assistente
+    # 19/12/2026: a calibracao simples (3 marcas por par). Desde 20/12/2026 o
+    # /calibrar e o do salao inteiro (ponte/templo_fiel_rotas.py); o assistente
     # completo do modelo do templo continua em /calibrar/avancado.
     return send_from_directory(RAIZ, "calibrar-palco.html")
 
@@ -10162,6 +10169,10 @@ def _aparelhos_registrar_rotas():
 
 
 _aparelhos_registrar_rotas()
+app.register_blueprint(mod_templo_fiel_rotas.criar(
+    RAIZ, _fiel, _templo, lambda: _unidades_moveis(), _sessao_calibracao, _barrar_operador, _barrar_calibracao,
+    _bloqueio_da_calibracao, _pode_calibrar, lambda: bool(SIMULAR or _config.get("_isolado")),
+    lambda t, ok, d: _anotar(t, ok, d, "calibração"), lambda: _registrar_trajetos()))
 
 
 def _som_pedir(metodo, caminho, corpo=None, autor="operador", timeout=4.0):
