@@ -14,7 +14,7 @@ export class EnrollFaceDto {
 
   /** JSON: lista de vetores (um por foto, na mesma ordem de `samples`). */
   @IsString()
-  @MaxLength(200000)
+  @MaxLength(400000)
   embeddings!: string;
 
   /** JSON opcional: lista de notas de qualidade de 0 a 1, uma por foto. */
