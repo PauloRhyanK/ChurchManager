@@ -119,3 +119,24 @@ svg.mini { width: 64px; height: 48px; }
   body.editando .m-painel { padding: 8px 16px 96px; }
   body.editando .m-rodape { position: fixed; right: 0; bottom: 0; width: 400px; box-sizing: border-box; }
 }
+/* /calibrar (20/12/2026): joystick de arrastar (anda na diagonal; a
+   velocidade cresce com o quanto se arrasta) e a camera do palco */
+.m-mira { display: flex; align-items: center; justify-content: center; gap: 18px; }
+.m-pad { position: relative; width: 184px; height: 184px; flex: none; border-radius: 50%; border: 1px solid var(--borda-forte);
+  background: radial-gradient(circle, var(--area-2) 0 22%, var(--area) 23% 100%); touch-action: none; cursor: grab; isolation: isolate;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.m-pad::before, .m-pad::after { content: ""; position: absolute; left: 50%; top: 10px; bottom: 10px; width: 1px; background: var(--borda); }
+.m-pad::after { top: 50%; left: 10px; right: 10px; bottom: auto; width: auto; height: 1px; }
+.m-pad:focus-visible { outline: 2px solid var(--azul); outline-offset: 3px; }
+.m-pad-pino { position: absolute; left: 50%; top: 50%; width: 62px; height: 62px; margin: -31px 0 0 -31px; border-radius: 50%; z-index: 1;
+  background: #2A3242; border: 1px solid #4A556B; box-shadow: 0 4px 14px rgba(0, 0, 0, .45); pointer-events: none; }
+.m-pad.ativo { cursor: grabbing; border-color: var(--azul); }
+.m-pad.ativo .m-pad-pino { background: var(--azul-fundo); border-color: var(--azul); }
+.m-ok { width: 72px; height: 72px; flex: none; border-radius: 50%; border: 0; background: var(--verde); color: #05170D; cursor: pointer; display: grid; place-items: center; }
+.m-ok svg { width: 32px; height: 32px; }
+.m-cam { position: relative; border-radius: 12px; overflow: hidden; border: 1px solid var(--borda); background: #05070b; aspect-ratio: 16 / 9; cursor: crosshair; touch-action: manipulation; }
+.m-cam img, .m-cam svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.m-cam img { object-fit: fill; }
+.m-cam.pino { outline: 2px solid var(--ambar); outline-offset: -2px; }
+.m-cam-barra { display: flex; align-items: center; gap: 8px; }
+.m-cam-barra .m-sel { flex: 1; min-width: 0; }
