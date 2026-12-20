@@ -14,7 +14,8 @@ as dependencias (ganchos):
                       se ele disse que conhece o cadastro.
 
 Nao existe rota de "desligar o cadastro": voltar e "Voltar a uma versao" (a
-versao vira rascunho, depois Ativar) ou ativar a semente, que e o v3.
+versao vira rascunho, depois Ativar). O primeiro Ativar guarda a semente (o
+mapa v3) como versao 0, entao o v3 sempre esta na lista (Ruling 20).
 
 Identificar (spec §6): uma luz de cada vez. Guarda os valores no ar dos
 canais que escreve (todos os da luz, menos pan/tilt) e, ao vencer o tempo ou em "Apagar agora", devolve tudo
