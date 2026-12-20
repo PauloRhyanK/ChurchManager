@@ -280,6 +280,14 @@ post("mudar", {"estado": {"cor": 5, "pan": 110, "tilt": 70, "mov": "circulo"}, "
 ef = post("salvar", {"tipo": "efeito", "nome": "Estrela"}).get_json()["efeitos"][0]
 conferir("PC do som novo recebe a chave, aberto", fio()["beam"]["aberto"] is True and "210" not in fio()["canais"])
 conferir("e a tela sabe que ele esta pronto", cli.get("/api/beam").get_json()["som"] == "pronto")
+retr = cli.get("/api/beam").get_json()
+conferir("a tela recebe o endereco em uso do Beam (209 e 20 canais)", retr.get("base") == 209 and retr.get("canais") == 20,
+         (retr.get("base"), retr.get("canais")))
+beam.usar_endereco(300, 20)
+try:
+    conferir("Beam movido pelo cadastro: a tela mostra 300", cli.get("/api/beam").get_json().get("base") == 300)
+finally:
+    beam.usar_endereco(209, 20)
 
 velho = ponte._contexto["beam_fio_antigo"]
 velho._t = r
