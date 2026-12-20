@@ -366,10 +366,32 @@ function htmlGrupos() {
       (CE.aj[gl.id] || luzes.some(l => CE.aj[l.id]) ? '<button type="button" class="bt peq t-volta" data-voltar="' + esc(gl.id) + '" title="Voltar ao que a cena tinha">Desfazer</button>' : '') + '</div>' +
       (luzes.length > 1 ? '<div class="t-luzes" role="group" aria-label="Luzes de ' + esc(gl.nome) + '">' + chip('', 'Todas') + luzes.map(l => chip(l.id, l.id)).join('') + '</div>' : '') +
       (gl.cor ? '<div class="paleta" role="group" aria-label="Cor de ' + esc(nome) + '">' + PALETA.map(([n, hx]) => '<button type="button" data-g="' + esc(alvo) + '" data-cor="' + hx + '" aria-label="' + n + '" title="' + n + '" aria-pressed="' + (cor === hx) + '" style="background:' + hx + '"></button>').join('') +
-        '<label class="outra" title="Outra cor"><span class="sr">Outra cor</span><input type="color" data-g-livre="' + esc(alvo) + '" value="' + esc(/^#[0-9a-f]{6}$/i.test(cor) ? cor : '#ffffff') + '"></label></div>'
+        coresSalvas().map(c => '<button type="button" class="salva" data-g="' + esc(alvo) + '" data-cor="' + esc(c.hex) + '" aria-label="' + esc(c.nome || c.hex) + '" title="' + esc(c.nome || c.hex) + '" aria-pressed="' + (cor === c.hex) + '" style="background:' + esc(c.hex) + '"></button>').join('') +
+        '<label class="outra" title="Outra cor"><span class="sr">Outra cor</span><input type="color" data-g-livre="' + esc(alvo) + '" value="' + esc(/^#[0-9a-f]{6}$/i.test(cor) ? cor : '#ffffff') + '"></label>' +
+        (corNova(cor) ? '<button type="button" class="bt peq" data-salvar-cor="' + esc(cor) + '" title="Guardar esta cor na paleta">Salvar cor</button>' : '') + '</div>'
         : '<p class="nota">Só força: este grupo não tem canal de cor.</p>') +
       '<div class="linha-r"><label for="forca-' + esc(gl.id) + '">Força</label><input type="range" id="forca-' + esc(gl.id) + '" data-forca="' + esc(alvo) + '" min="0" max="100" step="1" value="' + v.intensidade + '"><output>' + v.intensidade + '%</output></div></section>';
-  }).join('') + (CE.nome ? '' : '<p class="nota">Cena nova começa tudo apagado.</p>');
+  }).join('') + (CE.nome ? '' : '<p class="nota">Cena nova começa tudo apagado.</p>') + htmlCoresSalvas();
+}
+
+// -- cores salvas (19/12/2026): ficam na paleta de todos os grupos ----------------------
+const coresSalvas = () => (R && R.cores_salvas) || [];
+const corNova = hx => /^#[0-9a-f]{6}$/.test(hx || '') && !NOME_COR[hx] && !coresSalvas().some(c => c.hex === hx);
+let coresAbertas = false;
+function htmlCoresSalvas() {
+  const l = coresSalvas();
+  if (!coresAbertas) return '<button type="button" class="bt peq t-cores-abrir" id="cores-abrir">Cores salvas' + (l.length ? ' (' + l.length + ')' : '') + '…</button>';
+  return '<section class="t-grupo t-cores"><div class="t-grupo-cab"><strong>Cores salvas</strong><button type="button" class="bt peq" id="cores-fechar">Fechar</button></div>' +
+    (l.length ? l.map((c, i) => '<div class="t-cor-linha"><span class="amostra" style="background:' + esc(c.hex) + '"></span><span class="cresce">' + esc(c.nome || 'sem nome') + ' <small>' + esc(c.hex) + '</small></span>' +
+      '<button type="button" class="bt peq" data-cor-renomear="' + i + '">Renomear</button><button type="button" class="bt peq perigo" data-cor-apagar="' + i + '">Apagar</button></div>').join('')
+      : '<p class="nota">Nenhuma ainda.</p>') +
+    '<div class="t-cor-linha"><input type="color" id="cor-nova" value="#ffffff" aria-label="Cor nova"><input class="campo-t cresce" id="cor-nova-hex" maxlength="7" value="#ffffff" aria-label="Código da cor"><button type="button" class="bt" id="cor-nova-salvar">Salvar cor nova</button></div>' +
+    '<p class="nota">As cores salvas aparecem na paleta de todos os grupos, no PC e no celular.</p></section>';
+}
+async function guardarCor(corpo) {
+  const r = await post('/api/templo/cores', corpo);
+  if (r.status !== 200) { ultima(r.j.erro || 'Não deu para guardar a cor', false); return false; }
+  R.cores_salvas = r.j.cores_salvas; desenharPainel(); return true;
 }
 
 // -- beam (HB 230 7R): a cena guarda um efeito salvo em /beam, ou fecha -------------------
@@ -383,7 +405,43 @@ function htmlBeam() {
     '<div class="t-grupos" role="group" aria-label="Beam da cena">' + botao('', 'Apagado', '') + b.efeitos.map(e => botao(e.id, e.nome, e.cor || '#5D677A')).join('') + '</div>' +
     (CE.beam && !efeitoDoBeam() ? '<p class="nota">O efeito desta cena foi apagado: escolha outro.</p>' : '') +
     (efeitoDoBeam() ? '<div class="linha-r"><label for="beam-forca">Força</label><input type="range" id="beam-forca" min="0" max="100" value="' + CE.beam.forca + '"><output>' + CE.beam.forca + '%</output></div>' : '') +
-    '<a class="bt peq" href="/beam" target="_blank" rel="noopener">Abrir o controle completo</a></section>';
+    (beamEd ? htmlBeamEditor(b) : '<div class="linha-botoes">' +
+      (efeitoDoBeam() ? '<button type="button" class="bt peq" id="beam-editar">Editar efeito</button><button type="button" class="bt peq perigo" id="beam-apagar">Apagar efeito</button>' : '') +
+      '<button type="button" class="bt peq" id="beam-novo"' + (b.area ? '' : ' disabled title="Marque antes as zonas escuras em /beam"') + '>Novo efeito</button>' +
+      '<a class="bt peq" href="/beam" target="_blank" rel="noopener">Controle completo</a></div>') + '</section>';
+}
+// Montar um efeito do beam aqui mesmo (19/12/2026): cor, desenho, para onde
+// aponta, movimento e forca. Fica salvo no beam e ja entra na cena aberta.
+let beamEd = null;
+const BEAM_MOVS = [['parado', 'Parado'], ['circulo', 'Círculo'], ['pendulo', 'Pêndulo']];
+function htmlBeamEditor(b) {
+  const e = beamEd, cores = b.cores || {}, posicoes = b.posicoes || [];
+  const tile = n => { const hx = n === 0 ? '#ffffff' : cores[String(n)];
+    return '<button type="button" class="num" data-bcor="' + n + '" aria-pressed="' + (e.cor === n) + '" title="' + (n ? 'Cor ' + n : 'Branco') + '" style="background:' + (hx || '#2a303b') + '">' + (hx ? '' : n) + '</button>'; };
+  const chip = (attr, v, texto, on) => '<button type="button" class="chip" ' + attr + '="' + esc(v) + '" aria-pressed="' + on + '">' + esc(texto) + '</button>';
+  let gobos = '<option value="0">Sem desenho</option>'; for (let n = 1; n <= 17; n++) gobos += '<option value="' + n + '"' + (e.gobo === n ? ' selected' : '') + '>Desenho ' + n + '</option>';
+  return '<div class="t-beam-ed"><strong>' + (e.id ? 'Editar efeito' : 'Novo efeito') + '</strong>' +
+    '<label class="t-campo">Nome<input class="campo-t" id="bed-nome" maxlength="30" value="' + esc(e.nome) + '" placeholder="Ex.: Anjo azul"></label>' +
+    '<span class="nota">Cor</span><div class="paleta">' + Array.from({length: 15}, (_, n) => tile(n)).join('') + '</div>' +
+    (Object.keys(cores).length < 14 ? '<p class="nota">Número sem cor = ainda não conferido em /beam › Configurar.</p>' : '') +
+    '<label class="t-campo">Desenho no feixe<select class="campo-t" id="bed-gobo">' + gobos + '</select></label>' +
+    '<span class="nota">Para onde aponta</span><div class="t-grupos">' + (e.id ? chip('data-bpos', '', 'Como está no efeito', !e.posicao) : '') +
+    (posicoes.length ? posicoes.map(p => chip('data-bpos', p.id, p.nome, e.posicao === p.id)).join('') : (e.id ? '' : '<span class="nota">Onde o beam está agora. Salve posições em /beam para escolher aqui.</span>')) + '</div>' +
+    '<span class="nota">Movimento</span><div class="t-grupos">' + BEAM_MOVS.map(([v, t]) => chip('data-bmov', v, t, e.mov === v)).join('') + '</div>' +
+    '<div class="linha-r"><label for="bed-forca">Força</label><input type="range" id="bed-forca" min="0" max="100" value="' + e.forca + '"><output>' + e.forca + '%</output></div>' +
+    '<div class="linha-botoes"><button type="button" class="bt forte" id="bed-salvar">Salvar efeito</button><button type="button" class="bt" id="bed-cancelar">Cancelar</button></div>' +
+    '<p class="nota">Depois toque em Salvar por cima (ou Salvar como nova) para guardar o beam na cena.</p></div>';
+}
+async function salvarEfeitoBeam() {
+  const e = beamEd;
+  if (!e.nome.trim()) { ultima('Escreva um nome para o efeito', false); $('bed-nome') && $('bed-nome').focus(); return; }
+  const r = await post('/api/beam/criar-efeito', {id: e.id || null, nome: e.nome, posicao: e.posicao || null,
+    estado: {cor: e.cor, cor_gira: false, gobo: e.gobo, gobo_modo: 'fixo', mov: e.mov, forca: e.forca}});
+  if (r.status !== 200) { ultima(r.j.erro || 'Não deu para salvar o efeito', false); return; }
+  const criado = r.j.criado; delete r.j.criado; R.beam = r.j;
+  CE.beam = {efeito: criado, forca: e.forca}; beamEd = null;
+  ultima('Efeito do beam salvo: ' + e.nome + '. Toque em Salvar por cima para guardar na cena.', true);
+  agendarAoVivo(); desenharTudo(); desenharCenas();
 }
 $('painel').addEventListener('input', ev => {
   if (ev.target.id !== 'beam-forca' || !CE.beam) return;
@@ -482,9 +540,10 @@ function htmlRodapeCena() {
     (movs.length ? '<label class="t-mov-padrao">Movimento ao escolher a cena<select class="campo-t" id="cena-mov"><option value="">nenhum</option>' +
       movs.map(m => '<option value="' + esc(m.id) + '"' + (m.id === CE.movimento ? ' selected' : '') + '>' + esc(m.nome) + '</option>').join('') + '</select></label>' : '') +
     '<div class="linha-botoes">' +
-    (CE.nome ? '<button type="button" class="bt forte" id="cena-salvar"' + (R.pode_ao_vivo ? '' : ' disabled title="Só no PC da projeção ou num aparelho de operador"') + '>Salvar</button>' : '') +
+    (CE.nome ? '<button type="button" class="bt forte" id="cena-salvar"' + (R.pode_ao_vivo ? ' title="Substitui a cena salva por esta"' : ' disabled title="Só no PC da projeção ou num aparelho de operador"') + '>Salvar por cima</button>' : '') +
     '<button type="button" class="bt' + (CE.nome ? '' : ' forte') + '" id="cena-salvar-nova"' + (R.pode_ao_vivo ? '' : ' disabled title="Só no PC da projeção ou num aparelho de operador"') + '>Salvar como nova…</button>' +
-    (sujo() ? '<button type="button" class="bt peq" id="cena-descartar">Descartar mudanças</button>' : '') + '</div>' +
+    (sujo() ? '<button type="button" class="bt peq" id="cena-descartar">Descartar mudanças</button>' : '') +
+    (CE.nome ? '<button type="button" class="bt peq perigo" id="cena-apagar"' + (R.pode_ao_vivo ? '' : ' disabled title="Só no PC da projeção ou num aparelho de operador"') + '>Apagar cena</button>' : '') + '</div>' +
     '<p class="nota">Salvar não acende nada: a cena só vai para o palco quando alguém escolher.</p></div>';
 }
 
@@ -546,6 +605,32 @@ $('painel').addEventListener('click', async ev => {
     ajustarGrupo(cor.dataset.g, Object.assign({cor: cor.dataset.cor}, v.intensidade > 0 ? {} : {intensidade: 100}));
     return;
   }
+  const bt = t.closest('button'), bid = bt ? bt.id : '';
+  if (bt && bt.dataset.salvarCor) { const hx = bt.dataset.salvarCor, nome = await pedirNome('Nome da cor', '', 'Ela fica na paleta de todos os grupos.'); if (nome) guardarCor({acao: 'salvar', hex: hx, nome}); return; }
+  if (bid === 'cores-abrir' || bid === 'cores-fechar') { coresAbertas = bid === 'cores-abrir'; desenharPainel(); return; }
+  if (bt && bt.dataset.corRenomear) { const c = coresSalvas()[+bt.dataset.corRenomear], nome = c && await pedirNome('Renomear a cor', c.nome, c.hex); if (nome) guardarCor({acao: 'salvar', hex: c.hex, nome, antes: +bt.dataset.corRenomear}); return; }
+  if (bt && bt.dataset.corApagar) { const c = coresSalvas()[+bt.dataset.corApagar]; if (c && await perguntar('Apagar a cor “' + (c.nome || c.hex) + '”?', 'Sai da paleta. As cenas que já usam essa cor continuam com ela.', 'Apagar')) guardarCor({acao: 'apagar', hex: c.hex}); return; }
+  if (bid === 'cor-nova-salvar') {
+    const hx = ($('cor-nova-hex').value || '').trim().toLowerCase();
+    if (!/^#[0-9a-f]{6}$/.test(hx)) { ultima('Código de cor inválido (ex.: #ff8800)', false); return; }
+    const nome = await pedirNome('Nome da cor', '', hx); if (nome) guardarCor({acao: 'salvar', hex: hx, nome}); return;
+  }
+  if (bid === 'beam-novo') { const p = (R.beam.posicoes || [])[0]; beamEd = {id: null, nome: '', cor: 0, gobo: 0, mov: 'parado', forca: 80, posicao: p ? p.id : null}; desenharPainel(); return; }
+  if (bid === 'beam-editar') { const x = efeitoDoBeam(), s = x.estado || {}; beamEd = {id: x.id, nome: x.nome, cor: s.cor_gira ? 0 : (s.cor || 0), gobo: s.gobo || 0, mov: BEAM_MOVS.some(m => m[0] === s.mov) ? s.mov : 'parado', forca: x.forca, posicao: null}; desenharPainel(); return; }
+  if (bid === 'beam-apagar') {
+    const x = efeitoDoBeam();
+    if (!(await perguntar('Apagar o efeito “' + x.nome + '”?', 'Some do beam e de todas as cenas que o usam: nelas o beam fica apagado. Não dá para desfazer.', 'Apagar'))) return;
+    const r = await post('/api/beam/apagar', {tipo: 'efeito', id: x.id});
+    if (r.status !== 200) { ultima(r.j.erro || 'Não deu para apagar', false); return; }
+    R.beam.efeitos = R.beam.efeitos.filter(e => e.id !== x.id); CE.beam = null;
+    ultima('Efeito apagado: ' + x.nome + '. Toque em Salvar por cima para guardar a cena sem ele.', true); agendarAoVivo(); desenharTudo(); desenharCenas(); return;
+  }
+  if (bid === 'bed-cancelar') { beamEd = null; desenharPainel(); return; }
+  if (bid === 'bed-salvar') { salvarEfeitoBeam(); return; }
+  if (bt && beamEd && bt.dataset.bcor) { beamEd.cor = +bt.dataset.bcor; desenharPainel(); return; }
+  if (bt && beamEd && bt.dataset.bpos !== undefined) { beamEd.posicao = bt.dataset.bpos || null; desenharPainel(); return; }
+  if (bt && beamEd && bt.dataset.bmov) { beamEd.mov = bt.dataset.bmov; desenharPainel(); return; }
+  if (bid === 'cena-apagar') { apagarCena(); return; }
   const luz = t.closest('[data-luz]');
   if (luz) {
     const gl = glDe(luz.dataset.doGrupo), so = luz.dataset.luz;
@@ -623,6 +708,11 @@ $('painel').addEventListener('input', ev => {
   const t = ev.target;
   if (t.dataset.forca) { t.nextElementSibling.textContent = t.value + '%'; ajustarGrupo(t.dataset.forca, {intensidade: Number(t.value)}, true); return; }
   if (t.dataset.gLivre) { ajustarGrupo(t.dataset.gLivre, {cor: t.value}, true); return; }
+  if (beamEd && t.id === 'bed-nome') { beamEd.nome = t.value; return; }
+  if (beamEd && t.id === 'bed-gobo') { beamEd.gobo = +t.value; return; }
+  if (beamEd && t.id === 'bed-forca') { beamEd.forca = +t.value; t.nextElementSibling.textContent = t.value + '%'; return; }
+  if (t.id === 'cor-nova') { $('cor-nova-hex').value = t.value; return; }
+  if (t.id === 'cor-nova-hex' && /^#[0-9a-f]{6}$/i.test(t.value.trim())) { $('cor-nova').value = t.value.trim().toLowerCase(); return; }
   if (editMov && t.id && t.id.startsWith('mv-')) {
     const k = {'mv-nome': 'nome', 'mv-seg': 'segundos', 'mv-raio': 'raio_m', 'mv-larg': 'largura_m', 'mv-def': 'defasagem'}[t.id];
     if (k) { editMov[k] = k === 'nome' ? t.value : Number(t.value); redesenhar(); }
@@ -675,10 +765,10 @@ function alvosDaSelecao() {
   return alvos.length ? alvos.slice(0, 1) : refsDaSelecao();
 }
 
-function pedirNome(titulo, sugestao) {
+function pedirNome(titulo, sugestao, texto) {
   return new Promise(resolve => {
     const d = $('dlg-confirmar'), campo = $('conf-campo');
-    $('conf-titulo').textContent = titulo; $('conf-texto').textContent = 'A cena aberta continua como estava.'; $('conf-sim').textContent = 'Salvar';
+    $('conf-titulo').textContent = titulo; $('conf-texto').textContent = texto || 'A cena aberta continua como estava.'; $('conf-sim').textContent = 'Salvar';
     $('conf-rotulo').hidden = false; $('conf-erro').hidden = true; campo.value = sugestao || '';
     d.returnValue = '';
     d.onclose = () => { $('conf-rotulo').hidden = true; resolve(d.returnValue === 'sim' ? campo.value.trim() : null); };
@@ -692,6 +782,19 @@ $('conf-sim').addEventListener('click', ev => {
   const v = $('conf-campo').value.trim(), erro = !v ? 'Escreva um nome' : (v.toLowerCase() === 'apagar' ? '“apagar” é a cena do apagão' : '');
   if (erro) { ev.preventDefault(); $('conf-erro').textContent = erro; $('conf-erro').hidden = false; $('conf-campo').focus(); }
 });
+
+async function apagarCena() {
+  const nome = CE.nome;
+  if (!nome || !(await perguntar('Apagar a cena “' + nome + '”?', 'Some da Mesa, do painel e do teatro. Não dá para desfazer.', 'Apagar'))) return;
+  const r = await post('/api/operador/acao', {tipo: 'luz_cena_excluir', id: nome});
+  if (r.status !== 200 || r.j.erro) { ultima(r.j.erro || 'Não deu para apagar', false); return; }
+  delete miniaturas[nome];
+  const j = await (await fetch('/api/templo', {cache: 'no-store'})).json();
+  R.cenas_luz = j.cenas_luz; R.cenas_meta = j.cenas_meta; R.virtual = j.virtual;
+  CE = {nome: null, lidos: {}, aj: {}, movimento: '', intOrig: '{}', beam: null, beamOrig: 'null'}; INT = {}; beamEd = null;
+  ultima('Cena apagada: ' + nome, true);
+  desenharTudo(); desenharCenas();
+}
 
 async function salvarCena(comoNova) {
   let nome = CE.nome, confirmado = false;
