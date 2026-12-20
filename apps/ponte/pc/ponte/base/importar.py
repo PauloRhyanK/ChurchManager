@@ -14,12 +14,17 @@ QUEM MUDOU. Se uma tela acabou de pedir uma gravacao (menos de 10 s), o autor
 e quem pediu (`autor_recente`, dado pelo app.py); senao, "arquivo editado a
 mao".
 
-O CONFIG. O `config.yaml` passa pelo `yaml.safe_load` e pelo
-`formas.separar_segredos`: o limpo vira o documento `config`, e a lista de
-segredos vira o documento sensivel `config_segredos`, que so mora em
-`segredos.json`. Todo documento de destino `segredos` (credenciais do
-YouTube, luzes do salao) e declarado sensivel antes de ser gravado, inclusive
-o token de um canal novo criado com a Ponte ja rodando.
+SEGREDOS. Todo documento de destino `base` passa pelo
+`formas.separar_segredos`: o limpo vira o documento `<nome>`, e a lista de
+segredos vira o documento sensivel `<nome>_segredos`, que so mora em
+`segredos.json`. Hoje so tem segredo o `config.yaml` (senha do OBS, token do
+Holyrics) e o `_ajustes.json` (as mesmas chaves, planas: "obs.senha"), entao
+os nomes sao `config_segredos` e `ajustes_segredos`. Documento sem segredo
+nenhum nao ganha `_segredos`; o que ja tinha continua sendo gravado, para o
+segredo apagado do arquivo sumir tambem da Base. Todo documento de destino
+`segredos` (credenciais do YouTube, luzes do salao) e declarado sensivel
+antes de ser gravado, inclusive o token de um canal novo criado com a Ponte
+ja rodando.
 
 ARQUIVO RUIM. Um `config.yaml` salvo pela metade nao muda nada: o documento
 fica como estava, sai uma linha no registro (so o nome e o tipo do erro,
@@ -40,8 +45,7 @@ import yaml
 from ponte.base import A_MAO, IMPORTACAO, catalogo, formas
 
 DESTINOS_IMPORTADOS = ("base", "segredos")
-DOCUMENTO_CONFIG = "config"
-DOCUMENTO_SEGREDOS_DO_CONFIG = "config_segredos"
+SUFIXO_SEGREDOS = "_segredos"
 PASTA_ORIGINAIS = "antes-da-base"
 AVISO_DE_FALHA_A_CADA = 3600.0
 _DATA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -160,14 +164,16 @@ class Importador:
         dados = _interpretar(doc.formato, conteudo)
         if doc.destino == "segredos":
             return [(nome, self._gravar_um(nome, dados, quem, sensivel=True))]
-        if nome == DOCUMENTO_CONFIG:
-            limpo, segredos = formas.separar_segredos(dados)
-            # Os segredos primeiro: se a gravacao do config falhar depois, o
-            # segredo novo ja esta guardado e nada se perde.
-            return [(DOCUMENTO_SEGREDOS_DO_CONFIG,
-                     self._gravar_um(DOCUMENTO_SEGREDOS_DO_CONFIG, segredos, quem, sensivel=True)),
-                    (DOCUMENTO_CONFIG, self._gravar_um(DOCUMENTO_CONFIG, limpo, quem))]
-        return [(nome, self._gravar_um(nome, dados, quem))]
+        limpo, segredos = formas.separar_segredos(dados)
+        gravados = []
+        do_segredo = nome + SUFIXO_SEGREDOS
+        # Os segredos primeiro: se a gravacao do limpo falhar depois, o segredo
+        # novo ja esta guardado e nada se perde. Lista vazia so e gravada se o
+        # documento ja existia (o ultimo segredo foi apagado do arquivo).
+        if segredos or self._base.ler(do_segredo) is not None:
+            gravados.append((do_segredo, self._gravar_um(do_segredo, segredos, quem, sensivel=True)))
+        gravados.append((nome, self._gravar_um(nome, limpo, quem)))
+        return gravados
 
     def _gravar_um(self, documento, dados, quem, sensivel=False):
         if sensivel and documento not in self._base.sensiveis():
