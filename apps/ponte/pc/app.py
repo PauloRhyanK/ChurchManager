@@ -12610,7 +12610,9 @@ def main():
     except Exception as erro:
         print("  [aviso] culto montado desligado: {}".format(erro))
     threading.Thread(target=_vigiar_atualizacao, daemon=True).start()
-    if _maquina["principal"] is not None:
+    # Na simulacao nao: um treino nunca vai procurar o principal de verdade
+    # (a web conta onde ele esta para quem estiver na rede da igreja).
+    if _maquina["principal"] is not None and not SIMULAR:
         _procurador["valor"] = mod_achar.Procurador(
             atual=lambda: _maquina["principal"], trocar=_trocar_principal,
             web=_endereco_de_atualizacao)
