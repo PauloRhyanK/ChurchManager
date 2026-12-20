@@ -33,6 +33,10 @@ enum PermissionModule {
   CHURCH
   WORSHIP
   SERMONS
+  MEMBERS
+  SCHEDULES
+  CELLS
+  FINANCIAL_ADMIN
 }
 
 enum PermissionLevel {
@@ -119,6 +123,19 @@ model Tenant {
   worshipSyncJobs          WorshipSyncJob[]
   sermons                  Sermon[]
   sermonDeliveries         SermonDelivery[]
+  auditLogs                AuditLog[]
+
+  // ===== MEMBROS — dono: fluxos de Membros =====
+  // ===== fim MEMBROS =====
+
+  // ===== LEDGER — dono: fluxos do Financeiro (livro-caixa) =====
+  // ===== fim LEDGER =====
+
+  // ===== ESCALAS — dono: fluxos de Escalas =====
+  // ===== fim ESCALAS =====
+
+  // ===== CÉLULAS — dono: fluxos de Células =====
+  // ===== fim CÉLULAS =====
 
   @@map("tenants")
 }
@@ -1277,3 +1294,46 @@ model BibleVerse {
   @@id([translationId, book, chapter, verse])
   @@map("bible_verses")
 }
+
+// ===== AUDITORIA =====
+
+/// Trilha de auditoria dos módulos de gestão: quem fez o quê, em qual registro, com o antes e o depois.
+/// Gravada pelo `AuditService` (`modules/audit`). `actorUserId` não tem chave estrangeira de propósito:
+/// o registro sobrevive à exclusão do usuário, e `actorName` guarda o nome da época.
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  actorName   String?  @map("actor_name") @db.VarChar(255)
+  /// Módulo de origem em minúsculas: `members`, `ledger`, `schedules`, `cells`…
+  module      String   @db.VarChar(32)
+  /// Nome do model afetado (ex.: `Member`, `LedgerEntry`).
+  entityType  String   @map("entity_type") @db.VarChar(64)
+  entityId    String   @map("entity_id") @db.VarChar(64)
+  /// CREATE, UPDATE, DELETE, ARCHIVE, RESTORE, APPROVE, CLOSE, REOPEN…
+  action      String   @db.VarChar(32)
+  before      Json?
+  after       Json?
+  meta        Json?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, entityType, entityId])
+  @@index([tenantId, createdAt])
+  @@map("audit_logs")
+}
+
+// ===== fim AUDITORIA =====
+
+// ===== MEMBROS — dono: fluxos de Membros =====
+// ===== fim MEMBROS =====
+
+// ===== LEDGER — dono: fluxos do Financeiro (livro-caixa) =====
+// ===== fim LEDGER =====
+
+// ===== ESCALAS — dono: fluxos de Escalas =====
+// ===== fim ESCALAS =====
+
+// ===== CÉLULAS — dono: fluxos de Células =====
+// ===== fim CÉLULAS =====

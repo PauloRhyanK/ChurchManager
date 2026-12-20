@@ -258,6 +258,7 @@ Usa [`.env.qa.example`](../.env.qa.example) como base. Pontos críticos:
 | `ADMIN_WEB_BASE_URL` | Base das URLs de convite/cadastro (ex.: `https://admin-qa.seudominio.com`). Se omitido, usa `ADMIN_CORS_ORIGIN` |
 | `ASAAS_API_URL` | Manter sandbox: `https://api-sandbox.asaas.com/v3` |
 | `R2_*` | Bucket ou prefixo dedicado a QA |
+| `R2_PRIVATE_BUCKET_NAME` | Bucket privado do QA (sem acesso público, leitura por URL assinada); vazio = foto de membro, comprovante e dado facial respondem 503 |
 | `RUN_SEED` | `true` só na primeira subida; depois remover |
 | `API_IMAGE` | Opcional; se definido, puxa imagem do GHCR em vez de build local |
 | `ADMIN_IMAGE` | Opcional; imagem do admin no GHCR. Evita compilar o Vite na VPS (principal causa de OOM) |

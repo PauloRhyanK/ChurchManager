@@ -153,6 +153,18 @@ A API monta URLs com `R2_PUBLIC_URL` + caminho do objeto (`storage.service.ts`).
 
 Alternativa avançada: domínio custom em **Public bucket** (ex. `cdn-qa.seudominio.com`) — requer registo DNS na Cloudflare.
 
+### Bucket privado (dados pessoais)
+
+Foto de membro, comprovantes e dados faciais ficam num **segundo bucket, sem acesso público** (`private-storage.service.ts`).
+O banco guarda só a chave do objeto (`tenants/<tenantId>/<pasta>/<uuid>.<ext>`); a leitura é por URL assinada de 5 minutos.
+
+1. **Create bucket** → nome `churchmanager-private-qa` (em produção, `churchmanager-private`)
+2. **Não** ative Public access nem domínio público neste bucket
+3. O token da API precisa de **Object Read & Write** também neste bucket (mesmo endpoint e credenciais do bucket público)
+4. O nome vai para `R2_PRIVATE_BUCKET_NAME` no `.env`
+
+Sem `R2_PRIVATE_BUCKET_NAME` a API sobe normalmente e só essas funções respondem 503 ("Armazenamento privado não configurado."). A API recusa usar como privado o mesmo bucket de `R2_BUCKET_NAME`.
+
 ---
 
 ## 4. Ficheiro `.env` do clone QA
@@ -170,6 +182,7 @@ R2_SECRET_ACCESS_KEY=<secret_key>
 R2_ENDPOINT=https://<ACCOUNT_ID>.r2.cloudflarestorage.com
 R2_BUCKET_NAME=churchmanager-uploads-qa
 R2_PUBLIC_URL=https://pub-xxxxxxxx.r2.dev
+R2_PRIVATE_BUCKET_NAME=churchmanager-private-qa
 
 # Asaas — sandbox em QA
 ASAAS_API_URL=https://api-sandbox.asaas.com/v3

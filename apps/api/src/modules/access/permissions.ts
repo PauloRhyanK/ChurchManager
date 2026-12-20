@@ -14,6 +14,10 @@ export const PERMISSION_MODULES: PermissionModule[] = [
   PermissionModule.CHURCH,
   PermissionModule.WORSHIP,
   PermissionModule.SERMONS,
+  PermissionModule.MEMBERS,
+  PermissionModule.SCHEDULES,
+  PermissionModule.CELLS,
+  PermissionModule.FINANCIAL_ADMIN,
 ];
 
 /** Mapa de permissões efectivas de um utilizador (módulo → nível concedido). */

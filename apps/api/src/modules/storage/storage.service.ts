@@ -274,7 +274,7 @@ export class StorageService {
 }
 
 /** Mascara as credenciais do R2 caso o SDK as repita na mensagem de erro. */
-function redactR2Credentials(text: string): string {
+export function redactR2Credentials(text: string): string {
   return ['R2_SECRET_ACCESS_KEY', 'R2_ACCESS_KEY_ID'].reduce((out, name) => {
     const value = process.env[name]?.trim();
     return value && value.length >= 6 ? out.split(value).join('[REDACTED]') : out;
