@@ -65,7 +65,8 @@ def pontos_de(verdade, ids, ruido=0.0):
 
 
 print("1. Marcas no salão")
-conferir("seis X: palco e corredor", [m["id"] for m in MARCAS] == ["P1", "P2", "P3", "S1", "S2", "S3"], [m["id"] for m in MARCAS])
+conferir("seis X: palco e corredor, e 2 de reserva no fundo do palco", [m["id"] for m in MARCAS] == ["P1", "P2", "P3", "S1", "S2", "S3", "P4", "P5"], [m["id"] for m in MARCAS])
+conferir("as de reserva podem ser puladas", POR_ID["P4"].get("opcional") is True and POR_ID["P5"].get("opcional") is True)
 conferir("P1 no centro do palco, na altura do palco", abs(POR_ID["P1"]["x"] - 7.0) < 0.01 and abs(POR_ID["P1"]["z"] - 0.6) < 0.01, POR_ID["P1"])
 conferir("corredor entre os blocos de cadeiras", 6.2 < POR_ID["S1"]["x"] < 7.8 and POR_ID["S1"]["y"] > 7.5, POR_ID["S1"])
 conferir("o do fundo pode ser pulado", POR_ID["S3"].get("opcional") is True)

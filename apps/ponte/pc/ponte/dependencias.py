@@ -27,6 +27,10 @@ GRUPOS = {
                 "para": "luz pela interface USB-DMX (SL3000)"},
     "som": {"arquivo": "requirements-som.txt", "modulos": ("numpy", "scipy", "sounddevice"),
             "para": "estúdio de som (/som)"},
+    # Mirar pela camera no /calibrar (ponte/mira_camera.py): o mesmo OpenCV do
+    # Seguir. So instala quando alguem abre o /calibrar neste PC.
+    "camera": {"arquivo": "requirements-seguir.txt", "modulos": ("cv2", "numpy"),
+               "para": "mirar as cabeças pela câmera do OBS (/calibrar)"},
 }
 
 

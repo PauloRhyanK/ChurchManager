@@ -10946,11 +10946,41 @@ def _aparelhos_registrar_rotas():
         som_sabe=_som_conhece_cadastro, som_falhou=_som_cadastro_falhou))
 
 
+def _obs_da_calibracao():
+    """Um cliente do OBS so para a camera do /calibrar (como o do Seguir):
+    uma foto lenta nunca segura os botoes do painel."""
+    if SIMULAR:
+        return _contexto.get("obs")
+    args = _args_obs()
+    atual = _pecas.get("obs_calibrar")
+    if atual is None or atual[0] != args:
+        atual = (args, ClienteOBS(*args, timeout=3.0, tentativas=1))
+        _pecas["obs_calibrar"] = atual
+    return atual[1]
+
+
+def _preparar_camera_calibracao():
+    """None se o OpenCV ja esta aqui. Sem ele, instala em segundo plano (uma
+    vez) e devolve o motivo para a tela."""
+    if not mod_dependencias.faltando("camera"):
+        return None
+    if SIMULAR:
+        return "a câmera precisa do OpenCV (requirements-seguir.txt)"
+    estado = (_deps["instalador"].retrato().get("camera") or {}).get("estado")
+    if estado == "falhou":
+        return "não consegui instalar o OpenCV: " + str(_deps["instalador"].retrato()["camera"].get("detalhe") or "")[:140]
+    if estado not in ("na_fila", "instalando"):
+        _deps["instalador"].em_segundo_plano(["camera"])
+    return "preparando a câmera (instalando, só na primeira vez)…"
+
+
 _aparelhos_registrar_rotas()
 app.register_blueprint(mod_templo_fiel_rotas.criar(
     RAIZ, _fiel, _templo, lambda: _unidades_moveis(), _sessao_calibracao, _barrar_operador, _barrar_calibracao,
     _bloqueio_da_calibracao, _pode_calibrar, lambda: bool(SIMULAR or _config.get("_isolado")),
-    lambda t, ok, d: _anotar(t, ok, d, "calibração"), lambda: _registrar_trajetos()))
+    lambda t, ok, d: _anotar(t, ok, d, "calibração"), lambda: _registrar_trajetos(),
+    obs=lambda: _obs_da_calibracao(), preparar_camera=lambda: _preparar_camera_calibracao(),
+    caminho_camera=os.path.join(DADOS, "templo", "camera.json")))
 
 
 def _midias_registrar_rotas():
