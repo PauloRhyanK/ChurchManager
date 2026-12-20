@@ -6,6 +6,7 @@ exemplo de volta. Sem equipamento:
     python _testar_base_instalador.py
 """
 
+import hashlib
 import json
 import os
 import sys
@@ -62,6 +63,12 @@ origem.gravar("patch", PATCH, QUEM)
 origem.gravar("aparelhos", {"versao": 1, "aparelhos": []}, QUEM)
 origem.gravar("templo", {"versao": 1, "nome": "Templo da Base"}, QUEM)
 origem.gravar("luz_nomes", {"1": "Frente da Base"}, QUEM)
+# O guia da chegada e escrito a mao, com comentarios: nunca sai da Base.
+origem.gravar("chegada", {"passos": ["Passo da Base"]}, QUEM)
+# Um aparelho pareado no principal antigo.
+TOKEN = "token-de-teste-do-principal-antigo"
+origem.gravar("pessoas", {"pessoas": [], "aparelhos": [{"id": "c0ffee01", "nome": "Celular da Base", "perfil": "operador",
+                         "hash": hashlib.sha256(TOKEN.encode()).hexdigest(), "criado": 1, "de": None, "posto": None}]}, QUEM)
 PACOTE = origem.desde(0, com_segredos=True)
 REV_DO_PACOTE = PACOTE["rev"]
 os.makedirs(os.path.join(DADOS_DO_TESTE, "_do_instalador"))
@@ -96,6 +103,7 @@ def _registro():
 
 conferir("pasta nova com o exemplo do pacote", "Cena da Base" not in _texto("looks_salvas.yaml")
          and app.DADOS == DADOS_DO_TESTE)
+CHEGADA_ANTES = os.path.exists(os.path.join(app.DADOS, "chegada.yaml"))
 
 app._carregar_maquina()
 app._ligar_base(lacos=False)
@@ -110,6 +118,8 @@ conferir("importador não leva o exemplo de volta", app._base.rev() == REV_DO_PA
          [l.get("documento") for l in app._base.revisoes()[-3:]])
 conferir("exemplo guardado em antes-da-base", _tem_em_antes_da_base("looks_salvas.yaml"))
 conferir("config.yaml não foi tocado", _texto("config.yaml") == CONFIG_DO_COFRE)
+conferir("chegada.yaml não foi tocado", os.path.exists(os.path.join(app.DADOS, "chegada.yaml")) == CHEGADA_ANTES)
+conferir("aparelho do principal antigo vale no novo", (app._acesso.quem(TOKEN) or {}).get("nome") == "Celular da Base")
 conferir("principal com os segredos do pacote",
          app._base.ler("config_segredos") == origem.ler("config_segredos"))
 conferir("arquivo do instalador apagado", not os.path.exists(os.path.join(app.DADOS, "_do_instalador", "base.json")))
@@ -134,6 +144,68 @@ app._receber_base_do_instalador()
 conferir("arquivo que não abre fica para a próxima partida e nada muda",
          os.path.exists(os.path.join(app.DADOS, "_do_instalador", "base.json")) and app._base.rev() == rev)
 conferir("e vai ao registro", any(l.get("o_que") == "Base do instalador não abre" for l in _registro()))
+
+def _instalador(pacote):
+    with open(os.path.join(app.DADOS, "_do_instalador", "base.json"), "w", encoding="utf-8") as arq:
+        json.dump(pacote, arq)
+
+
+def _guardado_antes(nome, trecho):
+    pasta = os.path.join(app.DADOS, "antes-da-base")
+    for sub in sorted(os.listdir(pasta)):
+        caminho = os.path.join(pasta, sub, nome)
+        if sub.startswith("instalador-") and os.path.isfile(caminho):
+            with open(caminho, encoding="utf-8") as arq:
+                if trecho in arq.read():
+                    return True
+    return False
+
+
+print("falha no meio, e de novo na partida seguinte")
+outra = Base(os.path.join(tempfile.mkdtemp(), "base"))
+outra.gravar("looks_salvas", {"looks": {"Cena 2": {1: 2}}}, QUEM)
+PACOTE2 = outra.desde(0, com_segredos=True)
+app._base = Base(os.path.join(tempfile.mkdtemp(), "base"))
+app._porta_base.ligar(app._base, True)
+_instalador(PACOTE2)
+
+
+def _preso(*_a, **_k):
+    raise OSError("arquivo preso pelo antivírus")
+
+
+app._porta_base.materializar = _preso
+try:
+    app._receber_base_do_instalador()
+    subiu = False
+except OSError:
+    subiu = True
+del app._porta_base.materializar
+conferir("falha depois de aplicar sobe (o importador não roda)", subiu)
+conferir("arquivo fica para a próxima partida", os.path.exists(os.path.join(app.DADOS, "_do_instalador", "base.json"))
+         and app._base.rev() == PACOTE2["rev"] and "Cena da Base" in _texto("looks_salvas.yaml"))
+app._receber_base_do_instalador()
+conferir("na partida seguinte a mesma revisão termina", "Cena 2" in _texto("looks_salvas.yaml")
+         and not os.path.exists(os.path.join(app.DADOS, "_do_instalador", "base.json")))
+conferir("o que estava no arquivo foi guardado antes", _guardado_antes("looks_salvas.yaml", "Cena da Base"))
+
+print("PC secundário")
+APARELHOS_ANTES = _texto("_aparelhos.json")
+terceira = Base(os.path.join(tempfile.mkdtemp(), "base"))
+terceira.gravar("looks_salvas", {"looks": {"Cena 3": {1: 3}}}, QUEM)
+terceira.gravar("pessoas", {"pessoas": [], "aparelhos": []}, QUEM)
+terceira.declarar_sensivel("luzes_templo")
+terceira.gravar("luzes_templo", {"credencial": "S3GREDO-DE-TESTE"}, QUEM)
+app._maquina["principal"] = "http://127.0.0.1:9"
+app._base = Base(os.path.join(tempfile.mkdtemp(), "base"))
+app._porta_base.ligar(app._base, False)
+_instalador(terceira.desde(0))
+app._receber_base_do_instalador()
+app._maquina["principal"] = None
+conferir("secundário recebe as cenas", "Cena 3" in _texto("looks_salvas.yaml")
+         and _guardado_antes("looks_salvas.yaml", "Cena 2"))
+conferir("secundário no modo arquivo fica com os aparelhos dele", _texto("_aparelhos.json") == APARELHOS_ANTES)
+conferir("segredo não vai ao arquivo do secundário", not os.path.exists(os.path.join(app.DADOS, "luzes_templo.json")))
 
 if FALHAS:
     print("{} falha(s): {}".format(len(FALHAS), ", ".join(FALHAS)))

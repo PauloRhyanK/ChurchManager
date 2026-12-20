@@ -123,12 +123,18 @@ class Acesso:
         self._agora = agora
         self._doc = documento
         self._caminho_local = caminho_local or os.path.join(os.path.dirname(caminho), "este-pc", "acesso.json")
-        # RLock: gravar pela porta avisa quem acompanha a Base, que pode perguntar
-        # de novo a este objeto.
+        # Duas trancas. `_tranca` faz uma gravacao da lista por vez (ler, mudar e
+        # gravar); num secundario no modo base ela vai pela rede ao principal.
+        # RLock: gravar pela porta avisa quem acompanha a Base, que pode
+        # perguntar de novo a este objeto. `_tranca_local` guarda o que e deste
+        # PC e a ultima leitura, e e sempre curta: `quem`, que todo pedido
+        # chama, nunca espera uma gravacao da lista.
         self._tranca = threading.RLock()
+        self._tranca_local = threading.Lock()
         self._erros = {}           # endereco -> [instantes]
         self._local = {"codigos": [], "visto": {}, "intervencao_ate": 0}
         self._partilhado = {"pessoas": [], "aparelhos": []}     # a ultima leitura boa
+        self._versao = 0           # sobe a cada gravacao: leitura velha nao entra em _partilhado
         lido = _ler_json(self._caminho_local)
         if isinstance(lido, dict):
             self._local["codigos"] = [c for c in lido.get("codigos") or [] if isinstance(c, dict) and c.get("hash")]
@@ -150,30 +156,40 @@ class Acesso:
         except Exception:      # noqa: BLE001 — a leitura nunca derruba quem pergunta
             return None
 
-    def _ler_partilhado(self):
+    def _ler_partilhado(self, para_gravar=False):
         """O documento `pessoas`, na forma nova. Arquivo que existe mas nao
         abre agora (o Windows trocando o arquivo, por exemplo): a ultima
-        leitura boa."""
+        leitura boa, so para consultar; para gravar, ValueError (gravar em
+        cima de uma lista velha desfaria uma revogacao)."""
+        versao = self._versao
         bruto = self._ler_bruto()
         if bruto is None:
             if os.path.exists(self._caminho):
-                return copy.deepcopy(self._partilhado)
+                if para_gravar:
+                    raise ValueError("não consegui ler a lista de aparelhos agora; tente de novo")
+                with self._tranca_local:
+                    return copy.deepcopy(self._partilhado)
             return {"pessoas": [], "aparelhos": []}
         novo = _forma_nova(bruto)
-        self._partilhado = copy.deepcopy(novo)
+        with self._tranca_local:
+            if self._versao == versao:
+                self._partilhado = copy.deepcopy(novo)
         return novo
 
     def _gravar_partilhado(self, novo):
         """Pela alca (modo arquivo ou base) ou direto no arquivo. Levanta
-        ErroDaBase ou OSError, e nada muda."""
+        ErroDaBase ou OSError, e nada muda. Chamado com `_tranca`."""
         if self._doc is not None:
             self._doc.gravar(novo)
         else:
             _gravar_json(self._caminho, novo)
-        self._partilhado = copy.deepcopy(novo)
+        with self._tranca_local:
+            self._versao += 1
+            self._partilhado = copy.deepcopy(novo)
 
     def _gravar_local(self):
-        """Chamado com a tranca. False se o disco recusou (fica na memoria)."""
+        """Chamado com `_tranca_local`. False se o disco recusou (fica na
+        memoria)."""
         try:
             _gravar_json(self._caminho_local, self._local)
             return True
@@ -188,28 +204,29 @@ class Acesso:
         codigos = [c for c in antigo.get("codigos") or [] if isinstance(c, dict) and c.get("hash")]
         visto = {str(a["id"]): a["visto"] for a in antigo.get("aparelhos") or []
                  if isinstance(a, dict) and a.get("id") and isinstance(a.get("visto"), (int, float))}
-        with self._tranca:
+        with self._tranca_local:
             conhecidos = {c["hash"] for c in self._local["codigos"]}
             self._local["codigos"] += [copy.deepcopy(c) for c in codigos if c["hash"] not in conhecidos]
             for aparelho_id, instante in visto.items():
                 self._local["visto"][aparelho_id] = max(_numero(self._local["visto"].get(aparelho_id)), instante)
             self._local["intervencao_ate"] = max(self._local["intervencao_ate"], _numero(antigo.get("intervencao_ate")))
             local_ok = self._gravar_local()
-        novo = _forma_nova(antigo)
-        self._partilhado = copy.deepcopy(novo)
+            novo = _forma_nova(antigo)
+            self._partilhado = copy.deepcopy(novo)
         if not local_ok:
             return
-        try:
-            self._gravar_partilhado(novo)
-        except Exception:      # noqa: BLE001 — fica na memoria; a proxima partida tenta de novo
-            pass
+        with self._tranca:
+            try:
+                self._gravar_partilhado(novo)
+            except Exception:      # noqa: BLE001 — fica na memoria; a proxima partida tenta de novo
+                pass
 
     # -- codigo de pareamento (so o PC local gera) -----------------------------
     def gerar_codigo(self, perfil):
         if perfil not in PERFIS:
             raise ValueError("perfil desconhecido")
         codigo = "{:06d}".format(secrets.randbelow(1000000))
-        with self._tranca:
+        with self._tranca_local:
             agora = self._agora()
             self._local["codigos"] = [c for c in self._local["codigos"] if _numero(c.get("expira")) > agora]
             self._local["codigos"].append({"hash": _hash(codigo), "perfil": perfil, "expira": agora + VALIDADE_CODIGO})
@@ -218,15 +235,17 @@ class Acesso:
 
     def parear(self, codigo, nome, endereco="", posto=None):
         """Devolve (token, aparelho) ou levanta ValueError. `posto` so fica
-        num aparelho com o perfil pc."""
+        num aparelho com o perfil pc. O codigo so e gasto depois que o
+        aparelho foi gravado."""
         with self._tranca:
             agora = self._agora()
             recentes = [t for t in self._erros.get(endereco, []) if agora - t < 300]
             if len(recentes) >= TENTATIVAS:
                 raise ValueError("muitas tentativas erradas. Espere alguns minutos.")
             alvo = _hash(str(codigo).strip())
-            achado = next((c for c in self._local["codigos"]
-                           if _numero(c.get("expira")) > agora and _mesmo(c["hash"], alvo)), None)
+            with self._tranca_local:
+                achado = next((c for c in self._local["codigos"]
+                               if _numero(c.get("expira")) > agora and _mesmo(c["hash"], alvo)), None)
             if achado is None:
                 self._erros[endereco] = recentes + [agora]
                 raise ValueError("código errado ou vencido")
@@ -235,16 +254,17 @@ class Acesso:
             aparelho = {"id": secrets.token_hex(4), "nome": str(nome or "Aparelho").strip()[:40] or "Aparelho",
                         "perfil": perfil, "hash": _hash(token), "criado": agora, "de": None,
                         "posto": (str(posto)[:40] or None) if posto and perfil == "pc" else None}
-            novo = self._ler_partilhado()
+            novo = self._ler_partilhado(para_gravar=True)
             novo["aparelhos"].append(aparelho)
             try:
                 self._gravar_partilhado(novo)
             except Exception as erro:      # noqa: BLE001 — o codigo continua valendo
                 raise ValueError("não consegui guardar o pareamento ({}); tente de novo".format(
                     str(erro) or type(erro).__name__))
-            self._local["codigos"].remove(achado)
-            self._local["visto"][aparelho["id"]] = agora
-            self._gravar_local()
+            with self._tranca_local:
+                self._local["codigos"] = [c for c in self._local["codigos"] if c is not achado]
+                self._local["visto"][aparelho["id"]] = agora
+                self._gravar_local()
             return token, self._publico(aparelho)
 
     # -- quem e este pedido --------------------------------------------------------
@@ -254,7 +274,7 @@ class Acesso:
         alvo = _hash(token)
         for a in self._ler_partilhado()["aparelhos"]:
             if _mesmo(a["hash"], alvo):
-                with self._tranca:
+                with self._tranca_local:
                     agora = self._agora()
                     if agora - _numero(self._local["visto"].get(a["id"])) > 60:
                         # So no arquivo deste PC: o uso frequente nao vira revisao.
@@ -274,7 +294,7 @@ class Acesso:
 
     # -- gestao (so o PC local) ----------------------------------------------------
     def liberar_intervencao(self, minutos):
-        with self._tranca:
+        with self._tranca_local:
             self._local["intervencao_ate"] = self._agora() + max(0, int(minutos)) * 60 if minutos else 0
             self._gravar_local()
             return self._local["intervencao_ate"]
@@ -283,7 +303,10 @@ class Acesso:
         """True se o aparelho saiu. False se nao existia ou se nao deu para
         gravar (ele continua pareado)."""
         with self._tranca:
-            novo = self._ler_partilhado()
+            try:
+                novo = self._ler_partilhado(para_gravar=True)
+            except ValueError:
+                return False
             antes = len(novo["aparelhos"])
             novo["aparelhos"] = [a for a in novo["aparelhos"] if a["id"] != aparelho_id]
             if len(novo["aparelhos"]) == antes:
@@ -292,8 +315,9 @@ class Acesso:
                 self._gravar_partilhado(novo)
             except Exception:      # noqa: BLE001
                 return False
-            if self._local["visto"].pop(aparelho_id, None) is not None:
-                self._gravar_local()
+            with self._tranca_local:
+                if self._local["visto"].pop(aparelho_id, None) is not None:
+                    self._gravar_local()
             return True
 
     def mudar_perfil(self, aparelho_id, perfil):
@@ -302,7 +326,7 @@ class Acesso:
         if perfil not in PERFIS:
             raise ValueError("perfil desconhecido")
         with self._tranca:
-            novo = self._ler_partilhado()
+            novo = self._ler_partilhado(para_gravar=True)
             alvo = next((a for a in novo["aparelhos"] if a["id"] == aparelho_id), None)
             if alvo is None or alvo["perfil"] == perfil:
                 return False
@@ -317,14 +341,15 @@ class Acesso:
 
     def retrato(self):
         partilhado = self._ler_partilhado()
-        with self._tranca:
+        with self._tranca_local:
             agora = self._agora()
             intervencao = self._local.get("intervencao_ate") or 0
-            return {"aparelhos": [self._publico(a) for a in partilhado["aparelhos"]],
-                    "pessoas": partilhado["pessoas"],
-                    "codigos_ativos": sum(1 for c in self._local["codigos"] if _numero(c.get("expira")) > agora),
-                    "intervencao_ate": intervencao if intervencao > agora else None,
-                    "perfis": PERFIS}
+            codigos = sum(1 for c in self._local["codigos"] if _numero(c.get("expira")) > agora)
+        return {"aparelhos": [self._publico(a) for a in partilhado["aparelhos"]],
+                "pessoas": partilhado["pessoas"],
+                "codigos_ativos": codigos,
+                "intervencao_ate": intervencao if intervencao > agora else None,
+                "perfis": PERFIS}
 
     def _publico(self, a):
         return {"id": a["id"], "nome": a["nome"], "perfil": a["perfil"], "criado": a.get("criado"),

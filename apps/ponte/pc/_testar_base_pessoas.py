@@ -154,6 +154,25 @@ token_q, _ = acesso_q.parear(acesso_q.gerar_codigo("acompanhar"), "Celular Q")
 conferir("pareia e reconhece pelo arquivo", (acesso_q.quem(token_q) or {}).get("nome") == "Celular Q"
          and token_q not in open(os.path.join(q, "_aparelhos.json"), encoding="utf-8").read())
 
+print("lista que não abre na hora de gravar")
+caminho_q = os.path.join(q, "_aparelhos.json")
+with open(caminho_q, encoding="utf-8") as arq:
+    BOM = arq.read()
+codigo_q = acesso_q.gerar_codigo("operador")
+with open(caminho_q, "w", encoding="utf-8") as arq:
+    arq.write("{ estragado")
+conferir("quem já estava pareado continua entrando", (acesso_q.quem(token_q) or {}).get("nome") == "Celular Q")
+try:
+    acesso_q.parear(codigo_q, "Celular R")
+    recusou = False
+except ValueError:
+    recusou = True
+conferir("parear não grava em cima da lista velha", recusou and open(caminho_q, encoding="utf-8").read() == "{ estragado")
+conferir("revogar não grava em cima da lista velha", acesso_q.revogar(acesso_q.quem(token_q)["id"]) is False)
+with open(caminho_q, "w", encoding="utf-8") as arq:
+    arq.write(BOM)
+conferir("o código não foi gasto na falha", acesso_q.parear(codigo_q, "Celular R")[1]["nome"] == "Celular R")
+
 print("comandos sem identificação")
 estado = tempfile.mkdtemp()
 registro = mod_registro.Registro(os.path.join(estado, "registro"))

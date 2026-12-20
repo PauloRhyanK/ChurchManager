@@ -34,7 +34,7 @@ with cliente.session_transaction() as _sessao:
 
 # A Base de verdade (a do PC), para o pacote ter a forma que o cofre manda.
 sys.path.insert(0, web.PASTA_PC)
-from ponte.base import Base   # noqa: E402
+from ponte.base import Base, formas   # noqa: E402
 
 LOG = []
 
@@ -86,9 +86,14 @@ def _entregar(pacote):
 SEGREDO = "S3GREDO-DE-TESTE"
 QUEM = {"pessoa": "teste"}
 origem = Base(os.path.join(tempfile.mkdtemp(), "base"))
-origem.gravar("config", {"obs": {"host": "127.0.0.1", "porta": 4455}}, QUEM)
+# Como o importador grava: os segredos a parte. A chave so de digitos, sem
+# aspas no YAML, chega como numero e tambem e segredo.
+NUMERO = 987654321
+LIMPO, SEGREDOS = formas.separar_segredos({"obs": {"host": "127.0.0.1", "porta": 4455, "senha": SEGREDO},
+                                           "web": {"chave": NUMERO}})
+origem.gravar("config", LIMPO, QUEM)
 origem.declarar_sensivel("config_segredos")
-origem.gravar("config_segredos", [[["obs", "senha"], SEGREDO]], QUEM)
+origem.gravar("config_segredos", SEGREDOS, QUEM)
 origem.declarar_sensivel("luzes_templo")
 origem.gravar("luzes_templo", {"credencial": "TUYA-" + SEGREDO}, QUEM)
 origem.gravar("looks_salvas", {"looks": {"Cena da Base": {"1": 255}}}, QUEM)
@@ -111,6 +116,7 @@ base_t = json.loads(_ler(zip_t, "_do_instalador/base.json"))
 conferir("secundário sem segredo", "S3GREDO" not in json.dumps(base_t)
          and not any(n.endswith("_segredos") for n in base_t["documentos"])
          and "luzes_templo" not in base_t["documentos"], sorted(base_t["documentos"]))
+conferir("senha numérica também fica de fora", str(NUMERO) not in json.dumps(base_t))
 conferir("secundário sabe quais são sensíveis", set(base_t["sensiveis"]) == set(PACOTE["sensiveis"]))
 conferir("secundário recebe o resto, na mesma revisão", base_t["rev"] == PACOTE["rev"] and base_t["id"] == PACOTE["id"]
          and {"config", "looks_salvas", "pessoas"} <= set(base_t["documentos"]))

@@ -6324,16 +6324,50 @@ def _buscar_base(rev, id_da_base):
     return _pedir_ao_principal("GET", caminho, timeout=15.0, cabecalhos=cabecalhos)
 
 
+def _guardar_antes_do_instalador(destinos, exceto):
+    """Copia os arquivos que a Base do instalador vai trocar para
+    antes-da-base/instalador-<quando>/: num secundario, e numa nova tentativa
+    do principal (a pasta do dia de guardar_originais ja existia). A pasta,
+    ou None sem nada a copiar. Falha sobe: sem a copia, nada e trocado."""
+    import secrets
+    import shutil
+    pasta = os.path.join(DADOS, "antes-da-base", "instalador-" + time.strftime("%Y-%m-%d-%H%M%S"))
+    if os.path.exists(pasta):
+        pasta += "-" + secrets.token_hex(2)
+    copiados = []
+    for doc in mod_base.CATALOGO:
+        if doc.destino not in destinos or "*" in doc.origem or doc.nome in exceto:
+            continue
+        origem = os.path.join(DADOS, *doc.origem.split("/"))
+        if not os.path.isfile(origem):
+            continue
+        destino = os.path.join(pasta, *doc.origem.split("/"))
+        os.makedirs(os.path.dirname(destino), exist_ok=True)
+        shutil.copy2(origem, destino)
+        copiados.append(doc.origem)
+    if not copiados:
+        return None
+    _registro.anotar("arquivos guardados antes da Base do instalador", origem="base", pasta=pasta,
+                     arquivos=copiados)
+    return pasta
+
+
 def _receber_base_do_instalador():
     """PC novo: o instalador da web deixa a Base da igreja em
     _do_instalador/base.json (sem segredos, fora do principal). Com a Base
-    daqui ainda na revisao 0, ela vale: os arquivos de exemplo do pacote vao
-    para antes-da-base/ (no principal) e dao lugar aos da igreja, menos o
-    config.yaml, que e o do cofre ou o do posto. Depois o importador confere
-    os arquivos, e o exemplo nao volta a Base. Falha em qualquer passo:
-    anota e deixa o arquivo para a proxima partida. Se a Base ja recebeu o
-    pacote e os arquivos nao, a excecao sobe: o _ligar_base para antes do
-    importador, que levaria o exemplo do pacote de volta a Base."""
+    daqui ainda na revisao 0, ela vale: os arquivos de antes vao para
+    antes-da-base/ e dao lugar aos da igreja, menos o config.yaml e o
+    chegada.yaml (YAML escritos a mao, com comentarios: o cofre ja os
+    entrega). Depois o importador confere os arquivos, e o exemplo do pacote
+    nao volta a Base.
+
+    Num secundario com `pessoas` no modo arquivo, o _aparelhos.json fica: e a
+    lista deste PC, e uma copia da do principal nao veria as revogacoes de
+    depois.
+
+    Falha com o pacote legivel: anota, deixa o arquivo para a proxima partida
+    (mesma revisao: tenta de novo) e a excecao sobe, para o _ligar_base parar
+    antes do importador, que levaria o exemplo do pacote de volta a Base."""
     caminho = os.path.join(DADOS, "_do_instalador", "base.json")
     if _base is None or not os.path.isfile(caminho):
         return
@@ -6355,28 +6389,29 @@ def _receber_base_do_instalador():
         _registro.anotar("Base do instalador ignorada: este PC já tem a Base", origem="base",
                          rev=_base.rev(), rev_do_instalador=do_pacote[1])
         return
-    aplicada = False
     try:
         if _porta_base is None:
             raise RuntimeError("porta da Base desligada")
         _base.aplicar_de_fora(pacote)
-        aplicada = True
-        importador = None
+        exceto = set(mod_base_porta.SO_ARQUIVO)
+        if not principal and _porta_base.modo("pessoas") != "base":
+            exceto.add("pessoas")
+        guardados = None
         if principal:
             importador = mod_base_importar.Importador(_base, DADOS, caminhos={"config.yaml": CAMINHO_CONFIG},
                                                       registrar=_registro.anotar)
-            importador.guardar_originais()
-        feitos = _porta_base.materializar(sobrescrever=True, exceto=("config",))
+            guardados = importador.guardar_originais()
+        if guardados is None:
+            _guardar_antes_do_instalador(("base", "segredos") if principal else ("base",), exceto)
+        feitos = _porta_base.materializar(sobrescrever=True, exceto=tuple(sorted(exceto)))
         # Quem ja leu o exemplo ao subir le de novo (os modulos com ao_mudar).
         _porta_base.avisar(feitos)
-        if importador is not None:
+        if principal:
             importador.importar_tudo()
     except Exception as erro:      # noqa: BLE001
         _registro.erro("Base do instalador não aplicada", erro, origem="base")
         print("  [aviso] Base do instalador não aplicada: {}".format(erro))
-        if aplicada:
-            raise
-        return
+        raise
     _registro.anotar("Base recebida do instalador", origem="base", rev=_base.rev(), documentos=len(feitos))
     print("  [base] Base da igreja recebida do instalador: revisão {}".format(_base.rev()))
     try:
