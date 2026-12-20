@@ -1680,6 +1680,12 @@ def comparar(a, b):
     for lid in set(a.get("looks") or {}) | set(b.get("looks") or {}):
         if (a.get("looks") or {}).get(lid) != (b.get("looks") or {}).get(lid):
             dif.append({"look": lid, "mudou": "valores"})
+    # 20/12/2026: mudar so o mapeamento (canais dos microfones, teloes) nao
+    # virava versao pelo Concluir, e a sessao seguia com o mapeamento velho.
+    ma, mb = a.get("mapeamento") or {}, b.get("mapeamento") or {}
+    for parte in sorted(set(ma) | set(mb)):
+        if ma.get(parte) != mb.get(parte):
+            dif.append({"mapeamento": parte, "mudou": "valores"})
     return dif
 
 
@@ -2128,7 +2134,14 @@ def projecao_mapeada(v):
         ref = str(v.get("ref") or "").strip().replace("\\", "/")
         if not ref or ref.startswith("/") or ".." in ref.split("/"):
             return None
-        return {"tipo": v["tipo"], "ref": ref}
+        saida = {"tipo": v["tipo"], "ref": ref}
+        if v["tipo"] == "video" and v.get("volume") not in (None, ""):
+            # 20/12/2026: volume do video por telao (os grilos dos pastores mais baixos)
+            try:
+                saida["volume"] = max(0, min(100, int(round(float(v["volume"])))))
+            except (TypeError, ValueError):
+                pass
+        return saida
     if v.get("acao"):
         return {"acao": str(v["acao"]), "dados": v.get("dados") if isinstance(v.get("dados"), dict) else {}}
     return None

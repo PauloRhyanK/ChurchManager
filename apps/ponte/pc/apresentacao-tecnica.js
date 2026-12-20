@@ -55,7 +55,7 @@
     $('exportar').href = base() + '/exportar'; $('log-csv').href = base() + '/log?formato=csv'; $('log-jsonl').href = base() + '/log?formato=jsonl'; $('pdf').href = base() + '/roteiro.pdf';
     const sel = $('aprovar-versao'); sel.textContent = '';
     for (let v = ind.ultima || ind.atual; v >= 1; v -= 1) sel.append(el('option', {value: v, text: 'v' + v + (ind.aprovada === v ? ' (aprovada)' : '')}));
-    $('diferencas').textContent = r.diferencas.length ? 'Rascunho difere da versão em uso: ' + r.diferencas.map((d) => (d.cue || d.look || '') + ' ' + (Array.isArray(d.mudou) ? d.mudou.join('/') : d.mudou)).join(' · ') : '';
+    $('diferencas').textContent = r.diferencas.length ? 'Rascunho difere da versão em uso: ' + r.diferencas.map((d) => (d.cue || d.look || (d.mapeamento ? 'mapeamento ' + d.mapeamento : '')) + ' ' + (Array.isArray(d.mudou) ? d.mudou.join('/') : d.mudou)).join(' · ') : '';
     desenharPendencias(r.pendencias);
     desenharMapa();
     desenharMovimentos();
@@ -121,7 +121,12 @@
       if (v && v.tipo && !sel.querySelector('option:checked[value="' + CSS.escape(atual) + '"]')) {
         sel.append(el('option', {value: atual, text: v.ref + ' (não está nesta pasta)', selected: true}));
       }
-      tb.append(el('tr', {}, el('td', {text: nome}), el('td', {text: cenas || '—'}), el('td', {}, sel)));
+      // Volume do video (0-100) so vale para video; vazio = 100.
+      const vol = el('input', {type: 'number', min: 0, max: 100, step: 5, 'data-telao-volume': nome, placeholder: '100',
+        title: 'Volume do vídeo nesta cena (0 a 100)', value: v && v.volume != null ? v.volume : '', style: 'width:5em'});
+      const soVideo = () => { vol.disabled = !sel.value.startsWith('video:'); };
+      sel.addEventListener('change', soVideo); soVideo();
+      tb.append(el('tr', {}, el('td', {text: nome}), el('td', {text: cenas || '—'}), el('td', {}, sel), el('td', {}, vol)));
     }
   }
 
@@ -188,6 +193,8 @@
       if (s.value === 'acao') continue;   // acao da API fica como esta
       const [tipo, ...resto] = s.value.split(':');
       campos.projecao[s.dataset.telao] = s.value ? {tipo, ref: resto.join(':')} : null;
+      const vol = document.querySelector('[data-telao-volume="' + CSS.escape(s.dataset.telao) + '"]');
+      if (tipo === 'video' && vol && vol.value !== '') campos.projecao[s.dataset.telao].volume = Number(vol.value);
     }
     for (const i of document.querySelectorAll('[data-zona]')) campos.zonas[i.dataset.zona] = {canais: i.value.split(/[ ,;]+/).filter(Boolean).map(Number), confirmado: document.querySelector('[data-zona-ok="' + i.dataset.zona + '"]').checked};
     try {
