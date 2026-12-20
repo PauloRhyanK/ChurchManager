@@ -1756,7 +1756,9 @@ def _beam_retrato():
     novo = _estudio_visto["beam"] and (controle.zonas is None or _estudio_visto["trajeto"])
     som = None if not agente else ("sem_contato" if not recente else "pronto" if novo else "antigo")
     return dict(controle.retrato(), som=som, tem_luz=_contexto.get("luzes") is not None,
-                simulacao=bool(SIMULAR or _config.get("_isolado")), calibrando=_sessao_calibracao().ativa())
+                simulacao=bool(SIMULAR or _config.get("_isolado")), calibrando=_sessao_calibracao().ativa(),
+                # O endereco em uso (o cadastro de aparelhos pode mover o Beam).
+                base=mod_beam.BASE, canais=mod_beam.CANAIS)
 
 
 @app.get("/api/beam")
