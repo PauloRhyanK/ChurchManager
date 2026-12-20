@@ -176,6 +176,7 @@ function membrosDosAlvos(alvos) {
 function redesenhar() {
   render.modelo(M).estado(estadoVirtual(movPrevia ? performance.now() / 1000 : null)).selecao([...sel]);
   if (render.marcasDoPalco) render.marcasDoPalco((R && R.marcas_palco) || {});
+  if (render.luzesDoTemplo) render.luzesDoTemplo(luzesTemplo);
   render.movimentos((M.movimentos || []).map(mv => Object.assign({}, mv, {selecionado: editMov && editMov.id === mv.id}))
     .concat(editMov && !(M.movimentos || []).some(m => m.id === editMov.id) ? [Object.assign({}, editMov, {selecionado: true})] : []));
   render.desenhar();
@@ -1066,6 +1067,22 @@ document.addEventListener('keydown', ev => {
     const b = $('painel').querySelector('[data-pt="' + dir.join(',') + '"]'); if (b) b.click();
   }
 });
+
+// Luzes do templo (Tuya) no desenho, acesas ou apagadas. Ler cada uma vai a
+// rede: de 15 em 15 s, e so com a aba aberta.
+let luzesTemplo = {};
+async function lerLuzesTemplo() {
+  if (document.hidden) return;
+  try {
+    const r = await fetch('/api/luzes-templo', {cache: 'no-store'});
+    if (!r.ok) return;
+    const novo = {};
+    ((await r.json()).luzes || []).forEach(l => { novo[l.id] = l.ligada === true; });
+    if (JSON.stringify(novo) !== JSON.stringify(luzesTemplo)) { luzesTemplo = novo; if (M) redesenhar(); }
+  } catch (e) { /* tenta de novo */ }
+}
+lerLuzesTemplo();
+setInterval(lerLuzesTemplo, 15000);
 
 // O retrato do servidor: so o que nao atrapalha a edicao (cena no ar, modo real).
 setInterval(async () => {

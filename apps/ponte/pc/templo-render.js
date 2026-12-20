@@ -35,6 +35,7 @@ const TemploRender = (() => {
   function papelDe(M, e) {
     const t = (M.tipos_de_equipamento || []).find(x => x.id === e.tipo) || {};
     if (t.categoria === 'camera') return 'camera';
+    if (t.id === 'luz-templo') return 'templo';     // luzes do salao (liga/desliga), no forro
     if ((t.capacidades || []).includes('pan_tilt')) return 'movel';
     const id = (t.id + ' ' + (t.nome || '')).toLowerCase();
     if (/cortina/.test(id)) return 'cortina';
@@ -66,7 +67,8 @@ const TemploRender = (() => {
     const lim = (k) => Math.max(-0.5, Math.min(1.5, k));
     return {x: ret.x + lim(x) * ret.w, y: ret.y + lim(y) * ret.h, z: ret.z, estimada: false};
   }
-  function alvoDePanTilt(e, pan, tilt) {
+  // `ret` (retanguloDoPalco): o facho que cai sobre o palco para na altura dele.
+  function alvoDePanTilt(e, pan, tilt, ret) {
     const cal = e.calibracao;
     let phi, theta;
     if (cal && cal.modelo === 'geometrico' && cal.pan && cal.tilt && cal.pan.por_grau && cal.tilt.por_grau) {
@@ -76,14 +78,18 @@ const TemploRender = (() => {
     }
     if (Math.abs(theta) >= 80) theta = Math.sign(theta) * 80;
     if (theta < 0) { phi += 180; theta = -theta; }
-    const dist = Math.tan(theta * Math.PI / 180) * (+e.z);
-    return {x: +e.x + dist * Math.cos(phi * Math.PI / 180), y: +e.y + dist * Math.sin(phi * Math.PI / 180), z: 0,
-      estimada: !(cal && cal.modelo === 'geometrico')};
+    const onde = (z) => { const dist = Math.tan(theta * Math.PI / 180) * (+e.z - z); return {x: +e.x + dist * Math.cos(phi * Math.PI / 180), y: +e.y + dist * Math.sin(phi * Math.PI / 180)}; };
+    let p = onde(0), z = 0;
+    if (ret && ret.z > 0) {
+      const q = onde(ret.z);
+      if (q.x >= ret.x && q.x <= ret.x + ret.w && q.y >= ret.y && q.y <= ret.y + ret.h) { p = q; z = ret.z; }
+    }
+    return {x: p.x, y: p.y, z, estimada: !(cal && cal.modelo === 'geometrico')};
   }
 
   function criar(canvas, opcoes) {
     const op = Object.assign({vista: 'palco', interativo: true, rotulos: true, cadeiras: true}, opcoes || {});
-    const R = {M: null, E: {}, marcasPalco: {}, sel: new Set(), vista: op.vista, zoom: 1, panX: 0, panY: 0, destaque: null, marcas: [], movimentos: []};
+    const R = {M: null, E: {}, marcasPalco: {}, luzesTemplo: {}, sel: new Set(), vista: op.vista, zoom: 1, panX: 0, panY: 0, destaque: null, marcas: [], movimentos: []};
     let cam = null, alvosNaTela = [], aparelhosNaTela = [];
 
     function medidas() {
@@ -276,15 +282,25 @@ const TemploRender = (() => {
       // luz: fachos e manchas (soma de luz)
       ctx.globalCompositeOperation = 'lighter';
       const equips = R.M.equipamentos || [];
+      // luzes do templo acesas: poça quente no chão, embaixo delas
+      equips.forEach(e => {
+        if (papelDe(R.M, e) !== 'templo' || !R.luzesTemplo[e.luz_templo]) return;
+        const z = palcoZ({x: +e.x, y: +e.y});
+        spotNoChao(ctx, +e.x, +e.y, z, Math.max(1.6, (+e.z - z) * 0.42), corDe('#FFD27A'), 0.55, false);
+      });
       equips.forEach(e => {
         const papel = papelDe(R.M, e), s = estadoDe(e.id);
-        if (papel === 'camera' || !s || s.desconhecido) return;
+        if (papel === 'camera' || papel === 'templo' || !s || s.desconhecido) return;
         const forca = s.intensidade == null ? (s.cor ? 1 : 0) : Math.max(0, Math.min(1, s.intensidade / 100));
         if (forca <= 0.01) return;
         const cor = corDe(s.cor || '#fff4e0');
-        let alvo = s.alvo ? {x: s.alvo.x, y: s.alvo.y, z: 0} : null;
-        if (!alvo && papel === 'movel' && s.pan != null && s.tilt != null && R.marcasPalco[e.vinculo]) alvo = alvoPelasMarcas(R.marcasPalco[e.vinculo], retanguloDoPalco(R.M), s.pan, s.tilt);
-        if (!alvo && papel === 'movel' && s.pan != null && s.tilt != null) alvo = alvoDePanTilt(e, s.pan, s.tilt);
+        // 20/12/2026: a calibracao do salao (geometrica) vale antes das marcas
+        // do palco; sem nenhuma, o facho e um palpite e sai tracejado.
+        const geo = !!(e.calibracao && e.calibracao.modelo === 'geometrico'), temPT = papel === 'movel' && s.pan != null && s.tilt != null;
+        let alvo = s.alvo ? {x: s.alvo.x, y: s.alvo.y, z: 0, estimada: papel === 'movel' && !geo && !R.marcasPalco[e.vinculo]} : null;
+        if (!alvo && temPT && geo) alvo = alvoDePanTilt(e, s.pan, s.tilt, retanguloDoPalco(R.M));
+        if (!alvo && temPT && R.marcasPalco[e.vinculo]) alvo = alvoPelasMarcas(R.marcasPalco[e.vinculo], retanguloDoPalco(R.M), s.pan, s.tilt);
+        if (!alvo && temPT) alvo = alvoDePanTilt(e, s.pan, s.tilt, retanguloDoPalco(R.M));
         if (!alvo) alvo = miraPadrao(R.M, e, papel);
         const zChao = palcoZ(alvo);
         const de = proj(+e.x, +e.y, +e.z);
@@ -309,7 +325,7 @@ const TemploRender = (() => {
       // Prumo (linha leve ate o chao) e haste ate a estrutura: mostram que a
       // luz esta pendurada e a que altura, nas vistas em perspectiva.
       if (!cam.orto) equips.forEach(e => {
-        if (papelDe(R.M, e) === 'camera') return;
+        if (papelDe(R.M, e) === 'camera' || papelDe(R.M, e) === 'templo') return;
         const p = proj(+e.x, +e.y, +e.z), chao = proj(+e.x, +e.y, palcoZ({x: +e.x, y: +e.y})), topo = proj(+e.x, +e.y, +e.z + 0.25);
         if (!p) return;
         ctx.save();
@@ -325,7 +341,12 @@ const TemploRender = (() => {
         const cor = acesa ? corDe(s.cor || '#fff4e0') : '#3a404c';
         const r = papel === 'movel' ? 7 : papel === 'camera' ? 6 : 5;
         ctx.save();
-        if (papel === 'camera') {
+        if (papel === 'templo') {
+          const on = !!R.luzesTemplo[e.luz_templo];
+          ctx.fillStyle = on ? '#FFD27A' : '#1B202A'; ctx.strokeStyle = sel ? '#5B8CFF' : on ? '#FFE7B0' : '#4A556B'; ctx.lineWidth = sel ? 2.5 : 1;
+          ctx.beginPath(); ctx.rect(p[0] - 7, p[1] - 7, 14, 14); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = on ? '#3A2A05' : '#8C97AB'; ctx.font = '700 9px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.fillText(rotuloCurto(e), p[0], p[1] + 3); ctx.textAlign = 'start';
+        } else if (papel === 'camera') {
           ctx.fillStyle = '#9aa3b2'; ctx.fillRect(p[0] - 7, p[1] - 5, 11, 10); ctx.beginPath(); ctx.moveTo(p[0] + 4, p[1]); ctx.lineTo(p[0] + 9, p[1] - 4); ctx.lineTo(p[0] + 9, p[1] + 4); ctx.fill();
         } else {
           if (papel === 'movel') { ctx.strokeStyle = '#6b7385'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p[0], p[1] - 2, r + 2, Math.PI, 0); ctx.stroke(); }
@@ -335,7 +356,7 @@ const TemploRender = (() => {
         }
         if (dest) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p[0], p[1], r + 7, 0, Math.PI * 2); ctx.stroke(); }
         ctx.restore();
-        if (op.rotulos) {
+        if (op.rotulos && papel !== 'templo') {
           ctx.fillStyle = sel ? '#EEF1F6' : '#8C97AB'; ctx.font = (sel ? '600 ' : '') + '10px system-ui,sans-serif'; ctx.textAlign = 'center';
           ctx.fillText(rotuloCurto(e), p[0], p[1] - r - 6); ctx.textAlign = 'start';
         }
@@ -365,6 +386,7 @@ const TemploRender = (() => {
       const n = String(e.nome || e.id);
       const m = n.match(/(\d+)\s*$/);
       const papel = papelDe(R.M, e);
+      if (papel === 'templo') return String(e.numero || (m ? m[1] : ''));    // numero, para nao confundir com as cabecas T1-T6
       const letra = {movel: 'T', cortina: 'C', frente: 'K', fixa: 'F', camera: 'Câm'}[papel] || '';
       return papel === 'camera' ? 'Câm' : letra + (m ? m[1] : '');
     }
@@ -436,6 +458,8 @@ const TemploRender = (() => {
       modelo(M) { R.M = M; return this; },
       estado(E) { R.E = E || {}; return this; },
       marcasDoPalco(m) { R.marcasPalco = m || {}; return this; },
+      // {"T1": true, ...}: o que esta aceso nas luzes do templo (/api/luzes-templo)
+      luzesDoTemplo(m) { R.luzesTemplo = m || {}; return this; },
       selecao(ids) { R.sel = new Set(ids || []); return this; },
       destacar(id) { R.destaque = id; return this; },
       marcas(lista) { R.marcas = lista || []; return this; },

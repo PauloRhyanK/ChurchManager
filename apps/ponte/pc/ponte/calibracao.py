@@ -342,6 +342,43 @@ class Sessao:
         self._rodar(passos, "ir para " + str(alvo))
         return self.retrato()
 
+    def ir_juntos(self, alvos, id_comando=None):
+        """Varias cabecas em RAMPA ao mesmo tempo ({endereco: (pan, tilt)}),
+        todas acesas, dentro da cerca. Serve para conferir se o desenho bate:
+        todas no mesmo X."""
+        with self._tranca:
+            destino = {}
+            for e, (pan, tilt) in (alvos or {}).items():
+                destino[self._conferir(e)] = {"pan": _limitar(pan, self._dados["cerca"]["pan"]),
+                                              "tilt": _limitar(tilt, self._dados["cerca"]["tilt"])}
+            if not destino:
+                raise ErroCalibracao("nenhuma cabeça calibrada para conferir")
+            if self._ja_visto(id_comando):
+                return self.retrato()
+            self._acender(list(destino))
+            self._dados["batimento"] = self._agora()
+
+        def passos(parar):
+            while not parar.is_set():
+                with self._tranca:
+                    if not self._ativa:
+                        return
+                    faltam = False
+                    passo = max(1, int(RAMPA_POR_S / 10))
+                    for e, alvo in destino.items():
+                        atual = self._dados["posicoes"][e]
+                        if atual == alvo:
+                            continue
+                        faltam = True
+                        prox = {k: atual[k] + max(-passo, min(passo, alvo[k] - atual[k])) for k in ("pan", "tilt")}
+                        self._escrever(e, prox["pan"], prox["tilt"])
+                    if not faltam:
+                        return
+                if parar.wait(0.1):
+                    return
+        self._rodar(passos, "conferir")
+        return self.retrato()
+
     def balancar(self, endereco, id_comando=None):
         """So este endereco sobe e desce um pouco, tres vezes, e volta. Serve
         para a pessoa ver QUAIS cabecas sao dele."""
