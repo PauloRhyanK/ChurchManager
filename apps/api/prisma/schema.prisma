@@ -163,6 +163,22 @@ model Tenant {
   // ===== fim LEDGER =====
 
   // ===== ESCALAS — dono: fluxos de Escalas =====
+  scaleArea              ScaleArea[]
+  scaleRole              ScaleRole[]
+  scaleVolunteerRole     ScaleVolunteerRole[]
+  scaleAvailability      ScaleAvailability[]
+  scaleBlock             ScaleBlock[]
+  scaleTeam              ScaleTeam[]
+  scaleTeamMember        ScaleTeamMember[]
+  scaleEvent             ScaleEvent[]
+  scaleEventSchedule     ScaleEventSchedule[]
+  scaleSlot              ScaleSlot[]
+  scaleVolunteering      ScaleVolunteering[]
+  scaleSwapRequest       ScaleSwapRequest[]
+  scaleEventHistory      ScaleEventHistory[]
+  scaleVolunteeringToken ScaleVolunteeringToken[]
+  scaleSettings          ScaleSettings?
+  scaleMinistrySettings  ScaleMinistrySettings[]
   // ===== fim ESCALAS =====
 
   // ===== CÉLULAS — dono: fluxos de Células =====
@@ -2309,6 +2325,392 @@ model LedgerSettings {
 // ===== fim LEDGER =====
 
 // ===== ESCALAS — dono: fluxos de Escalas =====
+/// Período do dia da disponibilidade semanal. "Dia inteiro" = os três períodos marcados.
+enum ScalePeriod {
+  MORNING
+  AFTERNOON
+  EVENING
+}
+
+/// Estado da função do voluntário. Com "validação de função" ligada, só VALIDATED entra na escala.
+enum ScaleRoleStatus {
+  PENDING_VALIDATION
+  VALIDATED
+}
+
+/// Periodicidade do evento recorrente (a cada N dias, mensal, trimestral).
+enum ScalePeriodicity {
+  DAILY
+  WEEKLY
+  BIWEEKLY
+  TRIWEEKLY
+  EVERY_28_DAYS
+  EVERY_35_DAYS
+  EVERY_42_DAYS
+  EVERY_49_DAYS
+  MONTHLY
+  QUARTERLY
+}
+
+enum ScaleVolunteeringStatus {
+  NOT_NOTIFIED
+  PENDING
+  CONFIRMED
+  DECLINED
+  SWAP_REQUESTED
+  PRESENT
+  CHECKED_OUT
+}
+
+enum ScaleSwapStatus {
+  OPEN
+  ACCEPTED
+  CANCELLED
+  EXPIRED
+}
+
+/// Área (agrupador opcional de funções) dentro de um ministério. `ministryId` aponta para `Ministry` (sem FK: model de outro domínio).
+model ScaleArea {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  ministryId String   @map("ministry_id") @db.Uuid
+  name       String   @db.VarChar(120)
+  sortOrder  Int      @default(0) @map("sort_order")
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  roles  ScaleRole[]
+
+  @@index([tenantId, ministryId])
+  @@map("scale_areas")
+}
+
+/// Função de escala (ex.: Câmera 1, Recepção). `isGeneric` = vaga sem função específica.
+model ScaleRole {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  ministryId   String   @map("ministry_id") @db.Uuid
+  areaId       String?  @map("area_id") @db.Uuid
+  name         String   @db.VarChar(120)
+  /// Descritivo da função, mostrado ao voluntário.
+  instructions String?  @db.Text
+  isGeneric    Boolean  @default(false) @map("is_generic")
+  sortOrder    Int      @default(0) @map("sort_order")
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  tenant         Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  area           ScaleArea?           @relation(fields: [areaId], references: [id], onDelete: SetNull)
+  volunteerRoles ScaleVolunteerRole[]
+  slots          ScaleSlot[]
+  teamMembers    ScaleTeamMember[]
+  volunteerings  ScaleVolunteering[]
+
+  @@index([tenantId, ministryId])
+  @@map("scale_roles")
+}
+
+/// Voluntário × função. Voluntário = `Member` (`memberId`, sem FK). Quem tem ao menos uma linha aqui é voluntário.
+model ScaleVolunteerRole {
+  id        String          @id @default(uuid()) @db.Uuid
+  tenantId  String          @map("tenant_id") @db.Uuid
+  memberId  String          @map("member_id") @db.Uuid
+  roleId    String          @map("role_id") @db.Uuid
+  status    ScaleRoleStatus @default(VALIDATED)
+  /// 1 (mais alta) a 6.
+  priority  Int             @default(3)
+  createdAt DateTime        @default(now()) @map("created_at")
+  updatedAt DateTime        @updatedAt @map("updated_at")
+
+  tenant Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  role   ScaleRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([memberId, roleId])
+  @@index([tenantId, memberId])
+  @@index([roleId])
+  @@map("scale_volunteer_roles")
+}
+
+/// Disponibilidade semanal. Sem nenhuma linha = disponível em qualquer dia. `weekday` 0 (domingo) a 6.
+model ScaleAvailability {
+  id        String      @id @default(uuid()) @db.Uuid
+  tenantId  String      @map("tenant_id") @db.Uuid
+  memberId  String      @map("member_id") @db.Uuid
+  weekday   Int
+  period    ScalePeriod
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([memberId, weekday, period])
+  @@index([tenantId, memberId])
+  @@map("scale_availability")
+}
+
+/// Bloqueio de data (indisponibilidade) por intervalo.
+model ScaleBlock {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  memberId  String   @map("member_id") @db.Uuid
+  startsAt  DateTime @map("starts_at")
+  endsAt    DateTime @map("ends_at")
+  reason    String?  @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, memberId])
+  @@index([tenantId, startsAt, endsAt])
+  @@map("scale_blocks")
+}
+
+/// Time: equipe fixa de um ministério, aplicável de uma vez numa escala (Onda 3).
+model ScaleTeam {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  ministryId  String   @map("ministry_id") @db.Uuid
+  name        String   @db.VarChar(120)
+  description String?  @db.VarChar(255)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  tenant  Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  members ScaleTeamMember[]
+
+  @@index([tenantId, ministryId])
+  @@map("scale_teams")
+}
+
+model ScaleTeamMember {
+  id       String  @id @default(uuid()) @db.Uuid
+  tenantId String  @map("tenant_id") @db.Uuid
+  teamId   String  @map("team_id") @db.Uuid
+  memberId String  @map("member_id") @db.Uuid
+  roleId   String? @map("role_id") @db.Uuid
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  team   ScaleTeam  @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  role   ScaleRole? @relation(fields: [roleId], references: [id], onDelete: SetNull)
+
+  @@unique([teamId, memberId, roleId])
+  @@index([tenantId, memberId])
+  @@map("scale_team_members")
+}
+
+/// Evento escalável: pode apontar para um culto (`worshipServiceId`), um evento (`eventId`) ou ser avulso.
+/// Recorrência: cada ocorrência é uma linha; `seriesId` é o id da primeira ocorrência (null = avulso).
+model ScaleEvent {
+  id               String            @id @default(uuid()) @db.Uuid
+  tenantId         String            @map("tenant_id") @db.Uuid
+  name             String            @db.VarChar(160)
+  description      String?           @db.Text
+  startsAt         DateTime          @map("starts_at")
+  endsAt           DateTime?         @map("ends_at")
+  location         String?           @db.VarChar(255)
+  branchId         String?           @map("branch_id") @db.Uuid
+  worshipServiceId String?           @map("worship_service_id") @db.Uuid
+  eventId          String?           @map("event_id") @db.Uuid
+  seriesId         String?           @map("series_id") @db.Uuid
+  periodicity      ScalePeriodicity?
+  /// Data final da recorrência (inclusive). Máximo de 54 ocorrências.
+  repeatUntil      DateTime?         @map("repeat_until") @db.Date
+  /// Aberto à autoinscrição (Onda 3).
+  opened           Boolean           @default(false)
+  createdById      String?           @map("created_by_id") @db.Uuid
+  createdAt        DateTime          @default(now()) @map("created_at")
+  updatedAt        DateTime          @updatedAt @map("updated_at")
+
+  tenant        Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  schedules     ScaleEventSchedule[]
+  volunteerings ScaleVolunteering[]
+  history       ScaleEventHistory[]
+
+  @@index([tenantId, startsAt])
+  @@index([tenantId, seriesId])
+  @@index([worshipServiceId])
+  @@index([eventId])
+  @@map("scale_events")
+}
+
+/// Escala de um ministério dentro do evento (uma por evento × ministério).
+model ScaleEventSchedule {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  eventId    String    @map("event_id") @db.Uuid
+  ministryId String    @map("ministry_id") @db.Uuid
+  /// Última vez em que o líder notificou os voluntários.
+  notifiedAt DateTime? @map("notified_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  tenant        Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  event         ScaleEvent          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  slots         ScaleSlot[]
+  volunteerings ScaleVolunteering[]
+
+  @@unique([eventId, ministryId])
+  @@index([tenantId, ministryId])
+  @@map("scale_event_schedules")
+}
+
+/// Vaga: função × mínimo/máximo de voluntários no evento.
+model ScaleSlot {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  scheduleId    String   @map("schedule_id") @db.Uuid
+  roleId        String   @map("role_id") @db.Uuid
+  minVolunteers Int      @default(1) @map("min_volunteers")
+  maxVolunteers Int      @default(1) @map("max_volunteers")
+  sortOrder     Int      @default(0) @map("sort_order")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  tenant        Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  schedule      ScaleEventSchedule  @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  role          ScaleRole           @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  volunteerings ScaleVolunteering[]
+
+  @@unique([scheduleId, roleId])
+  @@index([tenantId])
+  @@map("scale_slots")
+}
+
+/// Voluntariado: um voluntário numa vaga. `warning`: BLOCKED (data bloqueada), UNAVAILABLE, CONFLICT (outro evento no horário).
+model ScaleVolunteering {
+  id            String                  @id @default(uuid()) @db.Uuid
+  tenantId      String                  @map("tenant_id") @db.Uuid
+  eventId       String                  @map("event_id") @db.Uuid
+  scheduleId    String                  @map("schedule_id") @db.Uuid
+  slotId        String                  @map("slot_id") @db.Uuid
+  roleId        String                  @map("role_id") @db.Uuid
+  memberId      String                  @map("member_id") @db.Uuid
+  status        ScaleVolunteeringStatus @default(NOT_NOTIFIED)
+  autoAssigned  Boolean                 @default(false) @map("auto_assigned")
+  selfJoined    Boolean                 @default(false) @map("self_joined")
+  warning       String?                 @db.VarChar(64)
+  notifiedAt    DateTime?               @map("notified_at")
+  respondedAt   DateTime?               @map("responded_at")
+  declineReason String?                 @map("decline_reason") @db.VarChar(255)
+  checkinAt     DateTime?               @map("checkin_at")
+  checkoutAt    DateTime?               @map("checkout_at")
+  createdById   String?                 @map("created_by_id") @db.Uuid
+  createdAt     DateTime                @default(now()) @map("created_at")
+  updatedAt     DateTime                @updatedAt @map("updated_at")
+
+  tenant       Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  event        ScaleEvent               @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  schedule     ScaleEventSchedule       @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  slot         ScaleSlot                @relation(fields: [slotId], references: [id], onDelete: Cascade)
+  role         ScaleRole                @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  swapRequests ScaleSwapRequest[]
+  tokens       ScaleVolunteeringToken[]
+
+  @@unique([slotId, memberId])
+  @@index([tenantId, memberId, status])
+  @@index([eventId])
+  @@index([scheduleId])
+  @@map("scale_volunteerings")
+}
+
+/// Pedido de troca (Onda 3).
+model ScaleSwapRequest {
+  id                  String          @id @default(uuid()) @db.Uuid
+  tenantId            String          @map("tenant_id") @db.Uuid
+  volunteeringId      String          @map("volunteering_id") @db.Uuid
+  requestedByMemberId String          @map("requested_by_member_id") @db.Uuid
+  suggestedMemberId   String?         @map("suggested_member_id") @db.Uuid
+  replacementMemberId String?         @map("replacement_member_id") @db.Uuid
+  status              ScaleSwapStatus @default(OPEN)
+  reason              String?         @db.VarChar(255)
+  createdAt           DateTime        @default(now()) @map("created_at")
+  resolvedAt          DateTime?       @map("resolved_at")
+
+  tenant       Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  volunteering ScaleVolunteering @relation(fields: [volunteeringId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status])
+  @@index([volunteeringId])
+  @@map("scale_swap_requests")
+}
+
+/// Histórico de alterações do evento. `kind`: EVENT_CREATED, EVENT_UPDATED, VOLUNTEER_ADDED, VOLUNTEER_REMOVED, NOTIFIED, CONFIRMED, DECLINED, SLOTS_CHANGED…
+model ScaleEventHistory {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  eventId     String   @map("event_id") @db.Uuid
+  actorName   String?  @map("actor_name") @db.VarChar(255)
+  actorId     String?  @map("actor_id") @db.Uuid
+  kind        String   @db.VarChar(40)
+  description String   @db.VarChar(500)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  event  ScaleEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId, createdAt])
+  @@index([tenantId])
+  @@map("scale_event_history")
+}
+
+/// Token público (só o hash) para confirmar/recusar/trocar sem login (Onda 3).
+model ScaleVolunteeringToken {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  volunteeringId String    @map("volunteering_id") @db.Uuid
+  tokenHash      String    @unique @map("token_hash") @db.VarChar(64)
+  expiresAt      DateTime  @map("expires_at")
+  usedAt         DateTime? @map("used_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  tenant       Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  volunteering ScaleVolunteering @relation(fields: [volunteeringId], references: [id], onDelete: Cascade)
+
+  @@index([volunteeringId])
+  @@map("scale_volunteering_tokens")
+}
+
+/// Configurações da igreja (uma linha por tenant).
+model ScaleSettings {
+  id                    String   @id @default(uuid()) @db.Uuid
+  tenantId              String   @unique @map("tenant_id") @db.Uuid
+  autoConfirm           Boolean  @default(false) @map("auto_confirm")
+  swapAllowed           Boolean  @default(true) @map("swap_allowed")
+  /// Prazo máximo, em dias antes do evento, para pedir troca.
+  swapDeadlineDays      Int      @default(2) @map("swap_deadline_days")
+  maxDaysPerWeek        Int      @default(2) @map("max_days_per_week")
+  /// Bloqueia a notificação quando passa do limite semanal (Onda 3: saúde da escala).
+  blockOnWeeklyLimit    Boolean  @default(false) @map("block_on_weekly_limit")
+  requireRoleValidation Boolean  @default(false) @map("require_role_validation")
+  oneSchedulePerDay     Boolean  @default(false) @map("one_schedule_per_day")
+  notifyLeadersOnSwap   Boolean  @default(true) @map("notify_leaders_on_swap")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("scale_settings")
+}
+
+/// Configurações por ministério; campo nulo = vale o da igreja.
+model ScaleMinistrySettings {
+  id                    String   @id @default(uuid()) @db.Uuid
+  tenantId              String   @map("tenant_id") @db.Uuid
+  ministryId            String   @map("ministry_id") @db.Uuid
+  autoConfirm           Boolean? @map("auto_confirm")
+  swapAllowed           Boolean? @map("swap_allowed")
+  swapDeadlineDays      Int?     @map("swap_deadline_days")
+  maxDaysPerWeek        Int?     @map("max_days_per_week")
+  requireRoleValidation Boolean? @map("require_role_validation")
+  oneSchedulePerDay     Boolean? @map("one_schedule_per_day")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, ministryId])
+  @@map("scale_ministry_settings")
+}
+
 // ===== fim ESCALAS =====
 
 // ===== CÉLULAS — dono: fluxos de Células =====
