@@ -24,6 +24,8 @@ import { getApiErrorMessage } from "@/lib/api";
 import {
   createService,
   deleteService,
+  fetchPonteCatalog,
+  fetchPonteKey,
   fetchService,
   fetchServices,
   saveServiceAsTemplate,
@@ -73,8 +75,14 @@ export default function ServicePlanPage() {
     queryKey: ["worship", "service", serviceId],
     queryFn: () => fetchService(serviceId as string),
     enabled: !!serviceId,
+    // A Ponte pode mudar as ações de um momento: relê ao voltar para a janela.
+    refetchOnWindowFocus: "always",
   });
   const service = serviceQuery.data;
+  // O que a igreja tem (cenas, vídeos, câmeras…), enviado pela Ponte. null: ainda não enviou.
+  const catalogQuery = useQuery({ queryKey: ["worship", "ponte", "catalog"], queryFn: fetchPonteCatalog, enabled: !!serviceId });
+  // Quando a Ponte leu o roteiro pela última vez (a mesma consulta do diálogo da chave).
+  const ponteKeyQuery = useQuery({ queryKey: ["worship", "ponte-key"], queryFn: fetchPonteKey, enabled: !!serviceId });
 
   const openCalendar = (mes: string) => setParams(mes === todayYmd().slice(0, 7) ? {} : { mes });
   const openNew = (date: string | null) => {
@@ -270,10 +278,13 @@ export default function ServicePlanPage() {
 
             {tab === "culto" ? (
               <MomentsTab
+                key={service.id}
                 service={service}
                 canEdit={canEdit}
                 saving={moments.isPending}
-                onSave={(list) => moments.mutate(list)}
+                onSave={(list) => moments.mutateAsync(list)}
+                catalog={catalogQuery.data ?? (catalogQuery.isError ? { catalog: null, version: null, updatedAt: null } : undefined)}
+                ponte={ponteKeyQuery.data ?? null}
                 onAddSong={() => setAddTarget({ mode: "end" })}
                 onChooseSong={(momentId) => setAddTarget({ mode: "slot", momentId })}
                 onFillWorship={() => setAddTarget({ mode: "songs" })}
@@ -345,7 +356,7 @@ export default function ServicePlanPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Salvar como modelo</DialogTitle>
-            <DialogDescription>Guarda os momentos, as durações e o horário de início deste culto.</DialogDescription>
+            <DialogDescription>Guarda os momentos, o que cada um faz na Ponte, as durações e o horário de início deste culto.</DialogDescription>
           </DialogHeader>
           <form
             className="flex flex-col gap-4"

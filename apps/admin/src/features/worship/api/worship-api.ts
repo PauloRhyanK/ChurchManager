@@ -1,5 +1,7 @@
+import axios from "axios";
 import { api } from "@/lib/api";
 import type { PublicSlide, SlideStyle } from "@/features/sermons/lib/slides";
+import { actionBody } from "../lib/actions";
 import { MAX_PART_NAME, type Mood, type Pending, type RowPart, type SongStatus, type WorshipRow } from "../lib/document";
 
 export interface SongAudio {
@@ -258,14 +260,116 @@ export async function revokePonteKey(): Promise<PonteKeyStatus> {
   return (await api.delete<PonteKeyStatus>(PONTE_KEY)).data;
 }
 
+// --- culto montado: ações por momento e catálogo da igreja (docs/api/ponte-acoes.md) ---
+
+export type TemploLuzes = "todas_ligadas" | "todas_desligadas" | Record<string, boolean>;
+export type PtzAcao = "seguir" | "parar" | "preset" | "preset_seguir";
+export type TelaoEstado = "visivel" | "preto" | "fechar";
+export type MediaKind = "video" | "imagem" | "audio";
+
+/**
+ * Uma ação de um momento, no formato da tela `/etapas` da Ponte (chaves em
+ * português, sem tradução). Campos opcionais ausentes recebem o padrão na API.
+ */
+export type PonteAction =
+  | { tipo: "luz"; cena: string }
+  /** `cena` ou `luzes`, nunca os dois. */
+  | { tipo: "templo"; cena?: string; luzes?: TemploLuzes }
+  | { tipo: "camera"; cena: string; destino?: "previa" | "ar"; desfazer_min?: number }
+  /** `preset` só quando `acao` começa com "preset". */
+  | { tipo: "ptz"; acao: PtzAcao; preset?: number }
+  | { tipo: "telao"; estado: TelaoEstado; desfazer_min?: number }
+  | { tipo: "letras"; cena: string; fonte: string; visivel?: boolean; desfazer_min?: number }
+  /** "culto" ou hora HH:MM. */
+  | { tipo: "cronometro"; ate: string }
+  | { tipo: "agenda"; estado?: "abrir" | "fechar"; desfazer_min?: number }
+  | { tipo: "abrir"; endereco: string; tocar?: boolean }
+  | { tipo: "som"; acao: string }
+  | { tipo: "pix"; ligar?: boolean; desfazer_min?: number }
+  /**
+   * Exatamente um entre `ref` (arquivo do PC) e `link` (https que a Ponte baixa).
+   * `som` liga ou desliga sem perder o `volume` (0 a 100). Num momento: uma de telão e até três áudios.
+   */
+  | { tipo: "midia"; de: MediaKind; ref?: string; link?: string; loop?: boolean; som?: boolean; volume?: number }
+  /** `null`: para o movimento. */
+  | { tipo: "movimento"; id: string | null };
+
+export type PonteActionType = PonteAction["tipo"];
+
+/** De onde veio a última mudança das ações de um momento. */
+export type ActionsSource = "painel" | "ponte";
+
+export interface CatalogItem {
+  id: string;
+  nome: string;
+}
+
+/** O que a igreja tem, publicado pela Ponte. Listas ausentes valem vazias. */
+export interface PonteCatalog {
+  formato: number;
+  ponteVersao?: string | null;
+  luz: (CatalogItem & { cor?: string | null; grupo?: "culto" | "teatro" })[];
+  templo: { luzes: CatalogItem[]; grupos: CatalogItem[]; cenas: CatalogItem[] };
+  camera: CatalogItem[];
+  letras: CatalogItem[];
+  ptz: { preset: number; nome: string }[];
+  som: CatalogItem[];
+  midias: { ref: string; nome: string; de: MediaKind }[];
+  movimentos: CatalogItem[];
+  momentos: { id: string; nome: string; acoes: PonteAction[] }[];
+}
+
+export interface PonteCatalogState {
+  /** null: a Ponte ainda não enviou. */
+  catalog: PonteCatalog | null;
+  version: string | null;
+  updatedAt: string | null;
+}
+
+const PONTE_CATALOG = "/admin/tenants/me/worship/ponte/catalog";
+const NO_CATALOG: PonteCatalogState = { catalog: null, version: null, updatedAt: null };
+
+const list = <T,>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
+
+/** Garante todas as listas, para a tela não precisar checar cada uma. */
+function normalizeCatalog(raw: Partial<PonteCatalog> & { templo?: Partial<PonteCatalog["templo"]> }): PonteCatalog {
+  return {
+    formato: typeof raw.formato === "number" ? raw.formato : 1,
+    ponteVersao: raw.ponteVersao ?? null,
+    luz: list(raw.luz),
+    templo: { luzes: list(raw.templo?.luzes), grupos: list(raw.templo?.grupos), cenas: list(raw.templo?.cenas) },
+    camera: list(raw.camera),
+    letras: list(raw.letras),
+    ptz: list(raw.ptz),
+    som: list(raw.som),
+    midias: list(raw.midias),
+    movimentos: list(raw.movimentos),
+    momentos: list<PonteCatalog["momentos"][number]>(raw.momentos).map((m) => ({ ...m, acoes: list(m.acoes) })),
+  };
+}
+
+/** Catálogo da igreja. Sem catálogo, ou rota que ainda não existe (404): "a Ponte ainda não enviou". */
+export async function fetchPonteCatalog(): Promise<PonteCatalogState> {
+  try {
+    const data = (await api.get<PonteCatalogState>(PONTE_CATALOG)).data;
+    if (!data?.catalog) return NO_CATALOG;
+    return { catalog: normalizeCatalog(data.catalog), version: data.version ?? null, updatedAt: data.updatedAt ?? null };
+  } catch (err) {
+    if (axios.isAxiosError(err) && err.response?.status === 404) return NO_CATALOG;
+    throw err;
+  }
+}
+
 // --- roteiro -------------------------------------------------------------------
 
-export type MomentKind = "PRE_SERVICE" | "GENERIC" | "WORSHIP" | "SERMON" | "SONG";
+export type MomentKind = "PRE_SERVICE" | "GENERIC" | "WORSHIP" | "SERMON" | "SONG" | "PRESENTATION";
 
 export interface TemplateMoment {
   name: string;
   kind: MomentKind;
   durationMinutes: number;
+  /** null: o momento não foi montado (a Ponte faz o padrão dela). Ausente numa API antiga. */
+  actions?: PonteAction[] | null;
 }
 
 export interface ServiceTemplate {
@@ -285,6 +389,10 @@ export interface ServiceMoment extends TemplateMoment {
   /** Só em SONG; nulo = espaço reservado para música. */
   songId: string | null;
   song: (SongSummary & { mood: Mood | null }) | null;
+  /** Impressão digital das ações (a `acoesVersao` da Ponte). Só leitura: nunca volta no corpo. */
+  actionsVersion?: string | null;
+  actionsUpdatedAt?: string | null;
+  actionsSource?: ActionsSource | null;
 }
 
 export interface ServiceSong extends SongSummary {
@@ -330,12 +438,23 @@ export interface TemplateBody {
   moments: TemplateMoment[];
 }
 
+/** `actions` do corpo: lista refeita campo a campo, null, ou fora do corpo (undefined). */
+function actionsBody(actions: PonteAction[] | null | undefined): PonteAction[] | null | undefined {
+  if (actions === undefined) return undefined;
+  return actions === null ? null : actions.map(actionBody);
+}
+
 /** Só os campos que a API aceita, montados um a um. */
 function templateBody(input: TemplateBody): TemplateBody {
   return {
     name: input.name,
     startTime: input.startTime,
-    moments: input.moments.map((m) => ({ name: m.name, kind: m.kind, durationMinutes: m.durationMinutes })),
+    moments: input.moments.map((m) => {
+      const item: TemplateMoment = { name: m.name, kind: m.kind, durationMinutes: m.durationMinutes };
+      const actions = actionsBody(m.actions);
+      if (actions !== undefined) item.actions = actions;
+      return item;
+    }),
   };
 }
 
@@ -393,6 +512,11 @@ export interface RoteiroItemBody {
   kind: MomentKind;
   durationMinutes: number;
   songId?: string | null;
+  /**
+   * Só nos momentos que o usuário mexeu nesta edição. Ausente: a API mantém as
+   * ações que o momento já tem (assim uma mudança feita na Ponte não se perde).
+   */
+  actions?: PonteAction[] | null;
 }
 
 export async function setServiceMoments(id: string, moments: RoteiroItemBody[]): Promise<ServicePlan> {
@@ -401,6 +525,8 @@ export async function setServiceMoments(id: string, moments: RoteiroItemBody[]):
       const item: RoteiroItemBody = { name: m.name, kind: m.kind, durationMinutes: m.durationMinutes };
       if (m.id) item.id = m.id;
       if (m.kind === "SONG" && m.songId) item.songId = m.songId;
+      const actions = actionsBody(m.actions);
+      if (actions !== undefined) item.actions = actions;
       return item;
     }),
   };

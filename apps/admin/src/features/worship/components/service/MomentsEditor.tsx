@@ -1,7 +1,7 @@
-import { Music, Plus, Trash2 } from "lucide-react";
+import { Music, Plus, Theater, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import type { MomentKind } from "../../api/worship-api";
+import type { MomentKind, PonteAction } from "../../api/worship-api";
 import {
   MAX_MOMENTS,
   MOMENT_KINDS,
@@ -16,6 +16,8 @@ export interface MomentDraft {
   durationMinutes: number;
   /** Só em SONG: a música; nula = espaço reservado. */
   songId?: string | null;
+  /** Só quando as ações deste momento mudaram; ausente = a API mantém as que ele tem. */
+  actions?: PonteAction[] | null;
 }
 
 /** Um momento na tela: o que se edita mais o horário já calculado. */
@@ -53,6 +55,15 @@ interface MomentsEditorProps {
   renderSong?: (moment: EditorMoment, index: number) => ReactNode;
   /** Mostra "+ Música" ao lado de "+ Momento". */
   onAddSong?: () => void;
+  /** Mostra "+ Apresentação" (momento já com vídeo, luz do palco e luzes do templo). */
+  onAddPresentation?: () => void;
+  /** Momento escolhido (fica destacado) e como escolher outro. */
+  selectedId?: string | null;
+  onSelect?: (id: string) => void;
+  /** Linha abaixo do nome (ex.: as etiquetas das ações). */
+  rowBelow?: (moment: EditorMoment) => ReactNode;
+  /** Bloco abaixo da linha (ex.: o editor de ações na tela estreita). */
+  rowDetail?: (moment: EditorMoment) => ReactNode;
 }
 
 const toDraft = (m: EditorMoment): MomentDraft => ({
@@ -65,6 +76,8 @@ const toDraft = (m: EditorMoment): MomentDraft => ({
 
 /** A faixa roxa das músicas no roteiro. */
 const SONG_ROW = "bg-primary/[0.03] shadow-[inset_3px_0_0_hsl(var(--primary))]";
+/** O momento escolhido para ver as ações. */
+const SELECTED_ROW = "bg-primary/[0.06] ring-2 ring-inset ring-primary/40";
 
 /** Nome e duração de um momento: confirma ao sair do campo, se mudou e é válido. */
 function MomentFields({
@@ -154,11 +167,17 @@ export function MomentsEditor({
   footer,
   renderSong,
   onAddSong,
+  onAddPresentation,
+  selectedId,
+  onSelect,
+  rowBelow,
+  rowDetail,
 }: MomentsEditorProps) {
   const drafts = moments.map(toDraft);
   const items = moments.map((m) => ({ ...m, key: m.id }));
   const patch = (index: number, change: Partial<MomentDraft>) =>
     onSave(drafts.map((d, i) => (i === index ? { ...d, ...change } : d)));
+  const selectable = !!(onSelect || rowBelow || rowDetail);
 
   return (
     <div className="flex flex-col gap-4">
@@ -172,8 +191,11 @@ export function MomentsEditor({
           disabled={!canEdit || saving}
           labelOf={(m) => m.name}
           onReorder={(next) => onSave(next.map(toDraft))}
-          rowClassName={(moment) => (moment.kind === "SONG" ? SONG_ROW : "")}
-          renderItem={(moment, index) => (
+          rowClassName={(moment) =>
+            `${moment.kind === "SONG" ? SONG_ROW : ""} ${moment.id === selectedId ? SELECTED_ROW : ""}`
+          }
+          renderItem={(moment, index) => {
+            const line = (
             <>
               <span className="w-12 flex-none text-sm font-semibold tabular-nums">
                 {moment.startsAt}
@@ -213,14 +235,32 @@ export function MomentsEditor({
                   size="icon"
                   aria-label={`Remover ${moment.name}`}
                   disabled={saving}
-                  onClick={() => onSave(drafts.filter((_, i) => i !== index))}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSave(drafts.filter((_, i) => i !== index));
+                  }}
                   className="flex-none text-muted-foreground hover:text-destructive"
                 >
                   <Trash2 className="h-4 w-4" />
                 </Button>
               )}
             </>
-          )}
+            );
+            if (!selectable) return line;
+            const below = rowBelow?.(moment);
+            return (
+              // Tocar (ou focar) em qualquer parte da linha escolhe o momento.
+              <div
+                className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1"
+                onClick={() => onSelect?.(moment.id)}
+                onFocus={() => onSelect?.(moment.id)}
+              >
+                <div className="flex min-w-0 items-center gap-3">{line}</div>
+                {below && <div className="pl-[3.75rem]">{below}</div>}
+                {rowDetail?.(moment)}
+              </div>
+            );
+          }}
         />
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -251,6 +291,18 @@ export function MomentsEditor({
               >
                 <Music className="h-4 w-4" />
                 Música
+              </Button>
+            )}
+            {onAddPresentation && (
+              <Button
+                type="button"
+                variant="outline"
+                className="gap-2"
+                disabled={saving || drafts.length >= MAX_MOMENTS}
+                onClick={onAddPresentation}
+              >
+                <Theater className="h-4 w-4" />
+                Apresentação
               </Button>
             )}
           </span>

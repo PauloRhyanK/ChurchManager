@@ -27,6 +27,8 @@ interface SortableListProps<T extends { key: string }> {
   renderItem: (item: T, index: number) => ReactNode;
   /** Classes a mais na linha (ex.: a faixa roxa da música). */
   rowClassName?: (item: T) => string;
+  /** "cards": um cartão por item, separados (ex.: as ações de um momento). */
+  variant?: "list" | "cards";
 }
 
 function Row({
@@ -34,6 +36,7 @@ function Row({
   label,
   disabled,
   first,
+  cards,
   className = "",
   children,
 }: {
@@ -41,15 +44,17 @@ function Row({
   label: string;
   disabled?: boolean;
   first: boolean;
+  cards: boolean;
   className?: string;
   children: ReactNode;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id, disabled });
+  const shape = cards ? "items-start rounded-xl border px-2.5 py-2.5" : `items-center px-3 py-2.5 ${first ? "" : "border-t"}`;
   return (
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={`flex items-center gap-3 bg-card px-3 py-2.5 ${first ? "" : "border-t"} ${isDragging ? "relative z-10 shadow-lg" : ""} ${className}`}
+      className={`flex gap-3 bg-card ${shape} ${isDragging ? "relative z-10 shadow-lg" : ""} ${className}`}
     >
       {!disabled && (
         <button
@@ -68,7 +73,16 @@ function Row({
 }
 
 /** Lista reordenável por arraste (mouse, toque ou teclado). */
-export function SortableList<T extends { key: string }>({ items, disabled, onReorder, labelOf, renderItem, rowClassName }: SortableListProps<T>) {
+export function SortableList<T extends { key: string }>({
+  items,
+  disabled,
+  onReorder,
+  labelOf,
+  renderItem,
+  rowClassName,
+  variant = "list",
+}: SortableListProps<T>) {
+  const cards = variant === "cards";
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -83,9 +97,17 @@ export function SortableList<T extends { key: string }>({ items, disabled, onReo
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
       <SortableContext items={items.map((i) => i.key)} strategy={verticalListSortingStrategy}>
-        <ul className="overflow-hidden rounded-xl border">
+        <ul className={cards ? "flex flex-col gap-2" : "overflow-hidden rounded-xl border"}>
           {items.map((item, index) => (
-            <Row key={item.key} id={item.key} label={labelOf(item)} disabled={disabled} first={index === 0} className={rowClassName?.(item)}>
+            <Row
+              key={item.key}
+              id={item.key}
+              label={labelOf(item)}
+              disabled={disabled}
+              first={index === 0}
+              cards={cards}
+              className={rowClassName?.(item)}
+            >
               {renderItem(item, index)}
             </Row>
           ))}
