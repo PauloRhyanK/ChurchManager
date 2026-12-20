@@ -492,7 +492,25 @@
       el('section', {class: 'b-card'}, el('div', {class: 'b-par'}, el('b', {texto: 'Conferir no aparelho'}), el('span', {class: 'b-sub', texto: feitos + ' de ' + D.itens_conferencia.length})),
         el('p', {class: 'b-sub', texto: D.pronto ? 'Toque em Testar, olhe o beam e diga se funcionou. O feixe não abre nas zonas escuras.' : 'Marque as zonas escuras antes de testar.'}),
         D.itens_conferencia.map(linhaConferir)),
+      cartaoFoco(),
       el('section', {class: 'b-card'}, el('b', {class: 'b-linha'}, ic('trava'), 'Sempre bloqueados'), el('p', {class: 'b-sub', texto: 'Estrobo, reset, macros e ligar ou desligar a lâmpada. A lâmpada é só no menu do aparelho.'})));
+  }
+  // Foco (19/12/2026): o manual nao diz qual canal e. Escolha um, abra o feixe
+  // e arraste ate ficar nitido; o que deixar nitido e o foco.
+  let focoTimer = null;
+  function cartaoFoco() {
+    const f = D.foco || {}, base = Number.isInteger(D.base) ? D.base : 209;
+    const val = Number.isInteger(f.valor) ? f.valor : 128;
+    const n = el('b', {texto: f.indice ? String(val) : '—'});
+    const r = el('input', {type: 'range', min: 0, max: 255, value: val, disabled: !f.indice, 'aria-label': 'Foco',
+      oninput: () => { n.textContent = r.value; clearTimeout(focoTimer); focoTimer = setTimeout(() => pedir('foco', {indice: f.indice, valor: +r.value}, true), 80); },
+      onchange: () => agir('foco', {indice: f.indice, valor: +r.value})});
+    return el('section', {class: 'b-card'},
+      el('div', {class: 'b-par'}, el('b', {texto: 'Foco'}), el('span', {class: 'b-sub', texto: f.indice ? 'canal ' + (base + f.indice) : 'sem ajuste'})),
+      el('p', {class: 'b-sub', texto: 'Feixe desfocado? Abra o feixe, escolha um canal e arraste até ficar nítido. Se não mudar nada, tente o outro.'}),
+      segmentos('Canal do foco', [[0, 'Sem ajuste'], [6, 'Canal ' + (base + 6)], [8, 'Canal ' + (base + 8)]], f.indice || 0,
+        (v) => agir('foco', {indice: v || null, valor: val})),
+      el('label', {class: 'b-desl'}, el('span', {}, el('span', {texto: 'Nitidez'}), n), r));
   }
   function linhaConferir(item) {
     const v = D.conferencia[item], linha = el('div', {class: 'risco'});
