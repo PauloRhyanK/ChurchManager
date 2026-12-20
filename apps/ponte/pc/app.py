@@ -436,7 +436,7 @@ def montar_contexto(config):
     contexto["beam_motor"] = mod_beam.MotorBeam()
     contexto["beam_fio_antigo"] = mod_beam.MotorBeam()     # ver _beam_no_quadro
     contexto["beam"] = None if (config.get("seguidor") or {}).get("ativo") else mod_beam.Controle(
-        os.path.join(DADOS, "_beam.json"), contexto["beam_motor"])
+        os.path.join(DADOS, "_beam.json"), contexto["beam_motor"], documento=_doc("beam"))
     contexto["beam_da_cena"] = _beam_da_cena
     try:
         contexto["luzes"] = mod_luzes.montar(
@@ -1266,15 +1266,44 @@ CAMINHO_SEGUIR_LIGADO = os.path.join(DADOS, "_seguir.json")
 # A caixinha "Transição suave" do cartao da Luz. Vale depois de religar.
 CAMINHO_LUZ_SUAVE = os.path.join(DADOS, "_luz_suave.json")
 
+# Alicerce, passo B: os documentos que este arquivo grava direto (luzes, palco
+# e culto) leem e gravam pela porta (_ler_doc/_gravar_doc). Falha ao gravar
+# chega como OSError ou ErroDaBase, e nada muda. No modo arquivo o arquivo sai
+# igual ao de antes: quando o json.dump de antes nao era o da porta
+# (ensure_ascii=False, sem recuo), _escrever_como_antes o repete.
+_FALHA_AO_GRAVAR = (OSError, mod_base_porta.ErroDaBase) if mod_base_porta is not None else (OSError,)
+
+
+def _escrever_como_antes(nome, **opcoes):
+    """O arquivo do documento `nome` gravado com as `opcoes` do json.dump de
+    antes (no modo arquivo e no espelho)."""
+    def escrever(caminho, dados):
+        provisorio = caminho + ".tmp"
+        with open(provisorio, "w", encoding="utf-8") as arq:
+            json.dump(dados, arq, **opcoes)
+        os.replace(provisorio, caminho)
+    if _porta_base is not None:
+        _porta_base.escritor(nome, escrever)
+
 
 def _luz_suave_gravada():
-    try:
-        with open(CAMINHO_LUZ_SUAVE, encoding="utf-8") as arquivo:
-            return bool(json.load(arquivo).get("ligada"))
-    except (OSError, ValueError, AttributeError):
+    dados = _ler_doc("luz_suave", CAMINHO_LUZ_SUAVE)
+    if not isinstance(dados, dict):
         # Sem escolha gravada: SUAVE ligada de fabrica (06/12/2026). Trocar
         # de movimento sem esmaecer da um tranco visivel no palco.
         return True
+    return bool(dados.get("ligada"))
+
+
+def _luz_suave_de_fora():
+    """A Base mudou a Transicao suave por outro caminho: o motor fica sabendo."""
+    motor = _contexto.get("movimento")
+    if motor is not None:
+        motor.definir_suave(_luz_suave_gravada())
+
+
+if _porta_base is not None:
+    _porta_base.ao_mudar("luz_suave", _luz_suave_de_fora)
 
 
 def _arquivo_movimentos():
@@ -1301,10 +1330,7 @@ def _luz_suave_definir(ligar):
     motor = _contexto.get("movimento")
     if motor is None:
         raise RuntimeError("o movimento de luz não está disponível neste PC")
-    temporario = CAMINHO_LUZ_SUAVE + ".tmp"
-    with open(temporario, "w", encoding="utf-8") as arquivo:
-        json.dump({"ligada": bool(ligar)}, arquivo)
-    os.replace(temporario, CAMINHO_LUZ_SUAVE)
+    _gravar_doc("luz_suave", CAMINHO_LUZ_SUAVE, {"ligada": bool(ligar)})
     motor.definir_suave(ligar)
 
 
@@ -1949,7 +1975,7 @@ def api_beam_acao(acao):
             return jsonify({"erro": "não sei fazer isso"}), 400
     except mod_beam.ErroBeam as erro:
         return jsonify({"erro": str(erro)}), 409
-    except OSError as erro:
+    except _FALHA_AO_GRAVAR as erro:
         return jsonify({"erro": "não deu para gravar: {}".format(erro)}), 500
     return jsonify(_beam_retrato())
 
@@ -4132,14 +4158,14 @@ def _definir_luz_fixa(ligar):
 # cena escondida continua funcionando. Excluir de verdade so vale para cena salva
 # na mesa (looks_salvas.yaml) e movimento criado; as do config.yaml so escondem.
 CAMINHO_LUZ_OCULTAS = os.path.join(DADOS, "_luz_ocultas.json")
+_escrever_como_antes("luz_ocultas")      # json.dump(dados, arq): ensure_ascii de fabrica
 
 
 def _luz_ocultas():
     try:
-        with open(CAMINHO_LUZ_OCULTAS, "r", encoding="utf-8") as arq:
-            dados = json.load(arq) or {}
+        dados = _ler_doc("luz_ocultas", CAMINHO_LUZ_OCULTAS) or {}
         return {"cenas": [str(x) for x in dados.get("cenas") or []], "modos": [str(x) for x in dados.get("modos") or []]}
-    except (OSError, ValueError, AttributeError):
+    except AttributeError:
         return {"cenas": [], "modos": []}
 
 
@@ -4149,8 +4175,7 @@ def _definir_luz_oculta(qual, ident, esconder):
     if esconder:
         lista.append(ident)
     dados[qual] = lista
-    with open(CAMINHO_LUZ_OCULTAS, "w", encoding="utf-8") as arq:
-        json.dump(dados, arq)
+    _gravar_doc("luz_ocultas", CAMINHO_LUZ_OCULTAS, dados)
 
 
 # Cenas do teatro (19/12/2026): cena marcada "teatro" sai do painel do culto e
@@ -4161,17 +4186,15 @@ CAMINHO_LUZ_TEATRO = os.path.join(DADOS, "_luz_teatro.json")
 
 def _luz_teatro():
     try:
-        with open(CAMINHO_LUZ_TEATRO, "r", encoding="utf-8") as arq:
-            return set(str(x) for x in (json.load(arq) or {}).get("cenas") or [])
-    except (OSError, ValueError, AttributeError):
+        return set(str(x) for x in (_ler_doc("luz_teatro", CAMINHO_LUZ_TEATRO) or {}).get("cenas") or [])
+    except AttributeError:
         return set()
 
 
 def _definir_luz_teatro(idents, teatro):
     atuais = _luz_teatro()
     atuais = (atuais | set(idents)) if teatro else (atuais - set(idents))
-    with open(CAMINHO_LUZ_TEATRO, "w", encoding="utf-8") as arq:
-        json.dump({"cenas": sorted(atuais)}, arq, ensure_ascii=False)
+    _gravar_doc("luz_teatro", CAMINHO_LUZ_TEATRO, {"cenas": sorted(atuais)})
 
 
 def _cenas_luz_do_culto(usadas=()):
@@ -4189,11 +4212,10 @@ CAMINHO_LUZ_NOMES = os.path.join(DADOS, "_luz_nomes.json")
 
 def _luz_nomes_proprios():
     try:
-        with open(CAMINHO_LUZ_NOMES, "r", encoding="utf-8") as arq:
-            dados = json.load(arq) or {}
+        dados = _ler_doc("luz_nomes", CAMINHO_LUZ_NOMES) or {}
         return {"cenas": {str(k): str(v) for k, v in (dados.get("cenas") or {}).items()},
                 "modos": {str(k): str(v) for k, v in (dados.get("modos") or {}).items()}}
-    except (OSError, ValueError, AttributeError):
+    except AttributeError:
         return {"cenas": {}, "modos": {}}
 
 
@@ -4203,8 +4225,7 @@ def _renomear_luz(qual, ident, nome):
         dados[qual][ident] = nome
     else:
         dados[qual].pop(ident, None)       # nome vazio volta ao nome de fabrica
-    with open(CAMINHO_LUZ_NOMES, "w", encoding="utf-8") as arq:
-        json.dump(dados, arq, ensure_ascii=False)
+    _gravar_doc("luz_nomes", CAMINHO_LUZ_NOMES, dados)
 
 
 def _cenas_salvas_na_mesa():
@@ -4486,7 +4507,7 @@ def _acao_do_painel(dados, origem):
             ligar = bool(dados.get("ligar"))
             try:
                 _luz_suave_definir(ligar)
-            except (RuntimeError, OSError) as erro:
+            except (RuntimeError,) + _FALHA_AO_GRAVAR as erro:
                 return {"erro": str(erro)}, 400
             titulo = "Transição suave " + ("ligada" if ligar else "desligada")
             resultado = {"ok": True, "titulo": titulo,
@@ -5183,11 +5204,10 @@ POSICOES_NA_TELA = 8
 
 def _nomes_da_camera():
     try:
-        with open(CAMINHO_CAMERA_NOMES, "r", encoding="utf-8") as arq:
-            bruto = json.load(arq) or {}
+        bruto = _ler_doc("camera_posicoes", CAMINHO_CAMERA_NOMES) or {}
         return {str(k): str(v)[:30] for k, v in bruto.items()
                 if str(k).isdigit() and 1 <= int(k) <= 128 and str(v).strip()}
-    except (OSError, ValueError, AttributeError):
+    except (ValueError, AttributeError):
         return {}
 
 
@@ -5221,8 +5241,10 @@ def camera_nome():
         nomes[str(numero)] = nome
     else:
         nomes.pop(str(numero), None)
-    with open(CAMINHO_CAMERA_NOMES, "w", encoding="utf-8") as arq:
-        json.dump(nomes, arq, ensure_ascii=False)
+    try:
+        _gravar_doc("camera_posicoes", CAMINHO_CAMERA_NOMES, nomes)
+    except _FALHA_AO_GRAVAR as erro:
+        return jsonify({"erro": "não deu para gravar: {}".format(erro)}), 500
     return jsonify({"ok": True, "nomes": nomes})
 
 
@@ -6695,11 +6717,7 @@ _COR_HEX = re.compile(r"^#[0-9a-f]{6}$")
 
 
 def _cores_salvas():
-    try:
-        with open(os.path.join(DADOS, "_cores_salvas.json"), encoding="utf-8") as arq:
-            lido = json.load(arq)
-    except (OSError, ValueError):
-        return []
+    lido = _ler_doc("cores_salvas", os.path.join(DADOS, "_cores_salvas.json"))
     return [{"hex": str(c["hex"]).lower(), "nome": str(c.get("nome") or "")[:24]}
             for c in (lido if isinstance(lido, list) else [])
             if isinstance(c, dict) and _COR_HEX.match(str(c.get("hex") or "").lower())][:24]
@@ -6725,12 +6743,9 @@ def api_templo_cores():
         cores.insert(max(0, min(len(cores), antes)), {"hex": hexa, "nome": nome})
     elif acao != "apagar":
         return jsonify({"erro": "não sei fazer isso"}), 400
-    caminho = os.path.join(DADOS, "_cores_salvas.json")
     try:
-        with open(caminho + ".tmp", "w", encoding="utf-8") as arq:
-            json.dump(cores, arq, ensure_ascii=False)
-        os.replace(caminho + ".tmp", caminho)
-    except OSError as erro:
+        _gravar_doc("cores_salvas", os.path.join(DADOS, "_cores_salvas.json"), cores)
+    except _FALHA_AO_GRAVAR as erro:
         return jsonify({"erro": "não deu para gravar: {}".format(erro)}), 500
     return jsonify({"ok": True, "cores_salvas": cores})
 
@@ -7067,11 +7082,7 @@ ESTUDIO_REAL_MINUTOS = 30
 
 
 def _cenas_meta():
-    try:
-        with open(CAMINHO_CENAS_META, "r", encoding="utf-8") as arq:
-            return json.load(arq) or {}
-    except (OSError, ValueError):
-        return {}
+    return _ler_doc("cenas_meta", CAMINHO_CENAS_META) or {}
 
 
 def _quadro_no_ar():
@@ -7319,10 +7330,12 @@ def api_templo_estudio(oque):
         else:
             meta.pop(nome, None)
         try:
-            with open(CAMINHO_CENAS_META, "w", encoding="utf-8") as arq:
-                json.dump(meta, arq, ensure_ascii=False)
-        except OSError:
-            pass
+            _gravar_doc("cenas_meta", CAMINHO_CENAS_META, meta)
+        except _FALHA_AO_GRAVAR as erro:
+            # O meta que nao grava nao desfaz a cena salva na mesa. No modo
+            # base a tela fica sabendo: nada do meta foi gravado.
+            if _doc("cenas_meta") is not None and _doc("cenas_meta").modo() == "base":
+                return jsonify({"erro": "a cena foi salva, mas o movimento e o beam dela não: {}".format(erro)}), 500
         _anotar("Cena salva no estúdio: " + nome, True, ("sobrescrita" if existe else "nova") + (", movimento " + movimento if movimento else ""), _autor())
         return jsonify({"ok": True, "avisos": avisos})
     if oque == "calibrar":
