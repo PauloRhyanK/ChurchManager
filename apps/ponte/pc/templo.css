@@ -174,3 +174,7 @@ select.campo-t { padding: 0 4px; }
 .t-beam-ed { display: grid; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.1); }
 .t-beam-ed .t-campo { display: grid; gap: 4px; font-size: 13px; }
 .bt.perigo { color: #FF8A8A; border-color: rgba(255,90,90,.5); }
+
+/* Apagar e cabeca por cabeca (19/12/2026) */
+.t-grupo-cab .bt.peq[data-apagar-g], .t-grupo-cab .bt.peq[data-acender-g] { margin-left: auto; }
+.t-apagar-tudo { margin-bottom: 8px; }

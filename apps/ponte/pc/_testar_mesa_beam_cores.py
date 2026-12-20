@@ -14,6 +14,7 @@ sys.path.insert(0, AQUI)
 os.environ["PONTE_SIMULAR"] = "1"
 os.environ["PONTE_CONFIG"] = os.path.join(AQUI, "config.exemplo.yaml")
 os.environ["PONTE_DADOS"] = tempfile.mkdtemp()
+os.environ["PONTE_ESTADO"] = tempfile.mkdtemp()      # as cores salvas nao podem vir de outra rodada
 
 from ponte import beam   # noqa: E402
 
@@ -85,7 +86,8 @@ conferir("sem a marca do painel: barrado", cli.post("/api/templo/cores", json={"
 print("tela")
 js = open(os.path.join(AQUI, "templo.js"), encoding="utf-8").read()
 for marca in ("id=\"beam-novo\"", "id=\"beam-apagar\"", "id=\"bed-salvar\"", "/api/beam/criar-efeito", "data-salvar-cor",
-              "data-cor-apagar", "id=\"cor-nova-salvar\"", "id=\"cena-apagar\"", "luz_cena_excluir"):
+              "data-cor-apagar", "id=\"cor-nova-salvar\"", "id=\"cena-apagar\"", "luz_cena_excluir",
+              "data-apagar-g", "data-acender-g", "id=\"cena-apagar-tudo\"", "data-cabeca"):
     conferir("templo.js: " + marca, marca in js)
 
 print("\nFALHAS:", len(FALHAS))
