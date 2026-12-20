@@ -557,6 +557,10 @@
   $('modal-cancelar').addEventListener('click', fecharModal);
   $('btn-pausa').addEventListener('click', () => audio(estado.playback.estado === 'pausado' ? 'retomar' : 'pausar'));
   $('btn-parar').addEventListener('click', () => { if (confirm('Parar o áudio com fade?')) audio('fade_parar'); });
+  $('btn-parar-video').addEventListener('click', async () => {
+    try { const r = await api('/api/apresentacao/' + encodeURIComponent(pid) + '/parar-video', {}); aviso(r.texto || 'vídeo parado'); }
+    catch (e) { aviso(e.message, true); }
+  });
   $('btn-ajustes').addEventListener('click', () => { if (!estado.sou_operador) { aviso('Assuma a operação para ajustar.', true); return; } preencherGaveta(); $('gaveta').hidden = false; });
   $('gaveta-fechar').addEventListener('click', () => { $('gaveta').hidden = true; });
   $('gaveta').addEventListener('click', (e) => { if (e.target === $('gaveta')) $('gaveta').hidden = true; });

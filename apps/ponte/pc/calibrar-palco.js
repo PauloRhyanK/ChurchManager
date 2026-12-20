@@ -84,6 +84,7 @@
     if (!D.sessao.ativa && !await pedir('iniciar', {confirmado: ok})) return;
     if (u.calibrada && !await pedir('apagar', {unidade: u.id})) return;
     unidade = u.id; ligarBatida(); desenhar();
+    pedir('acender', {unidade: u.id});      // so este par aceso, em branco: da para ver o feixe
   }
   function ligarBatida() { if (!batida) batida = setInterval(() => pedir('batimento', {}, true), 5000); }
   async function terminar() {
@@ -101,11 +102,34 @@
     });
     return el('div', {html: '<svg viewBox="0 0 358 220" class="m-palco" style="cursor:default" role="img" aria-label="Palco com as três marcas no chão">' + h + '</svg>'});
   }
+  // Setas (19/12/2026): um pedido por vez. O que se toca enquanto um pedido
+  // anda soma e vai no proximo (ate 10 por eixo, o maximo da sessao). Segurar
+  // a seta repete. No celular, toque rapido nao vira zoom.
+  let falta = {p: 0, t: 0}, andando = false, repetir = null;
   function andar(dp, dt) {
     const n = PASSOS.find((p) => p[0] === passo)[2];
-    pedir('mover', {unidade, dpan: dp * n, dtilt: dt * n, id_comando: Date.now().toString(36) + '-' + (++seq)});
+    falta.p += dp * n; falta.t += dt * n; enviar();
+  }
+  async function enviar() {
+    if (andando || (!falta.p && !falta.t) || !unidade) return;
+    const lim = (v) => Math.max(-10, Math.min(10, v)), p = lim(falta.p), t = lim(falta.t);
+    falta.p -= p; falta.t -= t; andando = true;
+    await pedir('mover', {unidade, dpan: p, dtilt: t, id_comando: Date.now().toString(36) + '-' + (++seq)});
+    andando = false;
+    enviar();
+  }
+  function soltar() { clearInterval(repetir); clearTimeout(repetir); repetir = null; }
+  function seta(icone, rotulo, dp, dt) {
+    return el('button', {type: 'button', 'aria-label': rotulo, title: rotulo, html: I[icone], class: 'm-seta',
+      onpointerdown: (ev) => { ev.preventDefault(); soltar(); andar(dp, dt); repetir = setTimeout(() => { repetir = setInterval(() => { if (!andando) andar(dp, dt); }, 140); }, 380); },
+      onpointerup: soltar, onpointerleave: soltar, onpointercancel: soltar, oncontextmenu: (ev) => ev.preventDefault(),
+      onclick: (ev) => { if (ev.detail === 0) andar(dp, dt); }});     // teclado (Enter/Espaco)
+  }
+  async function desmarcar(u, k) {
+    if (await pedir('desmarcar', {unidade: u.id, marca: k})) { avisar('Marca apagada: mire de novo'); desenhar(); }
   }
   async function marcar(u, k) {
+    while (andando || falta.p || falta.t) await new Promise((r) => setTimeout(r, 30));     // marca onde o feixe PAROU
     const j = await pedir('marcar', {unidade: u.id, marca: k});
     if (!j) return;
     const nova = D.unidades.find((x) => x.id === u.id);
@@ -118,14 +142,15 @@
     $('tit').replaceChildren(el('h1', {texto: 'Par ' + u.nome}), el('span', {texto: 'Marca ' + Math.min(agora + 1, 3) + ' de 3'}));
     $('topo-dir').replaceChildren(barras(u, agora));
     const k = ORDEM[agora];
-    const seta = (icone, rotulo, dp, dt) => el('button', {type: 'button', 'aria-label': rotulo, title: rotulo, html: I[icone], onclick: () => andar(dp, dt)});
     $('corpo').replaceChildren(palco(u, agora),
       el('p', {class: 'm-instrucao'}, el('span', {html: I.x, style: 'display:inline-flex;color:var(--ambar)'}), 'Leve o feixe até o X ' + k[2]),
       el('div', {class: 'm-cruz'}, el('span'), seta('sobe', 'Inclinar para um lado', 0, -1), el('span'),
         seta('esq', 'Girar para um lado', -1, 0), el('button', {type: 'button', class: 'ok', 'aria-label': 'Está no X', title: 'Está no X', html: I.certo, onclick: () => marcar(u, k[0])}), seta('dir', 'Girar para o outro', 1, 0),
         el('span'), seta('desce', 'Inclinar para o outro', 0, 1), el('span')),
       el('div', {class: 'm-seg', role: 'radiogroup', 'aria-label': 'Tamanho do passo', style: 'max-width:240px;margin:0 auto;width:100%'},
-        PASSOS.map(([id, n]) => el('button', {type: 'button', role: 'radio', 'aria-checked': String(passo === id), texto: n, onclick: () => { passo = id; desenhar(); }}))));
+        PASSOS.map(([id, n]) => el('button', {type: 'button', role: 'radio', 'aria-checked': String(passo === id), texto: n, onclick: () => { passo = id; desenhar(); }}))),
+      u.marcas.length ? el('div', {class: 'm-refazer'}, el('span', {texto: 'Marcou sem querer?'}),
+        ORDEM.filter(([m]) => u.marcas.includes(m)).map(([m, nome]) => bt([ic('refazer'), 'Refazer ' + nome], () => desmarcar(u, m), {class: 'm-bt', style: 'font-size:13px;min-height:36px'}))) : null);
     $('rodape').replaceChildren(bt([ic('parar'), 'Parar e devolver a luz'], terminar, {class: 'm-bt m-perigo cresce'}));
   }
 
@@ -134,6 +159,8 @@
     faixa(!D.pode_mudar ? 'Calibre no PC da projeção ou no celular do operador' : D.bloqueio ? D.bloqueio : D.simulacao ? 'Simulação: nada vai para as luzes' : '');
     (unidade && D.sessao.ativa ? telaMirar : telaInicio)();
   }
+  document.head.append(el('style', {texto: '.m-cruz button,.m-seg button{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}' +
+    '.m-refazer{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;font-size:13px;color:#A3ADBF;margin-top:6px}'}));
   $('voltar').innerHTML = I.voltar;
   $('voltar').addEventListener('click', (ev) => { if (unidade) { ev.preventDefault(); unidade = null; desenhar(); } });
   window.addEventListener('pagehide', () => { if (D && D.sessao.ativa) pedir('terminar', {}, true); });
