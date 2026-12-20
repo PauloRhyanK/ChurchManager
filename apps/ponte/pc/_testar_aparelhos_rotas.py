@@ -323,6 +323,19 @@ try:
 
     q = quadro("estudio,seguir,beam,mapa3,aparelhos")
     confere("sem cadastro ativo: sem a chave", "aparelhos" not in q, q.get("aparelhos"))
+    motor = ponte._contexto["movimento"]
+    nome = motor.catalogo()[0]["id"]
+    motor.escolher(nome)
+    sem_aplicado = quadro("estudio,seguir,beam,mapa3,aparelhos")
+    for aplicado in ("", "um-hash-qualquer"):
+        q = quadro("estudio,seguir,beam,mapa3,aparelhos&aplicado=" + aplicado)
+        confere("sem cadastro ativo: aplicado={!r} nao muda o quadro".format(aplicado),
+                q == sem_aplicado and q.get("modo") == nome, (q.get("modo"), sorted(q)))
+        confere("sem cadastro ativo: aplicado={!r} sem aviso no painel".format(aplicado),
+                web.get("/api/painel").get_json().get("luz_sem_cadastro") is False
+                and web.get("/api/painel").get_json().get("luz_cadastro_falhou") is False
+                and web.get("/api/aparelhos").get_json()["som_sem_cadastro"] is False)
+    motor.escolher(None)
     web.put("/api/aparelhos/rascunho", json=corpo(movida(sem, "T3", 281)), headers=H)
     registrar_original = ponte._registrar_trajetos
     remontados = []
@@ -344,8 +357,6 @@ try:
     confere("_config_base tambem (ajustes nao desfazem)",
             ponte._config_base["valor"]["grupos_de_luz"]["teto"]["bases"][2] == 281)
     confere("mapa_luz.seguro(286, 180) == 0", mapa_luz.seguro(286, 180) == 0)
-    motor = ponte._contexto["movimento"]
-    nome = motor.catalogo()[0]["id"]
     motor.escolher(nome)
     q = quadro("estudio,seguir,beam,mapa3,aparelhos")
     ativo = ponte._aparelhos.ativo()
@@ -353,12 +364,47 @@ try:
             q.get("aparelhos") == {"versao": ativo["versao"], "hash": aparelhos.derivar(ativo)["hash"]},
             q.get("aparelhos"))
     confere("e o modo segue", q.get("modo") == nome, q.get("modo"))
+    hash_movida = q["aparelhos"]["hash"]
+
+    def painel():
+        return web.get("/api/painel").get_json()
+
+    q = quadro("estudio,seguir,beam,mapa3,aparelhos&aplicado=" + hash_movida)
+    confere("PC do som com o mesmo hash: o modo segue", q.get("modo") == nome, q.get("modo"))
+    confere("PC do som com o mesmo hash: sem aviso no painel nem na tela",
+            painel().get("luz_sem_cadastro") is False and painel().get("luz_cadastro_falhou") is False
+            and web.get("/api/aparelhos").get_json()["som_sem_cadastro"] is False)
+    em_uso_original = motor.trajetos_em_uso
+    motor.trajetos_em_uso = lambda modo: {"t_0123abcd": {"alvos": {"145": [10, 20]}}}
+    for aplicado, caso in (("hash-velho", "aplicou outro"), ("", "nao aplicou nenhum")):
+        q = quadro("estudio,seguir,beam,mapa3,aparelhos,trajeto&aplicado=" + aplicado)
+        confere("PC do som que {}: modo parado e sem trajetos".format(caso),
+                q.get("modo") == "parado" and "trajetos" not in q and "criados" not in q, (q.get("modo"), sorted(q)))
+        confere("PC do som que {}: a chave aparelhos continua indo (ele tenta de novo)".format(caso),
+                q.get("aparelhos", {}).get("hash") == hash_movida, q.get("aparelhos"))
+        p = painel()
+        confere("PC do som que {}: o painel avisa (luz_sem_cadastro e luz_cadastro_falhou)".format(caso),
+                p.get("luz_sem_cadastro") is True and p.get("luz_cadastro_falhou") is True,
+                (p.get("luz_sem_cadastro"), p.get("luz_cadastro_falhou")))
+        t = web.get("/api/aparelhos").get_json()
+        confere("PC do som que {}: a tela /aparelhos avisa".format(caso),
+                t["som_sem_cadastro"] is True and t["som_desatualizado"] is False, t["som_sem_cadastro"])
+    motor.trajetos_em_uso = em_uso_original
+    q = quadro("estudio,seguir,beam,mapa3,aparelhos&aplicado=" + hash_movida)
+    confere("depois de aplicar: o modo volta e o aviso some", q.get("modo") == nome
+            and painel().get("luz_sem_cadastro") is False, q.get("modo"))
+    q = quadro("estudio,seguir,beam,mapa3,aparelhos")
+    confere("PC do som de 19/12 (sabe aparelhos, sem aplicado): confia, como antes",
+            q.get("modo") == nome and painel().get("luz_sem_cadastro") is False, q.get("modo"))
     q = quadro("estudio,seguir,beam,mapa3")
     confere("PC do som sem aparelhos, T3 movida, IP remoto: modo parado (Review Focus 5)",
             q.get("modo") == "parado" and "aparelhos" not in q, q.get("modo"))
     confere("o painel sabe (som_desatualizado)", web.get("/api/aparelhos").get_json()["som_desatualizado"] is True)
     confere("o painel do operador avisa (luz_sem_cadastro, Ruling 22)",
             web.get("/api/painel").get_json().get("luz_sem_cadastro") is True)
+    confere("PC do som antigo: nao e falha de aplicar (luz_cadastro_falhou False)",
+            web.get("/api/painel").get_json().get("luz_cadastro_falhou") is False
+            and web.get("/api/aparelhos").get_json()["som_sem_cadastro"] is False)
     em_uso_original = motor.trajetos_em_uso
     motor.trajetos_em_uso = lambda modo: {"t_0123abcd": {"alvos": {"145": [10, 20]}}}
     q = quadro("estudio,seguir,beam,mapa3,trajeto")
@@ -375,6 +421,13 @@ try:
     confere("semente ativa (= v3): PC do som antigo segue o modo", q.get("modo") == nome, q.get("modo"))
     q = quadro("estudio,seguir,beam,mapa3,aparelhos")
     confere("e a chave muda de versao", q.get("aparelhos", {}).get("versao") == 2, q.get("aparelhos"))
+    q = quadro("estudio,seguir,beam,mapa3,aparelhos&aplicado=")
+    confere("semente ativa (= v3): PC do som sem cadastro (aplicado vazio) segue o modo",
+            q.get("modo") == nome and web.get("/api/painel").get_json().get("luz_sem_cadastro") is False, q.get("modo"))
+    q = quadro("estudio,seguir,beam,mapa3,aparelhos&aplicado=" + hash_movida)
+    confere("semente ativa: PC do som preso no cadastro anterior (T3 em 281) fica parado",
+            q.get("modo") == "parado" and web.get("/api/painel").get_json().get("luz_cadastro_falhou") is True,
+            q.get("modo"))
     quadro("estudio,seguir,beam,mapa3,aparelhos")
     confere("PC do som que conhece o cadastro: sem aviso no painel",
             web.get("/api/painel").get_json().get("luz_sem_cadastro") is False)

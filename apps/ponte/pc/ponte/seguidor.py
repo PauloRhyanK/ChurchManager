@@ -25,6 +25,7 @@ import json
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from . import mapa_luz
@@ -192,9 +193,21 @@ class Seguidor:
                 cabecalhos = {k: str(v) for k, v in (self.apresentar() or {}).items() if v}
             except Exception:
                 cabecalhos = {}
-        requisicao = urllib.request.Request(self._url + "?sabe=estudio,seguir,trajeto" + (",beam" if self._beam is not None else "") + (",mapa3" if mapa_luz.ativo() else "") + (",aparelhos" if self._aparelhos is not None else ""), method="GET", headers=cabecalhos)
+        requisicao = urllib.request.Request(self._url + "?sabe=estudio,seguir,trajeto" + (",beam" if self._beam is not None else "") + (",mapa3" if mapa_luz.ativo() else "") + (",aparelhos" if self._aparelhos is not None else "") + self._aplicado_na_url(), method="GET", headers=cabecalhos)
         with urllib.request.urlopen(requisicao, timeout=self._timeout) as resposta:
             return json.loads(resposta.read().decode("utf-8"))
+
+    def _aplicado_na_url(self):
+        """O "&aplicado=<hash>" do pedido: o cadastro de aparelhos em uso aqui, para o
+        principal ver se o PC do som esta nos mesmos enderecos ("" = nenhum,
+        o mapa v3). Sem aparelhos, ou sem saber o hash, nao manda nada."""
+        if self._aparelhos is None:
+            return ""
+        try:
+            h = self._aparelhos.hash()
+        except Exception:
+            return ""
+        return "&aplicado=" + urllib.parse.quote(h if isinstance(h, str) else "", safe="")
 
     def _aplicar(self, corpo):
         if "erro" in corpo:

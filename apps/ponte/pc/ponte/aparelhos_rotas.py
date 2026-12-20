@@ -11,7 +11,9 @@ as dependencias (ganchos):
   simulando()         Ponte em simulacao ou config isolado;
   calibrando()        sessao de calibracao ativa;
   som_sabe()          None: o PC do som nao buscou o quadro ha pouco; senao,
-                      se ele disse que conhece o cadastro.
+                      se ele disse que conhece o cadastro;
+  som_falhou()        o PC do som conhece o cadastro, mas aplicou outro (hash
+                      diferente do ativo daqui): recusou ou falhou ao aplicar.
 
 Nao existe rota de "desligar o cadastro": voltar e "Voltar a uma versao" (a
 versao vira rascunho, depois Ativar). O primeiro Ativar guarda a semente (o
@@ -42,7 +44,7 @@ def _no_ar(cliente):
     return {int(c): int(v) for c, v in (cliente.retrato().get("canais") or {}).items()}
 
 
-def criar(repo, raiz, barrar, aplicar_ativo, luz, simulando, calibrando, som_sabe=None):
+def criar(repo, raiz, barrar, aplicar_ativo, luz, simulando, calibrando, som_sabe=None, som_falhou=None):
     bp = Blueprint("aparelhos", __name__)
     identificar_estado = {"luz": None, "aceso": {}, "guardado": {}, "timer": None, "vez": 0}
     bp.estado_identificar = identificar_estado
@@ -56,6 +58,12 @@ def criar(repo, raiz, barrar, aplicar_ativo, luz, simulando, calibrando, som_sab
             return som_sabe() if som_sabe else None
         except Exception:
             return None
+
+    def som_fora():
+        try:
+            return bool(som_falhou()) if som_falhou else False
+        except Exception:
+            return False
 
     # -- a tela ------------------------------------------------------------------------
 
@@ -97,6 +105,7 @@ def criar(repo, raiz, barrar, aplicar_ativo, luz, simulando, calibrando, som_sab
             "ocupacao": {str(c): ids for c, ids in mod.ocupacao(rascunho).items()},
             "mudancas": [] if problemas else mod.mudancas(ativo, rascunho),
             "som_desatualizado": sabe is False,
+            "som_sem_cadastro": som_fora(),
             "simulacao": bool(simulando()),
             # Para a tela: a lista de funcoes vem daqui, nao de uma copia no JS.
             "funcoes": {"luz": list(mod.FUNCOES_LUZ), "camera": list(mod.FUNCOES_CAMERA),
