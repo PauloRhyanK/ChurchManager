@@ -277,7 +277,7 @@ def completar_grupos_de_luz(config, exemplo=None):
 
 
 # Cadastro de aparelhos (ponte/aparelhos.py): atual.json, rascunho e versoes.
-_aparelhos = mod_aparelhos.Repositorio(os.path.join(DADOS, "aparelhos"))
+_aparelhos = mod_aparelhos.Repositorio(os.path.join(DADOS, "aparelhos"), _doc("aparelhos"))
 
 
 def _aplicar_ativo(cad):
@@ -6672,7 +6672,8 @@ def api_configuracoes_restaurar():
 
 _fiel = mod_templo_fiel.Fiel(os.path.join(DADOS, "templo", "fiel.json"))
 # O modelo sempre com a calibracao do salao por cima (ponte/templo_fiel_rotas.py).
-_templo = mod_templo_fiel_rotas.ComCalibracao(mod_templo.Repositorio(os.path.join(DADOS, "templo"), lambda: _config),
+_templo = mod_templo_fiel_rotas.ComCalibracao(mod_templo.Repositorio(os.path.join(DADOS, "templo"), lambda: _config,
+                                                                       _doc("templo")),
                                                _fiel, lambda: _unidades_moveis(), lambda: _apres_luzes_templo())
 
 
@@ -6967,7 +6968,7 @@ def _sessao_calibracao():
 
 
 def _medicoes():
-    return mod_calibracao.Medicoes(CAMINHO_MEDICOES)
+    return mod_calibracao.Medicoes(CAMINHO_MEDICOES, documento=_doc("templo_calibracao"))
 
 
 @app.get("/calibrar/palco")
