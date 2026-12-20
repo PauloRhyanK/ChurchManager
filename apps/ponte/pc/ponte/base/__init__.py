@@ -10,5 +10,6 @@ daqui.
 """
 
 from .catalogo import CATALOGO
+from .loja import A_MAO, IMPORTACAO, Base, ErroDaBase
 
-__all__ = ["CATALOGO"]
+__all__ = ["A_MAO", "Base", "CATALOGO", "ErroDaBase", "IMPORTACAO"]
