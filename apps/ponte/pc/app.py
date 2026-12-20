@@ -57,6 +57,7 @@ from ponte import luz_virtual as mod_luz_virtual
 from ponte import sistema as mod_sistema
 from ponte import lista_do_culto as mod_lista
 from ponte import midia as mod_midia
+from ponte import midias_ao_vivo as mod_midias_ao_vivo
 from ponte import momentos as mod_momentos
 from ponte import plano_do_dia as mod_plano
 from ponte import musicas as mod_musicas
@@ -425,6 +426,11 @@ def montar_contexto(config):
     contexto["vaga"] = lambda vaga_id: _plano.vaga(vaga_id)
     contexto["projetar_midia"] = lambda tipo, ref, loop, contagem: _projetar_midia(tipo, ref, loop, contagem)
     contexto["tela_preta"] = _tela_preta
+    # Midias ao vivo (ponte/midias_ao_vivo.py): audio no tocador do PC e o
+    # volume do video do telao, para a acao "midia" do culto montado.
+    contexto["tocar_audio"] = mod_midias_ao_vivo.tocar_audio
+    contexto["volume_do_telao"] = mod_midias_ao_vivo.volume_do_telao
+    contexto["parar_audios"] = mod_midias_ao_vivo.parar_audios
     contexto["tecla_play_pause"] = None if SIMULAR else (
         lambda: mod_sistema.tecla_play_pause(bool(_config.get("_isolado"))))
     contexto["musica_ambiente"] = _musica_ambiente
@@ -5603,7 +5609,10 @@ def _montar_ao_vivo():
     if SIMULAR:
         import tempfile
         from ponte import simulados
-        pasta_simulada = tempfile.mkdtemp(prefix="ponte-imagens-")
+        # Como o Holyrics: files/media/image, com video e audio ao lado.
+        pasta_simulada = os.path.join(tempfile.mkdtemp(prefix="ponte-imagens-"), "image")
+        for irma in ("image", "video", "audio"):
+            os.makedirs(os.path.join(os.path.dirname(pasta_simulada), irma), exist_ok=True)
         if _contexto.get("holyrics") is not None:
             _contexto["holyrics"].pasta_de_imagens = pasta_simulada
         achar_pasta, baixar_imagem = (lambda: pasta_simulada), simulados.imagem_de_slide
@@ -7638,10 +7647,12 @@ def _projetar_midia(tipo, ref, loop=False, contagem=False):
     item = {"tipo": tipo, "ref": ref, "titulo": os.path.basename(ref)}
     if loop:
         item["loop"] = True
+    mod_midias_ao_vivo.antes_de_projetar(tipo)
     try:
         _projecao.mostrar(item)
     except Exception as erro:
         raise _MidiaRecusada("o Holyrics não abriu: " + str(erro)[:120], 502)
+    mod_midias_ao_vivo.telao_mostrou(tipo, ref, loop)
     texto = ("vídeo" if tipo == "video" else "imagem") + " no telão: " + os.path.basename(ref)[:50]
     if contagem:
         hora = _hora_do_culto()
@@ -9879,6 +9890,14 @@ def conteudo_midia():
         return jsonify({"erro": "nenhum arquivo"}), 400
     dados = arquivo.read(mod_midia.LIMITE_VIDEO + 1)
     raiz = _pasta_imagens()
+    if mod_midias_ao_vivo.eh_audio(dados, arquivo.filename):
+        # Audio vai para o acervo de audio (midias ao vivo), nao para a lista do telao.
+        try:
+            ref = mod_midias_ao_vivo.importar_audio(dados, arquivo.filename, mod_midias_ao_vivo.midias().pasta())
+        except mod_midia.ErroMidia as erro:
+            return jsonify({"erro": str(erro)}), 400
+        _anotar("Áudio importado: " + mod_midias_ao_vivo.nome_de(ref), True, "no acervo de áudio", _autor())
+        return jsonify({"ok": True, "audio": True, "item": {"tipo": "audio", "ref": ref, "titulo": mod_midias_ao_vivo.nome_de(ref)}})
     try:
         if mod_midia.tipo_da_imagem(dados):
             nome = mod_midia.importar_imagem(dados, arquivo.filename, raiz)
@@ -10162,6 +10181,21 @@ def _aparelhos_registrar_rotas():
 
 
 _aparelhos_registrar_rotas()
+
+
+def _midias_registrar_rotas():
+    """Midias ao vivo (ponte/midias_ao_vivo.py e midias_rotas.py): audio no
+    tocador do PC ligado a mesa, volume do video do telao e /api/midias/*."""
+    from ponte import midias_rotas
+    mod_midias_ao_vivo.configurar(
+        pasta_audio=lambda: mod_midias_ao_vivo.pasta_de_audios(_pasta_imagens(), os.path.join(DADOS, "_audios")),
+        holyrics=lambda: _contexto.get("holyrics"), holyrics_leitura=lambda: _contexto.get("holyrics_saude"),
+        abrir_tocador=lambda: _abrir_tocador_no_pc(),
+        anotar=lambda titulo, ok, detalhe: _anotar(titulo, ok, detalhe, "midias"))
+    app.register_blueprint(midias_rotas.criar(mod_midias_ao_vivo.midias, RAIZ, _barrar_operador, _autor))
+
+
+_midias_registrar_rotas()
 
 
 def _som_pedir(metodo, caminho, corpo=None, autor="operador", timeout=4.0):
