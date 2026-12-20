@@ -793,6 +793,42 @@ body.foco-prep .checa .ic { width: 22px; height: 22px; font-size: 13px; }
 .bt-som svg { width: 20px; height: 20px; }
 .bt-som.feito { border-color: var(--verde); }
 .bt-som.falhou { border: 1px dashed var(--vermelho); }
+/* 20/12/2026: canais da mesa no painel (estado, chave, -/+) */
+.cab-som .som-acoes:empty { display: none; }
+.cab-som .som-acoes:empty + * { margin-left: auto; }
+.som-aviso { margin: 6px 0 0; font-size: 12px; color: var(--ambar); }
+.som-canais { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 6px; margin-top: 8px; }
+.som-canais:empty { display: none; }
+.som-canal { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; grid-template-areas: "ic nome acao" "ic est vol";
+  align-items: center; column-gap: 8px; row-gap: 4px; padding: 7px 8px 7px 10px;
+  border-radius: var(--raio); border: 1px solid var(--borda); background: var(--area-2); }
+.som-canal .ic { grid-area: ic; align-self: start; }
+.som-nome { display: contents; }
+.som-nome b { grid-area: nome; }
+.som-nome small { grid-area: est; white-space: nowrap; }
+.som-canal .som-chave { grid-area: acao; justify-self: end; }
+.som-vol { grid-area: vol; display: flex; gap: 6px; justify-self: end; }
+.som-canal:not(:has(.som-chave)) .som-vol { grid-area: acao / acao / vol / vol; }
+.som-canal[data-ligado="1"] { border-color: color-mix(in srgb, var(--verde) 55%, var(--borda)); }
+.som-canal .ic { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 8px;
+  background: var(--area); color: var(--suave); }
+.som-canal[data-ligado="1"] .ic { background: var(--verde-fundo); color: var(--verde); }
+.som-canal .ic svg, .som-passo svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round; }
+.som-nome b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.som-nome small { font-size: 12px; color: var(--suave); }
+.som-canal[data-ligado="1"] .som-nome small { color: var(--verde); }
+.som-passo { width: 34px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 9px;
+  border: 1px solid var(--borda); background: var(--area); color: var(--texto); cursor: pointer; }
+.som-passo:hover:not(:disabled) { border-color: var(--azul); color: var(--azul); }
+.som-chave { position: relative; width: 46px; height: 28px; flex: none; border-radius: 999px; border: 0; cursor: pointer;
+  background: var(--borda-forte); }
+.som-chave::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--suave); transition: left .15s; }
+.som-chave[aria-checked="true"] { background: var(--verde); }
+.som-chave[aria-checked="true"]::after { left: 21px; background: #fff; }
+.som-canal button:disabled { opacity: .4; cursor: not-allowed; }
+.som-canal[data-ligado="0"] .som-vol { visibility: hidden; }
 /* Teatro: link para o modo Apresentacao, com cara de botao do topo */
 a.bt-acoes { text-decoration: none; }
 @media (max-width: 1800px) { #bt-teatro .rot-bt { display: none; } #bt-teatro { padding: 0 9px; } }
@@ -873,3 +909,72 @@ body.plano-aberto:not(.foco) #telao, body.plano-aberto.foco-prep #telao { displa
 .org-filtro .bt svg { width: 14px; height: 14px; vertical-align: -2px; }
 .bt.teatro-on { color: var(--ambar); border-color: var(--ambar); }
 .luz-opcoes a { margin-left: auto; color: var(--azul); text-decoration: none; font-weight: 600; }
+
+/* 20/12/2026: Ajustar e Montar no lugar dos 8 icones; Beam e templo com estado;
+   "Apagar o altar" longe das cenas. */
+.bt-luz-txt { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 8px;
+  border: 1px solid var(--borda); background: var(--area-2); color: var(--texto); font: inherit; font-size: 13px; font-weight: 700;
+  cursor: pointer; white-space: nowrap; list-style: none; }
+.bt-luz-txt::-webkit-details-marker { display: none; }
+.bt-luz-txt:hover { border-color: var(--borda-forte); }
+.bt-luz-txt[aria-pressed="true"], .luz-montar[open] > .bt-luz-txt { border-color: var(--azul); color: var(--azul); }
+.bt-luz-txt svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.luz-montar { position: relative; }
+.luz-montar-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 240px; padding: 6px;
+  display: flex; flex-direction: column; gap: 2px; border-radius: var(--raio); border: 1px solid var(--borda-forte);
+  background: var(--area); box-shadow: 0 12px 32px rgba(0, 0, 0, .45); }
+.luz-montar-menu > * { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 10px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--texto); font: inherit; font-size: 14px; text-align: left; text-decoration: none; cursor: pointer; }
+.luz-montar-menu > *:hover, .luz-montar-menu > *:focus-visible { background: var(--area-2); }
+.luz-montar-menu svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--suave); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.luz-extras { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 6px; margin-top: 10px; }
+.luz-tile { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 8px 6px 12px; border-radius: var(--raio);
+  border: 1px solid var(--borda); background: var(--area-2); }
+.luz-tile[data-on="1"] { border-color: color-mix(in srgb, var(--ambar) 55%, var(--borda)); }
+.luz-tile .cresce { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.luz-tile small { font-size: 12px; color: var(--suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.luz-tile[data-on="1"] small { color: var(--ambar); }
+.luz-bt { display: inline-grid; place-items: center; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--borda);
+  background: var(--area); color: var(--texto); font: inherit; font-size: 13px; font-weight: 700; text-decoration: none; cursor: pointer; }
+.luz-bt:hover:not(:disabled) { border-color: var(--azul); color: var(--azul); }
+.luz-bt:disabled { opacity: .45; cursor: not-allowed; }
+.luz-bt.so-ic { width: 32px; padding: 0; }
+.luz-bt svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.luz-pe { display: flex; justify-content: flex-end; margin-top: 10px; }
+.luz-pe:empty { display: none; }
+.bt-apagar-altar { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border-radius: var(--raio);
+  border: 1px dashed color-mix(in srgb, var(--vermelho) 70%, transparent); background: transparent; color: #FF9A9C;
+  font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.bt-apagar-altar:hover { background: var(--vermelho-fundo); }
+.bt-apagar-altar.atual { border-style: solid; border-color: var(--vermelho); background: var(--vermelho-fundo); }
+.bt-apagar-altar svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+
+/* 20/12/2026: barra fixa do celular e gaveta como folha de baixo */
+.barra-cel { display: none; }
+@media (max-width: 760px) {
+  .barra-cel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 75; display: flex; gap: 6px;
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); background: var(--fundo); border-top: 1px solid var(--borda); }
+  .barra-cel button { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 7px 10px;
+    border-radius: var(--raio); border: 1px solid var(--borda); background: var(--area); color: var(--texto); font: inherit; text-align: left; cursor: pointer; }
+  .barra-cel button[aria-expanded="true"] { border-color: var(--azul); background: var(--azul-fundo); }
+  .barra-cel .rot-cel { display: flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--suave); }
+  .barra-cel .rot-cel i { width: 7px; height: 7px; border-radius: 50%; background: var(--fraco); }
+  .barra-cel [data-on="1"] .rot-cel i { background: var(--verde); }
+  .barra-cel [data-cel="tx"][data-on="1"] .rot-cel i { background: var(--vermelho); }
+  .barra-cel b { max-width: 100%; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body { padding-bottom: calc(66px + env(safe-area-inset-bottom)); }
+  body.foco .resumos { display: none; }
+  body.foco .area-som:not(.gaveta) { display: none; }
+  body.foco .gaveta { position: fixed; left: 0; right: 0; top: auto; bottom: calc(62px + env(safe-area-inset-bottom)); width: auto;
+    max-height: calc(100dvh - 120px); z-index: 70; border-radius: 16px 16px 0 0; overscroll-behavior: contain; }
+  .som-canais { grid-template-columns: 1fr; }
+  .luz-montar-menu { position: fixed; left: 8px; right: 8px; top: auto; bottom: calc(70px + env(safe-area-inset-bottom)); }
+  /* a pagina rola inteira: o rodape fica no fim, nao no meio do conteudo */
+  html, body { height: auto; min-height: 100%; }
+  .grade { flex: none; }
+  /* nada passa da largura da tela (empurrava a barra de baixo para fora) */
+  .tx-baixo { grid-template-columns: minmax(0, 1fr); }
+  .tx-baixo .saida { min-width: 0; }
+  .status { min-width: 0; max-width: 100%; overflow-x: auto; flex-wrap: nowrap; justify-content: flex-start; scrollbar-width: none; }
+  .status::-webkit-scrollbar { display: none; }
+}

@@ -190,3 +190,51 @@ mexe nos refletores. Use só `config.exemplo.yaml`.
 | 3 | Lista própria do dia, assistente de mapa PDF/texto, imagens/PowerPoint convertidos, importação opcional do ChurchManager |
 | 4 | Ajustes de luz por grupo, estúdio seguro, modelo configurável do templo, SL3000 em subetapa isolada |
 | 5 | Configurações pela interface, controle remoto autorizado, treinamento isolado, atualização segura |
+
+## Luz e Som no painel (20/12/2026)
+
+Pedido do dono: "colocar melhor o painel de luz e de som". O desenho aprovado
+mostrava as telas antes e depois. Nenhuma tela foi apagada; o que é de montar
+foi para um menu com nomes.
+
+**Luz** (altar e templo no mesmo painel):
+- "Altar · cena" com as cenas; o "Apagar" saiu do meio delas e virou
+  "Apagar o altar" no pé do painel (continua pedindo o Sim; as luzes do templo
+  não mudam).
+- Os 8 ícones do topo viraram **Ajustar** (força e cor de cada grupo) e
+  **Montar ▾** (Mesa de luz, desenho do templo, Beam, Movimentos, Calibrar
+  cabeças, Luzes do templo, Organizar cenas, Aparelhos, Etapas do culto).
+- **Beam** com estado (desligado, fechado, aberto). Aberto: botão Fechar.
+  Abrir leva a `/beam`, com as travas de lá (área, zonas, lâmpada).
+- **Templo** com "N de M acesas": Acender todas, ou Apagar todas (pede o Sim).
+  A seta abre `/luzes-templo` (uma a uma, grupos e cenas).
+
+**Som** (decisão do dono em 20/12/2026: o operador liga microfone e mexe no
+volume):
+- Cada canal liberado é uma linha com o estado lido da mesa, uma chave de
+  ligar/desligar e −/+ de 2 dB. A Transmissão é a última linha (−/+ no mix
+  digital). Desfazer volta a última mudança. O ícone de faders abre `/som`.
+- Por trás é uma ação de mesa de um passo (`POST /api/som/canal`
+  `{id, verbo: ligar|desligar|mais|menos, idempotency_key}`), pelo mesmo
+  executor das ações: allowlist, máximo combinado, nunca acima de 0 dB,
+  leitura de volta, prioridade humana e desfazer. Canal fora da lista: 404.
+- Quais canais: `som.operador_canais` no config (nome, alvos, ícone). Sem
+  isso, cada `ch/` liberado com o nome da mesa e o par `auxin/01+02` como
+  "Som do PC". As ações de `som.operador_acoes` continuam como ícones.
+
+**Celular:** barra fixa embaixo com Live, Luz e Som e o que está valendo.
+No foco, cada um abre uma folha de baixo na largura toda (antes a gaveta saía
+cortada pela metade). A página não passa mais da largura da tela.
+
+### A conferir na igreja (não dá para testar na simulação)
+- [ ] Os canais que aparecem no Som são os certos e com os nomes certos
+      (allowlist `som.x32.escrita` e, se preciso, `som.operador_canais`).
+- [ ] Ligar/desligar o microfone do pastor e −/+ mudam a mesa de verdade, e
+      mexer no fader da mesa à mão continua mandando.
+- [ ] O estado das luzes do templo bate com o salão (Smart Life demora?).
+- [ ] Fechar o beam pelo painel fecha o feixe no aparelho.
+- [ ] No celular do operador: barra de baixo, folha da Luz e do Som.
+
+Testes: `python _testar_som_canais_operador.py` (canais, guarda, máximo,
+desfazer, fora da lista).
+

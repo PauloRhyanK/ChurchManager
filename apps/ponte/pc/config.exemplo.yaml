@@ -1452,6 +1452,12 @@ erros:
 #   # Ações de mesa no /operador e nos momentos do culto (o /som mostra todas).
 #   # Sem a linha, só "Som do PC":
 #   operador_acoes: [sompc]
+#   # Canais do Som no /operador (liga/desliga e -/+ de 2 dB, pela guarda da
+#   # mesa). Só valem canais liberados em x32.escrita. Sem a linha: cada ch/
+#   # liberado com o nome da mesa e o par auxin/01+02 como "Som do PC".
+#   operador_canais:
+#     - {nome: "Pastor", alvos: ["ch/17"], icone: mic}
+#     - {nome: "Som do PC", alvos: ["auxin/01", "auxin/02"], icone: pc}
 #   # Repasse entre os PCs da igreja (docs/som/CONTRATOS.md seção 9.4).
 #   # AUTOMÁTICO: o PC do som se anuncia sozinho à principal (endereço e
 #   # chave). Não precisa escrever nada aqui. Só para fixar à mão (isso
