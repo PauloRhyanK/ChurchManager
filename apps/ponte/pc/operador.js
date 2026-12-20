@@ -941,13 +941,15 @@ function ctxMidia() {
   const M = MIDIA;
   let h = M.erro ? '<p class="aviso-ctx curto">' + esc(M.erro) + '</p>' : '';
   const pastas = M.pastas || [], imagens = M.imagens || [], videos = M.videos || [];
-  if (!pastas.length && !imagens.length && !videos.length) return h + '<p class="vazio-ctx">A pasta de mídia do Holyrics está vazia.</p>';
+  const audios = () => window.MidiasAoVivo ? MidiasAoVivo.secaoAudios(() => { contextoHtml = ''; if (D) desenhar(); }) : '';
+  if (!pastas.length && !imagens.length && !videos.length) return h + '<p class="vazio-ctx">A pasta de mídia do Holyrics está vazia.</p>' + audios();
   if (pastas.length) h += '<div class="titulo-area secao-hoje">Pastas de imagens · ' + pastas.length + '</div><ul class="lista">' +
     pastas.map(x => linhaDeMidia({k: 'pasta', ref: x.nome}, IC.pasta, x.nome, x.imagens + ' imagens', {tipo: 'midia_projetar', qual: 'pasta', ref: x.nome})).join('') + '</ul>';
   if (videos.length) h += '<div class="titulo-area secao-hoje">Vídeos · ' + videos.length + '</div><ul class="lista">' +
     videos.map(x => linhaDeMidia({k: 'video', ref: x.ref}, IC.video, x.nome, x.ref.includes('/') ? x.ref.split('/')[0] : '', {tipo: 'midia_projetar', qual: 'video', ref: x.ref})).join('') + '</ul>';
   if (imagens.length) h += '<div class="titulo-area secao-hoje">Imagens soltas · ' + imagens.length + '</div><ul class="lista">' +
     imagens.map(x => linhaDeMidia({k: 'imagem', ref: x.ref}, IC.imagem, x.nome, '', {tipo: 'midia_projetar', qual: 'imagem', ref: x.ref})).join('') + '</ul>';
+  h += audios();     // audios do PC (midias-ao-vivo.js): tocam junto com o telao
   return h + '<p class="nota" style="margin-top:8px">Toque na linha ou no olho para ver antes. O play projeta.</p>';
 }
 
