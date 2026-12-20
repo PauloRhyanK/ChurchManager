@@ -411,7 +411,16 @@
 
   // Marcar a area: feixe fraco, sem cerca. A mira precisa de noticia da tela a
   // cada poucos segundos; sem ela (aba fechada, celular apagado), fecha so.
-  function mirarAgora() { fila = {acao: 'mirar', corpo: {pan: mira.pan, tilt: mira.tilt}}; mandarFila(); }
+  // Forca da mira (19/12/2026: em 10% o feixe parecia apagado). Fica neste aparelho.
+  let forcaMira = Number(localStorage.getItem('beam.forcaMira')) || 30;
+  function mirarAgora() { fila = {acao: 'mirar', corpo: {pan: mira.pan, tilt: mira.tilt, forca: forcaMira}}; mandarFila(); }
+  function faixaMira() {
+    const grupo = el('div', {class: 'b-linha', role: 'radiogroup', 'aria-label': 'Força do feixe'}, el('span', {class: 'cresce', texto: 'Faça com o salão vazio. Força do feixe:'}),
+      [10, 30, 60].map((f) => el('button', {type: 'button', role: 'radio', 'aria-checked': String(forcaMira === f), class: 'b-bt',
+        style: 'flex:none;min-height:36px;padding:0 12px' + (forcaMira === f ? ';background:var(--verde-fundo);border-color:var(--verde);color:var(--verde)' : ''),
+        onclick: () => { forcaMira = f; localStorage.setItem('beam.forcaMira', String(f)); mirarAgora(); desenhar(); }, texto: f + '%'})));
+    return el('div', {class: 'b-faixa', style: 'margin:0;border-radius:10px;text-align:left'}, grupo);
+  }
   function telaArea() {
     $('palco').innerHTML = ''; $('abas').replaceChildren();
     const pos = (v) => v / 255 * 100;
@@ -426,7 +435,7 @@
     const andar = (pan, tilt) => { mira = {pan: limitar(pan, 0, 255), tilt: limitar(tilt, 0, 255)}; por(); mirarAgora(); };
     const pad = arrastavel(el('div', {class: 'b-pad alto', role: 'group', 'aria-label': 'Arraste para levar o feixe'}, cerca, ponto), (x, y) => andar(x * 255, y * 255));
     const n = Object.keys(marcas).length;
-    $('corpo').replaceChildren(el('p', {class: 'b-faixa', style: 'margin:0;border-radius:10px;text-align:left', texto: 'Faça com o salão vazio. O feixe fica fraco, em 10%.'}),
+    $('corpo').replaceChildren(faixaMira(),
       el('p', {style: 'margin:0', texto: 'Olhando para o palco: leve o feixe até cada limite e toque no lado para marcar.'}), pad,
       el('div', {class: 'b-linha'}, el('span', {class: 'cresce', texto: 'Andar devagar'}), setas((x, y) => andar(mira.pan + x, mira.tilt + y))),
       el('div', {class: 'b-movs'}, Object.entries(nomes).map(([k, [nome, eixo]]) => el('button', {type: 'button', class: 'b-bt', style: 'min-height:52px;flex-direction:row' + (k in marcas ? ';background:var(--verde-fundo);border-color:var(--verde);color:var(--verde)' : ''),
@@ -462,7 +471,7 @@
         bt(ok ? 'De novo' : 'Marcar', () => marcar(z, b), {class: 'b-bt' + (agora ? ' b-verde' : ''), style: 'flex:none'}));
     });
     const basta = feito('vertical', 'cima') && ['esquerda', 'direita', 'cabecas'].every((b) => feito('plateia', b));
-    $('corpo').replaceChildren(el('p', {class: 'b-faixa', style: 'margin:0;border-radius:10px;text-align:left', texto: 'Faça com o salão vazio. O feixe fica fraco, em 10%.'}),
+    $('corpo').replaceChildren(faixaMira(),
       pad, el('div', {class: 'b-linha'}, el('span', {class: 'cresce', texto: 'Andar devagar'}), setas((x, y) => andar(mira.pan + x, mira.tilt + y))),
       el('section', {class: 'b-card', style: 'gap:6px'}, linhas),
       el('p', {class: 'b-sub', texto: 'Depois de guardar, o feixe gira à vontade e fecha sozinho ao passar por essas áreas.'}));
