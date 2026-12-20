@@ -168,11 +168,11 @@
   ],
   "movimentos": [
     {
-      "id": "leque",
+      "id": "3fa9c1d2",
       "nome": "Leque lento"
     },
     {
-      "id": "varredura",
+      "id": "7b20e4aa",
       "nome": "Varredura da plateia"
     }
   ],
@@ -234,7 +234,7 @@
         },
         {
           "tipo": "movimento",
-          "id": "leque"
+          "id": "3fa9c1d2"
         }
       ]
     },
