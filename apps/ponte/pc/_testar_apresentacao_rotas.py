@@ -287,6 +287,20 @@ r = cli.post(P + "cena-nova", json={"nome": "Depois", "operador_id": "outro"}, h
 conferir("cena nova de quem não assumiu: 423", r.status_code == 423, r.status_code)
 r = cli.post(P + "cena-nova", json={"nome": "Depois", "operador_id": OP}, headers=H)
 conferir("cena nova com a sessão aberta", r.status_code == 200 and r.get_json().get("estado_sessao"), r.get_json())
+# 19/12/2026: "ele nao deixa eu excluir essa cena"
+r = cli.post(P + "editar", json={"op": "inserir", "cue": C3, "operador_id": OP}, headers=H)
+parte = r.get_json()["foco"]
+r = cli.post(P + "editar", json={"op": "excluir", "cue": C3, "operador_id": OP}, headers=H)
+sess = ponte._apres_sessao(PID)
+conferir("apagar a cena que foi a última do GO (fora do ao vivo)", r.status_code == 200
+         and C3 not in [c["id"] for c in sess.projeto["cues"]] and sess.estado["atual"] is None
+         and sess.projeto["cues"][sess.estado["proxima"]]["id"] == parte, (r.status_code, r.get_json().get("erro")))
+_rasc = ponte._apres["repo"].rascunho(PID)
+_rasc["cues"] = [c for c in _rasc["cues"] if c["id"] != parte]
+ponte._apres["repo"].salvar_rascunho(PID, _rasc)        # o estado travado: fora do rascunho, ainda na sessao
+r = cli.post(P + "editar", json={"op": "excluir", "cue": parte, "operador_id": OP}, headers=H)
+conferir("cena que só a tela ainda mostrava: apagar sincroniza", r.status_code == 200
+         and parte not in [c["id"] for c in ponte._apres_sessao(PID).projeto["cues"]], (r.status_code, r.get_json()))
 cli.post(P + "encerrar", json={"operador_id": OP}, headers=H)
 
 print("\n== adaptadores reais")

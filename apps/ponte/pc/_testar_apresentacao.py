@@ -9,6 +9,7 @@ contagens do Especial de Natal 2026.
 
 import hashlib
 import json
+import copy
 import os
 import shutil
 import sys
@@ -296,8 +297,15 @@ pv = s4.previa_luz("02", {"barras": {"rgbw": [255, 0, 0, 0]}}, OP, "t")
 conferir("prévia acende sem gravar", pv["resultado"]["estado"] == "simulado" and "02-luz" not in s4.projeto["looks"])
 conferir("prévia nunca emite canal proibido", not (set(sim.quadro) & luz.canais_proibidos(GRUPOS)))
 conferir("cena com partes pede apagar as partes antes", "partes" in str(erro_de(ap.excluir_cue, s4.projeto, "01")))
-e = erro_de(s4.usar_projeto, ap.excluir_cue(ap.excluir_cue(s4.projeto, "01.1"), "01"), OP, "t")
-conferir("cena no ar não pode sair", getattr(e, "codigo", None) == 409, (e, s4.retrato()["atual_id"]))
+# 19/12/2026: fora do ao vivo a ultima do GO pode sair; o proximo GO e a que ficou no lugar
+_s4b = copy.deepcopy(s4.estado), copy.deepcopy(s4.projeto)
+_ids = [c["id"] for c in s4.projeto["cues"]]
+_depois = _ids[_ids.index("01") + 1:]
+_depois = [i for i in _depois if i != "01.1"]
+s4.usar_projeto(ap.excluir_cue(ap.excluir_cue(s4.projeto, "01.1"), "01"), OP, "t")
+conferir("a cena do GO pode sair fora do ao vivo", s4.estado["atual"] is None
+         and s4.projeto["cues"][s4.estado["proxima"]]["id"] == _depois[0], (s4.estado["atual"], s4.estado["proxima"]))
+s4.estado, s4.projeto = _s4b
 conferir("outro aparelho não edita", getattr(erro_de(s4.usar_projeto, pe1, "op-x", "t"), "codigo", None) == 423)
 s4.trocar_modo("ao_vivo", "t")
 conferir("ao vivo recusa edição", getattr(erro_de(s4.usar_projeto, pe1, OP, "t"), "codigo", None) == 423)
