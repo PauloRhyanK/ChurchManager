@@ -34,7 +34,7 @@
 </svg>
 
 <header class="topo">
-  <button class="ico so-celular" id="abrir-roteiro" data-dica="Roteiro" aria-label="Abrir roteiro"><svg><use href="#i-lista"/></svg></button>
+  <button class="ico so-celular com-rotulo" id="abrir-roteiro" data-dica="Roteiro" aria-label="Abrir roteiro"><svg><use href="#i-lista"/></svg><span>Roteiro</span></button>
   <div class="titulo">
     <strong id="nome-espetaculo">Apresentação</strong>
     <span class="selo" id="selo-modo">—</span>
@@ -81,6 +81,11 @@
       <div class="gatilho" id="prox-gatilho">—</div>
       <div class="etiquetas" id="prox-etiquetas"></div>
       <div class="ato" id="prox-ato" hidden></div>
+      <!-- 20/12/2026: trocar a cena que o GO vai executar sem abrir o roteiro (celular) -->
+      <div class="nav-cenas">
+        <button class="btn" id="cena-ant" type="button" aria-label="Escolher a cena anterior"><svg><use href="#i-cima"/></svg><span>Anterior</span></button>
+        <button class="btn" id="cena-seg" type="button" aria-label="Escolher a cena seguinte"><span>Seguinte</span><svg><use href="#i-baixo"/></svg></button>
+      </div>
     </section>
 
     <button class="go" id="go" disabled>
