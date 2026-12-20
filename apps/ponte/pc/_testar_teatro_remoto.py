@@ -96,6 +96,27 @@ try:
     conferir("sem tela preta, não manda o F10 de novo", holy.pedidos == [("ShowSlide", {})], holy.pedidos)
     holy.pedidos.clear()
     conferir("manter não mexe", ad.projecao("manter", None, {})["estado"] == "ok" and holy.pedidos == [])
+    # 19/12: o video de uma cena nao parava nunca
+    PARA = [("MediaPlayerAction", {"action": "stop"}), ("CloseCurrentPresentation", {})]
+    ad.video = "pastores.mp4"
+    holy.pedidos.clear()
+    ad.projecao("tela_preta", {"tela_preta": True}, {})
+    conferir("tela preta para o vídeo antes de escurecer", holy.pedidos == PARA + [("SetF10", {"enable": True})], holy.pedidos)
+    ad.video = "pastores.mp4"
+    holy.pedidos.clear()
+    ad.projecao("slide", {"acao": "ShowSlide"}, {})
+    conferir("outra coisa no telão para o vídeo antes", holy.pedidos[:2] == PARA and ("ShowSlide", {}) in holy.pedidos, holy.pedidos)
+    holy.pedidos.clear()
+    ad.projecao("slide", {"acao": "ShowSlide"}, {})
+    conferir("sem vídeo tocando, não manda parar", holy.pedidos == [("ShowSlide", {})], holy.pedidos)
+    holy.pedidos.clear()
+    r = ad.projecao(ap.TIRAR, {"tirar": True}, {})
+    conferir("Tirar do telão: para o vídeo e fecha, sempre", r["estado"] == "enviado" and holy.pedidos == PARA, holy.pedidos)
+    r = cli.post(P + "editar", json={"op": "campos", "cue": c2, "campos": {"projecao": "tirar_telao"}}, headers=H)
+    rasc = repo.rascunho(PID)
+    conferir("a cena aceita Tirar do telão, sem mapa", r.status_code == 200 and next(c for c in rasc["cues"] if c["id"] == c2)["projecao"] == "tirar_telao"
+             and "tirar_telao" not in ((rasc.get("mapeamento") or {}).get("projecao") or {}), r.get_json())
+    conferir("no Treino, Tirar só anota", sim.projecao(ap.TIRAR, {"tirar": True}, {})["estado"] == "simulado")
 finally:
     ponte._contexto["holyrics"] = guardado_holy
 with ponte.app.test_request_context("/"):

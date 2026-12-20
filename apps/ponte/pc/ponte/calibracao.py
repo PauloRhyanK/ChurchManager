@@ -9,8 +9,11 @@ SESSAO, regras que valem mais que qualquer tela:
   * guarda o QUADRO DE ANTES no servidor e o devolve em: terminar, cancelar,
     erro de envio, perda de contato (sem batimento da tela) e fim do prazo. A
     devolucao nao depende do navegador;
-  * escreve SO os canais de pan e tilt do endereco pedido (nunca obturador,
-    cor, estrobo ou canal desconhecido); o resto do palco fica como esta;
+  * escreve os canais de pan e tilt do endereco pedido e, para a pessoa VER
+    o feixe (19/12/2026), ACENDE so a cabeca em uso: obturador no valor
+    "aberto" do config (nunca na faixa do estrobo) e a paleta em branco. A
+    cabeca anterior volta ao que tinha. Nada de canal desconhecido; o resto do
+    palco fica como esta;
   * anda em passos pequenos (passo_max por comando), dentro de uma CERCA
     conservadora; "ir para" vai em rampa, e o botao parar segura onde esta;
   * cada comando tem um id: o mesmo id de novo nao e executado outra vez;
@@ -43,6 +46,20 @@ CONFIRMACOES = ("salao_vazio", "emissor_unico", "fora_do_culto")
 
 class ErroCalibracao(Exception):
     pass
+
+
+def _so_seguros(bruto):
+    """{rel: valor} para acender a cabeca: nunca a faixa do estrobo do ST-710
+    (135-239) e so canais 0-31 a partir do endereco."""
+    saida = {}
+    for rel, v in (bruto or {}).items():
+        try:
+            rel, v = int(rel), int(v)
+        except (TypeError, ValueError):
+            continue
+        if 0 <= rel < 32 and 0 <= v <= 255 and not 135 <= v <= 239:
+            saida[rel] = v
+    return saida
 
 
 def _limitar(v, faixa):
@@ -94,7 +111,9 @@ class Sessao:
             agora = self._agora()
             self._dados = {"id": "{:x}".format(int(agora * 1000)), "inicio": agora, "batimento": agora,
                            "antes": {int(c): int(v) for c, v in antes.items()}, "posicoes": posicoes,
-                           "enderecos": {str(int(e["endereco"])): {"pan": int(e["pan"]), "tilt": int(e["tilt"])} for e in enderecos},
+                           "enderecos": {str(int(e["endereco"])): {"pan": int(e["pan"]), "tilt": int(e["tilt"]),
+                                                                   "acender": _so_seguros(e.get("acender"))} for e in enderecos},
+                           "acesos": [],
                            "cerca": cerca, "origem": self._d["origem"](), "ocupado": None}
             self._ativa = True
             self._vistos.clear()
@@ -120,7 +139,17 @@ class Sessao:
         with self._tranca:
             if not self._ativa:
                 return False
-            antes = self._dados.get("antes") or {}
+            antes = dict(self._dados.get("antes") or {})
+            # o que foi aceso e nao estava no quadro de antes (canal em 0) apaga
+            for e in self._dados.get("acesos") or []:
+                base = int(e)
+                for rel in self._dados["enderecos"][e]["acender"]:
+                    antes.setdefault(base + rel, 0)
+            # pan/tilt mexidos que nao estavam no quadro (canal em 0) voltam a 0
+            for e in self._dados.get("mexidos") or []:
+                rel = self._dados["enderecos"][e]
+                for eixo in ("pan", "tilt"):
+                    antes.setdefault(int(e) + rel[eixo], 0)
             self._ativa = False
             self.ultimo_motivo = motivo
         ok, detalhe = True, motivo
@@ -190,6 +219,36 @@ class Sessao:
             self.terminar("erro ao mandar para a luz: " + str(erro)[:80])
             raise ErroCalibracao("a luz não aceitou o comando; a cena de antes foi devolvida")
         self._dados["posicoes"][endereco] = {"pan": int(pan), "tilt": int(tilt)}
+        if endereco not in self._dados.setdefault("mexidos", []):
+            self._dados["mexidos"].append(endereco)
+
+    def _acender(self, enderecos):
+        """Acende SO estas cabecas (ja conferidas); as acesas antes voltam ao
+        que tinham. Chamado com a tranca."""
+        canais, acesos = {}, self._dados["acesos"]
+        for e in list(acesos):
+            if e not in enderecos:
+                for rel in self._dados["enderecos"][e]["acender"]:
+                    canais[int(e) + rel] = int(self._dados["antes"].get(int(e) + rel, 0))
+                acesos.remove(e)
+        for e in enderecos:
+            if e not in acesos:
+                for rel, v in self._dados["enderecos"][e]["acender"].items():
+                    canais[int(e) + rel] = v
+                acesos.append(e)
+        if not canais:
+            return
+        try:
+            self._d["aplicar"](canais)
+        except Exception as erro:
+            self.terminar("erro ao mandar para a luz: " + str(erro)[:80])
+            raise ErroCalibracao("a luz não aceitou o comando; a cena de antes foi devolvida")
+
+    def acender(self, enderecos):
+        with self._tranca:
+            self._acender([self._conferir(e) for e in enderecos or []])
+            self._dados["batimento"] = self._agora()
+        return self.retrato()
 
     def _conferir(self, endereco):
         if not self._ativa:
@@ -209,6 +268,7 @@ class Sessao:
             dpan, dtilt = int(dpan), int(dtilt)
             if abs(dpan) > PASSO_MAX or abs(dtilt) > PASSO_MAX:
                 raise ErroCalibracao("passo grande demais (máximo {})".format(PASSO_MAX))
+            self._acender([endereco])
             atual = self._dados["posicoes"][endereco]
             novo = {}
             for eixo, d in (("pan", dpan), ("tilt", dtilt)):
@@ -239,6 +299,7 @@ class Sessao:
             dpan, dtilt = int(dpan), int(dtilt)
             if abs(dpan) > PASSO_MAX or abs(dtilt) > PASSO_MAX:
                 raise ErroCalibracao("passo grande demais (máximo {})".format(PASSO_MAX))
+            self._acender(enderecos)
             atual = self._dados["posicoes"][enderecos[0]]
             novo = {}
             for eixo, d in (("pan", dpan), ("tilt", dtilt)):
