@@ -63,8 +63,15 @@ ate = r.get_json().get("ate") or 0
 conferir("com o mesmo prazo (30 min)", abs(ate - (ponte.time.time() + ponte.ESTUDIO_REAL_MINUTOS * 60)) < 5)
 r = pedir(celular, "real", {"ligar": False})
 conferir("e desliga", r.status_code == 200 and r.get_json().get("real") is False)
-r = pedir(celular, "salvar-cena", {"nome": "x", "base": "louvor"})
-conferir("salvar cena continua só no PC da projeção", r.status_code == 403, r.status_code)
+r = pedir(celular, "salvar-cena", {"nome": "cena-do-celular", "base": "louvor"})
+conferir("salvar cena nova pelo celular do operador", r.status_code == 200 and "cena-do-celular" in (ponte._contexto.get("looks") or {}),
+         (r.status_code, r.get_json()))
+r = pedir(celular, "salvar-cena", {"nome": "cena-do-celular", "base": "louvor"})
+conferir("por cima pede confirmação", r.status_code == 409 and r.get_json().get("confirmar"), r.status_code)
+r = pedir(celular, "salvar-cena", {"nome": "cena-do-celular", "base": "louvor", "confirmado": True})
+conferir("confirmado: salva por cima", r.status_code == 200, r.status_code)
+r = pedir(celular, "calibrar", {"id": "x"})
+conferir("calibrar pelo estúdio continua só no PC da projeção", r.status_code == 403, r.status_code)
 r = cli.post("/api/templo/estudio/real", json={"ligar": True, "confirmado": True}, environ_base=FORA)
 conferir("sem a marca do painel: recusado", r.status_code == 403)
 
@@ -72,6 +79,8 @@ print("\n== outros aparelhos")
 for nome, token in (("supervisor", supervisor), ("só acompanha", olhar), ("sem parear", None)):
     r = pedir(token, "real", {"ligar": True, "confirmado": True})
     conferir(nome + ": recusado", r.status_code == 403 and not ponte._estudio_real(), r.status_code)
+    r = pedir(token, "salvar-cena", {"nome": "nao-pode", "base": "louvor"})
+    conferir(nome + ": não salva cena", r.status_code == 403 and "nao-pode" not in (ponte._contexto.get("looks") or {}), r.status_code)
 cli.set_cookie(acesso.COOKIE, olhar)
 conferir("e a tela deixa o botão cinza", cli.get("/api/templo", environ_base=FORA).get_json().get("pode_ao_vivo") is False)
 
