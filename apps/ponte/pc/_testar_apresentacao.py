@@ -408,6 +408,16 @@ r = cli.post(P + "concluir", json={"operador_id": OP}, headers=H)
 conferir("concluir salva versão com nota", r.status_code == 200 and r.get_json()["versao"] and "00.1" in r.get_json()["nota"], r.get_json())
 r = cli.post(P + "concluir", json={"operador_id": OP}, headers=H)
 conferir("concluir sem mudança não cria versão", r.get_json()["versao"] is None)
+# 20/12/2026: mudar so o mapeamento tambem vira versao pelo Concluir
+ZONA = list(ponte.mod_apres_luz.ZONAS)[0]
+r = cli.post(P + "rascunho", json={"op": "mapeamento", "campos": {"zonas": {ZONA: {"canais": [7], "confirmado": True}}},
+                                    "operador_id": OP}, headers=H)
+conferir("rascunho só de mapeamento", r.status_code == 200, r.get_json())
+r = cli.post(P + "concluir", json={"operador_id": OP}, headers=H)
+conferir("concluir com mudança só de mapeamento cria versão", r.status_code == 200 and r.get_json()["versao"]
+         and "mapeamento" in r.get_json()["nota"], r.get_json())
+conferir("comparar conta o mapeamento", ap.comparar({"mapeamento": {"mics": {"1": {"canal": 11}}}},
+                                                    {"mapeamento": {"mics": {"1": {"canal": 12}}}}) == [{"mapeamento": "mics", "mudou": "valores"}])
 r = cli.post(P + "encerrar", json={"operador_id": OP}, headers=H)
 conferir("encerrar", r.status_code == 200)
 
