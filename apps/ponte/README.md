@@ -152,6 +152,32 @@ Roteiro da conferência na igreja:
    `registro/`.
 5. O PC do som, enquanto estiver na versão antiga, fica fora deste roteiro.
 
+### Base valendo (passo B)
+
+No passo B a Base pode passar a ser a **fonte** de um documento: o programa lê e
+grava pela Base, e o arquivo antigo vira um espelho que a Ponte reescreve a cada
+mudança (é por ele que dá para voltar atrás sem perder nada). Cada documento tem a
+sua marca; enquanto ninguém liga, tudo continua no arquivo, como no passo A.
+
+No `maquina.yaml` de cada PC:
+
+```yaml
+base_valendo: [cores_salvas, luz_nomes]   # ou: todos
+base_arquivo: [luz_nomes]                 # volta ao arquivo; vence o base_valendo
+```
+
+As variáveis `PONTE_BASE_VALENDO` e `PONTE_BASE_ARQUIVO` (nomes separados por
+vírgula) passam por cima do `maquina.yaml`. `config` e `chegada` ficam sempre no
+arquivo. Num PC secundário, `config` e `ajustes` também: são os do posto dele.
+`/api/base/estado` mostra o modo de cada documento em `"modos"`.
+
+Ver e desfazer mudanças, no PC principal, com a Ponte aberta:
+
+```
+python verificar_base.py --historico 20     # as 20 últimas revisões, com autor
+python verificar_base.py --desfazer 57      # revisão nova que repõe o valor de antes da 57
+```
+
 ## Instalar num PC novo
 
 O jeito de um arquivo só: abrir `https://ponte.igrejaparaiso.com.br/instalar` no PC

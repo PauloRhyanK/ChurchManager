@@ -19,7 +19,7 @@ import threading
 import time
 
 import yaml
-from flask import Flask, Response, g, jsonify, redirect, request, send_from_directory
+from flask import Flask, Response, g, has_request_context, jsonify, redirect, request, send_from_directory
 
 from ponte import agenda as mod_agenda
 from ponte import apresentacao as mod_apresentacao
@@ -112,6 +112,13 @@ try:
 except Exception as _erro_da_base:      # noqa: BLE001
     mod_base = mod_base_conferir = mod_base_copia = mod_base_importar = None
     print("[aviso] Base da igreja desligada: {}".format(_erro_da_base))
+# A porta (passo B) le e grava cada documento pelo arquivo ou pela Base. Sem
+# ela (pacote que nao abre), _ler_doc e _gravar_doc caem no arquivo de hoje.
+try:
+    from ponte.base import porta as mod_base_porta
+except Exception as _erro_da_porta:      # noqa: BLE001
+    mod_base_porta = None
+    print("[aviso] porta da Base desligada: {}".format(_erro_da_porta))
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
 
@@ -165,6 +172,46 @@ if DADOS != RAIZ:
     mod_mesa.CAMINHO_PATCH = os.path.join(DADOS, "patch.yaml")
 
 _config_base = {"valor": {}}
+# Nasce sem Base (todo documento no arquivo); _ligar_base liga a Base depois
+# da partida. Os modulos recebem `_doc(nome)` e ja ficam prontos para os dois.
+_porta_base = (mod_base_porta.Porta(DADOS, caminhos={"config.yaml": CAMINHO_CONFIG},
+                               registrar=lambda o_que, **campos: _registro.anotar(o_que, **campos))
+          if mod_base_porta is not None else None)
+
+
+def _doc(nome):
+    """A alca do documento `nome` na porta, ou None sem a porta (o modulo usa
+    o arquivo de hoje)."""
+    return _porta_base.documento(nome) if _porta_base is not None else None
+
+
+def _ler_doc(nome, caminho, padrao=None):
+    """O documento `nome` pela porta; sem ela, o JSON ou YAML em `caminho`."""
+    if _porta_base is not None:
+        return _porta_base.ler(nome, padrao)
+    try:
+        with open(caminho, "r", encoding="utf-8-sig") as arq:
+            lido = yaml.safe_load(arq) if caminho.endswith(".yaml") else json.load(arq)
+    except (OSError, ValueError, yaml.YAMLError):
+        return copy.deepcopy(padrao)
+    return copy.deepcopy(padrao) if lido is None else lido
+
+
+def _gravar_doc(nome, caminho, dados, quem=None):
+    """Grava o documento `nome` pela porta (revisao ou None); sem ela, no
+    arquivo `caminho`. Recusa ou falha: ErroDaBase ou OSError, e nada muda."""
+    if _porta_base is not None:
+        return _porta_base.gravar(nome, dados, quem)
+    provisorio = caminho + ".novo"
+    with open(provisorio, "w", encoding="utf-8", newline="") as arq:
+        if caminho.endswith(".yaml"):
+            yaml.safe_dump(dados, arq, allow_unicode=True, sort_keys=False)
+        else:
+            json.dump(dados, arq, ensure_ascii=False)
+    os.replace(provisorio, caminho)
+    return None
+
+
 _ajustes = mod_ajustes.Ajustes(DADOS)
 
 
@@ -3074,6 +3121,11 @@ def _carregar_maquina():
         base = dados.get("base", "ligada")
     _maquina["base"] = not (base is False or str(base).strip().lower() in
                             ("desligada", "desligado", "false", "nao", "não", "off", "0"))
+    # Passo B: `base_valendo` liga a Base como fonte de documentos neste PC,
+    # `base_arquivo` desliga (e vence). Lista de nomes ou "todos".
+    for chave, variavel in (("base_valendo", "PONTE_BASE_VALENDO"), ("base_arquivo", "PONTE_BASE_ARQUIVO")):
+        valor = os.environ[variavel] if variavel in os.environ else dados.get(chave)
+        _maquina[chave] = _lista_de_documentos(valor)
     _maquina.update({
         # `atualizar: nunca` no maquina.yaml: este PC nao se atualiza sozinho
         # nem mostra o aviso (e o PC de quem desenvolve o projeto).
@@ -3086,6 +3138,17 @@ def _carregar_maquina():
     if papel != "holyrics" and not _maquina["principal"]:
         print("[aviso] papel '{}' sem 'principal' no maquina.yaml: a pagina deste PC "
               "nao vai ter de onde ler o estado do culto".format(papel))
+
+
+def _lista_de_documentos(valor):
+    """("nome", ...) de um texto separado por virgula ou de uma lista YAML."""
+    if isinstance(valor, str):
+        itens = valor.split(",")
+    elif isinstance(valor, (list, tuple)):
+        itens = valor
+    else:
+        return ()
+    return tuple(sorted({str(i).strip() for i in itens if str(i).strip()}))
 
 
 def _pedir_ao_principal(metodo, caminho, corpo=None, timeout=4.0, cru=False, cabecalhos=None):
@@ -6133,6 +6196,25 @@ def _quem_pediu():
     return {"pessoa": None, "aparelho": aparelho, "posto": _POSTO_DO_PAPEL.get(papel)}
 
 
+def _quem_da_gravacao():
+    """O autor de uma gravacao pela porta: quem fez o pedido em andamento, ou
+    a propria Ponte (um laco, a partida)."""
+    if has_request_context():
+        try:
+            return _quem_pediu()
+        except Exception:      # noqa: BLE001
+            pass
+    return {"pessoa": None, "aparelho": "a própria Ponte", "posto": _POSTO_DO_PAPEL.get(_maquina.get("papel"))}
+
+
+def _ligar_porta(principal, encaminhar=None):
+    if _porta_base is None:
+        return
+    _porta_base.ligar(_base, principal, valendo=_maquina.get("base_valendo") or (),
+                 arquivo=_maquina.get("base_arquivo") or (), encaminhar=encaminhar,
+                 quem_agora=_quem_da_gravacao)
+
+
 def _autor_recente():
     """O autor do ultimo pedido de escrita, se terminou ha menos de 10 s: e a
     ele que o importador atribui a mudanca que acabou de ver num arquivo."""
@@ -6246,12 +6328,15 @@ def _ligar_base(lacos=True):
     de fundo."""
     global _base, _importador, _copia
     if mod_base is None or not _maquina.get("base", True):
+        _base = None
+        _ligar_porta(_maquina["principal"] is None)
         _registro.anotar("Base da igreja desligada neste PC", origem="base")
         return
     try:
         _base = mod_base.Base(os.path.join(DADOS, "base"),
                               avisar=lambda texto: _registro.anotar("aviso da Base", nivel="aviso",
                                                                     origem="base", detalhe=texto))
+        _ligar_porta(_maquina["principal"] is None)
         if _maquina["principal"] is None:
             _importador = mod_base_importar.Importador(
                 _base, DADOS, caminhos={"config.yaml": CAMINHO_CONFIG},
@@ -6273,6 +6358,8 @@ def _ligar_base(lacos=True):
     except Exception as erro:      # noqa: BLE001
         _registro.erro("a Base da igreja não ligou", erro, origem="base")
         print("  [aviso] Base da igreja desligada: {}".format(erro))
+        if _base is None:
+            _ligar_porta(_maquina["principal"] is None)
 
 
 def _vigiar_equipamentos():
@@ -6311,7 +6398,8 @@ def api_base_estado():
     try:
         retrato = {"ligada": True, "id": _base.id(), "rev": _base.rev(), "documentos": sorted(_base.nomes()),
                    "falhas": ((_importador.retrato() or {}).get("falhas") if _importador else None) or {},
-                   "diferencas": _conferencia["diferencas"], "conferida_em": _conferencia["em"]}
+                   "diferencas": _conferencia["diferencas"], "conferida_em": _conferencia["em"],
+                   "modos": _porta_base.modos() if _porta_base is not None else {}}
         if _copia is not None:
             retrato["copia"] = _copia.retrato()
     except Exception as erro:      # noqa: BLE001
@@ -6333,6 +6421,41 @@ def api_base_desde():
     except ValueError:
         return jsonify({"erro": "revisão inválida"}), 400
     return jsonify(_base.desde(rev, com_segredos=False, de_id=request.args.get("id") or None))
+
+
+@app.get("/api/base/historico")
+def api_base_historico():
+    """As ultimas `n` linhas do diario (1 a 500). Segredo nunca tem valor."""
+    barrado = _barrar_base()
+    if barrado:
+        return barrado
+    if _base is None:
+        return jsonify({"erro": "a Base está desligada neste PC"}), 404
+    try:
+        n = min(500, max(1, int(request.args.get("n") or 50)))
+    except ValueError:
+        return jsonify({"erro": "número de linhas inválido"}), 400
+    return jsonify({"rev": _base.rev(), "revisoes": _base.revisoes(desde=max(0, _base.rev() - n), limite=n)})
+
+
+@app.post("/api/base/desfazer")
+def api_base_desfazer():
+    """Desfaz uma revisao: uma revisao nova com o valor de antes. So no
+    principal e so do proprio PC (verificar_base.py --desfazer)."""
+    if not _e_local():
+        return jsonify({"erro": "desfazer só no próprio PC principal"}), 403
+    if _base is None or _maquina["principal"] is not None:
+        return jsonify({"erro": "desfazer só no PC principal, com a Base ligada"}), 409
+    corpo = request.get_json(silent=True) or {}
+    rev = corpo.get("rev")
+    if not isinstance(rev, int) or isinstance(rev, bool):
+        return jsonify({"erro": "diga qual revisão desfazer"}), 400
+    try:
+        nova = _base.desfazer(rev, _quem_pediu())
+    except mod_base.ErroDaBase as erro:
+        return jsonify({"erro": str(erro)}), 400
+    _registro.anotar("desfazer na Base", origem="base", rev=rev, nova=nova, quem=_quem_pediu())
+    return jsonify({"ok": True, "rev": nova})
 
 
 def _barrar_calibracao():
