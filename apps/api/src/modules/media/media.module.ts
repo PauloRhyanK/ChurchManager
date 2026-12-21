@@ -3,6 +3,8 @@ import { AccessModule } from '../access/access.module';
 import { AuthModule } from '../auth/auth.module';
 import { MediaAssetsController } from './assets/media-assets.controller';
 import { MediaAssetsService } from './assets/media-assets.service';
+import { LibraryAssetsController } from './library/library-assets.controller';
+import { LibraryAssetsService } from './library/library-assets.service';
 import { MediaCollectionsController } from './library/media-collections.controller';
 import { MediaCollectionsService } from './library/media-collections.service';
 import { MediaTagsController } from './library/media-tags.controller';
@@ -30,6 +32,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
     MediaJobsController,
     MediaCollectionsController,
     MediaTagsController,
+    LibraryAssetsController,
 
     // Por último e sozinho: MediaAssetsController (dono de `assets/:id`). Antes dele,
     // uma rota fixa como `assets/facets` cairia no `:id` (o Express casa na ordem de registro).
@@ -47,6 +50,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
     MediaAssetsService,
     MediaCollectionsService,
     MediaTagsService,
+    LibraryAssetsService,
     // cada etapa acrescenta as suas linhas no fim deste bloco
   ],
   exports: [
@@ -57,6 +61,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
     MediaUploadService,
     MediaAssetsService,
     MediaCollectionsService,
+    LibraryAssetsService,
   ],
 })
 export class MediaModule {}

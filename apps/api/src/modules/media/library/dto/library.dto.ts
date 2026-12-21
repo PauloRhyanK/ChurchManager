@@ -1,5 +1,21 @@
+import { MediaAssetKind, MediaAssetSource, MediaAssetUsage } from '@prisma/client';
 import { Transform } from 'class-transformer';
-import { IsInt, IsOptional, IsString, IsUUID, Length, Min, MaxLength } from 'class-validator';
+import {
+  ArrayMaxSize,
+  IsBoolean,
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsISO8601,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+  Matches,
+  Min,
+  MaxLength,
+} from 'class-validator';
+import { PageQueryDto } from '../../../../common/pagination';
 import { cleanTagName, MAX_TAG_NAME } from '../tag-names';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -49,4 +65,148 @@ export class TagSearchQueryDto {
   @IsString()
   @MaxLength(120, { message: 'A busca é longa demais.' })
   q?: string;
+}
+
+/** Situações que aparecem no acervo; `UPLOADING` e `PROCESSING` ficam com o componente de envio. */
+export const LIBRARY_STATUSES = ['ACTIVE', 'IN_REVIEW', 'REJECTED', 'FAILED'] as const;
+export type LibraryStatus = (typeof LIBRARY_STATUSES)[number];
+
+/** Lista por vírgula ou repetição (`kind=A,B` ou `kind=A&kind=B`); vazio vira `undefined`. */
+const toStringList = ({ value }: { value: unknown }) => {
+  if (value === undefined || value === null || value === '') return undefined;
+  const arr = Array.isArray(value) ? value : String(value).split(',');
+  const out = arr.map((v) => String(v).trim()).filter(Boolean);
+  return out.length ? out : undefined;
+};
+
+/**
+ * Com `enableImplicitConversion`, `Boolean('false')` já é `true` quando o `@Transform` roda:
+ * lê a string crua em `obj[key]`.
+ */
+const rawBool =
+  (fallback: boolean) =>
+  ({ obj, key }: { obj: Record<string, unknown>; key: string }) => {
+    const raw = obj[key];
+    if (raw === undefined || raw === null || raw === '') return fallback;
+    if (raw === true || raw === 'true' || raw === '1') return true;
+    if (raw === false || raw === 'false' || raw === '0') return false;
+    return raw;
+  };
+
+const emptyToUndefined = ({ value }: { value: unknown }) => (value === '' ? undefined : value);
+
+const UUID_OR_NONE = /^(none|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+export class FacetsQueryDto {
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() || undefined : value))
+  @IsString()
+  @MaxLength(120, { message: 'A busca é longa demais.' })
+  q?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @Matches(UUID_OR_NONE, { message: 'Coleção inválida.' })
+  collectionId?: string;
+
+  @Transform(rawBool(true))
+  @IsBoolean({ message: 'includeChildren deve ser true ou false.' })
+  includeChildren: boolean = true;
+}
+
+export class ListAssetsQueryDto extends PageQueryDto {
+  limit: number = 60;
+
+  @IsOptional()
+  @Transform(toStringList)
+  @IsEnum(MediaAssetKind, { each: true, message: 'Tipo de arquivo inválido.' })
+  kind?: MediaAssetKind[];
+
+  @IsOptional()
+  @Transform(toStringList)
+  @IsIn(LIBRARY_STATUSES, { each: true, message: 'Situação inválida.' })
+  status?: LibraryStatus[];
+
+  @IsOptional()
+  @Transform(toStringList)
+  @IsEnum(MediaAssetUsage, { each: true, message: 'Uso inválido.' })
+  usage?: MediaAssetUsage[];
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @Matches(UUID_OR_NONE, { message: 'Coleção inválida.' })
+  collectionId?: string;
+
+  @Transform(rawBool(true))
+  @IsBoolean({ message: 'includeChildren deve ser true ou false.' })
+  includeChildren: boolean = true;
+
+  @IsOptional()
+  @Transform(toStringList)
+  @ArrayMaxSize(20, { message: 'Use no máximo 20 etiquetas.' })
+  @IsUUID('all', { each: true, message: 'Etiqueta inválida.' })
+  tagIds?: string[];
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsUUID('all', { message: 'Ministério inválido.' })
+  ministryId?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsUUID('all', { message: 'Evento inválido.' })
+  eventId?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsUUID('all', { message: 'Culto inválido.' })
+  worshipServiceId?: string;
+
+  @IsOptional()
+  @Transform(toStringList)
+  @IsEnum(MediaAssetSource, { each: true, message: 'Origem inválida.' })
+  source?: MediaAssetSource[];
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsUUID('all', { message: 'Link de envio inválido.' })
+  uploadLinkId?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  @MaxLength(64)
+  uploadBatchId?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @Matches(DAY, { message: 'Use a data no formato AAAA-MM-DD.' })
+  @IsISO8601({ strict: true, strictSeparator: true }, { message: 'Data inicial inválida.' })
+  capturedFrom?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @Matches(DAY, { message: 'Use a data no formato AAAA-MM-DD.' })
+  @IsISO8601({ strict: true, strictSeparator: true }, { message: 'Data final inválida.' })
+  capturedTo?: string;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsUUID('all', { message: 'Usuário inválido.' })
+  uploadedById?: string;
+
+  @Transform(rawBool(false))
+  @IsBoolean({ message: 'archived deve ser true ou false.' })
+  archived: boolean = false;
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsIn(['captured', 'created', 'title'], { message: 'Ordem inválida.' })
+  sort?: 'captured' | 'created' | 'title';
+
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsIn(['asc', 'desc'], { message: 'Direção inválida.' })
+  dir?: 'asc' | 'desc';
 }
