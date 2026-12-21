@@ -1,9 +1,16 @@
 import { Module } from '@nestjs/common';
+import { CryptoService } from '../../common/crypto.service';
 import { AccessModule } from '../access/access.module';
 import { AuthModule } from '../auth/auth.module';
 import { MediaAssetsController } from './assets/media-assets.controller';
 import { MediaAssetsService } from './assets/media-assets.service';
 import { ProcessAssetHandler } from './processing/process-asset.handler';
+import { MediaLinksService } from './requests/request-links';
+import { MediaFormTokenService } from './requests/request-tokens';
+import { MediaPieceTypesService } from './settings/media-piece-types.service';
+import { MediaSettingsController } from './settings/media-settings.controller';
+import { MediaTeamService } from './settings/media-team.service';
+import { MediaWorkflowSettingsService } from './settings/media-workflow-settings.service';
 import { MediaUploadService } from './upload/media-upload.service';
 import { MediaUploadsController } from './upload/media-uploads.controller';
 import { MediaCleanupRoutine } from './worker/media-cleanup.routine';
@@ -24,6 +31,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
     // cada etapa acrescenta as suas linhas no fim deste bloco
     MediaUploadsController,
     MediaJobsController,
+    MediaSettingsController,
 
     // Por último e sozinho: MediaAssetsController (dono de `assets/:id`). Antes dele,
     // uma rota fixa como `assets/facets` cairia no `:id` (o Express casa na ordem de registro).
@@ -40,6 +48,12 @@ import { MediaWorkerService } from './worker/media-worker.service';
     ProcessAssetHandler,
     MediaAssetsService,
     // cada etapa acrescenta as suas linhas no fim deste bloco
+    CryptoService,
+    MediaTeamService,
+    MediaPieceTypesService,
+    MediaWorkflowSettingsService,
+    MediaFormTokenService,
+    MediaLinksService,
   ],
   exports: [
     MediaJobRegistry,
@@ -48,6 +62,9 @@ import { MediaWorkerService } from './worker/media-worker.service';
     MediaJobsService,
     MediaUploadService,
     MediaAssetsService,
+    MediaPieceTypesService,
+    MediaWorkflowSettingsService,
+    MediaTeamService,
   ],
 })
 export class MediaModule {}
