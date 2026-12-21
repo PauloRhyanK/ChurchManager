@@ -25,6 +25,9 @@ export type PublicMediaApi = ReturnType<typeof publicMediaApi>;
 /** Status em que a API manda uma frase pronta em pt-BR em `message`. */
 const SENTENCE_STATUSES = new Set([404, 409, 410, 422, 429]);
 
+/** Textos padrão em inglês do Nest e do throttler (não são frases da API): caem no texto genérico em pt-BR. */
+const ENGLISH_DEFAULT = /^(ThrottlerException|Too Many Requests|Not Found|Conflict|Gone|Unprocessable Entity)\b/i;
+
 export function apiStatus(err: unknown): number | null {
   return axios.isAxiosError(err) ? (err.response?.status ?? null) : null;
 }
@@ -38,7 +41,7 @@ export function publicErrorMessage(err: unknown): string {
   if (status !== null && SENTENCE_STATUSES.has(status) && axios.isAxiosError(err)) {
     const message = (err.response?.data as { message?: unknown } | undefined)?.message;
     const sentence = Array.isArray(message) ? message.find((m) => typeof m === "string") : message;
-    if (typeof sentence === "string" && sentence.trim() !== "") return sentence;
+    if (typeof sentence === "string" && sentence.trim() !== "" && !ENGLISH_DEFAULT.test(sentence.trim())) return sentence;
   }
   return getApiErrorMessage(err);
 }
