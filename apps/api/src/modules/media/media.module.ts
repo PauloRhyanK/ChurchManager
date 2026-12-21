@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { AccessModule } from '../access/access.module';
 import { AuthModule } from '../auth/auth.module';
+import { MediaUploadService } from './upload/media-upload.service';
+import { MediaUploadsController } from './upload/media-uploads.controller';
 import { MediaCleanupRoutine } from './worker/media-cleanup.routine';
 import { MediaJobRegistry } from './worker/media-job.registry';
 import { MediaJobsService } from './worker/media-jobs.service';
@@ -16,6 +18,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
   imports: [AuthModule, AccessModule],
   controllers: [
     // cada etapa acrescenta as suas linhas no fim deste bloco
+    MediaUploadsController,
 
     // Por último e sozinho: MediaAssetsController (dono de `assets/:id`, Task 8). Antes dele,
     // uma rota fixa como `assets/facets` cairia no `:id` (o Express casa na ordem de registro).
@@ -27,6 +30,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
     MediaJobsService,
     MediaWorkerService,
     MediaCleanupRoutine,
+    MediaUploadService,
     // cada etapa acrescenta as suas linhas no fim deste bloco
   ],
   exports: [
@@ -34,6 +38,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
     MediaRoutineRegistry,
     MediaWatermarkRegistry,
     MediaJobsService,
+    MediaUploadService,
   ],
 })
 export class MediaModule {}
