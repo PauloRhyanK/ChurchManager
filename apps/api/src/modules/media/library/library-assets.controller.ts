@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { SkipThrottle } from '@nestjs/throttler';
 import { PermissionLevel, PermissionModule } from '@prisma/client';
@@ -19,6 +19,7 @@ import {
 } from './dto/library.dto';
 import { LibraryActionsService } from './library-actions.service';
 import { LibraryAssetsService, type AssetFacets } from './library-assets.service';
+import { LibraryDeleteService } from './library-delete.service';
 
 /** Atalhos para as rotas de escrita das próximas tarefas. */
 export const EDIT = () => RequireMediaAccess({ module: PermissionModule.MEDIA, level: PermissionLevel.EDIT });
@@ -36,6 +37,7 @@ export class LibraryAssetsController {
   constructor(
     private readonly library: LibraryAssetsService,
     private readonly actions: LibraryActionsService,
+    private readonly remover: LibraryDeleteService,
   ) {}
 
   @Get()
@@ -92,5 +94,12 @@ export class LibraryAssetsController {
   @EDIT()
   restore(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.actions.setArchived(user, id, false);
+  }
+
+  @Delete(':id')
+  @ADMIN()
+  @HttpCode(204)
+  remove(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
+    return this.remover.deleteForever(user, id);
   }
 }

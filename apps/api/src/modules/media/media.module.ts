@@ -6,6 +6,7 @@ import { MediaAssetsService } from './assets/media-assets.service';
 import { LibraryActionsService } from './library/library-actions.service';
 import { LibraryAssetsController } from './library/library-assets.controller';
 import { LibraryAssetsService } from './library/library-assets.service';
+import { LibraryDeleteService } from './library/library-delete.service';
 import { MediaCollectionsController } from './library/media-collections.controller';
 import { MediaCollectionsService } from './library/media-collections.service';
 import { MediaTagsController } from './library/media-tags.controller';
@@ -54,6 +55,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
     LibraryAssetsService,
     // cada etapa acrescenta as suas linhas no fim deste bloco
     LibraryActionsService,
+    LibraryDeleteService,
   ],
   exports: [
     MediaJobRegistry,
