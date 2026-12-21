@@ -1,26 +1,13 @@
 import { useState } from "react";
-import { FileText, Film, Image, Lock, Maximize2, Music, Palette, Stamp, type LucideIcon } from "lucide-react";
+import { FileText, Lock, Maximize2 } from "lucide-react";
 import { IconButton, StatusBadge, statusProps } from "@/components/kit";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { MEDIA_KIND_LABELS, MEDIA_STATUS } from "../labels";
-import type { MediaAsset, MediaAssetKind } from "../types";
-
-const KIND_ICONS: Record<MediaAssetKind, LucideIcon> = {
-  PHOTO: Image,
-  VIDEO: Film,
-  ARTWORK: Palette,
-  BRAND: Stamp,
-  DOCUMENT: FileText,
-  AUDIO: Music,
-};
-
-/** Duração em `m:ss`. */
-function duration(seconds: number): string {
-  const total = Math.max(0, Math.round(seconds));
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
-}
+import type { MediaAsset } from "../types";
+import { KIND_ICONS } from "./kind-icons";
+import { formatDuration } from "./library-rules";
 
 export interface AssetCardProps {
   asset: MediaAsset;
@@ -90,7 +77,7 @@ export function AssetCard({ asset, selected, onToggle, locked, onOpen }: AssetCa
           {asset.title}
         </span>
         {asset.kind === "VIDEO" && asset.durationSeconds != null && (
-          <span className="flex-none text-xs tabular-nums">{duration(asset.durationSeconds)}</span>
+          <span className="flex-none text-xs tabular-nums">{formatDuration(asset.durationSeconds)}</span>
         )}
         {onOpen && (
           <IconButton

@@ -3,6 +3,7 @@ import { ClipboardList, Clapperboard, Images, KanbanSquare, Settings } from "luc
 import { ComingSoonPage } from "@/components/kit";
 import NotFound from "@/pages/NotFound";
 import { PermissionRoute } from "@/routes/PermissionRoute";
+import AssetDetailPage from "./library/AssetDetailPage";
 import LibraryPage from "./library/LibraryPage";
 
 /**
@@ -32,6 +33,7 @@ export default function MediaRoutes() {
         element={<ComingSoonPage title="Demandas" icon={KanbanSquare} description="Quadro de tarefas da equipe de mídia." />}
       />
       <Route path="acervo" element={<LibraryPage />} />
+      <Route path="acervo/:id" element={<AssetDetailPage />} />
       <Route element={<PermissionRoute module="MEDIA_PHOTOS" />}>
         <Route
           path="fotos"

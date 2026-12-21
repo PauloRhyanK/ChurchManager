@@ -1,5 +1,6 @@
+import axios, { type AxiosError } from "axios";
 import type { Paged } from "@/components/kit";
-import { api } from "@/lib/api";
+import { api, getApiErrorMessage } from "@/lib/api";
 import { MEDIA_BASE } from "../api";
 import type { MediaAsset } from "../types";
 import { toFacetParams, toListParams } from "./filters";
@@ -26,7 +27,26 @@ export const libraryKeys = {
   facets: ["media", "library", "facets"] as const,
   collections: ["media", "library", "collections"] as const,
   tags: ["media", "library", "tags"] as const,
+  /** Um arquivo (detalhe); acrescente o id. */
+  asset: ["media", "library", "asset"] as const,
 };
+
+/** A API recusou porque o arquivo mudou ou não está como a ação pede (409). */
+export function isConflict(err: unknown): err is AxiosError {
+  return axios.isAxiosError(err) && err.response?.status === 409;
+}
+
+/**
+ * Mensagem de erro para mostrar. No 409 vai a frase da própria API: o tradutor geral troca a frase
+ * sem acento ("O arquivo foi alterado por outra pessoa…") pela de dados inválidos.
+ */
+export function libraryErrorMessage(err: unknown): string {
+  if (isConflict(err)) {
+    const message = (err.response?.data as { message?: unknown } | undefined)?.message;
+    if (typeof message === "string" && message) return message;
+  }
+  return getApiErrorMessage(err);
+}
 
 export const libraryApi = {
   list: async (filters: LibraryFilters, page: number): Promise<Paged<MediaAsset>> =>

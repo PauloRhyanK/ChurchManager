@@ -14,7 +14,7 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
  * atributo `download`) e vira download quando chega o cabeçalho `attachment`; no iframe próprio, o
  * próximo arquivo não cancela este, como faria um `<a>` clicado na mesma página.
  */
-function startDownload(url: string): void {
+export function startDownload(url: string): void {
   const frame = document.createElement("iframe");
   frame.src = url;
   frame.style.display = "none";

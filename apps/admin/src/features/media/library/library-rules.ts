@@ -1,4 +1,4 @@
-import type { MediaAsset } from "../types";
+import type { MediaAsset, MediaAssetKind } from "../types";
 import type { CollectionNode } from "./types";
 
 /** Arquivos por ação em lote (`POST /assets/batch`). */
@@ -15,6 +15,44 @@ export const MAX_TAG_NAME = 60;
 /** Versão web e original: restrito só para a coordenação (`MEDIA_ADMIN` `EDIT`); o resto, para todos. */
 export function canOpenFull(asset: Pick<MediaAsset, "usage">, access: { isAdmin: boolean }): boolean {
   return asset.usage !== "RESTRICTED" || access.isAdmin;
+}
+
+/** Vizinhos do arquivo na lista de onde a pessoa veio; fora dela (ou nas pontas), `null`. */
+export function neighbors(ids: string[], id: string): { prev: string | null; next: string | null } {
+  const i = ids.indexOf(id);
+  if (i < 0) return { prev: null, next: null };
+  return { prev: ids[i - 1] ?? null, next: ids[i + 1] ?? null };
+}
+
+/** Brasília é UTC−3 o ano todo (sem horário de verão), como na API. */
+const BRASILIA_OFFSET_MS = 3 * 60 * 60 * 1000;
+
+/** Dia (`AAAA-MM-DD`) em Brasília de uma data ISO; sem data, `""`. */
+export function capturedDay(iso: string | null): string {
+  if (!iso) return "";
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? "" : new Date(t - BRASILIA_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+/** Duração em `m:ss`. */
+export function formatDuration(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
+/** Vídeo e áudio não mudam de tipo por edição, nem outro tipo vira um deles (a API responde 409). */
+export const FIXED_KINDS: readonly MediaAssetKind[] = ["VIDEO", "AUDIO"];
+
+/** Tamanho em pt-BR: "8,2 MB". */
+export function formatBytes(bytes: number): string {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let value = bytes;
+  let i = 0;
+  while (value >= 1024 && i < units.length - 1) {
+    value /= 1024;
+    i += 1;
+  }
+  return `${value.toLocaleString("pt-BR", { maximumFractionDigits: i === 0 ? 0 : 1 })} ${units[i]}`;
 }
 
 export interface SelectionState {

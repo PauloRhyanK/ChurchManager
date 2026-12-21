@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addTagNames, toggleSelection } from "./library-rules";
+import { addTagNames, neighbors, toggleSelection } from "./library-rules";
 
 describe("regras do acervo", () => {
   it("clique marca e desmarca; Shift marca o intervalo desde o último clique", () => {
@@ -13,5 +13,10 @@ describe("regras do acervo", () => {
   it("etiqueta digitada: aparada, até 60 caracteres, sem repetir maiúscula ou acento, no máximo 20", () => {
     expect(addTagNames(["Culto"], ["  culto ", "Ação  social", "acao social", "", "x".repeat(70)])).toEqual(["Culto", "Ação social", "x".repeat(60)]);
     expect(addTagNames(Array.from({ length: 20 }, (_, i) => `t${i}`), ["mais uma"])).toHaveLength(20);
+  });
+
+  it("anterior e próximo seguem a lista de onde a pessoa veio", () => {
+    expect([neighbors(["a", "b", "c"], "b"), neighbors(["a", "b", "c"], "a"), neighbors([], "x")])
+      .toEqual([{ prev: "a", next: "c" }, { prev: null, next: "b" }, { prev: null, next: null }]);
   });
 });

@@ -248,14 +248,15 @@ interface SelectFieldProps {
   placeholder?: string;
   /** Opção antes das demais (manter, sem coleção). */
   first?: Option;
+  disabled?: boolean;
 }
 
 /** Coleções em árvore, na ordem de leitura. */
-function CollectionSelect({ id, value, onChange, placeholder, first }: SelectFieldProps) {
+export function CollectionSelect({ id, value, onChange, placeholder, first, disabled }: SelectFieldProps) {
   const q = useQuery({ queryKey: libraryKeys.collections, queryFn: libraryApi.collections });
   const flat = useMemo(() => flattenCollections(q.data ?? []), [q.data]);
   return (
-    <Select value={value} onValueChange={onChange}>
+    <Select value={value} onValueChange={onChange} disabled={disabled}>
       <SelectTrigger id={id}>
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
@@ -271,9 +272,9 @@ function CollectionSelect({ id, value, onChange, placeholder, first }: SelectFie
   );
 }
 
-function UsageSelect({ id, value, onChange, placeholder, first }: SelectFieldProps) {
+export function UsageSelect({ id, value, onChange, placeholder, first, disabled }: SelectFieldProps) {
   return (
-    <Select value={value} onValueChange={onChange}>
+    <Select value={value} onValueChange={onChange} disabled={disabled}>
       <SelectTrigger id={id}>
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
