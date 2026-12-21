@@ -16,6 +16,8 @@ export const UPLOAD_FILES_AT_ONCE = 3;
 export const UPLOAD_PARTS_AT_ONCE = 3;
 export const UPLOAD_PART_URL_BLOCK = 10;
 export const UPLOAD_RETRY_WAITS_MS = [1000, 3000];
+/** Esperas antes de repetir uma chamada à API ocupada (429, 5xx ou sem resposta); não gastam as tentativas do `PUT`. */
+export const UPLOAD_API_RETRY_WAITS_MS = [2000, 5000, 10000, 20000, 30000, 30000];
 export const UPLOAD_STATUS_POLL_MS = 2000;
 export const UPLOAD_FAILED_MESSAGE = "Não foi possível enviar o arquivo. Tente de novo.";
 
@@ -73,6 +75,12 @@ class UploadFailure extends Error {}
 const abortError = () => new DOMException("Envio interrompido.", "AbortError");
 const range = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i);
 const apiStatus = (err: unknown) => (axios.isAxiosError(err) ? err.response?.status : undefined);
+/** A API não atendeu agora (limite, fora do ar ou sem resposta): vale esperar e repetir a mesma chamada. */
+const apiBusy = (err: unknown) => {
+  if (!axios.isAxiosError(err) || err.code === "ERR_CANCELED") return false;
+  const status = err.response?.status;
+  return status === undefined || status === 429 || status >= 500;
+};
 
 /** Sinal que aborta quando qualquer um dos de entrada aborta (ou quando `abort` é chamado). */
 function linkSignals(...signals: AbortSignal[]) {
@@ -273,8 +281,12 @@ class UploadQueue {
     if (e.item.state === "paused") this.patch(e, { state: "uploading" });
   }
 
-  /** Executa uma chamada; se a rede cair no meio, espera voltar e repete sem contar tentativa. */
-  private async net<T>(e: Entry, signal: AbortSignal, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  /**
+   * Executa uma chamada; se a rede cair no meio, espera voltar e repete sem contar tentativa.
+   * Com `api`, resposta 429, 5xx ou sem resposta repete depois de `UPLOAD_API_RETRY_WAITS_MS`.
+   */
+  private async net<T>(e: Entry, signal: AbortSignal, fn: (signal: AbortSignal) => Promise<T>, api = false): Promise<T> {
+    let waited = 0;
     for (;;) {
       await this.waitOnline(e, signal);
       if (signal.aborted) throw abortError();
@@ -284,9 +296,19 @@ class UploadQueue {
       } catch (err) {
         if (signal.aborted) throw err;
         if (!this.online) continue;
-        throw err;
+        if (!api || !apiBusy(err) || waited >= UPLOAD_API_RETRY_WAITS_MS.length) throw err;
       } finally {
         linked.dispose();
+      }
+      // Espera no estado em que está; se a rede cair, a espera para e a chamada aguarda a rede voltar.
+      const pause = linkSignals(signal, this.netCtrl.signal);
+      try {
+        await sleep(UPLOAD_API_RETRY_WAITS_MS[waited], pause.signal);
+        waited += 1;
+      } catch (err) {
+        if (signal.aborted) throw err;
+      } finally {
+        pause.dispose();
       }
     }
   }
@@ -301,13 +323,17 @@ class UploadQueue {
     onProgress: (sent: number) => void,
   ): Promise<{ etag: string | null }> {
     for (let attempt = 1; ; attempt += 1) {
+      let url: string;
       try {
-        const url = await urlFor(attempt);
+        url = await urlFor(attempt); // a API ocupada já foi repetida em `net`: não gasta tentativa
+      } catch (err) {
+        if (signal.aborted || !apiBusy(err)) throw err; // recusa da API ao pedir URL nova
+        throw new UploadFailure(UPLOAD_FAILED_MESSAGE);
+      }
+      try {
         return await this.net(e, signal, (s) => putToStorage(url, body, contentType, onProgress, s));
       } catch (err) {
-        if (signal.aborted || err instanceof UploadFailure) throw err;
-        const status = apiStatus(err);
-        if (status !== undefined && status < 500) throw err; // recusa da API ao pedir URL nova
+        if (signal.aborted) throw err;
         if (attempt > UPLOAD_RETRY_WAITS_MS.length) throw new UploadFailure(UPLOAD_FAILED_MESSAGE);
         onProgress(0);
         await sleep(UPLOAD_RETRY_WAITS_MS[attempt - 1], signal);
@@ -342,7 +368,7 @@ class UploadQueue {
       const partCount = Math.max(1, Math.ceil(e.file.size / PART_SIZE_BYTES));
       let first: MediaUploadParts | null = null;
       try {
-        first = await this.net(e, signal, () => t.parts(assetId, range(1, Math.min(UPLOAD_PART_URL_BLOCK, partCount))));
+        first = await this.net(e, signal, () => t.parts(assetId, range(1, Math.min(UPLOAD_PART_URL_BLOCK, partCount))), true);
       } catch (err) {
         const status = apiStatus(err);
         if (status !== 404 && status !== 409) throw err;
@@ -368,7 +394,7 @@ class UploadQueue {
       height: probe.height ?? null,
       durationSeconds: probe.durationSeconds ?? null,
     };
-    const begin = await this.net(e, signal, () => t.begin(body));
+    const begin = await this.net(e, signal, () => t.begin(body), true);
     e.uploadOpen = true;
     e.assetId = begin.assetId;
     this.patch(e, { assetId: begin.assetId });
@@ -384,7 +410,7 @@ class UploadQueue {
       await this.putWithRetry(e, signal, async () => begin.uploadUrl, e.file, contentType, (sent) =>
         this.patch(e, { progress: size ? Math.min(99, Math.round((sent / size) * 100)) : 0 }),
       );
-      await this.net(e, signal, () => t.complete(begin.assetId));
+      await this.net(e, signal, () => t.complete(begin.assetId), true);
       return;
     }
     await this.sendParts(e, t, signal, begin.assetId, begin.partCount, begin.partSizeBytes, contentType, null);
@@ -416,7 +442,7 @@ class UploadQueue {
       this.patch(e, { progress: size ? Math.min(99, Math.round((sent / size) * 100)) : 0 });
     };
 
-    absorb(first ?? (await this.net(e, signal, () => t.parts(assetId, range(1, Math.min(UPLOAD_PART_URL_BLOCK, partCount))))));
+    absorb(first ?? (await this.net(e, signal, () => t.parts(assetId, range(1, Math.min(UPLOAD_PART_URL_BLOCK, partCount))), true)));
     const pending = range(1, partCount).filter((n) => !etags.has(n));
     progress();
 
@@ -425,12 +451,12 @@ class UploadQueue {
       if (attempt > 1) {
         // A URL anterior pode ter vencido: cada nova tentativa pede outra.
         urls.delete(n);
-        absorb(await this.net(e, signal, () => t.parts(assetId, [n])));
+        absorb(await this.net(e, signal, () => t.parts(assetId, [n]), true));
       }
       if (!urls.has(n) && fetching) await fetching;
       if (!urls.has(n)) {
         const block = [n, ...pending.filter((m) => !urls.has(m))].slice(0, UPLOAD_PART_URL_BLOCK);
-        const request: Promise<void> = this.net(e, signal, () => t.parts(assetId, block)).then(absorb);
+        const request: Promise<void> = this.net(e, signal, () => t.parts(assetId, block), true).then(absorb);
         fetching = request;
         try {
           await request;
@@ -479,8 +505,11 @@ class UploadQueue {
 
     const parts = range(1, partCount).map((n) => ({ number: n, etag: etags.get(n) ?? null }));
     const readable = parts.every((p) => !!p.etag);
-    await this.net(e, signal, () =>
-      readable ? t.complete(assetId, parts.map((p) => ({ number: p.number, etag: p.etag as string }))) : t.complete(assetId),
+    await this.net(
+      e,
+      signal,
+      () => (readable ? t.complete(assetId, parts.map((p) => ({ number: p.number, etag: p.etag as string }))) : t.complete(assetId)),
+      true,
     );
   }
 

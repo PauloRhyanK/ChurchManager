@@ -2,9 +2,9 @@ import { act, renderHook } from "@testing-library/react";
 import { AxiosError, type AxiosResponse } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { MediaAssetStatusItem, MediaUploadBegin, MediaUploadPart } from "../types";
-import { createTransport, putToStorage, type MediaUploadTransport } from "./upload-client";
+import { createTransport, putToStorage, type MediaUploadBeginBody, type MediaUploadTransport } from "./upload-client";
 import { fileIdentity, resumeScope, saveResume } from "./resume-store";
-import { useMediaUpload, type UseMediaUploadOptions } from "./useMediaUpload";
+import { UPLOAD_API_RETRY_WAITS_MS, useMediaUpload, type UseMediaUploadOptions } from "./useMediaUpload";
 
 vi.mock("./upload-client", () => ({ createTransport: vi.fn(), putToStorage: vi.fn() }));
 vi.mock("./file-probe", () => ({ probeFile: vi.fn(async () => ({})) }));
@@ -31,8 +31,19 @@ const countPart = (put: Mock, n: number) => put.mock.calls.filter((c) => partOf(
 const flush = () => act(() => vi.advanceTimersByTimeAsync(0));
 const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
+/** Erro do axios com a resposta da API (como o transporte padrão lança). */
+const apiError = (status: number, message = "Erro da API.") =>
+  new AxiosError(message, status < 500 ? "ERR_BAD_REQUEST" : "ERR_BAD_RESPONSE", undefined, undefined, {
+    status,
+    data: { message },
+  } as AxiosResponse);
+const singleBegin = (n: number): MediaUploadBegin => ({ assetId: `as${n}`, mode: "single", uploadUrl: `https://r2.test/as${n}`, expiresAt: EXPIRES });
+const activeStatus = async (ids: string[]): Promise<MediaAssetStatusItem[]> =>
+  ids.map((id) => ({ id, status: "ACTIVE", thumbUrl: null, processingError: null }));
+
 interface SetupOpts {
-  begin?: MediaUploadBegin | ((n: number) => Promise<MediaUploadBegin>);
+  begin?: MediaUploadBegin | ((n: number, body: MediaUploadBeginBody) => Promise<MediaUploadBegin>);
+  complete?: (n: number) => Promise<void>;
   uploaded?: MediaUploadPart[];
   putFailsPart?: number;
   put?: (...args: PutArgs) => Promise<{ etag: string | null }>;
@@ -43,10 +54,11 @@ interface SetupOpts {
 function setup(opts: SetupOpts = {}) {
   let begins = 0;
   let urlTry = 0;
+  let completes = 0;
   const transport = {
-    begin: vi.fn(async () => {
+    begin: vi.fn(async (body: MediaUploadBeginBody) => {
       begins += 1;
-      if (typeof opts.begin === "function") return opts.begin(begins);
+      if (typeof opts.begin === "function") return opts.begin(begins, body);
       return opts.begin ?? { assetId: `as${begins}`, mode: "single" as const, uploadUrl: `https://r2.test/as${begins}`, expiresAt: EXPIRES };
     }),
     parts: vi.fn(async (_assetId: string, numbers: number[]) => {
@@ -56,7 +68,10 @@ function setup(opts: SetupOpts = {}) {
         uploaded: opts.uploaded ?? [],
       };
     }),
-    complete: vi.fn(async () => undefined),
+    complete: vi.fn(async () => {
+      completes += 1;
+      await opts.complete?.(completes);
+    }),
     poster: vi.fn(async () => undefined),
     cancel: vi.fn(async () => undefined),
     status: vi.fn(opts.status ?? (async () => [] as MediaAssetStatusItem[])),
@@ -215,17 +230,72 @@ describe("useMediaUpload", () => {
       status: 400,
       data: { message: "Formato de arquivo não aceito." },
     } as AxiosResponse);
-    const { result } = setup({
-      begin: (n) =>
-        n === 1
-          ? Promise.reject(refusal)
-          : Promise.resolve({ assetId: `as${n}`, mode: "single", uploadUrl: `https://r2.test/as${n}`, expiresAt: EXPIRES }),
+    const { result, transport } = setup({
+      begin: (n) => (n === 1 ? Promise.reject(refusal) : Promise.resolve(singleBegin(n))),
       put: hangingPut,
     });
     act(() => result.current.add([small(1), small(2)]));
     await flush();
     expect(result.current.items[0]).toMatchObject({ state: "failed", error: "Formato de arquivo não aceito." });
     expect(result.current.items[1].state).toBe("uploading");
+    await advance(60_000);
+    expect(transport.begin).toHaveBeenCalledTimes(2); // 400 não repete
+  });
+
+  it("429 ao abrir espera 2 s e 5 s e repete, sem passar por falha", async () => {
+    const onSettled = vi.fn();
+    const { result, transport } = setup({
+      begin: (n) => (n <= 2 ? Promise.reject(apiError(429, "Muitas requisições.")) : Promise.resolve(singleBegin(n))),
+      status: activeStatus,
+      options: { onSettled },
+    });
+    act(() => result.current.add([small(1)]));
+    await flush();
+    expect(transport.begin).toHaveBeenCalledTimes(1);
+    expect(result.current.items[0].state).toBe("uploading");
+    await advance(1999); expect(transport.begin).toHaveBeenCalledTimes(1);
+    await advance(1); expect(transport.begin).toHaveBeenCalledTimes(2);
+    expect(result.current.items[0].state).toBe("uploading");
+    await advance(4999); expect(transport.begin).toHaveBeenCalledTimes(2);
+    await advance(1); expect(transport.begin).toHaveBeenCalledTimes(3);
+    expect(transport.complete).toHaveBeenCalledWith("as3");
+    await advance(2000);
+    expect(result.current.items[0]).toMatchObject({ state: "done", error: null });
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    expect(onSettled.mock.calls[0][0].state).toBe("done");
+  });
+
+  it("503 ao concluir repete a conclusão e termina pronto", async () => {
+    const { result, transport } = setup({
+      complete: (n) => (n === 1 ? Promise.reject(apiError(503)) : Promise.resolve()),
+      status: activeStatus,
+    });
+    act(() => result.current.add([small(1)]));
+    await flush();
+    expect(transport.complete).toHaveBeenCalledTimes(1);
+    expect(result.current.items[0].state).toBe("uploading");
+    await advance(UPLOAD_API_RETRY_WAITS_MS[0]);
+    expect(transport.complete).toHaveBeenCalledTimes(2);
+    await advance(2000);
+    expect(result.current.items[0].state).toBe("done");
+  });
+
+  it("429 sempre ao abrir: falha só depois das 6 esperas, e a fila segue", async () => {
+    const { result, transport } = setup({
+      begin: (n, body) => (body.fileName === "foto-1.jpg" ? Promise.reject(apiError(429, "Muitas requisições.")) : Promise.resolve(singleBegin(n))),
+      put: hangingPut,
+    });
+    act(() => result.current.add([1, 2, 3, 4].map(small)));
+    await flush();
+    expect(result.current.items.map((i) => i.state)).toEqual(["uploading", "uploading", "uploading", "queued"]);
+    const total = UPLOAD_API_RETRY_WAITS_MS.reduce((a, b) => a + b, 0);
+    await advance(total - 1);
+    expect(result.current.items[0].state).toBe("uploading");
+    await advance(1);
+    const tries = transport.begin.mock.calls.filter(([b]) => b.fileName === "foto-1.jpg").length;
+    expect(tries).toBe(UPLOAD_API_RETRY_WAITS_MS.length + 1);
+    expect(result.current.items[0]).toMatchObject({ state: "failed", error: expect.stringContaining("Muitas requisições") });
+    expect(result.current.items[3].state).toBe("uploading");
   });
 
   it("acompanha a situação até sair de PROCESSING", async () => {

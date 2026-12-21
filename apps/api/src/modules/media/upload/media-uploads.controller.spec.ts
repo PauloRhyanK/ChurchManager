@@ -91,3 +91,20 @@ test('CompleteUploadDto: partes opcionais com number e etag', async () => {
   assert.equal(await messages(CompleteUploadDto, { parts: [{ number: 1, etag: 'abc' }] }), null);
   assert.ok(await messages(CompleteUploadDto, { parts: [{ number: 1, etag: 'abc', size: 1 }] }));
 });
+
+/** Lê o limite `public` como o `ThrottlerGuard` lê: rota primeiro, depois a classe. */
+function publicThrottle(method: string): { limit: unknown; ttl: unknown } {
+  const handler = (MediaUploadsController.prototype as unknown as Record<string, () => unknown>)[method];
+  const reflector = new Reflector();
+  const targets = [handler, MediaUploadsController];
+  return {
+    limit: reflector.getAllAndOverride('THROTTLER:LIMITpublic', targets),
+    ttl: reflector.getAllAndOverride('THROTTLER:TTLpublic', targets),
+  };
+}
+
+test('uploads: as cinco rotas de envio têm o limite public de 600 por 60 s', () => {
+  for (const method of HANDLERS) {
+    assert.deepEqual(publicThrottle(method), { limit: 600, ttl: 60_000 }, method);
+  }
+});

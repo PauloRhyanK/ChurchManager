@@ -1,6 +1,6 @@
 import { Controller, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
-import { SkipThrottle } from '@nestjs/throttler';
+import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { PermissionLevel, PermissionModule } from '@prisma/client';
 import type { AuthUser } from '../../auth/auth-user';
 import { CurrentUser } from '../../auth/current-user.decorator';
@@ -27,6 +27,8 @@ export class MediaAssetsController {
   constructor(private readonly assets: MediaAssetsService) {}
 
   @Get('assets/status')
+  // Acompanhamento do envio em lote a cada 2 s: o padrão de 30 por minuto não basta.
+  @Throttle({ public: { limit: 600, ttl: 60_000 } })
   @RequireMediaAccess(...ANY_VIEW)
   status(@CurrentUser() user: AuthUser, @Query() q: AssetStatusQueryDto): Promise<MediaAssetStatusItem[]> {
     return this.assets.status(user, q.ids);

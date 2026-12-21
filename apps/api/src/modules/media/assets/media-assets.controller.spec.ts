@@ -110,3 +110,22 @@ test('jobs: summary devolve { queued, running, failedLast24h, oldestQueuedAt } s
     oldestQueuedAt: '2026-12-20T10:00:00.000Z',
   });
 });
+
+/** Lê o limite `public` como o `ThrottlerGuard` lê: rota primeiro, depois a classe. */
+function publicThrottle(controller: { prototype: object }, method: string): { limit: unknown; ttl: unknown } {
+  const handler = (controller.prototype as Record<string, () => unknown>)[method];
+  const reflector = new Reflector();
+  const targets = [handler, controller as never];
+  return {
+    limit: reflector.getAllAndOverride('THROTTLER:LIMITpublic', targets),
+    ttl: reflector.getAllAndOverride('THROTTLER:TTLpublic', targets),
+  };
+}
+
+test('assets/status tem o limite public de 600 por 60 s; as outras rotas seguem o padrão', () => {
+  assert.deepEqual(publicThrottle(MediaAssetsController, 'status'), { limit: 600, ttl: 60_000 });
+  const none = { limit: undefined, ttl: undefined };
+  assert.deepEqual(publicThrottle(MediaAssetsController, 'get'), none);
+  assert.deepEqual(publicThrottle(MediaAssetsController, 'reprocess'), none);
+  assert.deepEqual(publicThrottle(MediaJobsController, 'summary'), none);
+});

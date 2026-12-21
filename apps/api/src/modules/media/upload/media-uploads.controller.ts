@@ -11,7 +11,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
-import { SkipThrottle } from '@nestjs/throttler';
+import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { PermissionLevel, PermissionModule } from '@prisma/client';
 import type { AuthUser } from '../../auth/auth-user';
 import { CurrentUser } from '../../auth/current-user.decorator';
@@ -27,6 +27,8 @@ import type { MediaUploadBegin, MediaUploadContext, MediaUploadParts } from './m
 /** Envio de arquivos do acervo pelo painel (origem `TEAM`). */
 @Controller('admin/tenants/me/media')
 @SkipThrottle({ links: true, platform: true })
+// Envio em lote: 3 arquivos por vez, cada um com várias chamadas; o padrão de 30 por minuto não basta.
+@Throttle({ public: { limit: 600, ttl: 60_000 } })
 @UseGuards(AuthGuard('jwt'), MediaAccessGuard)
 @RequireMediaAccess(
   { module: PermissionModule.MEDIA, level: PermissionLevel.EDIT },
