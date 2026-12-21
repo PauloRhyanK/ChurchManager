@@ -45,6 +45,16 @@ const STEP_OF_FIELD: Record<string, number> = {
 
 const stepOf = (path: string) => STEP_OF_FIELD[path.split(".")[0]];
 
+/** O passo "O quê" não desenha `items.N.pieceTypeId`: o tipo é a própria caixa marcada. */
+const isDrawn = (path: string) => stepOf(path) !== undefined && !/^items\.\d+\.pieceTypeId$/.test(path);
+
+function undrawnMessage(path: string, text: string): string {
+  if (/^items\.\d+\.pieceTypeId$/.test(path)) {
+    return "Um dos tipos de peça escolhidos não está mais disponível. Recarregue a página e escolha de novo.";
+  }
+  return `Não foi possível enviar: ${text}.`.replace(/\.\.$/, ".");
+}
+
 type Attachment = { assetId: string; name: string };
 type Upload = { localId: string; name: string; progress: number };
 
@@ -240,11 +250,15 @@ export function BriefingForm({ config, mode, draftKey, uploadBase, initialDraft,
         await handleExpired();
       } else if (status === 400) {
         const server = briefingFieldErrors(err);
-        const known = Object.keys(server).filter((k) => stepOf(k) !== undefined);
+        const keys = Object.keys(server);
+        const known = keys.filter(isDrawn);
+        const hidden = keys.filter((k) => !isDrawn(k));
         if (known.length === 0) {
-          setTopError(publicErrorMessage(err));
+          // Nenhum campo na tela para mostrar o erro: a frase vai no topo, nunca em silêncio.
+          setTopError(hidden.length > 0 ? [...new Set(hidden.map((k) => undrawnMessage(k, server[k])))].join(" ") : publicErrorMessage(err));
         } else {
           setErrors(server);
+          if (hidden.length > 0) setTopError([...new Set(hidden.map((k) => undrawnMessage(k, server[k])))].join(" "));
           goTo(Math.min(...known.map((k) => stepOf(k) as number)));
         }
       } else {

@@ -123,7 +123,7 @@ describe("acompanhamento do pedido", () => {
     expect(screen.queryByLabelText("Sua resposta")).not.toBeInTheDocument();
   });
 
-  it("peça que virou demanda mostra a situação dela; a outra, que aguarda a equipe; a página sai com noindex e sem referrer", async () => {
+  it("peça que virou demanda mostra a situação dela; a outra, que não entrou na produção; a página sai com noindex e sem referrer", async () => {
     api.tracking.mockResolvedValue(
       view({
         status: "ACCEPTED",
@@ -135,12 +135,27 @@ describe("acompanhamento do pedido", () => {
     );
     const { unmount } = renderAt("/igreja-teste/pedido/tok");
     expect(await screen.findByText("Em produção")).toBeInTheDocument();
-    expect(screen.getByText("Aguardando a equipe")).toBeInTheDocument();
+    expect(screen.getByText("Não entrou na produção")).toBeInTheDocument();
     expect(document.head.querySelector('meta[name="robots"]')?.getAttribute("content")).toContain("noindex");
     expect(document.head.querySelector('meta[name="referrer"]')?.getAttribute("content")).toBe("no-referrer");
     unmount();
     expect(document.head.querySelector('meta[name="robots"]')).toBeNull();
     expect(document.head.querySelector('meta[name="referrer"]')).toBeNull();
+  });
+
+  it("sem tarefa: aguardando enquanto decide; recusado, cancelado ou não aceito, fora da produção", async () => {
+    const noTask = [{ pieceType: "Story", quantity: 1, task: null }];
+    api.tracking.mockResolvedValue(view({ status: "NEEDS_INFO", items: noTask }));
+    const first = renderAt("/igreja-teste/pedido/tok");
+    expect(await screen.findByText("Aguardando a equipe")).toBeInTheDocument();
+    first.unmount();
+    for (const status of ["ACCEPTED", "REJECTED", "CANCELED"] as const) {
+      api.tracking.mockResolvedValue(view({ status, items: noTask, canReply: false, canCancel: false }));
+      const r = renderAt("/igreja-teste/pedido/tok");
+      expect(await screen.findByText("Não entrou na produção")).toBeInTheDocument();
+      expect(screen.queryByText("Aguardando a equipe")).not.toBeInTheDocument();
+      r.unmount();
+    }
   });
 
   it("pedido que não existe mostra a frase de não encontrado", async () => {
@@ -234,6 +249,76 @@ describe("formulário de briefing", () => {
     await user.click(await screen.findByRole("button", { name: "Enviar pedido" }));
     expect(await screen.findByText("deve ser um telefone válido")).toBeInTheDocument();
     expect(screen.getByLabelText("WhatsApp")).toBeInTheDocument();
+  });
+
+  it("erro 400 em campo que nenhum passo desenha aparece no topo", async () => {
+    api.briefing.mockResolvedValue(CONFIG);
+    api.submitBriefing.mockRejectedValueOnce(httpError(400, { message: ["items.0.pieceTypeId tipo de peça indisponível"] }));
+    saveDraft(DRAFT_KEY, draftAtLastStep());
+    renderAt("/igreja-teste/briefing");
+    await user.click(await screen.findByRole("button", { name: "Enviar pedido" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/tipos de peça escolhidos não está mais disponível/);
+  });
+
+  it("rascunho com peça que a igreja não oferece mais perde esse item", async () => {
+    api.briefing.mockResolvedValue(CONFIG);
+    const d = draftAtLastStep();
+    saveDraft(DRAFT_KEY, {
+      ...d,
+      values: { ...d.values, items: [...d.values.items, { pieceTypeId: "sumiu", quantity: 1, answers: {}, notes: "" }] },
+    });
+    api.submitBriefing.mockResolvedValue({ number: 9, urgent: false, trackingUrl: "https://painel.exemplo.org/p/igreja-teste/pedido/t9" });
+    renderAt("/igreja-teste/briefing");
+    await user.click(await screen.findByRole("button", { name: "Enviar pedido" }));
+    expect(await screen.findByText(/Pedido nº 9/)).toBeInTheDocument();
+    expect(api.submitBriefing.mock.calls[0][0].items.map((i: { pieceTypeId: string }) => i.pieceTypeId)).toEqual(["a"]);
+  });
+
+  it("escolher evento não troca o título que a pessoa já digitou; título vindo de evento acompanha a troca", async () => {
+    api.briefing.mockResolvedValue({
+      ...CONFIG,
+      events: [
+        { id: "e1", title: "Evento Um", startsAt: "2027-01-15T19:00:00-03:00", location: null },
+        { id: "e2", title: "Evento Dois", startsAt: "2027-01-22T19:00:00-03:00", location: null },
+      ],
+    });
+    renderAt("/igreja-teste/briefing");
+    await user.type(await screen.findByLabelText(/Evento/), "e1");
+    await user.click(screen.getByRole("button", { name: "Continuar" })); // vazio → erros, fica no passo 0
+    await user.type(screen.getByLabelText("Seu nome"), "Fulano de Teste");
+    await user.type(screen.getByLabelText("WhatsApp"), "27999990000");
+    await user.type(screen.getByLabelText("Ministério"), "m1");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.click(await screen.findByRole("checkbox", { name: /Story/ }));
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    expect(await screen.findByLabelText("Título do pedido")).toHaveValue("Evento Um");
+    await user.type(screen.getByLabelText("Título do pedido"), "Meu título");
+    await user.click(screen.getByRole("button", { name: "Voltar" }));
+    await user.click(screen.getByRole("button", { name: "Voltar" }));
+    await user.type(screen.getByLabelText(/Evento/), "e2");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    expect(await screen.findByLabelText("Título do pedido")).toHaveValue("Meu título");
+  });
+
+  it("evento escolhido e depois trocado: o título que veio do evento anterior acompanha", async () => {
+    api.briefing.mockResolvedValue({
+      ...CONFIG,
+      events: [
+        { id: "e1", title: "Evento Um", startsAt: "2027-01-15T19:00:00-03:00", location: null },
+        { id: "e2", title: "Evento Dois", startsAt: "2027-01-22T19:00:00-03:00", location: null },
+      ],
+    });
+    renderAt("/igreja-teste/briefing");
+    await user.type(await screen.findByLabelText(/Evento/), "e1");
+    await user.type(screen.getByLabelText(/Evento/), "e2");
+    await user.type(screen.getByLabelText("Seu nome"), "Fulano de Teste");
+    await user.type(screen.getByLabelText("WhatsApp"), "27999990000");
+    await user.type(screen.getByLabelText("Ministério"), "m1");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.click(await screen.findByRole("checkbox", { name: /Story/ }));
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    expect(await screen.findByLabelText("Título do pedido")).toHaveValue("Evento Dois");
   });
 
   it("passo a passo do zero: valida cada passo, 'Outro' ministério e o evento preenche título e texto obrigatório", async () => {

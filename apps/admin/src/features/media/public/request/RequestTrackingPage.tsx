@@ -81,7 +81,7 @@ export default function RequestTrackingPage() {
         <h2 className="text-sm font-medium">Peças</h2>
         <ul className="space-y-2">
           {view.items.map((item, n) => (
-            <TrackingItemRow key={n} item={item} />
+            <TrackingItemRow key={n} item={item} requestStatus={view.status} />
           ))}
         </ul>
       </section>

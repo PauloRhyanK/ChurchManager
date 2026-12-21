@@ -17,10 +17,12 @@ export function StepWho({ config, values, set, errors }: StepProps) {
 
   /** D13: o evento dá o título e, se o texto obrigatório está vazio, "<data por extenso> · <local>". */
   function pickEvent(id: string) {
+    const previous = config.events.find((e) => e.id === values.eventId);
     set("eventId", id);
     const event = config.events.find((e) => e.id === id);
     if (!event) return;
-    set("title", event.title);
+    // Título já digitado pela pessoa não é sobrescrito.
+    if (values.title.trim() === "" || values.title === previous?.title) set("title", event.title);
     if (values.mandatoryText.trim() === "") {
       const when = formatDate(event.startsAt, "long");
       set("mandatoryText", event.location ? `${when} · ${event.location}` : when);

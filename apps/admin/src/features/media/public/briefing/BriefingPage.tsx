@@ -12,8 +12,12 @@ import { PublicShell } from "../PublicShell";
 
 /** Rascunho com token ainda válido segue com ele e com os anexos; vencido, fica o texto com o token novo e sem anexos. */
 function startingDraft(key: string, config: BriefingConfig): BriefingDraft | null {
-  const draft = loadDraft(key);
-  if (!draft || tokenStillValid(draft)) return draft;
+  const loaded = loadDraft(key);
+  if (!loaded) return loaded;
+  // Peça que a igreja escondeu ou desativou desde o rascunho não tem mais caixa para marcar: sai do pedido.
+  const offered = new Set(config.pieceTypes.map((t) => t.id));
+  const draft = { ...loaded, values: { ...loaded.values, items: loaded.values.items.filter((i) => offered.has(i.pieceTypeId)) } };
+  if (tokenStillValid(draft)) return draft;
   return { ...draft, formToken: config.formToken ?? "", formTokenAt: Date.now(), attachments: [] };
 }
 
