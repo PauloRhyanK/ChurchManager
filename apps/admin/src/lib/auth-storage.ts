@@ -25,7 +25,10 @@ export type PermissionModule =
   | "MEMBERS"
   | "SCHEDULES"
   | "CELLS"
-  | "FINANCIAL_ADMIN";
+  | "FINANCIAL_ADMIN"
+  | "MEDIA"
+  | "MEDIA_ADMIN"
+  | "MEDIA_PHOTOS";
 
 export type PermissionLevel = "VIEW" | "EDIT";
 

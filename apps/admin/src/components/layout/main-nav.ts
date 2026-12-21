@@ -1,6 +1,7 @@
 import { BookOpen, CalendarDays, Church, LayoutDashboard, Music } from "lucide-react";
 import { cellsNav } from "@/features/cells/nav";
 import { ledgerNav } from "@/features/ledger/nav";
+import { mediaNav } from "@/features/media/nav";
 import { membersNav } from "@/features/members/nav";
 import { schedulesNav } from "@/features/schedules/nav";
 import type { ModuleNav } from "./module-nav";
@@ -27,6 +28,7 @@ export const MAIN_NAV: ModuleNav[] = [
   { title: "Palavras", url: "/palavras", icon: BookOpen, modules: ["SERMONS"] },
   schedulesNav,
   cellsNav,
+  mediaNav,
   // Igreja inclui a aba Site.
   { title: "Igreja", url: "/igreja", icon: Church, modules: ["CHURCH", "SITE"] },
 ];
