@@ -4,6 +4,9 @@ import { ComingSoonPage } from "@/components/kit";
 import NotFound from "@/pages/NotFound";
 import { PermissionRoute } from "@/routes/PermissionRoute";
 import LibraryUploadPage from "./upload/LibraryUploadPage";
+import MediaSettingsPage from "./settings/MediaSettingsPage";
+import RequestsPage from "./requests/RequestsPage";
+import TasksSimpleListPage from "./requests/TasksSimpleListPage";
 
 /**
  * Rotas internas de Mídia, relativas a "/midia". O `AppRoutes` monta este componente em
@@ -18,19 +21,11 @@ export default function MediaRoutes() {
         element={<ComingSoonPage title="Visão geral" icon={Clapperboard} description="Resumo do que a equipe de mídia tem em andamento." />}
       />
       <Route element={<PermissionRoute module="MEDIA_ADMIN" />}>
-        <Route
-          path="pedidos"
-          element={<ComingSoonPage title="Pedidos" icon={ClipboardList} description="Triagem dos pedidos de material recebidos." />}
-        />
-        <Route
-          path="configuracoes"
-          element={<ComingSoonPage title="Configurações de mídia" icon={Settings} description="Regras, coleções e fila de processamento." />}
-        />
+        <Route path="pedidos" element={<RequestsPage />} />
+        <Route path="pedidos/:id" element={<RequestsPage />} />
+        <Route path="configuracoes" element={<MediaSettingsPage />} />
       </Route>
-      <Route
-        path="demandas"
-        element={<ComingSoonPage title="Demandas" icon={KanbanSquare} description="Quadro de tarefas da equipe de mídia." />}
-      />
+      <Route path="demandas" element={<TasksSimpleListPage />} />
       <Route path="acervo" element={<LibraryUploadPage />} />
       <Route element={<PermissionRoute module="MEDIA_PHOTOS" />}>
         <Route

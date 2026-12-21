@@ -88,6 +88,11 @@ export interface CreateUploadInput {
   folder: string;
   ext: string;
   contentType: string;
+  /**
+   * Só em `createUploadUrl`: tamanho exato em bytes. Entra como `ContentLength` no `PUT` e o
+   * presigner assina o header `content-length`: o envio com outro tamanho é recusado pelo R2.
+   */
+  contentLength?: number;
 }
 
 export interface UploadedPart {
@@ -226,7 +231,12 @@ export class PrivateStorageService {
     try {
       const url = await presign(
         this.client(),
-        new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: input.contentType }),
+        new PutObjectCommand({
+          Bucket: bucket,
+          Key: key,
+          ContentType: input.contentType,
+          ...(input.contentLength !== undefined ? { ContentLength: input.contentLength } : {}),
+        }),
         { expiresIn: UPLOAD_URL_SECONDS },
       );
       return { key, url };
