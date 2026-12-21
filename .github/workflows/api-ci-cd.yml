@@ -172,4 +172,23 @@ jobs:
               sleep 5
             done
             echo "API saudável."
+
+            # O worker usa a mesma imagem (já baixada) e sobe depois de a API ter rodado as migrations.
+            $COMPOSE up -d media-worker
+            WID=$($COMPOSE ps -q media-worker)
+            WREF=$(sudo docker inspect --format '{{.Config.Image}}' "$WID")
+            WESPERADA=$(sudo docker image inspect --format '{{.Id}}' "$WREF")
+            WATUAL=$(sudo docker inspect --format '{{.Image}}' "$WID")
+            if [ "$WESPERADA" != "$WATUAL" ]; then
+              echo "ERRO: o contêiner do media-worker não está na imagem nova ($WATUAL, esperada $WESPERADA)."
+              exit 1
+            fi
+            sleep 10
+            WESTADO=$(sudo docker inspect --format '{{.State.Status}}' "$WID")
+            if [ "$WESTADO" != "running" ]; then
+              echo "ERRO: o media-worker ficou $WESTADO."
+              $COMPOSE logs --tail 80 media-worker
+              exit 1
+            fi
+            echo "media-worker rodando."
             sudo docker image prune -f
