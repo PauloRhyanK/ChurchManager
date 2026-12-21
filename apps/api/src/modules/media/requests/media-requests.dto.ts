@@ -250,3 +250,10 @@ export class BriefingUploadDto extends FormTokenDto {
   @Min(1, { message: '$property deve ser no mínimo 1' })
   sizeBytes!: number;
 }
+
+/** Corpo de `POST /requests/:token/messages`: de 1 a 2.000 caracteres depois de aparar. */
+export class MessageDto {
+  @RequiredText()
+  @maxChars(REQUEST_LIMITS.messageMaxLength)
+  body!: string;
+}

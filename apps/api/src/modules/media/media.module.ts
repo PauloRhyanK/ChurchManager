@@ -13,6 +13,7 @@ import { PublicMediaRequestsController } from './requests/public-media-requests.
 import { RequestAttachmentsCleanup } from './requests/request-attachments.cleanup';
 import { MediaLinksService } from './requests/request-links';
 import { MediaFormTokenService } from './requests/request-tokens';
+import { RequestTrackingService } from './requests/request-tracking.service';
 import { MediaPieceTypesService } from './settings/media-piece-types.service';
 import { MediaSettingsController } from './settings/media-settings.controller';
 import { MediaTeamService } from './settings/media-team.service';
@@ -65,6 +66,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
     MediaRequestsService,
     PublicBriefingService,
     RequestAttachmentsCleanup,
+    RequestTrackingService,
   ],
   exports: [
     MediaJobRegistry,

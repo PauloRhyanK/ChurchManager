@@ -39,6 +39,7 @@ import { PublicBriefingService } from '../requests/public-briefing.service';
 import { RequestAttachmentsCleanup } from '../requests/request-attachments.cleanup';
 import { MediaLinksService } from '../requests/request-links';
 import { MediaFormTokenService, hashTrackingToken, newTrackingToken } from '../requests/request-tokens';
+import { RequestTrackingService } from '../requests/request-tracking.service';
 import type { MediaUploadService } from '../upload/media-upload.service';
 import type { MediaUploadBegin, MediaUploadContext, MediaUploadFileInput } from '../upload/media-upload.types';
 import { MediaRoutineRegistry } from '../worker/media-routine.registry';
@@ -188,6 +189,8 @@ export const MODELS = [
   // Task 5: o que referencia um arquivo (a limpeza dos anexos soltos filtra por `none`).
   'mediaTaskAsset',
   'mediaDeliverableFile',
+  // Task 6: conversa do pedido (o acompanhamento lê e grava).
+  'mediaRequestMessage',
 ] as const;
 export type Model = (typeof MODELS)[number];
 
@@ -913,6 +916,8 @@ export function world(opts: WorldOptions = {}) {
     storage as unknown as PrivateStorageService,
     new MediaRoutineRegistry(),
   );
+  // Task 6: acompanhamento pelo link.
+  const tracking = new RequestTrackingService(prisma, auditService, links, notifier);
   // Tasks seguintes: o seu serviço aqui, depois dos que ele usa (`uploads` entra como
   // `uploads as unknown as MediaUploadService`), e devolvido abaixo.
 
@@ -936,7 +941,84 @@ export function world(opts: WorldOptions = {}) {
     storage,
     briefing,
     cleanup,
+    tracking,
   };
 }
 
 export type World = ReturnType<typeof world>;
+
+// ---------- dados de exemplo do acompanhamento (Task 6) ----------
+
+/** Id e token do link do pedido 37 da "Igreja Teste" (`seedRequest`). */
+export const REQUEST_ID = '77777777-7777-4777-8777-777777777777';
+export const TOKEN = Buffer.alloc(32, 7).toString('base64url');
+const ITEM_IDS = ['88888888-8888-4888-8888-888888888881', '88888888-8888-4888-8888-888888888882'];
+
+let seeded: World | undefined;
+
+/**
+ * Pedido 37 (`REQUEST_ID`, link `TOKEN`) em `RECEIVED`, com duas peças (Arte para redes e Story), uma
+ * mensagem da equipe e o solicitante `fulano@exemplo.org` (telefone `27999990000`). Guarda `w` para
+ * `setStatus` e `seedAcceptedWithTask`.
+ */
+export function seedRequest(w: World): void {
+  seeded = w;
+  w.db.rows.mediaRequest.push(
+    savedRequest(
+      { id: REQUEST_ID, number: 37, requesterPhone: '27999990000', requesterEmail: 'fulano@exemplo.org', title: 'Retiro de jovens' },
+      TOKEN,
+    ),
+  );
+  w.db.rows.mediaRequestItem.push(
+    ...['Arte para redes', 'Story'].map((pieceTypeName, n) =>
+      newRow('mediaRequestItem', {
+        id: ITEM_IDS[n],
+        tenantId: TENANT.id,
+        requestId: REQUEST_ID,
+        pieceTypeId: PIECE_TYPE_IDS[n],
+        pieceTypeName,
+      }),
+    ),
+  );
+  w.db.rows.mediaRequestMessage.push(
+    newRow('mediaRequestMessage', {
+      tenantId: TENANT.id,
+      requestId: REQUEST_ID,
+      author: 'TEAM',
+      authorId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+      authorName: 'Equipe de mídia',
+      body: 'Recebemos o seu pedido.',
+    }),
+  );
+}
+
+function world6(): World {
+  if (!seeded) throw new Error('chame seedRequest(w) antes');
+  return seeded;
+}
+
+/** Muda a linha do pedido 37 (`over` vence). */
+export function setStatus(status: string, over: Row = {}): void {
+  Object.assign(world6().db.rows.mediaRequest.find((r) => r.id === REQUEST_ID)!, { status, ...over });
+}
+
+/**
+ * Pedido aceito (triado em `NOW`) e a demanda da primeira peça. `assigneeEmail` só existe para o
+ * teste provar que o e-mail do responsável não sai (a coluna real é `assigneeId`).
+ */
+export function seedAcceptedWithTask(task: { number: number; assigneeEmail?: string; dueDate?: string }): void {
+  setStatus('ACCEPTED', { triagedAt: new Date(NOW) });
+  world6().db.rows.mediaTask.push(
+    newRow('mediaTask', {
+      tenantId: TENANT.id,
+      number: task.number,
+      requestId: REQUEST_ID,
+      requestItemId: ITEM_IDS[0],
+      title: 'Arte · Retiro de jovens',
+      status: 'TODO',
+      assigneeId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+      assigneeEmail: task.assigneeEmail ?? null,
+      dueDate: task.dueDate ? new Date(`${task.dueDate}T00:00:00.000Z`) : null,
+    }),
+  );
+}
