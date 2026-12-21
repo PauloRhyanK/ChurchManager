@@ -37,6 +37,9 @@ enum PermissionModule {
   SCHEDULES
   CELLS
   FINANCIAL_ADMIN
+  MEDIA
+  MEDIA_ADMIN
+  MEDIA_PHOTOS
 }
 
 enum PermissionLevel {
