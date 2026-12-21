@@ -1,5 +1,5 @@
 import { applyDecorators } from '@nestjs/common';
-import { MediaChannel } from '@prisma/client';
+import { MediaChannel, MediaRequestStatus } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -19,9 +19,11 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import { RequiredText } from '../../church/dto/field-decorators';
+import { PageQueryDto } from '../../../common/pagination';
+import { RequiredText, StrictBoolean } from '../../church/dto/field-decorators';
 import { IsDay } from '../../ledger/core/dto/day.validator';
 import { REQUEST_LIMITS, normalizePhone } from './request-rules';
 
@@ -256,4 +258,88 @@ export class MessageDto {
   @RequiredText()
   @maxChars(REQUEST_LIMITS.messageMaxLength)
   body!: string;
+}
+
+/**
+ * Filtros de `GET /requests`. `urgent` e `status` leem o valor cru da query (`obj[key]`): a
+ * conversão implícita do `ValidationPipe` global transformaria `urgent=false` em `true` antes do
+ * `@Transform` (e `StrictBoolean` já trata isso). `status` aceita lista separada por vírgula.
+ */
+export class ListRequestsQueryDto extends PageQueryDto {
+  @IsOptional()
+  @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => {
+    const raw = obj[key];
+    return typeof raw === 'string'
+      ? raw
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : raw;
+  })
+  @IsArray({ message: '$property deve ser uma lista de situações' })
+  @IsEnum(MediaRequestStatus, { each: true, message: '$property deve ter só situações da lista' })
+  status?: MediaRequestStatus[];
+
+  @IsOptional()
+  @StrictBoolean()
+  urgent?: boolean;
+
+  @IsOptional()
+  @IsUUID('all', { message: '$property deve ser um id válido' })
+  ministryId?: string;
+
+  @IsOptional()
+  @Day()
+  dueFrom?: string;
+
+  @IsOptional()
+  @Day()
+  dueTo?: string;
+}
+
+/**
+ * Corpo de `PATCH /requests/:id`: só estes campos, todos opcionais. Ausente = não mexe; `null` limpa
+ * os que aceitam vazio (`campaignStartDate`, `ministryId`, `ministryOther`, `eventId`, `channels`).
+ */
+export class UpdateRequestDto {
+  @RequiredText({ partial: true })
+  @maxChars(160)
+  title?: string;
+
+  @ValidateIf((_, v) => v !== undefined)
+  @Day()
+  dueDate?: string;
+
+  @IsOptional()
+  @Day()
+  campaignStartDate?: string | null;
+
+  @OptionalUuid()
+  ministryId?: string | null;
+
+  @OptionalText(120)
+  ministryOther?: string | null;
+
+  @OptionalUuid()
+  eventId?: string | null;
+
+  @IsOptional()
+  @IsArray({ message: '$property deve ser uma lista' })
+  @IsEnum(MediaChannel, { each: true, message: '$property deve ter só canais da lista' })
+  @ArrayUnique({ message: '$property não pode repetir canal' })
+  channels?: MediaChannel[] | null;
+}
+
+/** Corpo de `POST /requests/:id/request-info`. */
+export class RequestInfoDto {
+  @RequiredText()
+  @maxChars(REQUEST_LIMITS.messageMaxLength)
+  message!: string;
+}
+
+/** Corpo de `POST /requests/:id/reject`: o motivo aparece para o solicitante no link. */
+export class RejectRequestDto {
+  @RequiredText()
+  @maxChars(500)
+  reason!: string;
 }

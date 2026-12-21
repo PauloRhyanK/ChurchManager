@@ -7,6 +7,7 @@ import { MediaAssetsController } from './assets/media-assets.controller';
 import { MediaAssetsService } from './assets/media-assets.service';
 import { ProcessAssetHandler } from './processing/process-asset.handler';
 import { MediaRequestNotifier } from './requests/media-request-notifier';
+import { MediaRequestsController } from './requests/media-requests.controller';
 import { MediaRequestsService } from './requests/media-requests.service';
 import { PublicBriefingService } from './requests/public-briefing.service';
 import { PublicMediaRequestsController } from './requests/public-media-requests.controller';
@@ -40,6 +41,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
     MediaJobsController,
     MediaSettingsController,
     PublicMediaRequestsController,
+    MediaRequestsController,
 
     // Por último e sozinho: MediaAssetsController (dono de `assets/:id`). Antes dele,
     // uma rota fixa como `assets/facets` cairia no `:id` (o Express casa na ordem de registro).

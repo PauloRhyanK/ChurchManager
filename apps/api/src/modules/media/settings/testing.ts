@@ -8,8 +8,8 @@
  *      chaves únicas em `UNIQUE` (campos, relações e colunas Json saem do schema do Prisma);
  *   2. método, argumento, filtro ou operador do Prisma que ainda não existe: em `table` ou
  *      `checkWhere`/`evaluate`. O que o banco falso não entende lança erro (campo que o model
- *      não tem, filtro não implementado, relação sem os dados na linha, `include`,
- *      `{ increment: 1 }`, `{ create: [...] }`…), para nenhum teste passar ou falhar por engano.
+ *      não tem, filtro não implementado, relação sem os dados na linha, `include` de relação que a
+ *      linha não traz, `{ increment: 1 }`, `{ create: [...] }`…), para nenhum teste passar ou falhar por engano.
  *      Exceção: relação lista (`some`/`none`) sem os dados na linha é lida da tabela do outro
  *      model, pela chave estrangeira do schema, se ele estiver em `MODELS`;
  *   3. serviço novo: montado em `world()`, depois dos que ele usa, e devolvido no objeto final;
@@ -33,6 +33,8 @@ import type { EmailMessage, Mailer } from '../../mail/mailer';
 import type { PrivateStorageService } from '../../storage/private-storage.service';
 import { MediaAccessGuard } from '../access/media-access.guard';
 import { MediaRequestNotifier } from '../requests/media-request-notifier';
+import type { MediaAssetRow } from '../assets/media-asset.dto';
+import type { MediaAssetsService } from '../assets/media-assets.service';
 import type { RequestBodyDto, RequestItemDto } from '../requests/media-requests.dto';
 import { MediaRequestsService } from '../requests/media-requests.service';
 import { PublicBriefingService } from '../requests/public-briefing.service';
@@ -191,6 +193,8 @@ export const MODELS = [
   'mediaDeliverableFile',
   // Task 6: conversa do pedido (o acompanhamento lê e grava).
   'mediaRequestMessage',
+  // Task 7: a igreja (nome no WhatsApp e nos avisos do painel).
+  'tenant',
 ] as const;
 export type Model = (typeof MODELS)[number];
 
@@ -342,7 +346,7 @@ const same = (a: unknown, b: unknown) =>
   a instanceof Date && b instanceof Date ? a.getTime() === b.getTime() : a === b;
 
 /** Filtros de campo já implementados. */
-const SCALAR_FILTERS = ['equals', 'in', 'not', 'mode', 'lt', 'gte'];
+const SCALAR_FILTERS = ['equals', 'in', 'not', 'mode', 'lt', 'gte', 'contains'];
 
 /** Filtros de relação lista já implementados. */
 const LIST_FILTERS = ['some', 'none'] as const;
@@ -457,6 +461,10 @@ function matchScalar(value: unknown, filter: Row): boolean {
   if ('in' in filter && !(filter.in as unknown[]).some((v) => same(fold(value), fold(v)))) return false;
   if ('not' in filter && (isObject(filter.not) ? matchScalar(value, filter.not) : same(value, filter.not))) return false;
   // `lt`/`gte` como no SQL: valor nulo não casa.
+  // `contains` só em texto, como o `LIKE '%…%'` (com `mode: 'insensitive'`, sem olhar maiúsculas).
+  const text = fold(value);
+  const needle = fold(filter.contains);
+  if ('contains' in filter && !(typeof text === 'string' && typeof needle === 'string' && text.includes(needle))) return false;
   if ('lt' in filter && !(value != null && order(value) < order(filter.lt))) return false;
   if ('gte' in filter && !(value != null && order(value) >= order(filter.gte))) return false;
   return true;
@@ -500,15 +508,30 @@ function project(row: Row, select: Row | undefined, model: string): Row {
   );
 }
 
+/**
+ * `include` de relações: a linha tem de trazer os dados da relação (o spec os monta na linha, como
+ * no `where`); sem eles lança erro. Combinar com `select` também lança.
+ */
+function withInclude(row: Row, args: { include?: Row; select?: Row }, model: string): Row {
+  if (!args.include) return row;
+  if (args.select) throw unsupported(`${model}: select e include juntos`);
+  for (const [key, on] of Object.entries(args.include)) {
+    if (!on) continue;
+    if (fieldOf(model, key, 'include').kind !== 'object') throw unsupported(`include.${key}`);
+    if (!(key in row)) throw new Error(`fakeDb: a linha não tem os dados da relação "${key}"; monte-os na linha do teste`);
+  }
+  return row;
+}
+
 const prismaError = (code: 'P2002' | 'P2025', message: string, meta?: Record<string, unknown>) =>
   new Prisma.PrismaClientKnownRequestError(`fakeDb: ${message}`, { code, clientVersion: 'fake', meta });
 
-type FindArgs = { where?: Row; orderBy?: OrderBy; select?: Row; take?: number };
+type FindArgs = { where?: Row; orderBy?: OrderBy; select?: Row; take?: number; skip?: number; include?: Row };
 
 /** Argumentos que cada método entende; outro (`include`, `skip`, `distinct`…) lança erro. */
 const ARGS: Record<string, string[]> = {
-  findMany: ['where', 'orderBy', 'select', 'take'],
-  findFirst: ['where', 'orderBy', 'select'],
+  findMany: ['where', 'orderBy', 'select', 'take', 'skip', 'include'],
+  findFirst: ['where', 'orderBy', 'select', 'include'],
   findUnique: ['where', 'select'],
   count: ['where'],
   aggregate: ['where', '_max'],
@@ -572,18 +595,21 @@ function table(model: Model, rows: Row[], writes: Write[], related: Related) {
   };
 
   return {
-    /** `take` só positivo ou zero (do começo da ordem), como o Prisma sem cursor. */
+    /** `skip` e `take` só inteiros de zero em diante (do começo da ordem), como o Prisma sem cursor. */
     async findMany(args: FindArgs = {}) {
       checkArgs('findMany', args);
-      if (args.take !== undefined && !(Number.isInteger(args.take) && args.take >= 0)) throw unsupported(`take: ${args.take}`);
+      for (const [key, n] of [['take', args.take], ['skip', args.skip]] as const) {
+        if (n !== undefined && !(Number.isInteger(n) && n >= 0)) throw unsupported(`${key}: ${n}`);
+      }
       const sorted = sortRows(filter(args.where), args.orderBy, name);
-      const taken = args.take === undefined ? sorted : sorted.slice(0, args.take);
-      return taken.map((r) => project(r, args.select, name));
+      const from = args.skip ?? 0;
+      const taken = sorted.slice(from, args.take === undefined ? undefined : from + args.take);
+      return taken.map((r) => withInclude(project(r, args.select, name), args, name));
     },
     async findFirst(args: FindArgs = {}) {
       checkArgs('findFirst', args);
       const [row] = sortRows(filter(args.where), args.orderBy, name);
-      return row ? project(row, args.select, name) : null;
+      return row ? withInclude(project(row, args.select, name), args, name) : null;
     },
     async findUnique(args: { where: Row; select?: Row }) {
       checkArgs('findUnique', args);
@@ -794,6 +820,7 @@ function seedChurch(db: FakeDb): void {
   db.rows.mediaWorkflowSettings.push(
     newRow('mediaWorkflowSettings', { tenantId: TENANT.id, notifyEmails: ['coord@exemplo.org'] }),
   );
+  db.rows.tenant.push(newRow('tenant', { ...TENANT }), newRow('tenant', { ...OTHER_TENANT }));
 }
 
 // ---------- dados de exemplo dos pedidos (Task 4) ----------
@@ -900,7 +927,13 @@ export function world(opts: WorldOptions = {}) {
   const links = new MediaLinksService(config);
   // Task 4: avisos e criação do pedido.
   const notifier = new MediaRequestNotifier(mailer, links, workflow);
-  const requests = new MediaRequestsService(prisma, auditService, crypto, links, pieceTypes, notifier);
+  // Task 7: o `MediaAssetsService` real assina URLs no storage; aqui só o id e o título do arquivo.
+  const assets = {
+    async toDtoMany(rows: MediaAssetRow[]) {
+      return rows.map((a) => ({ id: a.id, title: a.title }));
+    },
+  } as unknown as MediaAssetsService;
+  const requests = new MediaRequestsService(prisma, auditService, crypto, links, pieceTypes, notifier, assets);
   // Task 5: formulário público e limpeza dos anexos soltos.
   const storage = fakeStorage();
   const briefing = new PublicBriefingService(
@@ -937,6 +970,7 @@ export function world(opts: WorldOptions = {}) {
     tokens,
     links,
     notifier,
+    assets,
     requests,
     storage,
     briefing,
@@ -948,6 +982,10 @@ export function world(opts: WorldOptions = {}) {
 export type World = ReturnType<typeof world>;
 
 // ---------- dados de exemplo do acompanhamento (Task 6) ----------
+
+/** Coordenação da "Igreja Teste" (Task 7): `MEDIA_ADMIN` `EDIT`; `seedRequest` cria o cadastro "Coordenadora de Teste". */
+const COORD_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+export const COORD = member({ MEDIA_ADMIN: 'EDIT' }, TENANT.id, COORD_ID);
 
 /** Id e token do link do pedido 37 da "Igreja Teste" (`seedRequest`). */
 export const REQUEST_ID = '77777777-7777-4777-8777-777777777777';
@@ -963,6 +1001,7 @@ let seeded: World | undefined;
  */
 export function seedRequest(w: World): void {
   seeded = w;
+  w.db.rows.adminUser.push(adminUserRow({ id: COORD_ID, name: 'Coordenadora de Teste' }));
   w.db.rows.mediaRequest.push(
     savedRequest(
       { id: REQUEST_ID, number: 37, requesterPhone: '27999990000', requesterEmail: 'fulano@exemplo.org', title: 'Retiro de jovens' },
