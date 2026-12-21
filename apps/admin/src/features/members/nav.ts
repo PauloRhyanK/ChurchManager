@@ -15,6 +15,7 @@ export const membersNav: ModuleNav = {
     { title: "Duplicados", url: "/pessoas/duplicados" },
     { title: "Relatórios", url: "/pessoas/relatorios" },
     { title: "Reconhecimento", url: "/pessoas/reconhecimento-teste", modules: ["MEMBERS"], level: "EDIT" },
+    { title: "Presença por rosto", url: "/pessoas/presenca-rosto", modules: ["MEMBERS", "CHECKIN"], level: "EDIT" },
     { title: "Configurações", url: "/pessoas/configuracoes" },
   ],
 };

@@ -1,5 +1,6 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsNumber, IsUUID, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { FACE_USE_CONTEXTS } from './members-face.record';
 import { OptionalDate } from '../dto/dto-helpers';
 
 /** Campos de texto do multipart de cadastro; as fotos vêm em `samples`. */
@@ -48,4 +49,38 @@ export class IdentifyFaceDto {
   @Min(0)
   @Max(1)
   threshold?: number;
+
+  /** Restringe a busca a estas pessoas (ex.: inscritos de um evento). Ausente = igreja toda. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(5000)
+  @IsUUID('all', { each: true })
+  candidateIds?: string[];
+}
+
+/** Registro do uso de uma identificação (Escalas, Células e outras telas ligam aqui). */
+export class RecordFaceUseDto {
+  @IsUUID()
+  memberId!: string;
+
+  @IsIn(FACE_USE_CONTEXTS)
+  context!: (typeof FACE_USE_CONTEXTS)[number];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  contextId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  contextLabel?: string;
+
+  @IsNumber({ allowNaN: false, allowInfinity: false })
+  @Min(-1)
+  @Max(1)
+  score!: number;
+
+  @IsBoolean()
+  confirmed!: boolean;
 }
