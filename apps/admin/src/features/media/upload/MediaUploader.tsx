@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import { ListX, RotateCcw, Upload, WifiOff, X } from "lucide-react";
 import { IconButton, StatusBadge, statusProps, type StatusMap } from "@/components/kit";
 import { Button } from "@/components/ui/button";
@@ -27,14 +27,30 @@ export interface MediaUploaderProps {
   accept?: string;
   disabled?: boolean;
   className?: string;
+  /** Avisa quando passa a ter (ou deixa de ter) envio em curso: na fila, enviando ou pausado. */
+  onBusyChange?: (busy: boolean) => void;
 }
 
 /** Área de soltar e seletor múltiplo, com a lista do que está sendo enviado. */
-export function MediaUploader({ baseUrl, options, accept, disabled, className }: MediaUploaderProps) {
-  const { items, add, cancel, retry, clearFinished, online } = useMediaUpload(baseUrl, options);
+export function MediaUploader({ baseUrl, options, accept, disabled, className, onBusyChange }: MediaUploaderProps) {
+  const { items, add, cancel, retry, clearFinished, online, busy } = useMediaUpload(baseUrl, options);
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const hasFinished = items.some((i) => i.state === "done" || i.state === "canceled");
+  const busyChange = useRef(onBusyChange);
+  busyChange.current = onBusyChange;
+
+  useEffect(() => {
+    busyChange.current?.(busy);
+    if (!busy) return;
+    // Fechar ou recarregar a aba no meio do envio interrompe o que falta: o navegador pergunta antes.
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [busy]);
 
   const onDragOver = (e: DragEvent<HTMLElement>) => {
     if (disabled) return;
