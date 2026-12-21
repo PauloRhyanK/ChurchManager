@@ -505,7 +505,7 @@ export class MediaRequestsService {
 
   /**
    * Corrige os campos do pedido ainda em triagem. Data nova passa pelo limite de 365 dias e
-   * recalcula o atraso de cada peça e a urgência (D9); a justificativa só fica se continuar urgente.
+   * recalcula o atraso de cada peça e a urgência (D9); `urgentReason` não é exigida nem apagada.
    */
   async patch(user: AuthUser, id: string, dto: UpdateRequestDto, now: Date = new Date()): Promise<RequestDetailDto> {
     const request = await this.findRequest(user.tenantId, id);
@@ -557,7 +557,7 @@ export class MediaRequestsService {
       const today = todayInBrasilia(now);
       lateBy = items.map((i) => ({ id: i.id, lateByDays: lateByDays(dto.dueDate!, lead.get(i.pieceTypeId) ?? 0, today) }));
       const urgent = lateBy.some((i) => i.lateByDays > 0);
-      change('urgent', request.urgent, urgent, { urgent, urgentReason: urgent ? request.urgentReason : null });
+      change('urgent', request.urgent, urgent, { urgent });
     }
     if (Object.keys(before).length === 0) return this.detail(user, request);
 

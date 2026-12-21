@@ -168,6 +168,7 @@ test('filtro da lista: com os metadados do build (tipo Boolean), urgent="false" 
   }
 });
 test('corrigir: data nova recalcula atraso e urgência, valida limites e audita antes e depois', async () => {
+  w.db.rows.mediaRequest[0].urgentReason = 'Evento adiado de última hora';
   const lead = w.db.rows.mediaPieceType.find((t) => t.id === PIECE_TYPE_IDS[0])!.minLeadDays as number;
   const d = await w.requests.patch(COORD, REQUEST_ID, { title: 'Retiro 2027', dueDate: '2026-12-22' }, NOW);
   assert.deepEqual([d.title, d.dueDate, d.urgent], ['Retiro 2027', '2026-12-22', true]);
@@ -177,7 +178,8 @@ test('corrigir: data nova recalcula atraso e urgência, valida limites e audita 
   assert.deepEqual(w.audit[0].after, { title: 'Retiro 2027', dueDate: '2026-12-22', urgent: true });
 
   const back = await w.requests.patch(COORD, REQUEST_ID, { dueDate: '2027-01-30' }, NOW);
-  assert.deepEqual([back.urgent, back.urgentReason, back.items.map((i) => i.lateByDays)], [false, null, [0, 0]]);
+  assert.deepEqual([back.urgent, back.urgentReason, back.items.map((i) => i.lateByDays)], [false, 'Evento adiado de última hora', [0, 0]]);
+  assert.equal(d.urgentReason, 'Evento adiado de última hora');
   for (const dueDate of ['2026-12-19', '2027-12-21'])
     await assert.rejects(w.requests.patch(COORD, REQUEST_ID, { dueDate }, NOW), BadRequestException, dueDate);
 });
