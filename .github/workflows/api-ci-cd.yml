@@ -181,12 +181,13 @@ jobs:
             WATUAL=$(sudo docker inspect --format '{{.Image}}' "$WID")
             if [ "$WESPERADA" != "$WATUAL" ]; then
               echo "ERRO: o contêiner do media-worker não está na imagem nova ($WATUAL, esperada $WESPERADA)."
+              $COMPOSE logs --tail 80 media-worker
               exit 1
             fi
             sleep 10
-            WESTADO=$(sudo docker inspect --format '{{.State.Status}}' "$WID")
-            if [ "$WESTADO" != "running" ]; then
-              echo "ERRO: o media-worker ficou $WESTADO."
+            WESTADO=$(sudo docker inspect --format '{{.State.Status}} {{.RestartCount}}' "$WID")
+            if [ "$WESTADO" != "running 0" ]; then
+              echo "ERRO: o media-worker não ficou estável (estado e reinícios: $WESTADO; esperado: running 0)."
               $COMPOSE logs --tail 80 media-worker
               exit 1
             fi
