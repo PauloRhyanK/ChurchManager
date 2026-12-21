@@ -301,10 +301,14 @@ function TreeRow({ icon: Icon, label, count, depth = 1, active, onSelect, expand
   );
 }
 
-/** Menu de uma coleção; cada etapa acrescenta a sua ação em `actionsFor`. */
+/**
+ * Menu de uma coleção; cada etapa acrescenta a sua ação em `actionsFor`. Não modal: o menu não
+ * trava os cliques da página (`pointer-events` do body), senão o formulário aberto por ele herdava
+ * a trava ainda ativa e a devolvia ao fechar, e a página parava de responder.
+ */
 function CollectionMenu({ actions }: { actions: MenuAction[] }) {
   return (
-    <DropdownMenu>
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <IconButton icon={MoreHorizontal} label="Ações da coleção" className="h-7 w-7 flex-none" />
       </DropdownMenuTrigger>
