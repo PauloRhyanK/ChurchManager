@@ -4,6 +4,7 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { type MediaPieceType, type MediaRequest, Prisma, type Tenant } from '@prisma/client';
@@ -146,6 +147,8 @@ const isBlank = (v: unknown) => v === undefined || v === null || (typeof v === '
 
 @Injectable()
 export class MediaRequestsService {
+  private readonly logger = new Logger(MediaRequestsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
@@ -580,7 +583,7 @@ export class MediaRequestsService {
       await this.teamMessage(tx, request, actor, dto.message);
       await this.recordAudit(tx, request, actor, 'REQUEST_INFO', { status: request.status }, { status: next, message: dto.message });
     });
-    await this.notifier.infoRequested(await this.mailContext(user, updated), dto.message);
+    await this.notifyAfterCommit(user, updated, (ctx) => this.notifier.infoRequested(ctx, dto.message));
     return this.getDetail(user, id);
   }
 
@@ -607,7 +610,7 @@ export class MediaRequestsService {
         await this.recordAudit(tx, request, actor, 'REJECT', { status: request.status }, { status: next, reason: dto.reason });
       },
     );
-    await this.notifier.rejected(await this.mailContext(user, updated), dto.reason);
+    await this.notifyAfterCommit(user, updated, (ctx) => this.notifier.rejected(ctx, dto.reason));
     return this.getDetail(user, id);
   }
 
@@ -618,8 +621,22 @@ export class MediaRequestsService {
   }
 
   private async tenantOf(user: AuthUser): Promise<Pick<Tenant, 'id' | 'slug' | 'name'>> {
-    const tenant = await this.prisma.tenant.findUnique({ where: { id: user.tenantId }, select: { name: true } });
-    return { id: user.tenantId, slug: user.tenantSlug, name: tenant?.name ?? user.tenantSlug };
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: user.tenantId }, select: { name: true, slug: true } });
+    // O slug vem do banco (o do JWT pode ter ficado velho); o do token só cobre linha ausente.
+    const slug = tenant?.slug ?? user.tenantSlug;
+    return { id: user.tenantId, slug, name: tenant?.name ?? slug };
+  }
+
+  /**
+   * Aviso depois do commit: montar o contexto (leitura do banco, decifrar o token) e entregar. Nada daqui
+   * rejeita: uma ação já gravada não pode virar erro por causa do e-mail.
+   */
+  async notifyAfterCommit(user: AuthUser, r: MediaRequest, send: (ctx: RequestMailContext) => Promise<void>): Promise<void> {
+    try {
+      await send(await this.mailContext(user, r));
+    } catch (error) {
+      this.logger.warn(`Aviso do pedido ${r.number} (tenant ${r.tenantId}) não saiu: ${error}`);
+    }
   }
 
   async mailContext(user: AuthUser, r: MediaRequest): Promise<RequestMailContext> {

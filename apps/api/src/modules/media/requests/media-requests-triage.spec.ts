@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import { beforeEach, test } from 'node:test';
-import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { beforeEach, mock, test } from 'node:test';
+import { BadRequestException, ConflictException, ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
 import {
   adminUserRow,
   asset,
@@ -251,4 +251,27 @@ test('corpos de pedir informação e de mensagem: de 1 a 2.000 e de 1 a 500 cara
   assert.equal(await messages(RejectRequestDto, { reason: 'a'.repeat(500) }), null);
   assert.notEqual(await messages(RejectRequestDto, { reason: 'a'.repeat(501) }), null);
   assert.equal(await messages(MessageDto, { body: 'oi' }), null);
+});
+
+test('contexto do aviso que falha depois do commit: pedir informação e recusar continuam valendo', async () => {
+  const warn = mock.method(Logger.prototype, 'warn', () => undefined);
+  try {
+    w.requests.mailContext = async () => { throw new Error('banco fora / token ilegível'); };
+    const info = await w.requests.requestInfo(COORD, REQUEST_ID, { message: 'Qual o valor?' });
+    assert.equal(info.status, 'NEEDS_INFO');
+    assert.equal(w.db.rows.mediaRequest[0].status, 'NEEDS_INFO');
+    setStatus('RECEIVED');
+    const rejected = await w.requests.reject(COORD, REQUEST_ID, { reason: 'Fora do escopo' });
+    assert.equal(rejected.status, 'REJECTED');
+    assert.deepEqual([w.db.rows.mediaRequest[0].status, w.db.rows.mediaRequest[0].rejectReason], ['REJECTED', 'Fora do escopo']);
+    assert.equal(w.sent.length, 0);
+    assert.equal(warn.mock.callCount(), 2);
+  } finally {
+    warn.mock.restore();
+  }
+});
+test('o link do e-mail usa o slug atual da igreja, não o do token de login', async () => {
+  w.db.rows.tenant.find((t) => t.id === TENANT.id)!.slug = 'igreja-renomeada';
+  await w.requests.requestInfo(COORD, REQUEST_ID, { message: 'Qual o valor?' });
+  assert.ok((w.sent[0].html + (w.sent[0].text ?? '')).includes('/p/igreja-renomeada/pedido/'));
 });

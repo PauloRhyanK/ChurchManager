@@ -142,9 +142,8 @@ export class MediaRequestAcceptService {
     });
 
     // Depois do commit: o aviso nunca rejeita; o contexto vem do mesmo ajudante dos outros avisos.
-    await this.notifier.accepted(
-      await this.requests.mailContext(user, request),
-      tasks.map((t) => ({ title: t.title, dueDate: t.dueDate })),
+    await this.requests.notifyAfterCommit(user, request, (ctx) =>
+      this.notifier.accepted(ctx, tasks.map((t) => ({ title: t.title, dueDate: t.dueDate }))),
     );
     return this.requests.getDetail(user, request.id);
   }

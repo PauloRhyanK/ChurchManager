@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { beforeEach, test } from 'node:test';
-import { BadRequestException, HttpException, InternalServerErrorException } from '@nestjs/common';
+import { beforeEach, mock, test } from 'node:test';
+import { BadRequestException, HttpException, InternalServerErrorException, Logger } from '@nestjs/common';
 import {
   ASSET_X,
   asset,
@@ -76,4 +76,15 @@ test('Mailer fora do ar: o pedido é gravado e nada é lançado', async () => {
   w = world({ mailer: { send: async () => { throw new InternalServerErrorException('Não foi possível enviar o e-mail.'); } } });
   const res = await create({ requester: { name: 'Fulano de Teste', phone: '27999990000', email: 'fulano@exemplo.org' } });
   assert.deepEqual([res.number, w.db.rows.mediaRequest.length], [1, 1]);
+});
+
+test('leitura da lista da equipe falha: o "Recebemos o seu pedido" ainda sai para o solicitante', async () => {
+  const error = mock.method(Logger.prototype, 'error', () => undefined);
+  try {
+    w.workflow.get = async () => { throw new Error('banco fora'); };
+    await create({ requester: { name: 'Fulano de Teste', phone: '27999990000', email: 'fulano@exemplo.org' } });
+    assert.deepEqual(w.sent.map((m) => m.to), ['fulano@exemplo.org']);
+  } finally {
+    error.mock.restore();
+  }
 });

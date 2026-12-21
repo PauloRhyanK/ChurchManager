@@ -40,13 +40,20 @@ export class MediaRequestNotifier {
     private readonly workflow: MediaWorkflowSettingsService,
   ) {}
 
-  /** Solicitante (com o link) e `notifyEmails`. */
-  requestReceived(ctx: RequestMailContext): Promise<void> {
-    return this.deliver(ctx, 'pedido recebido', async () => [
-      ...this.toRequester(ctx, (to) =>
-        buildRequestReceivedEmail({ ...this.requesterBase(ctx, to), trackingUrl: ctx.trackingUrl }),
+  /**
+   * Solicitante (com o link) e `notifyEmails`. Cada grupo sai por conta própria: falha ao ler a lista da
+   * equipe não derruba o "Recebemos o seu pedido".
+   */
+  async requestReceived(ctx: RequestMailContext): Promise<void> {
+    await Promise.all([
+      this.deliver(ctx, 'pedido recebido (solicitante)', async () =>
+        this.toRequester(ctx, (to) =>
+          buildRequestReceivedEmail({ ...this.requesterBase(ctx, to), trackingUrl: ctx.trackingUrl }),
+        ),
       ),
-      ...(await this.toTeam(ctx, (base) => buildNewRequestEmail({ ...base, urgent: ctx.urgent }))),
+      this.deliver(ctx, 'pedido recebido (equipe)', () =>
+        this.toTeam(ctx, (base) => buildNewRequestEmail({ ...base, urgent: ctx.urgent })),
+      ),
     ]);
   }
 

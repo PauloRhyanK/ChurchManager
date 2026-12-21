@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import { beforeEach, test } from 'node:test';
-import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { beforeEach, mock, test } from 'node:test';
+import { BadRequestException, ConflictException, ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
 import {
   ANA,
   check,
@@ -155,4 +155,18 @@ test('GET /tasks: filtros da query chegam como lista e a busca não aceita lixo'
   assert.deepEqual(q.status, ['TODO', 'IN_PROGRESS']);
   assert.ok(await messages(ListTasksQueryDto, { status: 'NADA' }));
   assert.ok(await messages(ListTasksQueryDto, { assigneeId: 'x' }));
+});
+
+test('contexto do aviso falha depois do commit: o aceite vale, as demandas existem e nada é lançado', async () => {
+  const warn = mock.method(Logger.prototype, 'warn', () => undefined);
+  try {
+    w.requests.mailContext = async () => { throw new Error('banco fora'); };
+    const d = await w.accept.accept(COORD, REQUEST_ID, BOTH);
+    assert.equal(d.status, 'ACCEPTED');
+    assert.equal(created().length, 2);
+    assert.equal(w.sent.length, 0);
+    assert.equal(warn.mock.callCount(), 1);
+  } finally {
+    warn.mock.restore();
+  }
 });
