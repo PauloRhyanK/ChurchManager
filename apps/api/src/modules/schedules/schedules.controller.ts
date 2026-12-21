@@ -217,7 +217,8 @@ export class SchedulesController {
   settingsOverview(@CurrentUser() u: AuthUser) {
     return this.settings.overview(u.tenantId);
   }
-  @Put('settings') @EDIT()
+  // `PUT settings` cai na rota `PUT :id` dos horários de culto (registrada antes); por isso o caminho próprio `settings/church`.
+  @Put(['settings/church', 'settings']) @EDIT()
   updateSettings(@CurrentUser() u: AuthUser, @Body() dto: SettingsDto) {
     return this.settings.updateTenant(u.tenantId, u.userId, dto);
   }

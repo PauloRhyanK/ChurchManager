@@ -24,6 +24,7 @@ import PermissionGroupsPage from "@/features/access/pages/PermissionGroupsPage";
 import PermissionGroupFormPage from "@/features/access/pages/PermissionGroupFormPage";
 import SignupLinksPage from "@/features/access/pages/SignupLinksPage";
 import PublicSignupPage from "@/features/access/pages/PublicSignupPage";
+import PublicScaleConfirmPage from "@/features/schedules/public/ConfirmPage";
 import AcceptInvitationPage from "@/features/access/pages/AcceptInvitationPage";
 import Index from "@/pages/Index";
 import NotFound from "@/pages/NotFound";
@@ -92,6 +93,7 @@ export function AppRoutes() {
       <Route path="/recuperar-senha" element={<ForgotPasswordPage />} />
       <Route path="/recuperar-senha/:token" element={<ResetPasswordPage />} />
       <Route path="/cadastro/:token" element={<PublicSignupPage />} />
+      <Route path="/escala/confirmar/:token" element={<PublicScaleConfirmPage />} />
       <Route path="/convite/:token" element={<AcceptInvitationPage />} />
       {KitPage && (
         <Route

@@ -168,6 +168,7 @@ export interface MyScheduleItem {
   instructions: string | null;
   canConfirm: boolean;
   canDecline: boolean;
+  canSwap: boolean;
   declineHint: string | null;
 }
 export type MineResponse =
@@ -183,6 +184,7 @@ export interface SettingsValues {
   requireRoleValidation: boolean;
   oneSchedulePerDay: boolean;
   notifyLeadersOnSwap: boolean;
+  swapRequiresApproval: boolean;
 }
 export interface MinistrySettingsRow {
   ministryId: string;
@@ -193,6 +195,7 @@ export interface MinistrySettingsRow {
   maxDaysPerWeek: number | null;
   requireRoleValidation: boolean | null;
   oneSchedulePerDay: boolean | null;
+  swapRequiresApproval: boolean | null;
 }
 export interface SettingsOverview {
   tenant: SettingsValues;

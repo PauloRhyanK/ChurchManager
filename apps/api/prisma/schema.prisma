@@ -2702,6 +2702,8 @@ model ScaleSettings {
   requireRoleValidation Boolean  @default(false) @map("require_role_validation")
   oneSchedulePerDay     Boolean  @default(false) @map("one_schedule_per_day")
   notifyLeadersOnSwap   Boolean  @default(true) @map("notify_leaders_on_swap")
+  /// Troca só conclui depois que o líder aprova.
+  swapRequiresApproval  Boolean  @default(false) @map("swap_requires_approval")
   updatedAt             DateTime @updatedAt @map("updated_at")
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -2720,6 +2722,7 @@ model ScaleMinistrySettings {
   maxDaysPerWeek        Int?     @map("max_days_per_week")
   requireRoleValidation Boolean? @map("require_role_validation")
   oneSchedulePerDay     Boolean? @map("one_schedule_per_day")
+  swapRequiresApproval  Boolean? @map("swap_requires_approval")
   updatedAt             DateTime @updatedAt @map("updated_at")
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
