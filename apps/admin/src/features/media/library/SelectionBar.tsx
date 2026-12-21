@@ -92,8 +92,9 @@ export function SelectionBar({ selection, onClear, mode, archived = false, class
     try {
       const { done, skipped } = await downloadMany(selection, { isAdmin });
       const note = skipped ? ` ${skipped} ${skipped === 1 ? "pulado" : "pulados"} (restrito ou com erro).` : "";
-      if (done === 0) toast.error(`Nenhum arquivo baixado.${note}`);
-      else toast.success(`${done === 1 ? "1 arquivo baixado" : `${done} arquivos baixados`}.${note}`);
+      // A página só sabe que o download começou; o navegador pode ainda pedir permissão para vários.
+      if (done === 0) toast.error(`Nenhum download iniciado.${note}`);
+      else toast.success(`${done === 1 ? "1 download iniciado" : `${done} downloads iniciados`}.${note}`);
     } finally {
       setBusy(false);
     }
