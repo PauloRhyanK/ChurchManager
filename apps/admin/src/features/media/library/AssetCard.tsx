@@ -25,22 +25,25 @@ function duration(seconds: number): string {
 export interface AssetCardProps {
   asset: MediaAsset;
   selected: boolean;
-  onSelectedChange: (selected: boolean) => void;
+  /** Clique no cartão ou na caixa: marca ou desmarca; `shift` marca o intervalo. */
+  onToggle: (shift: boolean) => void;
   /** Sem a versão web e o original (restrito para quem não é da coordenação). */
   locked: boolean;
   onOpen?: () => void;
 }
 
-/** Miniatura quadrada do acervo: tipo, cadeado se restrito, duração se vídeo, marcar e abrir. */
-export function AssetCard({ asset, selected, onSelectedChange, locked, onOpen }: AssetCardProps) {
+/** Miniatura quadrada do acervo: tipo, cadeado se restrito, duração se vídeo. Clique marca; duplo clique abre. */
+export function AssetCard({ asset, selected, onToggle, locked, onOpen }: AssetCardProps) {
   const [broken, setBroken] = useState(false);
   const KindIcon = KIND_ICONS[asset.kind] ?? FileText;
   const thumb = !broken ? asset.urls.thumb : null;
 
   return (
     <div
+      onClick={(e) => onToggle(e.shiftKey)}
+      onDoubleClick={onOpen}
       className={cn(
-        "group relative aspect-square overflow-hidden rounded-lg border bg-muted",
+        "group relative aspect-square cursor-pointer select-none overflow-hidden rounded-lg border bg-muted",
         selected && "ring-2 ring-primary ring-offset-2 ring-offset-background",
       )}
     >
@@ -55,7 +58,10 @@ export function AssetCard({ asset, selected, onSelectedChange, locked, onOpen }:
       <div className="absolute inset-x-0 top-0 flex items-start justify-between p-2">
         <Checkbox
           checked={selected}
-          onCheckedChange={(v) => onSelectedChange(v === true)}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggle(e.shiftKey);
+          }}
           aria-label={`Selecionar ${asset.title}`}
           className="border-white bg-black/30 shadow data-[state=checked]:border-primary"
         />
@@ -90,7 +96,11 @@ export function AssetCard({ asset, selected, onSelectedChange, locked, onOpen }:
           <IconButton
             icon={Maximize2}
             label="Abrir"
-            onClick={onOpen}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpen();
+            }}
+            onDoubleClick={(e) => e.stopPropagation()}
             className="h-7 w-7 flex-none text-white hover:bg-white/20 hover:text-white"
           />
         )}

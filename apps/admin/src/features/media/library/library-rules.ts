@@ -8,9 +8,57 @@ export const MAX_BATCH_DOWNLOAD = 20;
 /** Níveis da árvore de coleções (raiz = 1), como na API. */
 export const MAX_COLLECTION_DEPTH = 4;
 
+/** Etiquetas por arquivo e tamanho do nome, como na API. */
+export const MAX_TAGS = 20;
+export const MAX_TAG_NAME = 60;
+
 /** Versão web e original: restrito só para a coordenação (`MEDIA_ADMIN` `EDIT`); o resto, para todos. */
 export function canOpenFull(asset: Pick<MediaAsset, "usage">, access: { isAdmin: boolean }): boolean {
   return asset.usage !== "RESTRICTED" || access.isAdmin;
+}
+
+export interface SelectionState {
+  selected: string[];
+  /** Último cartão clicado: de onde parte o intervalo do Shift. */
+  anchor: string | null;
+}
+
+/**
+ * Clique marca ou desmarca um arquivo; com Shift, marca o intervalo entre o último clique e este,
+ * na ordem do que está carregado. Sem último clique (ou fora da lista), o Shift vale como clique.
+ */
+export function toggleSelection(state: SelectionState, orderedIds: string[], id: string, shift: boolean): SelectionState {
+  const from = state.anchor === null ? -1 : orderedIds.indexOf(state.anchor);
+  const to = orderedIds.indexOf(id);
+  if (shift && from >= 0 && to >= 0) {
+    const range = orderedIds.slice(Math.min(from, to), Math.max(from, to) + 1);
+    return { selected: [...state.selected, ...range.filter((r) => !state.selected.includes(r))], anchor: id };
+  }
+  const selected = state.selected.includes(id) ? state.selected.filter((s) => s !== id) : [...state.selected, id];
+  return { selected, anchor: id };
+}
+
+/** Nome como a API grava: espaços repetidos viram um, aparado, até 60 caracteres. */
+export function cleanTagName(raw: string): string {
+  return raw.replace(/\s+/g, " ").trim().slice(0, MAX_TAG_NAME).trim();
+}
+
+/** Duas grafias que só diferem em maiúscula ou acento são a mesma etiqueta. */
+export function tagKey(name: string): string {
+  return name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+/** Acrescenta os nomes digitados: limpos, sem vazios, sem repetir (a primeira grafia vence) e até 20. */
+export function addTagNames(current: string[], raw: string[]): string[] {
+  const out = [...current];
+  const seen = new Set(current.map(tagKey));
+  for (const item of raw) {
+    const name = cleanTagName(item);
+    if (!name || seen.has(tagKey(name)) || out.length >= MAX_TAGS) continue;
+    seen.add(tagKey(name));
+    out.push(name);
+  }
+  return out;
 }
 
 export interface FlatCollection {

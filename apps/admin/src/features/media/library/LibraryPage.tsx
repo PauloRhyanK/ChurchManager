@@ -12,8 +12,11 @@ import type { MediaAsset } from "../types";
 import { MediaUploader } from "../upload/MediaUploader";
 import { libraryApi, libraryKeys } from "./api";
 import { AssetGrid } from "./AssetGrid";
+import { AssetReviewList } from "./AssetReviewList";
 import { useLibraryFilters } from "./filters";
 import { LibrarySidebar } from "./LibrarySidebar";
+import { SelectionBar } from "./SelectionBar";
+import { useAssetSelection } from "./selection";
 import type { LibraryFilters } from "./types";
 
 /** Enquanto os arquivos do envio vão ficando prontos, a lista atualiza no máximo uma vez neste intervalo. */
@@ -37,30 +40,31 @@ function LibraryView() {
   const { isTeam } = useMediaAccess();
   const navigate = useNavigate();
   const location = useLocation();
-  const [selected, setSelected] = useState<string[]>([]);
+  // Outros filtros, outra visão: a seleção volta vazia.
+  const selection = useAssetSelection(JSON.stringify(filters));
   const [showFilters, setShowFilters] = useState(false);
   const refresh = useThrottledRefresh();
   const upload = useUploadPanel(filters, refresh);
+  // Só "em moderação" na situação: a grade vira a moderação (aprovar e recusar).
+  const reviewing = filters.status?.length === 1 && filters.status[0] === "IN_REVIEW";
+  const { status: _status, uploadLinkId, uploadBatchId, ...reviewFilters } = filters;
 
-  const changeFilters = useCallback(
-    (patch: Partial<LibraryFilters>) => {
-      setSelected([]);
-      set(patch);
-    },
-    [set],
-  );
-  const onSearch = useCallback((q: string) => changeFilters({ q: q || undefined }), [changeFilters]);
+  const onSearch = useCallback((q: string) => set({ q: q || undefined }), [set]);
   const onOpen = (asset: MediaAsset, loadedIds: string[]) =>
     navigate(`/midia/acervo/${asset.id}`, { state: { ids: loadedIds, search: location.search } });
+  const empty = (
+    <EmptyState
+      icon={FolderOpen}
+      title="Nenhum arquivo por aqui"
+      action={isTeam ? <Button onClick={upload.open}>Enviar arquivos</Button> : undefined}
+    />
+  );
 
   return (
     <PageShell title="Acervo" icon={FolderOpen}>
       <FilterBar
         search={{ value: filters.q ?? "", onChange: onSearch, placeholder: "Buscar por nome, etiqueta ou crédito" }}
-        onClear={() => {
-          setSelected([]);
-          reset();
-        }}
+        onClear={reset}
         hasActiveFilters={Object.keys(filters).length > 0}
         actions={
           <>
@@ -108,23 +112,34 @@ function LibraryView() {
       <div className="grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
         <LibrarySidebar
           filters={filters}
-          onChange={changeFilters}
+          onChange={set}
           canManage={isTeam}
           className={cn(!showFilters && "hidden", "lg:block")}
         />
-        <AssetGrid
-          filters={filters}
-          selected={selected}
-          onSelectedChange={setSelected}
-          onOpen={onOpen}
-          empty={
-            <EmptyState
-              icon={FolderOpen}
-              title="Nenhum arquivo por aqui"
-              action={isTeam ? <Button onClick={upload.open}>Enviar arquivos</Button> : undefined}
+        {reviewing ? (
+          <AssetReviewList
+            filters={reviewFilters}
+            uploadLinkId={uploadLinkId}
+            uploadBatchId={uploadBatchId}
+            onOpen={onOpen}
+          />
+        ) : (
+          <div className="space-y-3">
+            <AssetGrid
+              filters={filters}
+              selected={selection.ids}
+              onSelectedChange={(_, assets) => selection.set(assets)}
+              onOpen={onOpen}
+              empty={empty}
             />
-          }
-        />
+            <SelectionBar
+              selection={selection.assets}
+              onClear={selection.clear}
+              mode="library"
+              archived={filters.archived === true}
+            />
+          </div>
+        )}
       </div>
     </PageShell>
   );
