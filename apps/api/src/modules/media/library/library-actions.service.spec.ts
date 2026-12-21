@@ -37,6 +37,9 @@ const asset = (id: string, extra: Row = {}): Row => ({
   kind: 'PHOTO',
   title: id,
   description: null,
+  creditName: null,
+  capturedAt: null,
+  updatedAt: new Date('2026-01-01T00:00:00Z'),
   collectionId: null,
   archivedAt: null,
   ...extra,
@@ -62,16 +65,39 @@ function makeDb(rows: Row[]) {
     audits,
     row: (id: string) => rows.find((r) => r.id === id)!,
     tagsOf: (id: string) => links.filter((l) => l.assetId === id).map((l) => tagTable.find((t) => t.id === l.tagId)!.slug),
-    $transaction: async (fn: (t: Row) => unknown) => fn(db),
+    /** Transação com desfazer de verdade: se o callback lança, tudo volta ao que era. */
+    $transaction: async (fn: (t: Row) => unknown) => {
+      const snap = structuredClone({ rows, tagTable, links, audits, writes });
+      try {
+        return await fn(db);
+      } catch (e) {
+        rows.splice(0, rows.length, ...snap.rows);
+        tagTable.splice(0, tagTable.length, ...snap.tagTable);
+        links.splice(0, links.length, ...snap.links);
+        audits.splice(0, audits.length, ...snap.audits);
+        writes.splice(0, writes.length, ...snap.writes);
+        throw e;
+      }
+    },
+    /** Depois da próxima leitura em lote, outra pessoa mexe neste arquivo. */
+    touchAfterRead: undefined as string | undefined,
     mediaAsset: {
       findFirst: async ({ where }: Row) => {
         const r = rows.find((x) => match(x, where));
         return r ? view(r) : null;
       },
-      findMany: async ({ where }: Row) => rows.filter((x) => match(x, where)).map(view),
-      update: async ({ where, data }: Row) => {
+      findMany: async ({ where }: Row) => {
+        const out = rows.filter((x) => match(x, where)).map(view);
+        const other = rows.find((r) => r.id === db.touchAfterRead);
+        if (other) other.updatedAt = new Date('2026-02-02T00:00:00Z');
+        return out;
+      },
+      updateMany: async ({ where, data }: Row) => {
+        const r = rows.find((x) => x.id === where.id && x.tenantId === where.tenantId && x.updatedAt.getTime() === where.updatedAt.getTime());
+        if (!r) return { count: 0 };
         writes.push('asset');
-        Object.assign(rows.find((r) => r.id === where.id)!, data);
+        Object.assign(r, data);
+        return { count: 1 };
       },
     },
     mediaTag: {
@@ -84,10 +110,13 @@ function makeDb(rows: Row[]) {
     mediaAssetTag: {
       deleteMany: async ({ where }: Row) => {
         writes.push('untag');
-        for (let i = links.length - 1; i >= 0; i--) if (links[i].assetId === where.assetId) links.splice(i, 1);
+        for (let i = links.length - 1; i >= 0; i--) {
+          if (links[i].assetId === where.assetId && where.tenantId === T && where.tagId.in.includes(links[i].tagId)) links.splice(i, 1);
+        }
       },
       createMany: async ({ data }: Row) => {
         writes.push('tag');
+        for (const d of data) if (links.some((l) => l.assetId === d.assetId && l.tagId === d.tagId)) throw new Error('duplicado');
         links.push(...data.map((d: Row) => ({ assetId: d.assetId, tagId: d.tagId })));
       },
     },
@@ -108,8 +137,9 @@ function svc(db: Row) {
 }
 
 test('lote: id de outra igreja ou fora do acervo derruba tudo com 404', async () => {
-  const db = makeDb([asset('a'), asset('b'), asset('z', { inLibrary: false })]);
+  const db = makeDb([asset('a'), asset('b'), asset('z', { inLibrary: false }), asset('o', { tenantId: 'outra' })]);
   await assert.rejects(svc(db).batch(team, { ids: ['a', 'b', 'z'], action: 'ARCHIVE' }), NotFoundException);
+  await assert.rejects(svc(db).batch(team, { ids: ['a', 'o'], action: 'ARCHIVE' }), NotFoundException);
   assert.equal(db.writes.length, 0);
 });
 
@@ -184,4 +214,48 @@ test('lote: campo da ação faltando é 400; mais de 20 etiquetas é 409; nada g
   const before = db.writes.length;
   await assert.rejects(svc(db).batch(team, { ids: ['a'], action: 'ADD_TAGS', tagNames: ['extra'] }), ConflictException);
   assert.equal(db.writes.length, before);
+});
+
+test('concorrência: arquivo alterado depois da leitura é 409 e o lote inteiro volta', async () => {
+  const db = makeDb([asset('a'), asset('b')]);
+  db.touchAfterRead = 'b';
+  await assert.rejects(svc(db).batch(team, { ids: ['a', 'b'], action: 'MOVE', collectionId: COL }), ConflictException);
+  assert.deepEqual([db.writes.length, db.audits.length, db.row('a').collectionId], [0, 0, null]);
+});
+
+test('moderação: aprovar aplica coleção, uso e etiquetas e registra quem revisou', async () => {
+  const db = makeDb([asset('r', { status: 'IN_REVIEW' })]);
+  await svc(db).review(team, 'r', { decision: 'APPROVE', collectionId: COL, usage: 'PUBLISHABLE', tagNames: ['Louvor'] });
+  const r = db.row('r');
+  assert.deepEqual([r.status, r.reviewedById, r.reviewedAt instanceof Date, r.collectionId, r.usage], ['ACTIVE', 'u1', true, COL, 'PUBLISHABLE']);
+  assert.deepEqual([db.tagsOf('r'), db.audits.at(-1)?.action, db.audits.at(-1)?.after.tags], [['louvor'], 'APPROVE', ['Louvor']]);
+});
+
+test('moderação: aprovar com uso novo num restrito, sem ser coordenação, é 403', async () => {
+  const db = makeDb([asset('r', { status: 'IN_REVIEW', usage: 'RESTRICTED' })]);
+  await assert.rejects(svc(db).review(team, 'r', { decision: 'APPROVE', usage: 'INTERNAL' }), ForbiddenException);
+  assert.deepEqual([db.row('r').status, db.row('r').usage, db.writes.length], ['IN_REVIEW', 'RESTRICTED', 0]);
+});
+
+test('lote: aprovar com um arquivo fora de revisão é 409, nada gravado, e etiquetas não entram', async () => {
+  const db = makeDb([asset('r', { status: 'IN_REVIEW' }), asset('a')]);
+  await assert.rejects(svc(db).batch(team, { ids: ['r', 'a'], action: 'APPROVE' }), ConflictException);
+  assert.equal(db.writes.length, 0);
+  await svc(db).batch(team, { ids: ['r'], action: 'APPROVE', tagNames: ['ignorada'] });
+  assert.deepEqual([db.row('r').status, db.tagsOf('r')], ['ACTIVE', []]);
+});
+
+test('capturedAt só com o dia vale aquele dia em Brasília; crédito em branco vira null', async () => {
+  const db = makeDb([asset('a', { creditName: 'Ana' })]);
+  await svc(db).update(team, 'a', { capturedAt: '2026-03-05', creditName: '   ' });
+  assert.deepEqual([db.row('a').capturedAt.toISOString(), db.row('a').creditName], ['2026-03-05T03:00:00.000Z', null]);
+  await svc(db).update(team, 'a', { capturedAt: '2026-03-05T10:00:00.000Z' });
+  assert.equal(db.row('a').capturedAt.toISOString(), '2026-03-05T10:00:00.000Z');
+});
+
+test('etiquetas: auditoria leva o nome gravado e a lista muda por diferença (sem apagar as de fora)', async () => {
+  const db = makeDb([asset('a')]);
+  await svc(db).setTags(team, 'a', ['Louvor']);
+  await svc(db).setTags(team, 'a', ['LOUVOR', 'Culto']);
+  assert.deepEqual([db.tagsOf('a'), db.audits.at(-1)?.after.tags, db.writes.filter((w: string) => w === 'untag').length], [['louvor', 'culto'], ['Louvor', 'Culto'], 0]);
 });

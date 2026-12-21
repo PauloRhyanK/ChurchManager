@@ -11,18 +11,24 @@ import { LibraryAssetsService } from './library-assets.service';
 import { MediaTagsService } from './media-tags.service';
 import { MAX_TAGS_PER_ASSET, tagSlug, uniqueTagNames } from './tag-names';
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const BATCH_TX = { maxWait: 10_000, timeout: 20_000 };
 const FIXED_KINDS: MediaAssetKind[] = ['VIDEO', 'AUDIO'];
 
 type Tx = Prisma.TransactionClient;
 type Actor = { id: string; name?: string | null };
 /** O que gravar num arquivo: colunas, lista de etiquetas (substitui) e a ação da auditoria. */
+type Stored = Map<string, { id: string; name: string }>;
 type Plan = { data: Record<string, unknown>; tagNames?: string[]; action: string };
 
 const same = (a: unknown, b: unknown) =>
   a instanceof Date || b instanceof Date ? (a as Date | null)?.getTime() === (b as Date | null)?.getTime() : a === b;
 const tagNamesOf = (row: MediaAssetRow) => row.tags.map((t) => t.tag.name);
-const slugSet = (names: string[]) => [...new Set(names.map(tagSlug))].sort().join('|');
+/** Texto só com espaços vira `null`. */
+const blankToNull = (v: string | null, trim: boolean) => (v === null ? null : v.trim() === '' ? null : trim ? v.trim() : v);
+/** Dia sem hora vale aquele dia em Brasília (UTC-3); data com hora fica como veio. */
+const parseCaptured = (v: string) => new Date(DAY_ONLY.test(v) ? `${v}T03:00:00.000Z` : v);
 
 @Injectable()
 export class LibraryActionsService {
@@ -38,10 +44,12 @@ export class LibraryActionsService {
     const row = await this.library.findInLibraryOrThrow(user.tenantId, id);
     await this.checkRefs(user.tenantId, dto);
     const data: Record<string, unknown> = {};
-    for (const k of ['title', 'description', 'kind', 'usage', 'collectionId', 'ministryId', 'eventId', 'worshipServiceId', 'creditName'] as const) {
+    for (const k of ['title', 'kind', 'usage', 'collectionId', 'ministryId', 'eventId', 'worshipServiceId'] as const) {
       if (dto[k] !== undefined) data[k] = dto[k];
     }
-    if (dto.capturedAt !== undefined) data.capturedAt = dto.capturedAt === null ? null : new Date(dto.capturedAt);
+    if (dto.description !== undefined) data.description = blankToNull(dto.description, false);
+    if (dto.creditName !== undefined) data.creditName = blankToNull(dto.creditName, true);
+    if (dto.capturedAt !== undefined) data.capturedAt = dto.capturedAt === null ? null : parseCaptured(dto.capturedAt);
     this.guard(user, row, dto.kind, dto.usage);
     await this.run(user, { id: user.userId }, row, { data, action: 'UPDATE' });
     return this.reload(user, id);
@@ -83,10 +91,14 @@ export class LibraryActionsService {
     });
     if (rows.length < dto.ids.length) throw new NotFoundException('Arquivo não encontrado.');
     const plans = rows.map((row) => ({ row, plan: this.batchPlan(user, row, dto) }));
-    const who = await this.prisma.adminUser.findUnique({ where: { id: user.userId }, select: { name: true, email: true } });
+    const who = UUID_RE.test(user.userId)
+      ? await this.prisma.adminUser.findUnique({ where: { id: user.userId }, select: { name: true, email: true } })
+      : null;
     const actor: Actor = { id: user.userId, name: who?.name?.trim() || who?.email || null };
+    const toAdd = uniqueTagNames(plans.flatMap(({ row, plan }) => (plan ? this.toAdd(row, plan) : [])));
     await this.prisma.$transaction(async (tx) => {
-      for (const { row, plan } of plans) if (plan) await this.commit(tx, user.tenantId, actor, row, plan);
+      const stored = await this.store(tx, user.tenantId, toAdd);
+      for (const { row, plan } of plans) if (plan) await this.commit(tx, user.tenantId, actor, row, plan, stored);
     }, BATCH_TX);
     return { updated: dto.ids.length };
   }
@@ -128,9 +140,9 @@ export class LibraryActionsService {
       case 'RESTORE':
         return this.archivePlan(row, dto.action === 'ARCHIVE');
       case 'APPROVE':
-        return this.reviewPlan(user, row, 'APPROVE', dto);
+        return this.reviewPlan(user, row, 'APPROVE', { collectionId: dto.collectionId, usage: dto.usage });
       case 'REJECT':
-        return this.reviewPlan(user, row, 'REJECT', dto);
+        return this.reviewPlan(user, row, 'REJECT', { reason: dto.reason });
     }
   }
 
@@ -182,11 +194,30 @@ export class LibraryActionsService {
   }
 
   private run(user: AuthUser, actor: Actor, row: MediaAssetRow, plan: Plan) {
-    return this.prisma.$transaction((tx) => this.commit(tx, user.tenantId, actor, row, plan));
+    return this.prisma.$transaction(async (tx) => {
+      const stored = await this.store(tx, user.tenantId, this.toAdd(row, plan));
+      await this.commit(tx, user.tenantId, actor, row, plan, stored);
+    });
   }
 
-  /** Grava só o que mudou (colunas e etiquetas) e audita com antes e depois; sem mudança, não faz nada. */
-  private async commit(tx: Tx, tenantId: string, actor: Actor, row: MediaAssetRow, plan: Plan): Promise<void> {
+  /** Nomes do plano que o arquivo ainda não tem. */
+  private toAdd(row: MediaAssetRow, plan: Plan): string[] {
+    const has = new Set(tagNamesOf(row).map(tagSlug));
+    return (plan.tagNames ?? []).filter((n) => !has.has(tagSlug(n)));
+  }
+
+  /** Acha ou cria as etiquetas (uma consulta só) e devolve id e nome gravado por slug. */
+  private async store(tx: Tx, tenantId: string, names: string[]): Promise<Stored> {
+    if (names.length === 0) return new Map();
+    const found = await this.tags.resolve(tx, tenantId, names);
+    return new Map(found.map((t) => [t.slug, { id: t.id, name: t.name }]));
+  }
+
+  /**
+   * Grava só o que mudou (colunas e etiquetas, estas por diferença) e audita com antes e depois.
+   * A escrita só vale se o arquivo ainda está como foi lido (`updatedAt`); senão 409 e a transação volta.
+   */
+  private async commit(tx: Tx, tenantId: string, actor: Actor, row: MediaAssetRow, plan: Plan, stored: Stored): Promise<void> {
     const current = row as unknown as Record<string, unknown>;
     const data: Record<string, unknown> = {};
     const before: Record<string, unknown> = {};
@@ -197,19 +228,30 @@ export class LibraryActionsService {
       before[k] = current[k] ?? null;
       after[k] = v;
     }
-    const retag = plan.tagNames !== undefined && slugSet(plan.tagNames) !== slugSet(tagNamesOf(row));
-    if (retag) {
-      before.tags = tagNamesOf(row);
-      after.tags = plan.tagNames;
-    }
-    if (Object.keys(data).length === 0 && !retag) return;
-    if (Object.keys(data).length > 0) await tx.mediaAsset.update({ where: { id: row.id }, data });
-    if (retag) {
-      const found = await this.tags.resolve(tx, tenantId, plan.tagNames!);
-      await tx.mediaAssetTag.deleteMany({ where: { assetId: row.id } });
-      if (found.length) {
-        await tx.mediaAssetTag.createMany({ data: found.map((t) => ({ assetId: row.id, tagId: t.id, tenantId })) });
+    let added: { id: string; name: string }[] = [];
+    let removed: { id: string; name: string }[] = [];
+    if (plan.tagNames !== undefined) {
+      const want = new Set(plan.tagNames.map(tagSlug));
+      const has = new Set(tagNamesOf(row).map(tagSlug));
+      removed = row.tags.map((t) => t.tag).filter((t) => !want.has(tagSlug(t.name)));
+      added = plan.tagNames.filter((n) => !has.has(tagSlug(n))).map((n) => stored.get(tagSlug(n))!);
+      if (added.length || removed.length) {
+        const gone = new Set(removed.map((t) => t.id));
+        before.tags = tagNamesOf(row);
+        after.tags = [...row.tags.map((t) => t.tag).filter((t) => !gone.has(t.id)), ...added].map((t) => t.name);
       }
+    }
+    if (Object.keys(before).length === 0) return;
+    const { count } = await tx.mediaAsset.updateMany({
+      where: { id: row.id, tenantId, updatedAt: row.updatedAt },
+      data: { ...data, updatedAt: new Date() },
+    });
+    if (count !== 1) throw new ConflictException('O arquivo foi alterado por outra pessoa. Recarregue e tente de novo.');
+    if (removed.length) {
+      await tx.mediaAssetTag.deleteMany({ where: { assetId: row.id, tenantId, tagId: { in: removed.map((t) => t.id) } } });
+    }
+    if (added.length) {
+      await tx.mediaAssetTag.createMany({ data: added.map((t) => ({ assetId: row.id, tagId: t.id, tenantId })), skipDuplicates: true });
     }
     await this.audit.record(
       { tenantId, actor, module: 'media', entityType: 'MediaAsset', entityId: row.id, action: plan.action, before, after },

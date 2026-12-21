@@ -22,7 +22,7 @@ export class MediaTagsService {
   }
 
   /** Acha ou cria as etiquetas dos nomes (uma por slug). A restrição única segura a corrida. */
-  async resolve(tx: Prisma.TransactionClient, tenantId: string, names: string[]): Promise<{ id: string; slug: string }[]> {
+  async resolve(tx: Prisma.TransactionClient, tenantId: string, names: string[]): Promise<{ id: string; slug: string; name: string }[]> {
     const unique = uniqueTagNames(names);
     if (unique.length === 0) return [];
     const slugs = unique.map(tagSlug);
@@ -30,7 +30,7 @@ export class MediaTagsService {
       data: unique.map((name, i) => ({ tenantId, name, slug: slugs[i] })),
       skipDuplicates: true,
     });
-    return tx.mediaTag.findMany({ where: { tenantId, slug: { in: slugs } }, select: { id: true, slug: true } });
+    return tx.mediaTag.findMany({ where: { tenantId, slug: { in: slugs } }, select: { id: true, slug: true, name: true } });
   }
 
   async rename(tenantId: string, id: string, name: string): Promise<{ id: string; name: string }> {
