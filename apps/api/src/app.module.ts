@@ -26,6 +26,7 @@ import { MembersModule } from './modules/members/members.module';
 import { LedgerModule } from './modules/ledger/ledger.module';
 import { SchedulesModule } from './modules/schedules/schedules.module';
 import { CellsModule } from './modules/cells/cells.module';
+import { MediaModule } from './modules/media/media.module';
 
 @Module({
   imports: [
@@ -90,6 +91,7 @@ import { CellsModule } from './modules/cells/cells.module';
     LedgerModule,
     SchedulesModule,
     CellsModule,
+    MediaModule,
   ],
   providers: [
     // Reporta só o que não é HttpException (erros inesperados); a resposta
