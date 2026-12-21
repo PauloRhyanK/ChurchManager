@@ -13,6 +13,8 @@ import {
   startOfTodayInTimeZone,
 } from './event-format.util';
 import { ticketMatch } from './event-ticket-match.util';
+import { AuditService } from '../audit/audit.service';
+import { recordFaceUse } from '../members/face/members-face.record';
 import { IssueFreeTicketsDto } from './dto/checkin-issue-free-tickets.dto';
 
 interface AuthActor {
@@ -25,6 +27,7 @@ export class CheckinService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly ticketTypes: EventTicketTypesService,
+    private readonly audit: AuditService,
   ) {}
 
   /** Eventos para check-in: por padrão os de hoje, com contadores de presença. */
@@ -49,6 +52,14 @@ export class CheckinService {
       },
     });
     const eventIds = events.map((e) => e.id);
+    const regGroups = eventIds.length
+      ? await this.prisma.eventRegistration.groupBy({
+          by: ['eventId'],
+          where: { tenantId, eventId: { in: eventIds } },
+          _count: { _all: true, checkedInAt: true },
+        })
+      : [];
+    const regs = new Map(regGroups.map((g) => [g.eventId, g._count]));
 
     // Contadores de ingressos válidos (emitidos) e com entrada por evento.
     const tickets = eventIds.length
@@ -77,6 +88,8 @@ export class CheckinService {
         tag: e.tag,
         ticketsIssued: c.issued,
         checkedIn: c.checkedIn,
+        registrations: regs.get(e.id)?._all ?? 0,
+        registrationsCheckedIn: regs.get(e.id)?.checkedInAt ?? 0,
       };
     });
   }
@@ -138,6 +151,118 @@ export class CheckinService {
       lotes.set(row.orderId, lote);
     }
     return { items: Array.from(lotes.values()) };
+  }
+
+  /** Inscrições do evento (sem dados de contato) com a presença de cada uma. */
+  async listEventRegistrations(tenantId: string, eventId: string) {
+    await this.assertEvent(tenantId, eventId);
+    const rows = await this.prisma.eventRegistration.findMany({
+      where: { tenantId, eventId },
+      select: {
+        id: true,
+        name: true,
+        memberId: true,
+        checkedInAt: true,
+        checkedInByName: true,
+        checkedInVia: true,
+      },
+      orderBy: { name: 'asc' },
+    });
+    return { items: rows };
+  }
+
+  /** Presença manual de uma inscrição (idempotente). */
+  async checkInRegistration(
+    tenantId: string,
+    eventId: string,
+    registrationId: string,
+    actor: AuthActor,
+  ) {
+    const reg = await this.prisma.eventRegistration.findFirst({
+      where: { id: registrationId, tenantId, eventId },
+      select: { id: true, checkedInAt: true },
+    });
+    if (!reg) throw new NotFoundException('Inscrição não encontrada');
+    if (reg.checkedInAt) return { alreadyCheckedIn: true, registrationId };
+    await this.prisma.eventRegistration.update({
+      where: { id: reg.id },
+      data: {
+        checkedInAt: new Date(),
+        checkedInByUserId: actor.userId,
+        checkedInByName: actor.email,
+        checkedInVia: 'MANUAL',
+      },
+    });
+    return { alreadyCheckedIn: false, registrationId };
+  }
+
+  /**
+   * Presença por reconhecimento facial: marca a inscrição ligada à pessoa
+   * (`EventRegistration.memberId`) e grava `FACE_MATCHED` na linha do tempo e
+   * na auditoria. Sem imagem nem vetor. Idempotente: se todas as inscrições da
+   * pessoa já entraram, não marca nem registra de novo.
+   */
+  async checkInByFace(
+    tenantId: string,
+    eventId: string,
+    dto: { memberId: string; score: number; confirmed: boolean },
+    actor: AuthActor,
+  ) {
+    const event = await this.prisma.event.findFirst({
+      where: { id: eventId, tenantId },
+      select: { id: true, title: true },
+    });
+    if (!event) throw new NotFoundException('Evento não encontrado');
+    const member = await this.prisma.member.findFirst({
+      where: { id: dto.memberId, tenantId },
+      select: { id: true, fullName: true },
+    });
+    if (!member) throw new NotFoundException('Pessoa não encontrada');
+    const regs = await this.prisma.eventRegistration.findMany({
+      where: { tenantId, eventId, memberId: member.id },
+      select: { id: true, checkedInAt: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    if (regs.length === 0) {
+      throw new NotFoundException('Esta pessoa não está inscrita neste evento.');
+    }
+    const pending = regs.find((r) => !r.checkedInAt);
+    if (!pending) {
+      return {
+        alreadyCheckedIn: true,
+        memberId: member.id,
+        fullName: member.fullName,
+        checkedInAt: regs[0].checkedInAt,
+      };
+    }
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.eventRegistration.update({
+        where: { id: pending.id },
+        data: {
+          checkedInAt: now,
+          checkedInByUserId: actor.userId,
+          checkedInByName: actor.email,
+          checkedInVia: 'FACE',
+        },
+      });
+      await recordFaceUse(tx, this.audit, {
+        tenantId,
+        memberId: member.id,
+        actor: { id: actor.userId },
+        context: 'EVENT_CHECKIN',
+        contextId: event.id,
+        contextLabel: event.title.slice(0, 120),
+        score: dto.score,
+        confirmed: dto.confirmed,
+      });
+    });
+    return {
+      alreadyCheckedIn: false,
+      memberId: member.id,
+      fullName: member.fullName,
+      checkedInAt: now,
+    };
   }
 
   /** Resolve um código escaneado e devolve o ingresso + irmãos do mesmo lote. */

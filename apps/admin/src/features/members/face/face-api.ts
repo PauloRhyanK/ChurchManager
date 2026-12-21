@@ -19,7 +19,7 @@ export interface FaceStatus {
 export interface IdentifyResult {
   threshold: number;
   matched: boolean;
-  candidates: { memberId: string; fullName: string; score: number }[];
+  candidates: { memberId: string; fullName: string; score: number; photoUrl: string | null }[];
   profilesCompared: number;
   tookMs: number;
 }
@@ -57,6 +57,28 @@ export const faceApi = {
 
   remove: async (id: string) => (await api.delete(`${BASE}/${id}/face`)).data,
 
-  identify: async (embedding: number[], threshold?: number): Promise<IdentifyResult> =>
-    (await api.post(`${BASE}/face/identify`, threshold === undefined ? { embedding } : { embedding, threshold })).data,
+  /** `candidateIds` restringe a busca (ex.: inscritos do evento); ausente = igreja toda. */
+  identify: async (embedding: number[], threshold?: number, candidateIds?: string[]): Promise<IdentifyResult> => {
+    const body: { embedding: number[]; threshold?: number; candidateIds?: string[] } = { embedding };
+    if (threshold !== undefined) body.threshold = threshold;
+    if (candidateIds) body.candidateIds = candidateIds;
+    return (await api.post(`${BASE}/face/identify`, body)).data;
+  },
+
+  /** Registra o uso na linha do tempo e na auditoria (sem imagem). Para telas que não marcam presença por conta própria. */
+  recordUse: async (body: FaceUseBody): Promise<{ recorded: boolean }> => {
+    const out: FaceUseBody = { memberId: body.memberId, context: body.context, score: body.score, confirmed: body.confirmed };
+    if (body.contextId) out.contextId = body.contextId;
+    if (body.contextLabel) out.contextLabel = body.contextLabel;
+    return (await api.post(`${BASE}/face/use`, out)).data;
+  },
 };
+
+export interface FaceUseBody {
+  memberId: string;
+  context: "EVENT_CHECKIN" | "EVENT_KIOSK" | "SCHEDULE_CHECKIN" | "CELL_ATTENDANCE" | "OTHER";
+  contextId?: string;
+  contextLabel?: string;
+  score: number;
+  confirmed: boolean;
+}

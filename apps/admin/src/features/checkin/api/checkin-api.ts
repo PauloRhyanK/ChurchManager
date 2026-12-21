@@ -9,6 +9,8 @@ export interface CheckinEventDto {
   tag: string | null;
   ticketsIssued: number;
   checkedIn: number;
+  registrations: number;
+  registrationsCheckedIn: number;
 }
 
 export interface CheckinTicketDto {
@@ -68,6 +70,48 @@ export async function checkInTicket(ticketId: string) {
 export async function undoCheckIn(ticketId: string) {
   const { data } = await api.post<CheckinTicketDto>(
     `/admin/tenants/me/checkin/tickets/${encodeURIComponent(ticketId)}/undo`,
+  );
+  return data;
+}
+
+export interface CheckinRegistrationDto {
+  id: string;
+  name: string;
+  memberId: string | null;
+  checkedInAt: string | null;
+  checkedInByName: string | null;
+  checkedInVia: "FACE" | "MANUAL" | null;
+}
+
+export async function fetchEventRegistrations(eventId: string) {
+  const { data } = await api.get<{ items: CheckinRegistrationDto[] }>(
+    `/admin/tenants/me/checkin/events/${eventId}/registrations`,
+  );
+  return data.items;
+}
+
+export async function checkInRegistration(eventId: string, registrationId: string) {
+  const { data } = await api.post<{ alreadyCheckedIn: boolean }>(
+    `/admin/tenants/me/checkin/events/${eventId}/registrations/${registrationId}/checkin`,
+  );
+  return data;
+}
+
+export interface FaceCheckinResult {
+  alreadyCheckedIn: boolean;
+  memberId: string;
+  fullName: string;
+  checkedInAt: string | null;
+}
+
+/** Presença por rosto: a pessoa já foi identificada; o servidor marca a inscrição ligada a ela. */
+export async function faceCheckin(
+  eventId: string,
+  body: { memberId: string; score: number; confirmed: boolean },
+) {
+  const { data } = await api.post<FaceCheckinResult>(
+    `/admin/tenants/me/checkin/events/${eventId}/face-checkin`,
+    { memberId: body.memberId, score: body.score, confirmed: body.confirmed },
   );
   return data;
 }

@@ -21,7 +21,7 @@ import type { AuthUser } from '../../auth/auth-user';
 import { CurrentUser } from '../../auth/current-user.decorator';
 import { PrivateFileUploadInterceptor } from '../../storage/private-file-upload.interceptor';
 import { canEditMembers } from '../members-access';
-import { EnrollFaceDto, FaceConsentDto, IdentifyFaceDto } from './members-face.dto';
+import { EnrollFaceDto, FaceConsentDto, IdentifyFaceDto, RecordFaceUseDto } from './members-face.dto';
 import { MembersFaceService } from './members-face.service';
 
 const EDIT = () => RequirePermission(PermissionModule.MEMBERS, PermissionLevel.EDIT);
@@ -44,6 +44,12 @@ export class MembersFaceController {
   @EDIT()
   identify(@CurrentUser() user: AuthUser, @Body() dto: IdentifyFaceDto) {
     return this.face.identify(user.tenantId, dto);
+  }
+
+  @Post('face/use')
+  @EDIT()
+  use(@CurrentUser() user: AuthUser, @Body() dto: RecordFaceUseDto) {
+    return this.face.recordUse(user.tenantId, actorOf(user), dto);
   }
 
   @Get(':id/face')

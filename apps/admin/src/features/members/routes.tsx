@@ -9,6 +9,7 @@ import MembersReportsPage from "./reports/MembersReportsPage";
 import MembersSettingsPage from "./settings/MembersSettingsPage";
 import CardsPage from "./cards/CardsPage";
 import FaceTestPage from "./face/FaceTestPage";
+import FacePresencePage from "./face/FacePresencePage";
 import MemberProfilePage from "./profile/MemberProfilePage";
 
 /**
@@ -27,6 +28,7 @@ export default function MembersRoutes() {
       <Route path="relatorios" element={<MembersReportsPage />} />
       <Route path="configuracoes" element={<MembersSettingsPage />} />
       <Route path="reconhecimento-teste" element={<FaceTestPage />} />
+      <Route path="presenca-rosto" element={<FacePresencePage />} />
       {/* Ficha: depois das rotas fixas (o React Router prefere o segmento fixo). */}
       <Route path=":id" element={<MemberProfilePage />} />
       <Route path="*" element={<NotFound />} />

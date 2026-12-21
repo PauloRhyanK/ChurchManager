@@ -18,6 +18,7 @@ import { RequirePermission } from '../access/require-permission.decorator';
 import { CheckinService } from './checkin.service';
 import { EventRegistrationsService } from './event-registrations.service';
 import { CreateEventRegistrationDto } from './dto/create-event-registration.dto';
+import { FaceCheckinDto } from './dto/checkin-face.dto';
 import { IssueFreeTicketsDto } from './dto/checkin-issue-free-tickets.dto';
 
 @Controller('admin/tenants/me/checkin')
@@ -54,6 +55,40 @@ export class TenantsMeCheckinController {
     @Query('search') search?: string,
   ) {
     return this.checkin.listEventTickets(user.tenantId, eventId, search);
+  }
+
+  @Get('events/:eventId/registrations')
+  async listEventRegistrations(
+    @CurrentUser() user: AuthUser,
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+  ) {
+    return this.checkin.listEventRegistrations(user.tenantId, eventId);
+  }
+
+  @Post('events/:eventId/registrations/:registrationId/checkin')
+  @RequirePermission(PermissionModule.CHECKIN, PermissionLevel.EDIT)
+  async checkInRegistration(
+    @CurrentUser() user: AuthUser,
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @Param('registrationId', ParseUUIDPipe) registrationId: string,
+  ) {
+    return this.checkin.checkInRegistration(user.tenantId, eventId, registrationId, {
+      userId: user.userId,
+      email: user.email,
+    });
+  }
+
+  @Post('events/:eventId/face-checkin')
+  @RequirePermission(PermissionModule.CHECKIN, PermissionLevel.EDIT)
+  async faceCheckin(
+    @CurrentUser() user: AuthUser,
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @Body() dto: FaceCheckinDto,
+  ) {
+    return this.checkin.checkInByFace(user.tenantId, eventId, dto, {
+      userId: user.userId,
+      email: user.email,
+    });
   }
 
   @Get('tickets/lookup')

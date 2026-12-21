@@ -7,6 +7,7 @@ import {
   Loader2,
   QrCode,
   RotateCcw,
+  ScanFace,
   Search,
   Undo2,
 } from "lucide-react";
@@ -42,6 +43,7 @@ import {
   type CheckinLookupDto,
   type CheckinTicketDto,
 } from "@/features/checkin/api/checkin-api";
+import { RegistrationsFaceTab } from "@/features/checkin/components/RegistrationsFaceTab";
 import { QrScanner } from "@/features/checkin/components/QrScanner";
 import { normalizeScannedCode } from "@/features/checkin/lib/normalize-code";
 
@@ -207,6 +209,12 @@ export default function CheckinPage() {
                         {" "}
                         / {e.ticketsIssued} com entrada
                       </span>
+                      {e.registrations > 0 && (
+                        <span className="text-muted-foreground">
+                          {" "}
+                          · {e.registrationsCheckedIn}/{e.registrations} inscritos
+                        </span>
+                      )}
                     </div>
                   </button>
                 ))}
@@ -233,6 +241,11 @@ export default function CheckinPage() {
                   <TabsTrigger value="qr" className="gap-1">
                     <QrCode className="h-4 w-4" /> Ler QR
                   </TabsTrigger>
+                  {selectedEvent.registrations > 0 && (
+                    <TabsTrigger value="inscritos" className="gap-1">
+                      <ScanFace className="h-4 w-4" /> Inscritos
+                    </TabsTrigger>
+                  )}
                 </TabsList>
 
                 <TabsContent value="search" className="mt-4 space-y-4">
@@ -321,6 +334,10 @@ export default function CheckinPage() {
 
                 <TabsContent value="qr" className="mt-4">
                   <QrScanner onScan={handleScan} paused={!!lookup} />
+                </TabsContent>
+
+                <TabsContent value="inscritos" className="mt-4">
+                  <RegistrationsFaceTab eventId={selectedEvent.id} />
                 </TabsContent>
               </Tabs>
             </CardContent>
