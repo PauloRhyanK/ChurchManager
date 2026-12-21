@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import { ServiceUnavailableException } from '@nestjs/common';
+import { InternalServerErrorException, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { PrivateStorageService } from './private-storage.service';
 
 const TENANT = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -140,4 +140,24 @@ test('multipart: cria, assina parte, conclui e aborta com os comandos certos', a
   await service.abortMultipartUpload(KEY, 'up1');
   assert.deepEqual(sent.map((c) => c.constructor.name), ['CreateMultipartUploadCommand', 'CompleteMultipartUploadCommand', 'AbortMultipartUploadCommand']);
   assert.deepEqual((sent[1].input.MultipartUpload as { Parts: unknown[] }).Parts, [{ PartNumber: 1, ETag: '"a"' }]);
+});
+
+test('abortMultipartUpload: envio que já não existe (NoSuchUpload) não é erro; outro erro continua 500', async () => {
+  Logger.overrideLogger(false);
+  try {
+    const gone = fake(async () => {
+      throw Object.assign(new Error('NoSuchUpload'), { name: 'NoSuchUpload', $metadata: { httpStatusCode: 404 } });
+    });
+    await gone.service.abortMultipartUpload(KEY, 'up1');
+    const goneNoStatus = fake(async () => {
+      throw Object.assign(new Error('NoSuchUpload'), { name: 'NoSuchUpload' });
+    });
+    await goneNoStatus.service.abortMultipartUpload(KEY, 'up1');
+    const broken = fake(async () => {
+      throw Object.assign(new Error('falha'), { name: 'InternalError', $metadata: { httpStatusCode: 500 } });
+    });
+    await assert.rejects(broken.service.abortMultipartUpload(KEY, 'up1'), InternalServerErrorException);
+  } finally {
+    Logger.overrideLogger(['log', 'error', 'warn', 'debug', 'verbose', 'fatal']);
+  }
 });

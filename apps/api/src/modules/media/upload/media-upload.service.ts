@@ -231,6 +231,8 @@ export class MediaUploadService {
         );
       }
     });
+    // Sem `count === 1` não há job: ou outro `complete` ganhou (devolve o registro como está) ou o
+    // envio foi cancelado no meio (o registro sumiu e `findOwned` responde 404).
     return this.findOwned(ctx, assetId);
   }
 
@@ -266,16 +268,28 @@ export class MediaUploadService {
     return this.findOwned(ctx, assetId);
   }
 
-  /** Cancela um envio em `UPLOADING`: aborta as partes, apaga objeto, miniatura e registro. */
+  /**
+   * Cancela um envio em `UPLOADING`. Primeiro reivindica apagando o registro (só se ainda está em
+   * `UPLOADING`); depois, em melhor esforço, aborta as partes e apaga objeto e miniatura. Objeto órfão
+   * é menos grave que um registro sem arquivo.
+   */
   async cancel(ctx: MediaUploadContext, assetId: string): Promise<void> {
     const asset = await this.findOwned(ctx, assetId);
-    if (asset.status !== 'UPLOADING') throw new ConflictException(ALREADY_DONE);
-    if (asset.multipartUploadId) {
-      await this.storage.abortMultipartUpload(asset.storageKey, asset.multipartUploadId);
+    const { storageKey, thumbKey, multipartUploadId } = asset;
+    const { count } = await this.prisma.mediaAsset.deleteMany({
+      where: { id: asset.id, tenantId: ctx.tenantId, status: 'UPLOADING' },
+    });
+    if (count !== 1) throw new ConflictException(ALREADY_DONE);
+    const id = asset.id;
+    if (multipartUploadId) {
+      await this.quietly(`cancelar as partes do arquivo ${id}`, () =>
+        this.storage.abortMultipartUpload(storageKey, multipartUploadId),
+      );
     }
-    await this.storage.deletePrivateObject(asset.storageKey);
-    if (asset.thumbKey) await this.storage.deletePrivateObject(asset.thumbKey);
-    await this.prisma.mediaAsset.deleteMany({ where: { id: asset.id, tenantId: ctx.tenantId, status: 'UPLOADING' } });
+    await this.quietly(`apagar o original do arquivo ${id}`, () => this.storage.deletePrivateObject(storageKey));
+    if (thumbKey) {
+      await this.quietly(`apagar a miniatura do arquivo ${id}`, () => this.storage.deletePrivateObject(thumbKey));
+    }
   }
 
   /** Quem envia pelo painel: nome (ou e-mail) do `AdminUser`. */

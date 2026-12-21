@@ -311,13 +311,14 @@ export class PrivateStorageService {
     }
   }
 
-  /** Descarta um envio em partes e as partes já gravadas. */
+  /** Descarta um envio em partes e as partes já gravadas. Envio que já não existe (concluído ou abortado) não é erro. */
   async abortMultipartUpload(key: string, uploadId: string): Promise<void> {
     const bucket = this.requireBucket();
     assertPrivateKey(key);
     try {
       await this.client().send(new AbortMultipartUploadCommand({ Bucket: bucket, Key: key, UploadId: uploadId }));
     } catch (error) {
+      if (isNotFound(error, 'NoSuchUpload')) return;
       this.logFailure('cancelamento do envio em partes', error);
       throw new InternalServerErrorException('Não foi possível cancelar o envio do arquivo.');
     }
@@ -472,9 +473,15 @@ function stripQuotes(etag: string | undefined): string | null {
   return etag === undefined ? null : etag.replace(/^"|"$/g, '');
 }
 
-function isNotFound(error: unknown): boolean {
+/** `true` se o R2 respondeu "não encontrado" (404, `NoSuchKey`, `NotFound` ou um dos nomes extras). */
+function isNotFound(error: unknown, ...extraNames: string[]): boolean {
   const e = error as { name?: string; $metadata?: { httpStatusCode?: number } };
-  return e?.$metadata?.httpStatusCode === 404 || e?.name === 'NoSuchKey' || e?.name === 'NotFound';
+  return (
+    e?.$metadata?.httpStatusCode === 404 ||
+    e?.name === 'NoSuchKey' ||
+    e?.name === 'NotFound' ||
+    (e?.name !== undefined && extraNames.includes(e.name))
+  );
 }
 
 /** `attachment` com nome ASCII seguro (sem aspas, barra nem controle) e o nome real em `filename*`. */

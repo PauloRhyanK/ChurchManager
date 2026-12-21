@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
 import {
+  Logger,
   BadRequestException,
   ConflictException,
   NotFoundException,
@@ -67,6 +68,11 @@ type BuildOpts = {
   head?: { sizeBytes: number; contentType: string | null; etag: string | null };
   uploadedParts?: number[];
   storageDown?: boolean;
+  /** O registro sai de UPLOADING entre a leitura e a reivindicação do `cancel`. */
+  claimLost?: boolean;
+  /** O registro some (cancelado) entre a leitura e o `updateMany` do `complete`. */
+  vanishOnUpdate?: boolean;
+  deleteFails?: boolean;
 };
 
 function build(opts: BuildOpts = {}) {
@@ -86,6 +92,10 @@ function build(opts: BuildOpts = {}) {
       },
       findFirst: async ({ where }: { where: Rec }) => assets.find((a) => match(a, where)) ?? null,
       updateMany: async ({ where, data }: { where: Rec; data: Rec }) => {
+        if (opts.vanishOnUpdate) {
+          assets.length = 0;
+          return { count: 0 };
+        }
         let count = 0;
         for (const a of assets) {
           if (match(a, where)) {
@@ -96,6 +106,10 @@ function build(opts: BuildOpts = {}) {
         return { count };
       },
       deleteMany: async ({ where }: { where: Rec }) => {
+        if (opts.claimLost) {
+          for (const a of assets) a.status = 'PROCESSING';
+          return { count: 0 };
+        }
         let count = 0;
         for (let i = assets.length - 1; i >= 0; i--) {
           if (match(assets[i], where)) {
@@ -138,6 +152,7 @@ function build(opts: BuildOpts = {}) {
     },
     headPrivateObject: async () => opts.head ?? null,
     deletePrivateObject: async (k: string) => {
+      if (opts.deleteFails) throw new Error('R2 fora do ar');
       deleted.push(k);
     },
     putPrivateObject: async (i: { tenantId: string; folder: string; ext: string }) => ({ key: key(i.tenantId, i.folder, i.ext) }),
@@ -245,4 +260,28 @@ test('poster: só vídeo; guarda em media/thumb', async () => {
   assert.notEqual(assets[0].thumbKey, oldThumb);
   assert.deepEqual(deleted, [oldThumb]);
   await assert.rejects(svc.poster(ctx(), 'as1', { buffer: Buffer.from('não é imagem') }), BadRequestException);
+});
+
+test('cancel perde a corrida para o complete: 409 e nada é apagado no storage', async () => {
+  const { svc, deleted, aborted } = build({ assets: [uploading({ multipartUploadId: 'up1', sizeBytes: BigInt(80 * MB) })], claimLost: true });
+  await assert.rejects(svc.cancel(ctx(), 'as1'), { message: 'Este envio já foi concluído.' });
+  await assert.rejects(build({ assets: [uploading()], claimLost: true }).svc.cancel(ctx(), 'as1'), ConflictException);
+  assert.deepEqual([deleted.length, aborted.length], [0, 0]);
+});
+
+test('cancel: falha do storage depois de reivindicar não falha o cancelamento', async () => {
+  Logger.overrideLogger(false);
+  try {
+    const { svc, assets } = build({ assets: [uploading({ thumbKey: `tenants/${TENANT}/media/thumb/t.jpg` })], deleteFails: true });
+    await svc.cancel(ctx(), 'as1');
+    assert.equal(assets.length, 0);
+  } finally {
+    Logger.overrideLogger(['log', 'error', 'warn', 'debug', 'verbose', 'fatal']);
+  }
+});
+
+test('complete: registro cancelado no meio responde 404 e não cria job', async () => {
+  const { svc, jobs } = build({ assets: [uploading()], head: { sizeBytes: 8421337, contentType: 'image/jpeg', etag: 'abc' }, vanishOnUpdate: true });
+  await assert.rejects(svc.complete(ctx(), 'as1'), { message: 'Arquivo não encontrado.' });
+  assert.equal(jobs.length, 0);
 });
