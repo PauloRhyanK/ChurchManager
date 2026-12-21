@@ -7,10 +7,16 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import {
+  AbortMultipartUploadCommand,
+  CompleteMultipartUploadCommand,
+  CreateMultipartUploadCommand,
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
+  ListPartsCommand,
   PutObjectCommand,
   S3Client,
+  UploadPartCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl as presign } from '@aws-sdk/s3-request-presigner';
 import { randomUUID } from 'crypto';
@@ -29,6 +35,11 @@ export const PDF_TOO_LARGE_MESSAGE = 'O PDF excede o limite de 10 MB.';
 /** Validade padrão e máxima da URL assinada, em segundos. */
 export const DEFAULT_SIGNED_URL_SECONDS = 300;
 export const MAX_SIGNED_URL_SECONDS = 3600;
+
+/** Validade da URL de envio (inteiro ou parte): 1 hora. */
+const UPLOAD_URL_SECONDS = 3600;
+/** Validade da URL de download com `attachment`: 5 minutos. */
+const DOWNLOAD_URL_SECONDS = 300;
 
 /** Tipos que o storage privado aceita em `uploadPrivateFile`. */
 export type PrivateFileType = 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf';
@@ -70,6 +81,19 @@ export interface PutPrivateObjectInput {
   contentType: string;
   /** Extensão sem ponto (ex.: `jpg`). */
   ext: string;
+}
+
+export interface CreateUploadInput {
+  tenantId: string;
+  folder: string;
+  ext: string;
+  contentType: string;
+}
+
+export interface UploadedPart {
+  number: number;
+  etag: string;
+  sizeBytes: number;
 }
 
 export interface UploadPrivateFileInput {
@@ -195,6 +219,183 @@ export class PrivateStorageService {
     this.logger.log(`Arquivo privado removido: ${key}`);
   }
 
+  /** URL assinada de `PUT` (1 hora) para o navegador enviar direto ao bucket. Devolve a chave a gravar no banco. */
+  async createUploadUrl(input: CreateUploadInput): Promise<{ key: string; url: string }> {
+    const bucket = this.requireBucket();
+    const key = buildPrivateKey(input.tenantId, input.folder, input.ext);
+    try {
+      const url = await presign(
+        this.client(),
+        new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: input.contentType }),
+        { expiresIn: UPLOAD_URL_SECONDS },
+      );
+      return { key, url };
+    } catch (error) {
+      this.logFailure('URL de envio', error);
+      throw new InternalServerErrorException('Não foi possível preparar o envio do arquivo.');
+    }
+  }
+
+  /** Abre um envio em partes. */
+  async createMultipartUpload(input: CreateUploadInput): Promise<{ key: string; uploadId: string }> {
+    const bucket = this.requireBucket();
+    const key = buildPrivateKey(input.tenantId, input.folder, input.ext);
+    try {
+      const out = await this.client().send(
+        new CreateMultipartUploadCommand({ Bucket: bucket, Key: key, ContentType: input.contentType }),
+      );
+      if (!out.UploadId) throw new Error('R2 não devolveu UploadId');
+      return { key, uploadId: out.UploadId };
+    } catch (error) {
+      this.logFailure('início do envio em partes', error);
+      throw new InternalServerErrorException('Não foi possível preparar o envio do arquivo.');
+    }
+  }
+
+  /** URL assinada (1 hora) para enviar uma parte. */
+  async signUploadPart(key: string, uploadId: string, partNumber: number): Promise<string> {
+    const bucket = this.requireBucket();
+    assertPrivateKey(key);
+    try {
+      return await presign(
+        this.client(),
+        new UploadPartCommand({ Bucket: bucket, Key: key, UploadId: uploadId, PartNumber: partNumber }),
+        { expiresIn: UPLOAD_URL_SECONDS },
+      );
+    } catch (error) {
+      this.logFailure('URL de parte', error);
+      throw new InternalServerErrorException('Não foi possível preparar o envio do arquivo.');
+    }
+  }
+
+  /** Partes já recebidas, em ordem de número. Segue as páginas do R2 até acabar. */
+  async listUploadedParts(key: string, uploadId: string): Promise<UploadedPart[]> {
+    const bucket = this.requireBucket();
+    assertPrivateKey(key);
+    const parts: UploadedPart[] = [];
+    try {
+      let marker: string | undefined;
+      for (;;) {
+        const out = await this.client().send(
+          new ListPartsCommand({ Bucket: bucket, Key: key, UploadId: uploadId, PartNumberMarker: marker }),
+        );
+        for (const p of out.Parts ?? []) {
+          parts.push({ number: p.PartNumber as number, etag: stripQuotes(p.ETag) ?? '', sizeBytes: p.Size ?? 0 });
+        }
+        if (!out.IsTruncated || !out.NextPartNumberMarker) break;
+        marker = out.NextPartNumberMarker;
+      }
+    } catch (error) {
+      this.logFailure('listagem de partes', error);
+      throw new InternalServerErrorException('Não foi possível conferir o envio do arquivo.');
+    }
+    return parts.sort((a, b) => a.number - b.number);
+  }
+
+  /** Junta as partes no objeto final. */
+  async completeMultipartUpload(key: string, uploadId: string, parts: { number: number; etag: string }[]): Promise<void> {
+    const bucket = this.requireBucket();
+    assertPrivateKey(key);
+    try {
+      await this.client().send(
+        new CompleteMultipartUploadCommand({
+          Bucket: bucket,
+          Key: key,
+          UploadId: uploadId,
+          MultipartUpload: { Parts: parts.map((p) => ({ PartNumber: p.number, ETag: `"${stripQuotes(p.etag)}"` })) },
+        }),
+      );
+    } catch (error) {
+      this.logFailure('conclusão do envio em partes', error);
+      throw new InternalServerErrorException('Não foi possível concluir o envio do arquivo.');
+    }
+  }
+
+  /** Descarta um envio em partes e as partes já gravadas. */
+  async abortMultipartUpload(key: string, uploadId: string): Promise<void> {
+    const bucket = this.requireBucket();
+    assertPrivateKey(key);
+    try {
+      await this.client().send(new AbortMultipartUploadCommand({ Bucket: bucket, Key: key, UploadId: uploadId }));
+    } catch (error) {
+      this.logFailure('cancelamento do envio em partes', error);
+      throw new InternalServerErrorException('Não foi possível cancelar o envio do arquivo.');
+    }
+  }
+
+  /** Tamanho, tipo e etag (sem aspas) reais do objeto; `null` se não existe. */
+  async headPrivateObject(
+    key: string,
+  ): Promise<{ sizeBytes: number; contentType: string | null; etag: string | null } | null> {
+    const bucket = this.requireBucket();
+    assertPrivateKey(key);
+    try {
+      const out = await this.client().send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+      return { sizeBytes: out.ContentLength ?? 0, contentType: out.ContentType ?? null, etag: stripQuotes(out.ETag) };
+    } catch (error) {
+      if (isNotFound(error)) return null;
+      this.logFailure('consulta do objeto', error);
+      throw new InternalServerErrorException('Não foi possível ler o arquivo.');
+    }
+  }
+
+  /** Conteúdo do objeto (inteiro ou só o trecho `range`, inclusivo); `null` se não existe. */
+  async getPrivateObject(key: string, range?: { start: number; end: number }): Promise<Buffer | null> {
+    const bucket = this.requireBucket();
+    assertPrivateKey(key);
+    try {
+      const out = await this.client().send(
+        new GetObjectCommand({
+          Bucket: bucket,
+          Key: key,
+          ...(range ? { Range: `bytes=${range.start}-${range.end}` } : {}),
+        }),
+      );
+      if (!out.Body) return null;
+      return Buffer.from(await out.Body.transformToByteArray());
+    } catch (error) {
+      if (isNotFound(error)) return null;
+      this.logFailure('leitura do objeto', error);
+      throw new InternalServerErrorException('Não foi possível ler o arquivo.');
+    }
+  }
+
+  /**
+   * URL de leitura que não muda dentro da mesma janela (1 h por padrão), para o navegador reaproveitar o cache.
+   * Assina com a data no início da janela e validade de duas janelas.
+   */
+  async getStableSignedUrl(key: string, windowSeconds = 3600): Promise<string> {
+    const bucket = this.requireBucket();
+    assertPrivateKey(key);
+    const windowMs = Math.max(1, Math.trunc(windowSeconds)) * 1000;
+    const signingDate = new Date(Math.floor(Date.now() / windowMs) * windowMs);
+    try {
+      return await presign(this.client(), new GetObjectCommand({ Bucket: bucket, Key: key }), {
+        expiresIn: (windowMs / 1000) * 2,
+        signingDate,
+      });
+    } catch (error) {
+      this.logFailure('assinatura de URL estável', error);
+      throw new InternalServerErrorException('Não foi possível gerar o link do arquivo.');
+    }
+  }
+
+  /** URL de leitura por 5 minutos que força o download com o nome `fileName`. */
+  async getDownloadUrl(key: string, fileName: string): Promise<string> {
+    const bucket = this.requireBucket();
+    assertPrivateKey(key);
+    try {
+      return await presign(
+        this.client(),
+        new GetObjectCommand({ Bucket: bucket, Key: key, ResponseContentDisposition: contentDisposition(fileName) }),
+        { expiresIn: DOWNLOAD_URL_SECONDS },
+      );
+    } catch (error) {
+      this.logFailure('assinatura de URL de download', error);
+      throw new InternalServerErrorException('Não foi possível gerar o link do arquivo.');
+    }
+  }
+
   private client(): S3Client {
     if (!this.s3Client) {
       this.s3Client = new S3Client({
@@ -265,6 +466,22 @@ function assertPrivateKey(key: string): void {
   if (typeof key !== 'string' || !key.startsWith('tenants/') || key.split('/').includes('..')) {
     throw new Error('Chave de arquivo privado inválida.');
   }
+}
+
+function stripQuotes(etag: string | undefined): string | null {
+  return etag === undefined ? null : etag.replace(/^"|"$/g, '');
+}
+
+function isNotFound(error: unknown): boolean {
+  const e = error as { name?: string; $metadata?: { httpStatusCode?: number } };
+  return e?.$metadata?.httpStatusCode === 404 || e?.name === 'NoSuchKey' || e?.name === 'NotFound';
+}
+
+/** `attachment` com nome ASCII seguro (sem aspas, barra nem controle) e o nome real em `filename*`. */
+function contentDisposition(fileName: string): string {
+  const clean = fileName.replace(/[\u0000-\u001f\u007f]/g, '');
+  const ascii = clean.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(clean).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`;
 }
 
 function describeAccepted(accept: readonly PrivateFileType[]): string {
