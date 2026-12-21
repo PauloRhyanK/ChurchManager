@@ -200,6 +200,7 @@ model Tenant {
   cellTrainees           CellTrainee[]
   cellConsolidations     CellConsolidation[]
   cellConsolidationNotes CellConsolidationNote[]
+  cellSettings           CellSettings?
   // ===== fim CÉLULAS =====
 
   // ===== MÍDIA — ACERVO — dono: Mídia 0 e 1 =====
@@ -2924,6 +2925,10 @@ model Cell {
   multiplicationDate DateTime?     @map("multiplication_date") @db.Date
   goalParticipants   Int?          @map("goal_participants")
   newHostMemberId    String?       @map("new_host_member_id") @db.Uuid
+  /// Mostrar nome e telefone do líder no buscador público (só com a permissão dele).
+  publicLeaderContact Boolean      @default(false) @map("public_leader_contact")
+  /// Girar os papéis da célula para a próxima pessoa a cada reunião lançada.
+  rolesRotate        Boolean       @default(false) @map("roles_rotate")
   createdById        String?       @map("created_by_id") @db.Uuid
   createdAt          DateTime      @default(now()) @map("created_at")
   updatedAt          DateTime      @updatedAt @map("updated_at")
@@ -3152,6 +3157,20 @@ model CellConsolidationNote {
 
   @@index([consolidationId])
   @@map("cell_consolidation_notes")
+}
+
+/// Configurações das Células por igreja: de onde sai o lançamento da oferta no Financeiro.
+model CellSettings {
+  id                   String   @id @default(uuid()) @db.Uuid
+  tenantId             String   @unique @map("tenant_id") @db.Uuid
+  offeringAccountId    String?  @map("offering_account_id") @db.Uuid
+  offeringCategoryId   String?  @map("offering_category_id") @db.Uuid
+  offeringCostCenterId String?  @map("offering_cost_center_id") @db.Uuid
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("cell_settings")
 }
 
 // ===== fim CÉLULAS =====

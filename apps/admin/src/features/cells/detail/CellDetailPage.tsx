@@ -15,8 +15,9 @@ import { CELL_STATUS, cellKeys } from "../shared/types";
 import { AttendanceGrid } from "./AttendanceGrid";
 import { ParticipantsTab } from "./ParticipantsTab";
 import { ProfileTab } from "./ProfileTab";
+import { PlanningTab } from "../planning/PlanningTab";
 
-/** Ficha da célula em abas: Frequência · Participantes · Perfil · Planejamento (Onda 3). */
+/** Ficha da célula em abas: Frequência · Participantes · Perfil · Planejamento. */
 export default function CellDetailPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
@@ -84,14 +85,7 @@ export default function CellDetailPage() {
             value: "planejamento",
             label: "Planejamento",
             icon: CalendarDays,
-            content: (
-              <EmptyState
-                title="Planejamento em breve"
-                description="Calendário, papéis, recesso e submetas da célula chegam na próxima etapa."
-                icon={CalendarDays}
-                compact
-              />
-            ),
+            content: <PlanningTab cellId={cell.id} canEdit={canEdit} canManage={cell.canManage} active={active} />,
           },
         ]}
       />

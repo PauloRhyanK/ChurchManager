@@ -7,7 +7,7 @@ import type { AuthUser } from '../auth/auth-user';
 import { CellsCommonService } from './cells-common.service';
 import { CellScope, CellsScopeService } from './cells-scope.service';
 import { CellsStructureService } from './cells-structure.service';
-import { Actor, MODULE, dayStr, overdueInfo, todayBr, toDay } from './cells.shared';
+import { Actor, MODULE, addDays, dayStr, overdueInfo, todayBr, toDay } from './cells.shared';
 import {
   AddParticipantsDto,
   CellFieldsDto,
@@ -46,7 +46,7 @@ export class CellsService {
         _max: { date: true },
       }),
       this.prisma.cellRecess.findMany({
-        where: { tenantId, OR: [{ cellId: null }, { cellId: { in: ids } }], endDate: { gte: toDay(todayBr()) } },
+        where: { tenantId, OR: [{ cellId: null }, { cellId: { in: ids } }], endDate: { gte: toDay(addDays(todayBr(), -45)) } },
       }),
     ]);
     const lastBy = new Map(last.map((l) => [l.cellId, dayStr(l._max.date)]));
@@ -234,6 +234,8 @@ export class CellsService {
       longitude: row.longitude,
       onlineUrl: row.onlineUrl,
       isPublic: row.isPublic,
+      publicLeaderContact: row.publicLeaderContact,
+      rolesRotate: row.rolesRotate,
       closedAt: row.closedAt?.toISOString() ?? null,
       closedReason: row.closedReason,
       multipliedAt: row.multipliedAt?.toISOString() ?? null,
@@ -254,7 +256,7 @@ export class CellsService {
     const out: Prisma.CellUncheckedUpdateInput = {};
     const keys: Array<keyof CellFieldsDto> = [
       'name', 'kind', 'description', 'weekday', 'startsAt', 'endsAt', 'frequency', 'zipCode', 'street', 'streetNumber',
-      'complement', 'district', 'city', 'latitude', 'longitude', 'isOnline', 'onlineUrl', 'isPublic', 'nodeId', 'branchId', 'originCellId',
+      'complement', 'district', 'city', 'latitude', 'longitude', 'isOnline', 'onlineUrl', 'isPublic', 'publicLeaderContact', 'rolesRotate', 'nodeId', 'branchId', 'originCellId',
     ];
     for (const k of keys) if (dto[k] !== undefined) (out as Record<string, unknown>)[k] = dto[k];
     if (dto.state !== undefined) out.state = dto.state ? dto.state.toUpperCase() : null;

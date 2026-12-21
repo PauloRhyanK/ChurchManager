@@ -33,6 +33,8 @@ const schema = z.object({
   streetNumber: z.string(),
   district: z.string(),
   city: z.string(),
+  latitude: z.string().refine((v) => v === "" || (!Number.isNaN(Number(v.replace(",", "."))) && Math.abs(Number(v.replace(",", "."))) <= 90), "Latitude inválida."),
+  longitude: z.string().refine((v) => v === "" || (!Number.isNaN(Number(v.replace(",", "."))) && Math.abs(Number(v.replace(",", "."))) <= 180), "Longitude inválida."),
   isOnline: z.boolean(),
   onlineUrl: z.string(),
   isPublic: z.boolean(),
@@ -71,6 +73,8 @@ export function CellFormSheet({ open, onOpenChange, cell, canManage = true }: Ce
     streetNumber: cell?.streetNumber ?? "",
     district: cell?.district ?? "",
     city: cell?.city ?? "",
+    latitude: cell?.latitude != null ? String(cell.latitude) : "",
+    longitude: cell?.longitude != null ? String(cell.longitude) : "",
     isOnline: cell?.isOnline ?? false,
     onlineUrl: cell?.onlineUrl ?? "",
     isPublic: cell?.isPublic ?? false,
@@ -103,6 +107,8 @@ export function CellFormSheet({ open, onOpenChange, cell, canManage = true }: Ce
           streetNumber: emptyToNull(v.streetNumber),
           district: emptyToNull(v.district),
           city: emptyToNull(v.city),
+          latitude: v.latitude.trim() === "" ? null : Number(v.latitude.replace(",", ".")),
+          longitude: v.longitude.trim() === "" ? null : Number(v.longitude.replace(",", ".")),
           isOnline: v.isOnline,
           onlineUrl: emptyToNull(v.onlineUrl),
           isPublic: v.isPublic,
@@ -188,6 +194,14 @@ export function CellFormSheet({ open, onOpenChange, cell, canManage = true }: Ce
               {(field) => <Input {...field} />}
             </FormRow>
           </div>
+          <div className="grid grid-cols-2 gap-4">
+            <FormRow control={form.control} name="latitude" label="Latitude (mapa)">
+              {(field) => <Input inputMode="decimal" placeholder="-23.55" {...field} />}
+            </FormRow>
+            <FormRow control={form.control} name="longitude" label="Longitude (mapa)">
+              {(field) => <Input inputMode="decimal" placeholder="-46.63" {...field} />}
+            </FormRow>
+          </div>
           <FormRow control={form.control} name="isOnline" label="Reunião online">
             {(field) => <Switch checked={field.value} onCheckedChange={field.onChange} />}
           </FormRow>
@@ -196,7 +210,7 @@ export function CellFormSheet({ open, onOpenChange, cell, canManage = true }: Ce
               {(field) => <Input inputMode="url" placeholder="https://" {...field} />}
             </FormRow>
           )}
-          <FormRow control={form.control} name="isPublic" label="Aparece no buscador do site" description="Usado quando o buscador público estiver ativo.">
+          <FormRow control={form.control} name="isPublic" label="Aparece no buscador do site" description="Só dados públicos: nome, dia, horário, bairro e cidade. A prévia fica no Perfil.">
             {(field) => <Switch checked={field.value} onCheckedChange={field.onChange} />}
           </FormRow>
           <FormRow control={form.control} name="description" label="Observações">
