@@ -22,6 +22,6 @@ A API não tem ESLint. Avisos (warnings) de lint no admin são tolerados; erros 
 - Textos novos de interface e mensagens em pt-BR.
 - Ciclo: Implementar → Testar → Inspecionar o diff → Corrigir → Testar → Validar o comportamento observado pelo usuário.
 
-## Merge pela fila
+## Merge (Flow desligado por enquanto)
 
-A `main` só aceita merge com o selo `fabrica/fila`, que só a fila da Fábrica (KusterTech Flow) grava. PR de sessão abre com o rótulo `fila` (`gh pr create --label fila`, ou `gh pr edit <n> --add-label fila`) e a fila roda `verificacaoDaSessao` de `.fabrica/config.json` sobre a `main`, revisa e mergeia, um de cada vez. Nunca mergeie direto nem desligue a regra.
+O KusterTech Flow e a fila `fabrica/fila` estão desligados por enquanto, e a regra da `main` que exigia o selo `fabrica/fila` foi desativada (não apagada). Não use os rótulos `fila` nem `fila-direta` e não espere a fila: abra o PR normalmente, rode a verificação proporcional à mudança e só mergeie quando o dono pedir. Deploys que antes só a fila disparava não sobem sozinhos; não os dispare à mão sem o dono pedir. Para religar, o dono reativa o Flow e a regra "Fila da Fábrica" da `main` e reverte este PR.
