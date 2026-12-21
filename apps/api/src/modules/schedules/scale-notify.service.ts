@@ -10,6 +10,8 @@ export interface AssignmentLine {
   startsAt: Date;
   roleName: string;
   ministryName: string;
+  /** Link público de confirmação (sem login) deste voluntariado. */
+  confirmUrl?: string;
 }
 
 const WEEKDAYS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
@@ -38,12 +40,26 @@ export class ScaleNotifyService {
     return buildOnboardingUrl(base, '/escalas/minhas');
   }
 
+  /** Link público (sem login) para confirmar ou recusar um voluntariado. */
+  confirmUrl(token: string): string {
+    const base = resolveAdminWebBaseUrl({
+      adminWebBaseUrl: this.config.get<string>('ADMIN_WEB_BASE_URL'),
+      adminCorsOrigin: this.config.get<string>('ADMIN_CORS_ORIGIN'),
+    });
+    return buildOnboardingUrl(base, `/escala/confirmar/${token}`);
+  }
+
+  /** E-mail livre (trocas). Falha de envio não derruba a operação. */
+  send(message: { to: string; subject: string; html: string; text: string }): Promise<boolean> {
+    return this.safeSend(message);
+  }
+
   /** Devolve `true` se o e-mail saiu. Falha de envio não derruba a escala. */
   async sendAssignments(to: string, name: string, churchName: string, lines: AssignmentLine[], autoConfirmed: boolean) {
     const items = lines
       .map(
         (l) =>
-          `<li><strong>${escapeHtml(l.eventName)}</strong> — ${escapeHtml(formatWhen(l.startsAt))}<br/>${escapeHtml(l.ministryName)}: ${escapeHtml(l.roleName)}</li>`,
+          `<li><strong>${escapeHtml(l.eventName)}</strong> — ${escapeHtml(formatWhen(l.startsAt))}<br/>${escapeHtml(l.ministryName)}: ${escapeHtml(l.roleName)}${l.confirmUrl ? `<br/><a href="${escapeHtml(l.confirmUrl)}">Confirmar ou recusar sem entrar no painel</a>` : ''}</li>`,
       )
       .join('');
     const url = this.panelUrl();
@@ -54,7 +70,7 @@ export class ScaleNotifyService {
       to,
       subject: `Você foi escalado(a) — ${churchName}`,
       html: `<p>Olá, ${escapeHtml(name)}!</p><p>${intro}</p><ul>${items}</ul><p><a href="${escapeHtml(url)}">Abrir minhas escalas</a></p>`,
-      text: `Olá, ${name}! ${intro}\n${lines.map((l) => `- ${l.eventName}, ${formatWhen(l.startsAt)} (${l.ministryName}: ${l.roleName})`).join('\n')}\n${url}`,
+      text: `Olá, ${name}! ${intro}\n${lines.map((l) => `- ${l.eventName}, ${formatWhen(l.startsAt)} (${l.ministryName}: ${l.roleName})${l.confirmUrl ? ` ${l.confirmUrl}` : ''}`).join('\n')}\n${url}`,
     });
   }
 

@@ -13,6 +13,7 @@ export interface ResolvedScaleSettings {
   requireRoleValidation: boolean;
   oneSchedulePerDay: boolean;
   notifyLeadersOnSwap: boolean;
+  swapRequiresApproval: boolean;
 }
 
 export const DEFAULT_SETTINGS: ResolvedScaleSettings = {
@@ -24,6 +25,7 @@ export const DEFAULT_SETTINGS: ResolvedScaleSettings = {
   requireRoleValidation: false,
   oneSchedulePerDay: false,
   notifyLeadersOnSwap: true,
+  swapRequiresApproval: false,
 };
 
 const OVERRIDABLE = [
@@ -33,6 +35,7 @@ const OVERRIDABLE = [
   'maxDaysPerWeek',
   'requireRoleValidation',
   'oneSchedulePerDay',
+  'swapRequiresApproval',
 ] as const;
 
 @Injectable()
@@ -54,6 +57,7 @@ export class ScaleSettingsService {
       requireRoleValidation: row.requireRoleValidation,
       oneSchedulePerDay: row.oneSchedulePerDay,
       notifyLeadersOnSwap: row.notifyLeadersOnSwap,
+      swapRequiresApproval: row.swapRequiresApproval,
     };
   }
 
@@ -97,6 +101,7 @@ export class ScaleSettingsService {
           maxDaysPerWeek: r?.maxDaysPerWeek ?? null,
           requireRoleValidation: r?.requireRoleValidation ?? null,
           oneSchedulePerDay: r?.oneSchedulePerDay ?? null,
+          swapRequiresApproval: r?.swapRequiresApproval ?? null,
         };
       }),
     };
@@ -112,6 +117,7 @@ export class ScaleSettingsService {
       ...(dto.requireRoleValidation !== undefined && { requireRoleValidation: dto.requireRoleValidation }),
       ...(dto.oneSchedulePerDay !== undefined && { oneSchedulePerDay: dto.oneSchedulePerDay }),
       ...(dto.notifyLeadersOnSwap !== undefined && { notifyLeadersOnSwap: dto.notifyLeadersOnSwap }),
+      ...(dto.swapRequiresApproval !== undefined && { swapRequiresApproval: dto.swapRequiresApproval }),
     };
     const before = await this.tenantSettings(tenantId);
     await this.prisma.scaleSettings.upsert({

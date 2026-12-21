@@ -5,7 +5,9 @@ import { AuditService } from '../audit/audit.service';
 import { AssignDto, CandidatesQueryDto, GridQueryDto, NotifyDto } from './dto/schedules.dto';
 import { ScaleHistoryService } from './scale-history.service';
 import { ScaleNotifyService, formatWhen, type AssignmentLine } from './scale-notify.service';
+import { ScaleHealthService } from './scale-health.service';
 import { ResolvedScaleSettings, ScaleSettingsService } from './scale-settings.service';
+import { ScaleTokensService } from './scale-tokens.service';
 import {
   WARNING_LABELS,
   eventEnd,
@@ -37,6 +39,8 @@ export class ScaleGridService {
     private readonly settings: ScaleSettingsService,
     private readonly history: ScaleHistoryService,
     private readonly notifier: ScaleNotifyService,
+    private readonly tokens: ScaleTokensService,
+    private readonly health: ScaleHealthService,
   ) {}
 
   // ---------- grade ----------
@@ -306,6 +310,23 @@ export class ScaleGridService {
       include: { event: true, role: { select: { name: true } } },
       orderBy: { event: { startsAt: 'asc' } },
     });
+    if (settings.blockOnWeeklyLimit && vols.length) {
+      const times = vols.map((v) => v.event.startsAt.getTime());
+      const over = await this.health.weeklyExcess(tenantId, [...new Set(vols.map((v) => v.memberId))], settings.maxDaysPerWeek, {
+        from: new Date(Math.min(...times)),
+        to: new Date(Math.max(...times)),
+      });
+      const offenders = vols.filter((v) => over.get(v.memberId)?.has(localParts(v.event.startsAt).date));
+      if (offenders.length) {
+        const people = await this.prisma.member.findMany({
+          where: { tenantId, id: { in: [...new Set(offenders.map((o) => o.memberId))] } },
+          select: { fullName: true, socialName: true },
+        });
+        throw new BadRequestException(
+          `Notificação bloqueada: ${people.map((p) => memberDisplayName(p)).join(', ')} passa(m) do limite de ${settings.maxDaysPerWeek} dia(s) por semana. Remova o excesso ou ajuste a configuração.`,
+        );
+      }
+    }
     if (!vols.length) return { notified: 0, autoConfirmed: settings.autoConfirm, members: [], panelUrl: this.notifier.panelUrl() };
     const now = new Date();
     const status = settings.autoConfirm ? ScaleVolunteeringStatus.CONFIRMED : ScaleVolunteeringStatus.PENDING;
@@ -325,6 +346,10 @@ export class ScaleGridService {
         tx,
       );
     });
+    const links = await this.tokens.issueMany(
+      tenantId,
+      vols.map((v) => ({ volunteeringId: v.id, expiresAt: new Date(eventEnd(v.event.startsAt, v.event.endsAt).getTime() + 24 * 3600 * 1000) })),
+    );
     const memberIds = [...new Set(vols.map((v) => v.memberId))];
     const members = await this.prisma.member.findMany({
       where: { tenantId, id: { in: memberIds } },
@@ -335,10 +360,18 @@ export class ScaleGridService {
     for (const m of members) {
       const lines: AssignmentLine[] = vols
         .filter((v) => v.memberId === m.id)
-        .map((v) => ({ eventName: v.event.name, startsAt: v.event.startsAt, roleName: v.role.name, ministryName: ministry.name }));
+        .map((v) => ({
+          eventName: v.event.name,
+          startsAt: v.event.startsAt,
+          roleName: v.role.name,
+          ministryName: ministry.name,
+          confirmUrl: links.has(v.id) ? this.notifier.confirmUrl(links.get(v.id)!) : undefined,
+        }));
       const name = memberDisplayName(m);
       const emailed = m.email ? await this.notifier.sendAssignments(m.email, name, tenant?.name ?? 'Igreja', lines, settings.autoConfirm) : false;
-      const text = `Olá, ${name}! Você foi escalado(a): ${lines.map((l) => `${l.eventName} (${formatWhen(l.startsAt)}, ${l.roleName})`).join('; ')}. ${settings.autoConfirm ? '' : 'Confirme aqui: '}${panelUrl}`;
+      const text = `Olá, ${name}! Você foi escalado(a): ${lines
+        .map((l) => `${l.eventName} (${formatWhen(l.startsAt)}, ${l.roleName})${l.confirmUrl ? ` — ${settings.autoConfirm ? 'recusar' : 'confirmar ou recusar'}: ${l.confirmUrl}` : ''}`)
+        .join('; ')}`;
       result.push({ memberId: m.id, name, phone: m.phone, hasEmail: !!m.email, emailed, text });
     }
     return { notified: vols.length, autoConfirmed: settings.autoConfirm, members: result, panelUrl };

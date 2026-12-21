@@ -111,3 +111,23 @@ export const WARNING_LABELS: Record<string, string> = {
   UNAVAILABLE: 'não está disponível nesse dia e período',
   CONFLICT: 'já está escalado em outro evento no mesmo horário',
 };
+
+/** Segunda-feira (data local `YYYY-MM-DD`) da semana da data informada. */
+export function weekStartOf(date: string): string {
+  const d = new Date(`${date}T12:00:00Z`);
+  const back = (d.getUTCDay() + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - back);
+  return d.toISOString().slice(0, 10);
+}
+
+export const REASON_LABELS: Record<string, string> = {
+  NO_POOL: 'ninguém cadastrado neste ministério',
+  NO_ROLE: 'sem a função',
+  PENDING_ROLE: 'função ainda não validada',
+  ALREADY_IN_EVENT: 'já escalado(a) neste evento',
+  BLOCKED: 'data bloqueada',
+  UNAVAILABLE: 'indisponível no dia/período',
+  CONFLICT: 'escalado(a) em outro evento no mesmo horário',
+  SAME_DAY: 'já escalado(a) em outro evento no dia',
+  WEEKLY_LIMIT: 'passaria do limite de dias na semana',
+};

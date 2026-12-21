@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "@tanstack/react-query";
-import { BookOpen, CalendarCheck, CalendarDays, LayoutGrid, List, Pencil, Plus, Repeat, Trash2 } from "lucide-react";
+import { BookOpen, CalendarCheck, CalendarDays, History, LayoutGrid, List, Pencil, Plus, Repeat, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -37,6 +37,7 @@ import { schedulesApi } from "../shared/api";
 import { EVENT_STATUS, PERIODICITY_LABELS, SCHEDULES_KEY, WEEKDAYS } from "../shared/labels";
 import type { ScaleEventItem } from "../shared/types";
 import { CalendarView } from "./CalendarView";
+import { HistorySheet } from "../shared/HistorySheet";
 import { EventFormSheet } from "./EventFormSheet";
 
 type Filter = "ministryId" | "status" | "when";
@@ -153,6 +154,7 @@ export default function SchedulesPage() {
   const nav = useNavigate();
   const [view, setView] = useState<"list" | "calendar">("list");
   const [form, setForm] = useState<{ event: ScaleEventItem | null } | null>(null);
+  const [history, setHistory] = useState<ScaleEventItem | null>(null);
   const [toDelete, setToDelete] = useState<ScaleEventItem | null>(null);
   const [deleteScope, setDeleteScope] = useState<"this" | "series">("this");
   const today = toDateInputValue(new Date());
@@ -234,6 +236,7 @@ export default function SchedulesPage() {
           {canEdit && e.ministries.length > 0 && (
             <MountMenu ministries={e.ministries.map((m) => ({ id: m.ministryId, name: m.name }))} eventIds={[e.id]} label="Montar escala" />
           )}
+          <IconButton icon={History} label="Histórico de alterações" onClick={() => setHistory(e)} />
           {canEdit && <IconButton icon={Pencil} label="Editar evento" onClick={() => setForm({ event: e })} />}
           {canEdit && (
             <IconButton
@@ -364,7 +367,8 @@ export default function SchedulesPage() {
                   {canEdit && e.ministries.length > 0 && (
                     <MountMenu ministries={e.ministries.map((m) => ({ id: m.ministryId, name: m.name }))} eventIds={[e.id]} label="Montar escala" />
                   )}
-                  {canEdit && <IconButton icon={Pencil} label="Editar evento" onClick={() => setForm({ event: e })} />}
+                  <IconButton icon={History} label="Histórico de alterações" onClick={() => setHistory(e)} />
+          {canEdit && <IconButton icon={Pencil} label="Editar evento" onClick={() => setForm({ event: e })} />}
                 </div>
               ))
             )}
@@ -373,6 +377,7 @@ export default function SchedulesPage() {
       )}
 
       {form && <EventFormSheet event={form.event} open onClose={() => setForm(null)} />}
+      <HistorySheet eventId={history?.id ?? null} title={history?.name} onClose={() => setHistory(null)} />
       <DeleteEventDialog
         event={toDelete}
         scope={deleteScope}

@@ -10,7 +10,11 @@ export const schedulesNav: ModuleNav = {
   children: [
     { title: "Escalas", url: "/escalas" },
     { title: "Minhas escalas", url: "/escalas/minhas" },
+    { title: "Saúde da escala", url: "/escalas/saude" },
+    { title: "Trocas", url: "/escalas/trocas" },
+    { title: "Check-in", url: "/escalas/checkin" },
     { title: "Voluntários", url: "/escalas/voluntarios" },
+    { title: "Times", url: "/escalas/times" },
     { title: "Ministérios e funções", url: "/escalas/ministerios" },
     { title: "Relatórios", url: "/escalas/relatorios" },
     { title: "Configurações", url: "/escalas/configuracoes" },
