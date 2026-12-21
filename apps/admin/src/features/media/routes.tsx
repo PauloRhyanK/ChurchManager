@@ -3,7 +3,7 @@ import { ClipboardList, Clapperboard, Images, KanbanSquare, Settings } from "luc
 import { ComingSoonPage } from "@/components/kit";
 import NotFound from "@/pages/NotFound";
 import { PermissionRoute } from "@/routes/PermissionRoute";
-import LibraryUploadPage from "./upload/LibraryUploadPage";
+import LibraryPage from "./library/LibraryPage";
 
 /**
  * Rotas internas de Mídia, relativas a "/midia". O `AppRoutes` monta este componente em
@@ -31,7 +31,7 @@ export default function MediaRoutes() {
         path="demandas"
         element={<ComingSoonPage title="Demandas" icon={KanbanSquare} description="Quadro de tarefas da equipe de mídia." />}
       />
-      <Route path="acervo" element={<LibraryUploadPage />} />
+      <Route path="acervo" element={<LibraryPage />} />
       <Route element={<PermissionRoute module="MEDIA_PHOTOS" />}>
         <Route
           path="fotos"

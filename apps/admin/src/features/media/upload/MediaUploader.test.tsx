@@ -66,4 +66,27 @@ describe("MediaUploader", () => {
     expect(screen.getByText("Sem conexão. O envio continua quando a rede voltar.")).toBeInTheDocument();
     expect(screen.getByText("Pausado")).toBeInTheDocument();
   });
+
+  it("com envio em curso avisa ao sair da página e conta a quem usa; ao terminar, solta", () => {
+    const leaving = () => {
+      const e = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    const onBusyChange = vi.fn();
+    const ui = () => (
+      <TooltipProvider>
+        <MediaUploader baseUrl={BASE} onBusyChange={onBusyChange} />
+      </TooltipProvider>
+    );
+    mockHook([item({ state: "uploading", progress: 40 })]);
+    const { rerender } = render(ui());
+    expect(leaving()).toBe(true);
+    expect(onBusyChange).toHaveBeenLastCalledWith(true);
+
+    mockHook([]);
+    rerender(ui());
+    expect(leaving()).toBe(false);
+    expect(onBusyChange).toHaveBeenLastCalledWith(false);
+  });
 });
