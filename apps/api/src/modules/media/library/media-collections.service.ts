@@ -26,6 +26,7 @@ type CollectionRow = {
   coverAssetId: string | null;
 };
 
+const TX_OPTIONS = { maxWait: 10_000, timeout: 20_000 };
 const BRAND_NAME = 'Marca';
 const NOT_FOUND = 'Coleção não encontrada.';
 const lockKey = (tenantId: string) => `media-collections-${tenantId}`;
@@ -47,7 +48,7 @@ export class MediaCollectionsService {
       select: { id: true },
     });
     if (!existing) await this.ensureSystemCollection(tenantId, brand);
-    const rows = await this.rows(tenantId);
+    const rows = await this.rows(this.prisma, tenantId);
     const nodes = await this.toNodes(tenantId, rows);
     return nodes.sort(
       (a, b) =>
@@ -59,105 +60,117 @@ export class MediaCollectionsService {
 
   async create(user: AuthUser, dto: CreateCollectionDto): Promise<CollectionNode> {
     const tenantId = user.tenantId;
-    const rows = await this.rows(tenantId);
-    const parentId = dto.parentId ?? null;
-    if (parentId !== null) {
-      if (!rows.some((r) => r.id === parentId)) throw new BadRequestException('A coleção de destino não existe.');
-      if (depthOf(rows, parentId) >= MAX_COLLECTION_DEPTH) throw tooDeep();
-    }
-    this.assertUniqueName(rows, parentId, dto.name, null);
-    const created = await this.prisma.mediaCollection.create({
-      data: { tenantId, parentId, name: dto.name, type: MediaCollectionType.MANUAL, createdById: user.userId },
-      select: ROW_SELECT,
+    const created = await this.locked(tenantId, async (tx) => {
+      const rows = await this.rows(tx, tenantId);
+      const parentId = dto.parentId ?? null;
+      if (parentId !== null) {
+        if (!rows.some((r) => r.id === parentId)) throw new BadRequestException('A coleção de destino não existe.');
+        if (depthOf(rows, parentId) >= MAX_COLLECTION_DEPTH) throw tooDeep();
+      }
+      this.assertUniqueName(rows, parentId, dto.name, null);
+      return tx.mediaCollection.create({
+        data: { tenantId, parentId, name: dto.name, type: MediaCollectionType.MANUAL, createdById: user.userId },
+        select: ROW_SELECT,
+      });
     });
     return (await this.toNodes(tenantId, [created]))[0];
   }
 
   async update(user: AuthUser, id: string, dto: UpdateCollectionDto): Promise<CollectionNode> {
     const tenantId = user.tenantId;
-    const rows = await this.rows(tenantId);
-    const current = rows.find((r) => r.id === id);
-    if (!current) throw new NotFoundException(NOT_FOUND);
+    const updated = await this.locked(tenantId, async (tx) => {
+      const rows = await this.rows(tx, tenantId);
+      const current = rows.find((r) => r.id === id);
+      if (!current) throw new NotFoundException(NOT_FOUND);
 
-    const movesOrRenames = dto.name !== undefined || dto.parentId !== undefined;
-    if (movesOrRenames && current.type !== MediaCollectionType.MANUAL) {
-      throw new ConflictException('Só coleções criadas à mão podem ser renomeadas ou movidas.');
-    }
-
-    const data: Prisma.MediaCollectionUncheckedUpdateInput = {};
-    if (dto.parentId !== undefined) {
-      const parentId = dto.parentId;
-      if (parentId !== null && !rows.some((r) => r.id === parentId)) {
-        throw new BadRequestException('A coleção de destino não existe.');
+      const movesOrRenames = dto.name !== undefined || dto.parentId !== undefined;
+      if (movesOrRenames && current.type !== MediaCollectionType.MANUAL) {
+        throw new ConflictException('Só coleções criadas à mão podem ser renomeadas ou movidas.');
       }
-      const problem = moveProblem(rows, id, parentId);
-      if (problem === 'CYCLE') throw new ConflictException('Uma coleção não pode ser movida para dentro dela mesma.');
-      if (problem === 'TOO_DEEP') throw tooDeep();
-      data.parentId = parentId;
-    }
-    const name = dto.name ?? current.name;
-    const parentId = dto.parentId !== undefined ? dto.parentId : current.parentId;
-    if (movesOrRenames) this.assertUniqueName(rows, parentId, name, id);
-    if (dto.name !== undefined) data.name = dto.name;
-    if (dto.sortOrder !== undefined) data.sortOrder = dto.sortOrder;
-    if (dto.coverAssetId !== undefined) {
-      if (dto.coverAssetId !== null) {
-        const cover = await this.prisma.mediaAsset.findFirst({
-          where: { id: dto.coverAssetId, tenantId },
-          select: { id: true },
-        });
-        if (!cover) throw new BadRequestException('O arquivo escolhido como capa não existe.');
-      }
-      data.coverAssetId = dto.coverAssetId;
-    }
 
-    const updated = await this.prisma.mediaCollection.update({ where: { id }, data, select: ROW_SELECT });
-    const changed = Object.keys(data) as (keyof CollectionRow)[];
-    await this.audit.record({
-      tenantId,
-      actor: { id: user.userId },
-      module: 'media',
-      entityType: 'MediaCollection',
-      entityId: id,
-      action: 'UPDATE',
-      before: pick(current, changed),
-      after: pick(updated, changed),
+      const data: Prisma.MediaCollectionUncheckedUpdateInput = {};
+      if (dto.parentId !== undefined) {
+        const parentId = dto.parentId;
+        if (parentId !== null && !rows.some((r) => r.id === parentId)) {
+          throw new BadRequestException('A coleção de destino não existe.');
+        }
+        const problem = moveProblem(rows, id, parentId);
+        if (problem === 'CYCLE') throw new ConflictException('Uma coleção não pode ser movida para dentro dela mesma.');
+        if (problem === 'TOO_DEEP') throw tooDeep();
+        data.parentId = parentId;
+      }
+      const name = dto.name ?? current.name;
+      const parentId = dto.parentId !== undefined ? dto.parentId : current.parentId;
+      if (movesOrRenames) this.assertUniqueName(rows, parentId, name, id);
+      if (dto.name !== undefined) data.name = dto.name;
+      if (dto.sortOrder !== undefined) data.sortOrder = dto.sortOrder;
+      if (dto.coverAssetId !== undefined) {
+        if (dto.coverAssetId !== null) {
+          const cover = await tx.mediaAsset.findFirst({ where: { id: dto.coverAssetId, tenantId }, select: { id: true } });
+          if (!cover) throw new BadRequestException('O arquivo escolhido como capa não existe.');
+        }
+        data.coverAssetId = dto.coverAssetId;
+      }
+
+      // Só o que mudou de fato: corpo vazio ou valores iguais não escrevem nem auditam.
+      const changed = (Object.keys(data) as (keyof CollectionRow)[]).filter((k) => data[k] !== current[k]);
+      if (changed.length === 0) return current;
+      const row = await tx.mediaCollection.update({ where: { id }, data: pick(data, changed), select: ROW_SELECT });
+      await this.audit.record(
+        {
+          tenantId,
+          actor: { id: user.userId },
+          module: 'media',
+          entityType: 'MediaCollection',
+          entityId: id,
+          action: 'UPDATE',
+          before: pick(current, changed),
+          after: pick(row, changed),
+        },
+        tx,
+      );
+      return row;
     });
     return (await this.toNodes(tenantId, [updated]))[0];
   }
 
   async remove(user: AuthUser, id: string): Promise<void> {
     const tenantId = user.tenantId;
-    const rows = await this.rows(tenantId);
-    const current = rows.find((r) => r.id === id);
-    if (!current) throw new NotFoundException(NOT_FOUND);
-    if (current.type !== MediaCollectionType.MANUAL) {
-      throw new ConflictException('Só coleções criadas à mão podem ser excluídas.');
-    }
-    if (rows.some((r) => r.parentId === id)) {
-      throw new ConflictException('A coleção tem subcoleções. Mova ou exclua antes.');
-    }
-    if ((await this.prisma.mediaAsset.count({ where: { tenantId, collectionId: id } })) > 0) {
-      throw new ConflictException('A coleção ainda tem arquivos (inclusive arquivados). Mova antes.');
-    }
-    if ((await this.prisma.mediaUploadLink.count({ where: { tenantId, collectionId: id } })) > 0) {
-      throw new ConflictException('A coleção tem links de envio. Exclua os links antes.');
-    }
-    await this.prisma.mediaCollection.deleteMany({ where: { id, tenantId } });
-    await this.audit.record({
-      tenantId,
-      actor: { id: user.userId },
-      module: 'media',
-      entityType: 'MediaCollection',
-      entityId: id,
-      action: 'DELETE',
-      before: { name: current.name, parentId: current.parentId },
+    await this.locked(tenantId, async (tx) => {
+      const rows = await this.rows(tx, tenantId);
+      const current = rows.find((r) => r.id === id);
+      if (!current) throw new NotFoundException(NOT_FOUND);
+      if (current.type !== MediaCollectionType.MANUAL) {
+        throw new ConflictException('Só coleções criadas à mão podem ser excluídas.');
+      }
+      if (rows.some((r) => r.parentId === id)) {
+        throw new ConflictException('A coleção tem subcoleções. Mova ou exclua antes.');
+      }
+      if ((await tx.mediaAsset.count({ where: { tenantId, collectionId: id } })) > 0) {
+        throw new ConflictException('A coleção ainda tem arquivos (inclusive arquivados). Mova antes.');
+      }
+      if ((await tx.mediaUploadLink.count({ where: { tenantId, collectionId: id } })) > 0) {
+        throw new ConflictException('A coleção tem links de envio. Exclua os links antes.');
+      }
+      await tx.mediaCollection.deleteMany({ where: { id, tenantId } });
+      await this.audit.record(
+        {
+          tenantId,
+          actor: { id: user.userId },
+          module: 'media',
+          entityType: 'MediaCollection',
+          entityId: id,
+          action: 'DELETE',
+          before: { name: current.name, parentId: current.parentId },
+        },
+        tx,
+      );
     });
   }
 
   /** Ids da coleção, com as descendentes se `includeChildren`. */
   async scopeIds(tenantId: string, collectionId: string, includeChildren: boolean): Promise<string[]> {
-    const rows = await this.rows(tenantId);
+    const rows = await this.rows(this.prisma, tenantId);
     if (!rows.some((r) => r.id === collectionId)) throw new NotFoundException(NOT_FOUND);
     return includeChildren ? descendantIds(rows, collectionId) : [collectionId];
   }
@@ -176,8 +189,7 @@ export class MediaCollectionsService {
     const where: Prisma.MediaCollectionWhereInput = refId
       ? { tenantId, type: input.type, refId }
       : { tenantId, type: input.type, parentId, name: { equals: input.name, mode: 'insensitive' } };
-    return this.prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey(tenantId)}))`;
+    return this.locked(tenantId, async (tx) => {
       const found = await tx.mediaCollection.findFirst({ where, select: { id: true } });
       if (found) return found.id;
       const created = await tx.mediaCollection.create({
@@ -188,8 +200,19 @@ export class MediaCollectionsService {
     });
   }
 
-  private rows(tenantId: string): Promise<CollectionRow[]> {
-    return this.prisma.mediaCollection.findMany({ where: { tenantId }, select: ROW_SELECT });
+  /** Transação que serializa as escritas da árvore da igreja. Nada de storage aqui dentro. */
+  private locked<T>(tenantId: string, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey(tenantId)}))`;
+        return fn(tx);
+      },
+      TX_OPTIONS,
+    );
+  }
+
+  private rows(db: Pick<Prisma.TransactionClient, 'mediaCollection'>, tenantId: string): Promise<CollectionRow[]> {
+    return db.mediaCollection.findMany({ where: { tenantId }, select: ROW_SELECT });
   }
 
   private assertUniqueName(rows: CollectionRow[], parentId: string | null, name: string, selfId: string | null): void {
@@ -239,6 +262,6 @@ const ROW_SELECT = { id: true, parentId: true, type: true, name: true, sortOrder
 
 const tooDeep = () => new ConflictException(`A árvore de coleções tem no máximo ${MAX_COLLECTION_DEPTH} níveis.`);
 
-function pick(row: CollectionRow, keys: (keyof CollectionRow)[]): Record<string, unknown> {
-  return Object.fromEntries(keys.map((k) => [k, row[k]]));
+function pick<T extends object>(row: T, keys: (keyof CollectionRow)[]): Record<string, unknown> {
+  return Object.fromEntries(keys.map((k) => [k, (row as Record<string, unknown>)[k]]));
 }
