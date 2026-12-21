@@ -7,6 +7,7 @@ import { CurrentUser } from '../../auth/current-user.decorator';
 import { MediaAccessGuard } from '../access/media-access.guard';
 import { RequireMediaAccess } from '../access/require-media-access.decorator';
 import {
+  AcceptRequestDto,
   ListRequestsQueryDto,
   MessageDto,
   RejectRequestDto,
@@ -14,6 +15,7 @@ import {
   RequestInfoDto,
   UpdateRequestDto,
 } from './media-requests.dto';
+import { MediaRequestAcceptService } from './media-request-accept.service';
 import { MediaRequestsService } from './media-requests.service';
 import { PublicBriefingService } from './public-briefing.service';
 
@@ -29,6 +31,7 @@ export class MediaRequestsController {
   constructor(
     private readonly requests: MediaRequestsService,
     private readonly briefing: PublicBriefingService,
+    private readonly accepting: MediaRequestAcceptService,
   ) {}
 
   @Get()
@@ -82,5 +85,11 @@ export class MediaRequestsController {
   @RequireMediaAccess(ADMIN_EDIT)
   reject(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RejectRequestDto) {
     return this.requests.reject(user, id, dto);
+  }
+
+  @Post(':id/accept')
+  @RequireMediaAccess(ADMIN_EDIT)
+  accept(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AcceptRequestDto) {
+    return this.accepting.accept(user, id, dto);
   }
 }

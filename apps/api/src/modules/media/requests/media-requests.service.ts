@@ -611,7 +611,7 @@ export class MediaRequestsService {
     return this.getDetail(user, id);
   }
 
-  private async findRequest(tenantId: string, id: string): Promise<MediaRequest> {
+  async findRequest(tenantId: string, id: string): Promise<MediaRequest> {
     const request = await this.prisma.mediaRequest.findFirst({ where: { id, tenantId } });
     if (!request) throw new NotFoundException('Pedido não encontrado.');
     return request;
@@ -622,7 +622,7 @@ export class MediaRequestsService {
     return { id: user.tenantId, slug: user.tenantSlug, name: tenant?.name ?? user.tenantSlug };
   }
 
-  private async mailContext(user: AuthUser, r: MediaRequest): Promise<RequestMailContext> {
+  async mailContext(user: AuthUser, r: MediaRequest): Promise<RequestMailContext> {
     const tenant = await this.tenantOf(user);
     return {
       tenantId: tenant.id,
@@ -664,7 +664,7 @@ export class MediaRequestsService {
     }
   }
 
-  private teamMessage(
+  teamMessage(
     tx: Prisma.TransactionClient,
     request: MediaRequest,
     actor: { id: string; name: string },

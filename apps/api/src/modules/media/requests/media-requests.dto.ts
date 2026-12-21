@@ -1,11 +1,12 @@
 import { applyDecorators } from '@nestjs/common';
-import { MediaChannel, MediaRequestStatus } from '@prisma/client';
+import { MediaChannel, MediaRequestStatus, MediaTaskStatus } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
   ArrayUnique,
   IsArray,
+  IsBoolean,
   IsEmail,
   IsEnum,
   IsInt,
@@ -342,4 +343,65 @@ export class RejectRequestDto {
   @RequiredText()
   @maxChars(500)
   reason!: string;
+}
+
+/** Uma peça do aceite: `create: true` vira demanda; `title`, `assigneeId` e `dueDate` são opcionais. */
+export class AcceptItemDto {
+  @IsUUID('all', { message: '$property deve ser o id de uma peça do pedido' })
+  requestItemId!: string;
+
+  @IsBoolean({ message: '$property deve ser verdadeiro ou falso' })
+  create!: boolean;
+
+  @OptionalText(160)
+  title?: string | null;
+
+  @OptionalUuid()
+  assigneeId?: string | null;
+
+  @IsOptional()
+  @Day()
+  dueDate?: string | null;
+}
+
+/** Corpo de `POST /requests/:id/accept`: de 1 a 8 peças, sem repetir, e uma nota opcional ao solicitante. */
+export class AcceptRequestDto {
+  @IsArray({ message: '$property deve ser uma lista' })
+  @ArrayMinSize(1, { message: '$property deve ter ao menos 1 peça' })
+  @ArrayMaxSize(REQUEST_LIMITS.maxItems, { message: `$property deve ter no máximo ${REQUEST_LIMITS.maxItems} peças` })
+  @ArrayUnique((item: AcceptItemDto) => item?.requestItemId, { message: '$property não pode repetir a peça' })
+  @ValidateNested({ each: true })
+  @Type(() => AcceptItemDto)
+  items!: AcceptItemDto[];
+
+  @OptionalText(2000)
+  note?: string | null;
+}
+
+/**
+ * Filtros de `GET /tasks`. `status` lê o valor cru da query, como em `ListRequestsQueryDto`
+ * (lista separada por vírgula).
+ */
+export class ListTasksQueryDto extends PageQueryDto {
+  @IsOptional()
+  @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => {
+    const raw = obj[key];
+    return typeof raw === 'string'
+      ? raw
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : raw;
+  })
+  @IsArray({ message: '$property deve ser uma lista de situações' })
+  @IsEnum(MediaTaskStatus, { each: true, message: '$property deve ter só situações da lista' })
+  status?: MediaTaskStatus[];
+
+  @IsOptional()
+  @IsUUID('all', { message: '$property deve ser um id válido' })
+  assigneeId?: string;
+
+  @IsOptional()
+  @IsUUID('all', { message: '$property deve ser um id válido' })
+  requestId?: string;
 }

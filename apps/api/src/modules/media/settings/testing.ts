@@ -32,16 +32,19 @@ import type { AuthUser } from '../../auth/auth-user';
 import type { EmailMessage, Mailer } from '../../mail/mailer';
 import type { PrivateStorageService } from '../../storage/private-storage.service';
 import { MediaAccessGuard } from '../access/media-access.guard';
+import { MediaRequestAcceptService } from '../requests/media-request-accept.service';
 import { MediaRequestNotifier } from '../requests/media-request-notifier';
 import type { MediaAssetRow } from '../assets/media-asset.dto';
 import type { MediaAssetsService } from '../assets/media-assets.service';
 import type { RequestBodyDto, RequestItemDto } from '../requests/media-requests.dto';
 import { MediaRequestsService } from '../requests/media-requests.service';
+import { MediaTasksListService } from '../requests/media-tasks-list.service';
 import { PublicBriefingService } from '../requests/public-briefing.service';
 import { RequestAttachmentsCleanup } from '../requests/request-attachments.cleanup';
 import { MediaLinksService } from '../requests/request-links';
 import { MediaFormTokenService, hashTrackingToken, newTrackingToken } from '../requests/request-tokens';
 import { RequestTrackingService } from '../requests/request-tracking.service';
+import { MediaTaskHistoryService } from '../tasks/media-task-history.service';
 import type { MediaUploadService } from '../upload/media-upload.service';
 import type { MediaUploadBegin, MediaUploadContext, MediaUploadFileInput } from '../upload/media-upload.types';
 import { MediaRoutineRegistry } from '../worker/media-routine.registry';
@@ -195,6 +198,9 @@ export const MODELS = [
   'mediaRequestMessage',
   // Task 7: a igreja (nome no WhatsApp e nos avisos do painel).
   'tenant',
+  // Task 8: checklist e histórico das demandas.
+  'mediaTaskChecklistItem',
+  'mediaTaskEvent',
 ] as const;
 export type Model = (typeof MODELS)[number];
 
@@ -257,6 +263,24 @@ const DEFAULTS: Partial<Record<Model, () => Row>> = {
     archivedAt: null,
   }),
   ministry: () => ({ description: null, active: true, sortOrder: 0 }),
+  mediaTask: () => ({
+    requestId: null,
+    requestItemId: null,
+    pieceTypeId: null,
+    description: null,
+    status: 'TODO',
+    urgent: false,
+    assigneeId: null,
+    dueDate: null,
+    channels: [],
+    ministryId: null,
+    eventId: null,
+    position: 0,
+    createdById: null,
+    createdByName: null,
+  }),
+  mediaTaskChecklistItem: () => ({ done: false, sortOrder: 0, doneById: null, doneAt: null }),
+  mediaTaskEvent: () => ({ fromStatus: null, toStatus: null, meta: null, actorId: null, actorName: null }),
 };
 
 /** Chaves únicas (`@unique` e `@@unique`): repetir dá P2002, como no banco. */
@@ -266,6 +290,8 @@ const UNIQUE: Partial<Record<Model, string[][]>> = {
   mediaWorkflowSettings: [['tenantId']],
   mediaRequest: [['tenantId', 'number'], ['trackingTokenHash']],
   mediaRequestAttachment: [['requestId', 'assetId']],
+  // `requestItemId` (@unique, anulável) fica de fora: o banco falso trataria dois nulos como repetidos.
+  mediaTask: [['tenantId', 'number']],
 };
 
 type FieldInfo = {
@@ -528,7 +554,7 @@ const prismaError = (code: 'P2002' | 'P2025', message: string, meta?: Record<str
 
 type FindArgs = { where?: Row; orderBy?: OrderBy; select?: Row; take?: number; skip?: number; include?: Row };
 
-/** Argumentos que cada método entende; outro (`include`, `skip`, `distinct`…) lança erro. */
+/** Argumentos que cada método entende; outro (`distinct`, `cursor`, `_count`…) lança erro. */
 const ARGS: Record<string, string[]> = {
   findMany: ['where', 'orderBy', 'select', 'take', 'skip', 'include'],
   findFirst: ['where', 'orderBy', 'select', 'include'],
@@ -538,6 +564,7 @@ const ARGS: Record<string, string[]> = {
   create: ['data', 'select'],
   createMany: ['data', 'skipDuplicates'],
   update: ['where', 'data', 'select'],
+  updateMany: ['where', 'data'],
   upsert: ['where', 'create', 'update', 'select'],
   delete: ['where'],
   deleteMany: ['where'],
@@ -662,6 +689,14 @@ function table(model: Model, rows: Row[], writes: Write[], related: Related) {
     async update(args: { where: Row; data: Row; select?: Row }) {
       write('update', args);
       return project(patch(findOne(args.where), args.data), args.select, name);
+    },
+    /** `{ count }` das linhas que casam com o `where`; o filtro de situação é o que faz o 409 do aceite. */
+    async updateMany(args: { where?: Row; data: Row }) {
+      write('updateMany', args);
+      checkData(args.data);
+      const found = filter(args.where);
+      for (const row of found) patch(row, args.data);
+      return { count: found.length };
     },
     async upsert(args: { where: Row; create: Row; update: Row; select?: Row }) {
       write('upsert', args);
@@ -951,6 +986,10 @@ export function world(opts: WorldOptions = {}) {
   );
   // Task 6: acompanhamento pelo link.
   const tracking = new RequestTrackingService(prisma, auditService, links, notifier);
+  // Task 8: aceite do pedido e lista de demandas.
+  const history = new MediaTaskHistoryService();
+  const accept = new MediaRequestAcceptService(prisma, auditService, requests, team, history, notifier);
+  const tasksList = new MediaTasksListService(prisma);
   // Tasks seguintes: o seu serviço aqui, depois dos que ele usa (`uploads` entra como
   // `uploads as unknown as MediaUploadService`), e devolvido abaixo.
 
@@ -976,6 +1015,9 @@ export function world(opts: WorldOptions = {}) {
     briefing,
     cleanup,
     tracking,
+    history,
+    accept,
+    tasksList,
   };
 }
 
@@ -991,6 +1033,8 @@ export const COORD = member({ MEDIA_ADMIN: 'EDIT' }, TENANT.id, COORD_ID);
 export const REQUEST_ID = '77777777-7777-4777-8777-777777777777';
 export const TOKEN = Buffer.alloc(32, 7).toString('base64url');
 const ITEM_IDS = ['88888888-8888-4888-8888-888888888881', '88888888-8888-4888-8888-888888888882'];
+/** As duas peças do pedido 37: Arte para redes e Story. */
+export const [ITEM_A, ITEM_B] = ITEM_IDS;
 
 let seeded: World | undefined;
 
@@ -1059,5 +1103,41 @@ export function seedAcceptedWithTask(task: { number: number; assigneeEmail?: str
       assigneeEmail: task.assigneeEmail ?? null,
       dueDate: task.dueDate ? new Date(`${task.dueDate}T00:00:00.000Z`) : null,
     }),
+  );
+}
+
+// ---------- dados de exemplo do aceite (Task 8) ----------
+
+export const MINISTRY = 'a1111111-1111-4111-8111-111111111111';
+export const EVENT = 'a2222222-2222-4222-8222-222222222222';
+/** Da equipe de mídia (`MEDIA`); `OUTSIDER` é usuário sem mídia. */
+export const ANA = 'a3333333-3333-4333-8333-333333333333';
+export const OUTSIDER = 'a4444444-4444-4444-8444-444444444444';
+
+/**
+ * `seedRequest` mais o cenário do aceite: o pedido 37 ("Retiro de teste") é urgente, com canais
+ * `INSTAGRAM` e `WHATSAPP`, `MINISTRY` e `EVENT`; a Story é pedida em quantidade 3 e o tipo dela tem
+ * checklist; a igreja já tem a demanda 111 em `TODO` na posição 3.000.
+ */
+export function seedAcceptScenario(w: World): void {
+  seedRequest(w);
+  Object.assign(w.db.rows.mediaRequest.find((r) => r.id === REQUEST_ID)!, {
+    title: 'Retiro de teste',
+    urgent: true,
+    channels: ['INSTAGRAM', 'WHATSAPP'],
+    ministryId: MINISTRY,
+    eventId: EVENT,
+    dueDate: new Date('2026-12-30T00:00:00.000Z'),
+  });
+  Object.assign(w.db.rows.mediaRequestItem.find((i) => i.id === ITEM_B)!, { quantity: 3 });
+  Object.assign(w.db.rows.mediaPieceType.find((t) => t.id === PIECE_TYPE_IDS[1])!, {
+    defaultChecklist: ['Revisar texto', 'Exportar'],
+  });
+  w.db.rows.adminUser.push(
+    adminUserRow({ id: ANA, name: 'Ana de Teste', modules: ['MEDIA'] }),
+    adminUserRow({ id: OUTSIDER, name: 'Fulano Sem Mídia' }),
+  );
+  w.db.rows.mediaTask.push(
+    newRow('mediaTask', { tenantId: TENANT.id, number: 111, title: 'Demanda antiga', status: 'TODO', position: 3000 }),
   );
 }
