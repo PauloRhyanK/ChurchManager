@@ -5,9 +5,11 @@
  *   envio de arquivo e auditoria falsos. Cada spec recria `w = world()` num `beforeEach`.
  * - Para estender (cada task acrescenta o seu pedaço, sem mexer no dos outros):
  *   1. model novo: o nome do delegate em `MODELS` e, se tiver, os padrões em `DEFAULTS` e as
- *      chaves únicas em `UNIQUE`;
- *   2. método ou filtro do Prisma que ainda não existe: em `table` ou `matches` (filtro
- *      desconhecido lança erro, para nenhum teste passar por engano);
+ *      chaves únicas em `UNIQUE` (campos, relações e colunas Json saem do schema do Prisma);
+ *   2. método, argumento, filtro ou operador do Prisma que ainda não existe: em `table` ou
+ *      `checkWhere`/`evaluate`. O que o banco falso não entende lança erro (campo que o model
+ *      não tem, filtro não implementado, relação sem os dados na linha, `include`,
+ *      `{ increment: 1 }`, `{ create: [...] }`…), para nenhum teste passar ou falhar por engano;
  *   3. serviço novo: montado em `world()`, depois dos que ele usa, e devolvido no objeto final;
  *   4. dados de exemplo: funções que montam a linha com `newRow(model, campos)`.
  * - Nada de dado real: "Igreja Teste", "Fulano de Teste", e-mails `@exemplo.org`.
@@ -192,6 +194,32 @@ const UNIQUE: Partial<Record<Model, string[][]>> = {
   mediaWorkflowSettings: [['tenantId']],
 };
 
+type FieldInfo = { kind: string; type: string; isList: boolean };
+
+/** Campos de cada model e as chaves compostas (`tenantId_name`), lidos do schema do Prisma. */
+const SCHEMA = new Map(
+  Prisma.dmmf.datamodel.models.map((m) => [
+    m.name,
+    {
+      fields: new Map<string, FieldInfo>(m.fields.map((f) => [f.name, { kind: f.kind, type: f.type, isList: f.isList }])),
+      compound: new Map<string, readonly string[]>(
+        [...m.uniqueIndexes, ...(m.primaryKey ? [m.primaryKey] : [])].map((u) => [u.name ?? u.fields.join('_'), u.fields]),
+      ),
+    },
+  ]),
+);
+
+/** `mediaPieceType` → `MediaPieceType`. */
+const schemaName = (model: Model) => model[0].toUpperCase() + model.slice(1);
+for (const m of MODELS) if (!SCHEMA.has(schemaName(m))) throw new Error(`fakeDb: o schema não tem o model de "${m}"`);
+
+/** Campo do schema; nome que o model não tem (erro de digitação, relação inventada) lança erro. */
+function fieldOf(model: string, key: string, where: string): FieldInfo {
+  const field = SCHEMA.get(model)?.fields.get(key);
+  if (!field) throw new Error(`fakeDb: ${model} não tem o campo "${key}" (em ${where})`);
+  return field;
+}
+
 export type Write = { model: Model; op: string; args: unknown };
 
 const defined = (data: Row): Row => Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined));
@@ -213,65 +241,97 @@ const unsupported = (what: string) =>
 const isObject = (v: unknown): v is Row =>
   typeof v === 'object' && v !== null && !Array.isArray(v) && !(v instanceof Date);
 
+/** Lista ou objeto literal (não `Date`, `Decimal`, `Buffer`…). */
+const isPlainValue = (v: unknown) =>
+  Array.isArray(v) ||
+  (typeof v === 'object' && v !== null && [Object.prototype, null].includes(Object.getPrototypeOf(v)));
+
 const same = (a: unknown, b: unknown) =>
   a instanceof Date && b instanceof Date ? a.getTime() === b.getTime() : a === b;
 
 /** Filtros de campo já implementados. */
 const SCALAR_FILTERS = ['equals', 'in', 'not', 'mode'];
-/** Os outros operadores do Prisma: aparecer um deles lança erro em vez de virar relação. */
-const OTHER_PRISMA_FILTERS = [
-  ...['notIn', 'lt', 'lte', 'gt', 'gte', 'contains', 'startsWith', 'endsWith', 'search'],
-  ...['has', 'hasEvery', 'hasSome', 'isEmpty', 'every', 'none', 'is', 'isNot'],
-];
-
-const isScalar = (v: unknown) => v instanceof Date || (v !== null && v !== undefined && typeof v !== 'object');
 
 /**
- * `where` do Prisma: igualdade, `AND`/`OR`/`NOT`, `equals`/`in`/`not` (com `mode`), relação 1:1 e `some`.
- * Chave composta (`tenantId_name: {…}`) não existe: no `where`, os campos soltos.
+ * Confere o `where` contra o schema antes de olhar as linhas (tabela vazia também acusa): campo que
+ * o model não tem, chave composta inexistente e filtro ainda não implementado lançam erro.
  */
-export function matches(row: Row, where: Row | undefined): boolean {
+function checkWhere(where: Row | undefined, model: string): void {
+  for (const [key, cond] of Object.entries(where ?? {})) {
+    if (cond === undefined) continue;
+    if (['AND', 'OR', 'NOT'].includes(key)) {
+      for (const w of [cond].flat() as Row[]) checkWhere(w, model);
+      continue;
+    }
+    if (SCHEMA.get(model)?.compound.has(key) && isObject(cond)) {
+      checkWhere(cond, model);
+      continue;
+    }
+    const field = fieldOf(model, key, 'where');
+    if (!isObject(cond)) {
+      if (field.kind === 'object') throw unsupported(`where.${key}`);
+    } else if (field.kind !== 'object') {
+      const other = Object.keys(cond).find((k) => !SCALAR_FILTERS.includes(k));
+      if (other) throw unsupported(`where.${key}.${other}`);
+      if (isObject(cond.not)) checkWhere({ [key]: cond.not }, model);
+    } else if (field.isList) {
+      const other = Object.keys(cond).find((k) => k !== 'some');
+      if (other || !isObject(cond.some)) throw unsupported(`where.${key}.${other ?? 'some'}`);
+      checkWhere(cond.some, field.type);
+    } else {
+      const op = ['is', 'isNot'].find((k) => k in cond);
+      if (op) throw unsupported(`where.${key}.${op}`);
+      checkWhere(cond, field.type);
+    }
+  }
+}
+
+/**
+ * `where` do Prisma sobre uma linha de `model` (nome do schema): igualdade, `AND`/`OR`/`NOT`,
+ * `equals`/`in`/`not` (com `mode`), chave composta (`tenantId_name: {…}`), relação 1:1 e `some`.
+ * Lança erro no que o banco falso não entende e na relação cujos dados a linha não traz.
+ */
+export function matches(row: Row, where: Row | undefined, model: string): boolean {
+  checkWhere(where, model);
+  return evaluate(row, where, model);
+}
+
+function evaluate(row: Row, where: Row | undefined, model: string): boolean {
   return Object.entries(where ?? {}).every(([key, cond]) => {
     if (cond === undefined) return true;
-    if (key === 'AND') return [cond].flat().every((w: Row) => matches(row, w));
-    if (key === 'OR') return (cond as Row[]).some((w) => matches(row, w));
-    if (key === 'NOT') return ![cond].flat().some((w: Row) => matches(row, w));
-    return matchField(row[key], cond);
+    if (key === 'AND') return [cond].flat().every((w: Row) => evaluate(row, w, model));
+    if (key === 'OR') return (cond as Row[]).some((w) => evaluate(row, w, model));
+    if (key === 'NOT') return ![cond].flat().some((w: Row) => evaluate(row, w, model));
+    if (SCHEMA.get(model)?.compound.has(key) && isObject(cond)) return evaluate(row, cond, model);
+    const field = fieldOf(model, key, 'where');
+    if (field.kind !== 'object') return isObject(cond) ? matchScalar(row[key], cond) : same(row[key], cond);
+    if (!(key in row)) {
+      throw new Error(`fakeDb: a linha não tem os dados da relação "${key}"; monte-os na linha do teste`);
+    }
+    const value: unknown = row[key];
+    if (field.isList) return Array.isArray(value) && value.some((item: Row) => evaluate(item, cond.some, field.type));
+    return isObject(value) && evaluate(value, cond, field.type);
   });
 }
 
-function matchField(value: unknown, cond: unknown): boolean {
-  if (!isObject(cond)) return same(value, cond);
-  if (Array.isArray(value)) {
-    // relação 1:N
-    const { some, ...rest } = cond;
-    const other = Object.keys(rest)[0];
-    if (other || some === undefined) throw unsupported(other ?? 'filtro de lista');
-    return value.some((item: Row) => matches(item, some));
-  }
-  const keys = Object.keys(cond);
-  if (isScalar(value) || keys.some((k) => SCALAR_FILTERS.includes(k) || OTHER_PRISMA_FILTERS.includes(k))) {
-    return matchScalar(value, cond);
-  }
-  return isObject(value) && matches(value, cond); // relação 1:1
-}
-
 function matchScalar(value: unknown, filter: Row): boolean {
-  const other = Object.keys(filter).find((k) => !SCALAR_FILTERS.includes(k));
-  if (other) throw unsupported(other);
   const fold = (v: unknown) => (filter.mode === 'insensitive' && typeof v === 'string' ? v.toLowerCase() : v);
   if ('equals' in filter && !same(fold(value), fold(filter.equals))) return false;
   if ('in' in filter && !(filter.in as unknown[]).some((v) => same(fold(value), fold(v)))) return false;
-  if ('not' in filter && matchField(value, filter.not)) return false;
+  if ('not' in filter && (isObject(filter.not) ? matchScalar(value, filter.not) : same(value, filter.not))) return false;
   return true;
 }
 
 type OrderBy = Row | Row[] | undefined;
 
 /** Como o Postgres: nulos por último em `asc` e primeiro em `desc`; empate mantém a ordem de inserção. */
-function sortRows(rows: Row[], orderBy: OrderBy): Row[] {
+function sortRows(rows: Row[], orderBy: OrderBy, model: string): Row[] {
   const keys = [orderBy ?? []].flat().flatMap((o: Row) => Object.entries(o));
-  for (const [field, dir] of keys) if (dir !== 'asc' && dir !== 'desc') throw unsupported(`orderBy.${field}`);
+  for (const [field, dir] of keys) {
+    if (fieldOf(model, field, 'orderBy').kind === 'object' || (dir !== 'asc' && dir !== 'desc')) {
+      throw unsupported(`orderBy.${field}`);
+    }
+  }
   const compare = (a: unknown, b: unknown) => {
     if (a === b) return 0;
     if (a === null || a === undefined) return 1;
@@ -288,13 +348,13 @@ function sortRows(rows: Row[], orderBy: OrderBy): Row[] {
 }
 
 /** `select` só de campos (`{ campo: true }`); sem `select`, cópia da linha inteira. */
-function project(row: Row, select: Row | undefined): Row {
+function project(row: Row, select: Row | undefined, model: string): Row {
   if (!select) return { ...row };
   return Object.fromEntries(
     Object.entries(select)
       .filter(([, on]) => on)
       .map(([field, on]) => {
-        if (on !== true) throw unsupported(`select.${field}`);
+        if (on !== true || fieldOf(model, field, 'select').kind === 'object') throw unsupported(`select.${field}`);
         return [field, row[field]];
       }),
   );
@@ -305,12 +365,46 @@ const prismaError = (code: 'P2002' | 'P2025', message: string, meta?: Record<str
 
 type FindArgs = { where?: Row; orderBy?: OrderBy; select?: Row };
 
+/** Argumentos que cada método entende; outro (`include`, `take`, `distinct`…) lança erro. */
+const ARGS: Record<string, string[]> = {
+  findMany: ['where', 'orderBy', 'select'],
+  findFirst: ['where', 'orderBy', 'select'],
+  findUnique: ['where', 'select'],
+  count: ['where'],
+  create: ['data', 'select'],
+  createMany: ['data', 'skipDuplicates'],
+  update: ['where', 'data', 'select'],
+  upsert: ['where', 'create', 'update', 'select'],
+  delete: ['where'],
+};
+
 /** Delegate de um model sobre `rows`. Toda escrita entra em `writes`. */
 function table(model: Model, rows: Row[], writes: Write[]) {
-  const write = (op: string, args: unknown) => writes.push({ model, op, args });
-  const filter = (where?: Row) => rows.filter((r) => matches(r, where));
+  const name = schemaName(model);
+  const checkArgs = (op: string, args: object) => {
+    const other = Object.keys(args).find((k) => !ARGS[op].includes(k));
+    if (other) throw unsupported(`${model}.${op}({ ${other} })`);
+  };
+  /** Só valores de coluna: relação aninhada (`{ create: [...] }`) e operador (`{ increment: 1 }`) lançam erro. */
+  const checkData = (data: Row) => {
+    for (const [key, value] of Object.entries(data)) {
+      if (value === undefined) continue;
+      const field = fieldOf(name, key, 'data');
+      if (field.kind === 'object') throw unsupported(`${model}.data.${key} (relação aninhada)`);
+      const fits = field.type === 'Json' || (field.isList && Array.isArray(value));
+      if (isPlainValue(value) && !fits) throw unsupported(`${model}.data.${key} = ${JSON.stringify(value)} (operador)`);
+    }
+  };
+  const write = (op: string, args: object) => {
+    checkArgs(op, args);
+    writes.push({ model, op, args });
+  };
+  const filter = (where?: Row) => {
+    checkWhere(where, name);
+    return rows.filter((r) => evaluate(r, where, name));
+  };
   const findOne = (where: Row) => {
-    const row = rows.find((r) => matches(r, where));
+    const [row] = filter(where);
     if (!row) throw prismaError('P2025', `${model} não encontrado`);
     return row;
   };
@@ -322,12 +416,14 @@ function table(model: Model, rows: Row[], writes: Write[]) {
     }
   };
   const insert = (data: Row) => {
+    checkData(data);
     const row = newRow(model, data);
     assertUnique(row);
     rows.push(row);
     return row;
   };
   const patch = (row: Row, data: Row) => {
+    checkData(data);
     const next = { ...row, updatedAt: new Date(NOW), ...defined(data) };
     assertUnique(next, row);
     return Object.assign(row, next);
@@ -335,22 +431,26 @@ function table(model: Model, rows: Row[], writes: Write[]) {
 
   return {
     async findMany(args: FindArgs = {}) {
-      return sortRows(filter(args.where), args.orderBy).map((r) => project(r, args.select));
+      checkArgs('findMany', args);
+      return sortRows(filter(args.where), args.orderBy, name).map((r) => project(r, args.select, name));
     },
     async findFirst(args: FindArgs = {}) {
-      const [row] = sortRows(filter(args.where), args.orderBy);
-      return row ? project(row, args.select) : null;
+      checkArgs('findFirst', args);
+      const [row] = sortRows(filter(args.where), args.orderBy, name);
+      return row ? project(row, args.select, name) : null;
     },
     async findUnique(args: { where: Row; select?: Row }) {
-      const row = rows.find((r) => matches(r, args.where));
-      return row ? project(row, args.select) : null;
+      checkArgs('findUnique', args);
+      const [row] = filter(args.where);
+      return row ? project(row, args.select, name) : null;
     },
     async count(args: { where?: Row } = {}) {
+      checkArgs('count', args);
       return filter(args.where).length;
     },
     async create(args: { data: Row; select?: Row }) {
       write('create', args);
-      return project(insert(args.data), args.select);
+      return project(insert(args.data), args.select, name);
     },
     async createMany(args: { data: Row[]; skipDuplicates?: boolean }) {
       write('createMany', args);
@@ -368,12 +468,12 @@ function table(model: Model, rows: Row[], writes: Write[]) {
     },
     async update(args: { where: Row; data: Row; select?: Row }) {
       write('update', args);
-      return project(patch(findOne(args.where), args.data), args.select);
+      return project(patch(findOne(args.where), args.data), args.select, name);
     },
     async upsert(args: { where: Row; create: Row; update: Row; select?: Row }) {
       write('upsert', args);
-      const row = rows.find((r) => matches(r, args.where));
-      return project(row ? patch(row, args.update) : insert(args.create), args.select);
+      const [row] = filter(args.where);
+      return project(row ? patch(row, args.update) : insert(args.create), args.select, name);
     },
     async delete(args: { where: Row }) {
       write('delete', args);
@@ -389,13 +489,15 @@ type Table = ReturnType<typeof table>;
 /**
  * Banco em memória com a forma do `PrismaClient` que os serviços usam. `rows.<model>` é o próprio
  * armazenamento (o spec pode empurrar e alterar linhas); `writes` lista cada escrita; `locks`
- * guarda a chave de cada `pg_advisory_xact_lock`. `$transaction(fn)` só chama `fn(db)`: sem
- * desfazer nada se `fn` falhar.
+ * guarda a chave de cada `pg_advisory_xact_lock`. `$transaction(fn)` chama `fn(db)` e, se `fn`
+ * lançar, desfaz tudo o que mudou dentro dela: linhas (as que já existiam voltam no mesmo objeto),
+ * `writes`, `locks` e as listas de fora registradas com `track` (a `audit` do `world`).
  */
 export function fakeDb() {
   const rows = Object.fromEntries(MODELS.map((m) => [m, [] as Row[]])) as Record<Model, Row[]>;
   const writes: Write[] = [];
   const locks: string[] = [];
+  const tracked: unknown[][] = [];
   const delegates = Object.fromEntries(MODELS.map((m) => [m, table(m, rows[m], writes)])) as Record<Model, Table>;
   const db = {
     ...delegates,
@@ -407,8 +509,27 @@ export function fakeDb() {
       locks.push(String(values[0]));
       return 0;
     },
+    /** Lista de fora que volta junto quando a transação falha (ex.: a auditoria gravada com `tx`). */
+    track(list: unknown[]): void {
+      tracked.push(list);
+    },
     async $transaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
-      return fn(db);
+      if (typeof fn !== 'function') throw unsupported('$transaction([...])');
+      const saved = MODELS.map((m) => [m, rows[m].map((row) => [row, structuredClone(row)] as const)] as const);
+      const lengths = [writes, locks, ...tracked].map((list) => [list, list.length] as const);
+      try {
+        return await fn(db);
+      } catch (e) {
+        for (const [m, kept] of saved) {
+          const restored = kept.map(([row, copy]) => {
+            for (const key of Object.keys(row)) delete row[key];
+            return Object.assign(row, copy);
+          });
+          rows[m].splice(0, rows[m].length, ...restored);
+        }
+        for (const [list, length] of lengths) list.length = length;
+        throw e;
+      }
     },
   };
   return db;
@@ -502,6 +623,7 @@ export function world(opts: WorldOptions = {}) {
     },
   };
   const audit: AuditRecordInput[] = [];
+  db.track(audit); // como a auditoria real gravada com `tx`: transação que falha não deixa registro
   const auditService = {
     async record(input: AuditRecordInput) {
       audit.push(input);
