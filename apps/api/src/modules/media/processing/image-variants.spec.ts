@@ -70,3 +70,18 @@ test('marca d\'água com logo: o logo entra no lugar do texto', async () => {
   assert.deepEqual([meta.format, meta.width, meta.height], ['jpeg', 1200, 800]);
   assert.notDeepEqual(await sharp(withLogo).raw().toBuffer(), await sharp(clean).raw().toBuffer());
 });
+
+test('JPEG com aviso do decodificador (bytes sobrando antes de um marcador) é processado; cortado no meio continua falhando', async () => {
+  const jpeg = await photo({ width: 640, height: 480 });
+  // Zeros antes do início dos dados (FF DA): o libjpeg avisa "extraneous bytes before marker 0xda" e abre a foto.
+  const sos = jpeg.indexOf(Buffer.from([0xff, 0xda]));
+  const noisy = Buffer.concat([jpeg.subarray(0, sos), Buffer.alloc(4), jpeg.subarray(sos)]);
+  await assert.rejects(sharp(noisy).toBuffer(), /extraneous bytes before marker 0xda/);
+  assert.deepEqual(
+    [(await readImageInfo(noisy)).width, (await sharp(await makeThumb(noisy)).metadata()).width],
+    [640, 480],
+  );
+  assert.equal((await sharp(await makeWeb(noisy)).metadata()).width, 640);
+  const cut = jpeg.subarray(0, Math.floor(jpeg.length / 2));
+  await assert.rejects(makeThumb(cut));
+});

@@ -57,7 +57,7 @@ export async function readImageInfo(
   original: Buffer,
   maxPixels: number = MEDIA_MAX_PIXELS,
 ): Promise<{ width: number; height: number; capturedAt: Date | null; cameraModel: string | null }> {
-  const meta = await sharp(original, { limitInputPixels: false }).metadata();
+  const meta = await sharp(original, { limitInputPixels: false, failOn: 'error' }).metadata();
   if (!meta.width || !meta.height) throw new Error('Imagem sem largura ou altura.');
   if (meta.width * meta.height > maxPixels) throw new MediaImageTooLargeError();
   const turned = meta.orientation !== undefined && meta.orientation >= 5 && meta.orientation <= 8;
@@ -80,7 +80,7 @@ export async function readImageInfo(
 
 /** Corrige a rotação e cabe em `side` × `side` sem ampliar; o sharp descarta os dados do arquivo. */
 function fitted(original: Buffer, side: number): Sharp {
-  return sharp(original, { limitInputPixels: MEDIA_MAX_PIXELS })
+  return sharp(original, { limitInputPixels: MEDIA_MAX_PIXELS, failOn: 'error' })
     .rotate()
     .resize(side, side, { fit: 'inside', withoutEnlargement: true });
 }
@@ -112,7 +112,7 @@ export async function renderWatermark(
   web: Buffer,
   opts: { text: string; opacity: number; logo?: Buffer | null },
 ): Promise<Buffer> {
-  const { data, info } = await sharp(web, { limitInputPixels: MEDIA_MAX_PIXELS })
+  const { data, info } = await sharp(web, { limitInputPixels: MEDIA_MAX_PIXELS, failOn: 'error' })
     .resize(WATERMARK_SIDE, WATERMARK_SIDE, { fit: 'inside', withoutEnlargement: true })
     .raw()
     .toBuffer({ resolveWithObject: true });
@@ -125,7 +125,7 @@ export async function renderWatermark(
   let tileH: number;
   if (opts.logo) {
     const side = Math.max(1, Math.round(0.2 * Math.max(width, height)));
-    const logo = await sharp(opts.logo, { limitInputPixels: MEDIA_MAX_PIXELS })
+    const logo = await sharp(opts.logo, { limitInputPixels: MEDIA_MAX_PIXELS, failOn: 'error' })
       .resize(side, side, { fit: 'inside' })
       .png()
       .toBuffer({ resolveWithObject: true });
