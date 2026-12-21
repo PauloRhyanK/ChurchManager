@@ -29,7 +29,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { libraryApi, libraryKeys } from "./api";
+import { libraryApi, libraryErrorMessage, libraryKeys, withLibraryError } from "./api";
 import { flattenCollections, MAX_COLLECTION_DEPTH, moveTargets, type FlatCollection } from "./library-rules";
 import type { CollectionNode } from "./types";
 
@@ -184,11 +184,13 @@ export function CollectionTree({ selectedId, includeChildren, onSelect, onInclud
         }
         schema={nameSchema}
         defaultValues={{ name: nameTarget?.mode === "rename" ? nameTarget.node.name : "" }}
-        onSubmit={(v) => {
-          if (nameTarget?.mode === "rename") return libraryApi.updateCollection(nameTarget.node.id, { name: v.name });
-          const parent = nameTarget?.mode === "create" ? nameTarget.parent : null;
-          return libraryApi.createCollection(parent ? { name: v.name, parentId: parent.id } : { name: v.name });
-        }}
+        onSubmit={(v) =>
+          withLibraryError(() => {
+            if (nameTarget?.mode === "rename") return libraryApi.updateCollection(nameTarget.node.id, { name: v.name });
+            const parent = nameTarget?.mode === "create" ? nameTarget.parent : null;
+            return libraryApi.createCollection(parent ? { name: v.name, parentId: parent.id } : { name: v.name });
+          })
+        }
         onSuccess={() => {
           refresh();
           toast.success("Coleção salva.");
@@ -209,7 +211,10 @@ export function CollectionTree({ selectedId, includeChildren, onSelect, onInclud
         defaultValues={{ parentId: moving?.node.parentId ?? ROOT }}
         submitLabel="Mover"
         onSubmit={(v) =>
-          moving && libraryApi.updateCollection(moving.node.id, { parentId: v.parentId === ROOT ? null : v.parentId })
+          moving &&
+          withLibraryError(() =>
+            libraryApi.updateCollection(moving.node.id, { parentId: v.parentId === ROOT ? null : v.parentId }),
+          )
         }
         onSuccess={() => {
           refresh();
@@ -246,7 +251,12 @@ export function CollectionTree({ selectedId, includeChildren, onSelect, onInclud
         destructive
         onConfirm={async () => {
           if (!removing) return;
-          await libraryApi.removeCollection(removing.id);
+          try {
+            await libraryApi.removeCollection(removing.id);
+          } catch (err) {
+            // O diálogo mostra a mensagem; a do 409 ("A coleção ainda tem arquivos…") vem da própria API.
+            throw new Error(libraryErrorMessage(err));
+          }
           if (selectedId === removing.id) onSelect(undefined);
           refresh();
           toast.success("Coleção excluída.");

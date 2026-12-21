@@ -36,16 +36,42 @@ export function isConflict(err: unknown): err is AxiosError {
   return axios.isAxiosError(err) && err.response?.status === 409;
 }
 
+/** Frases padrão do Nest, em inglês, quando a API não diz o motivo: ficam com a tradução geral. */
+const NEST_DEFAULTS = new Set(["Forbidden", "Forbidden resource", "Conflict"]);
+
 /**
- * Mensagem de erro para mostrar. No 409 vai a frase da própria API: o tradutor geral troca a frase
- * sem acento ("O arquivo foi alterado por outra pessoa…") pela de dados inválidos.
+ * Mensagem de erro para mostrar. No 409 e no 403 vai a frase da própria API quando ela manda uma: o
+ * tradutor geral troca a frase sem acento ("O arquivo foi alterado por outra pessoa…") pela de dados
+ * inválidos e a do 403 ("Arquivo restrito à coordenação.") pela de permissão genérica.
  */
 export function libraryErrorMessage(err: unknown): string {
-  if (isConflict(err)) {
-    const message = (err.response?.data as { message?: unknown } | undefined)?.message;
-    if (typeof message === "string" && message) return message;
+  if (axios.isAxiosError(err) && (err.response?.status === 409 || err.response?.status === 403)) {
+    const message = (err.response.data as { message?: unknown } | undefined)?.message;
+    if (typeof message === "string" && message.trim() && !NEST_DEFAULTS.has(message)) return message;
   }
   return getApiErrorMessage(err);
+}
+
+/**
+ * `retry` do React Query: tenta de novo (até 3 vezes, como o padrão) só falha de rede ou do servidor;
+ * 4xx (403 restrito, 404, 409) não muda repetindo.
+ */
+export function retryUnlessClientError(failures: number, err: unknown): boolean {
+  const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+  return failures < 3 && !(status !== undefined && status >= 400 && status < 500);
+}
+
+/**
+ * Para o `onSubmit` dos formulários do acervo: o 400 segue como veio (o formulário põe cada mensagem
+ * no seu campo); os demais erros viram a mensagem de `libraryErrorMessage`.
+ */
+export async function withLibraryError<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (err) {
+    if (axios.isAxiosError(err) && err.response?.status === 400) throw err;
+    throw new Error(libraryErrorMessage(err));
+  }
 }
 
 export const libraryApi = {

@@ -47,7 +47,9 @@ const rejected = (id: string, daysAgo: number): Row => ({
   reviewedAt: new Date(NOW.getTime() - daysAgo * DAY),
 });
 
-function makeMany(rows: Row[], opts: { storageFails?: boolean; configured?: boolean } = {}) {
+type Opts = { storageFails?: boolean; configured?: boolean; alreadyGone?: boolean };
+
+function makeMany(rows: Row[], opts: Opts = {}) {
   const steps: string[] = [];
   const audits: Row[] = [];
   const deletedIds: string[] = [];
@@ -71,7 +73,9 @@ function makeMany(rows: Row[], opts: { storageFails?: boolean; configured?: bool
         mediaAsset: {
           deleteMany: async ({ where }: Row) => {
             steps.push('db:delete');
+            if (opts.alreadyGone) return { count: 0 };
             deletedIds.push(where.id);
+            return { count: 1 };
           },
         },
       }),
@@ -100,7 +104,7 @@ function makeMany(rows: Row[], opts: { storageFails?: boolean; configured?: bool
   const svc = new LibraryDeleteService(prisma as never, library as never, storage as never, audit as never, routines as never);
   return { svc, steps, audits, deletedIds, covers };
 }
-const make = (row: Row | null, opts?: { storageFails?: boolean; configured?: boolean }) => makeMany(row ? [row] : [], opts);
+const make = (row: Row | null, opts?: Opts) => makeMany(row ? [row] : [], opts);
 
 test('excluir de vez: apaga os objetos, depois o registro, e audita nome, tamanho e crédito', async () => {
   const { svc, steps, audits, covers } = make({ ...ARCHIVED, thumbKey: 't', webKey: 'w', watermarkKey: null });
@@ -145,4 +149,15 @@ test('rotina: sem bucket não toca em nada; erro num arquivo não para a rodada'
   } finally {
     Logger.prototype.warn = warn;
   }
+});
+
+test('corrida com a rotina: o registro já tinha sumido, então não audita de novo', async () => {
+  const { svc, steps, audits } = make(ARCHIVED, { alreadyGone: true });
+  await svc.deleteForever(coord, ID);
+  assert.deepEqual(steps, ['storage:' + ARCHIVED.storageKey, 'db:delete']);
+  assert.equal(audits.length, 0);
+
+  const purge = makeMany([rejected('old', 31)], { alreadyGone: true });
+  assert.equal(await purge.svc.purgeRejected(NOW), 0);
+  assert.equal(purge.audits.length, 0);
 });

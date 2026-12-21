@@ -14,11 +14,10 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { IconButton } from "@/components/kit";
-import { getApiErrorMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useMediaAccess } from "../access";
 import type { MediaAsset } from "../types";
-import { libraryApi, libraryKeys } from "./api";
+import { libraryApi, libraryErrorMessage, libraryKeys } from "./api";
 import { BatchDialogs, type BatchDialogKind } from "./BatchDialogs";
 import { downloadMany } from "./download";
 import { MAX_BATCH, MAX_BATCH_DOWNLOAD } from "./library-rules";
@@ -81,7 +80,7 @@ export function SelectionBar({ selection, onClear, mode, archived = false, class
       const { updated } = await libraryApi.batch({ ids: selection.map((a) => a.id), action });
       finish(action, updated);
     } catch (err) {
-      toast.error(getApiErrorMessage(err));
+      toast.error(libraryErrorMessage(err));
     } finally {
       setBusy(false);
     }

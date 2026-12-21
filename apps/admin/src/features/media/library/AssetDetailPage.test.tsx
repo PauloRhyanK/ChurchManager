@@ -88,6 +88,7 @@ describe("AssetDetailPage", () => {
   it("restrito sem coordenação: cadeado no lugar da imagem e nenhum botão de baixar ou de excluir", async () => {
     renderDetail({ asset: { ...ASSET, usage: "RESTRICTED", urls: { thumb: "https://t", web: null } }, access: { isAdmin: false, isTeam: true } });
     expect(await screen.findByText("Arquivo restrito à coordenação")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Culto de domingo" })).toHaveAttribute("src", "https://t"); // a miniatura, sob o cadeado
     expect(screen.queryByRole("button", { name: /baixar|excluir/i })).toBeNull();
   });
 

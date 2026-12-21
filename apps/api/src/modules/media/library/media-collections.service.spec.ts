@@ -110,3 +110,94 @@ test('update sem mudança real não escreve nem audita', async () => {
   await s.update(user, 'a', { name: 'Eventos', sortOrder: 0 });
   assert.deepEqual([audited.length, calls.includes('write')], [0, false]);
 });
+
+/** Coleções de sistema guardadas num Prisma falso; `findFirst` aplica o `where` como o banco. */
+function systemStore(initial: object[]) {
+  const rows: Record<string, any>[] = initial.map((r) => ({ ...r }));
+  const calls: string[] = [];
+  const matches = (r: Record<string, any>, where: Record<string, any>) =>
+    Object.entries(where).every(([k, v]) =>
+      v && typeof v === 'object' && 'equals' in v
+        ? String(r[k]).toLocaleLowerCase('pt-BR') === String(v.equals).toLocaleLowerCase('pt-BR')
+        : r[k] === v,
+    );
+  const mediaCollection = {
+    findFirst: async ({ where }: { where: Record<string, any> }) => {
+      calls.push('find');
+      const r = rows.find((x) => matches(x, where));
+      return r ? { id: r.id } : null;
+    },
+    create: async ({ data }: { data: Record<string, any> }) => {
+      calls.push('create');
+      const row = { ...base, ...data, id: `novo-${rows.length}` };
+      rows.push(row);
+      return { id: row.id };
+    },
+  };
+  return { rows, ...locked({ mediaCollection }, calls) };
+}
+
+const DEMANDAS = { ...base, id: 'demandas', parentId: null, type: 'TASK', name: 'Demandas' };
+const DEMANDA_X = { ...base, id: 'dx', parentId: 'demandas', type: 'TASK', name: 'Cartaz do retiro', refId: 'task-1' };
+
+test('ensureSystemCollection: com refId reaproveita a coleção daquela referência (mesmo com outro nome)', async () => {
+  const { prisma, rows, calls } = systemStore([DEMANDAS, DEMANDA_X]);
+  const got = await service(prisma).ensureSystemCollection(TENANT, {
+    type: 'TASK' as never,
+    name: 'Nome novo da demanda',
+    parentId: 'demandas',
+    refId: 'task-1',
+  });
+  assert.deepEqual(got, { id: 'dx' });
+  assert.equal(rows.length, 2);
+  assert.deepEqual(calls, ['lock', 'find']);
+});
+
+test('ensureSystemCollection: sem refId acha pelo pai e pelo nome sem diferenciar maiúsculas', async () => {
+  const { prisma, rows, calls } = systemStore([{ ...DEMANDAS, id: 'outra', parentId: 'x' }, DEMANDAS]);
+  const got = await service(prisma).ensureSystemCollection(TENANT, { type: 'TASK' as never, name: 'DEMANDAS' });
+  assert.deepEqual(got, { id: 'demandas' });
+  assert.equal(rows.length, 2);
+  assert.deepEqual(calls, ['lock', 'find']);
+});
+
+test('ensureSystemCollection: nada combina, cria uma com tipo, pai e refId e devolve { id }', async () => {
+  const { prisma, rows, calls } = systemStore([DEMANDAS, DEMANDA_X]);
+  const s = service(prisma);
+  const byRef = await s.ensureSystemCollection(TENANT, { type: 'TASK' as never, name: 'Cartaz do retiro', parentId: 'demandas', refId: 'task-2' });
+  const byName = await s.ensureSystemCollection(TENANT, { type: 'ALBUM' as never, name: 'Demandas' }); // mesmo nome, outro tipo
+  assert.deepEqual([byRef, byName], [{ id: 'novo-2' }, { id: 'novo-3' }]);
+  assert.deepEqual(
+    rows.slice(2).map((r) => [r.tenantId, r.type, r.name, r.parentId, r.refId]),
+    [
+      [TENANT, 'TASK', 'Cartaz do retiro', 'demandas', 'task-2'],
+      [TENANT, 'ALBUM', 'Demandas', null, null],
+    ],
+  );
+  assert.deepEqual(calls, ['lock', 'find', 'create', 'lock', 'find', 'create']);
+});
+
+test('capa: só arquivo da igreja que está no acervo; fora do acervo (álbum) é 400', async () => {
+  const COVER = '33333333-3333-4333-8333-333333333333';
+  const assets = [
+    { id: COVER, tenantId: TENANT, inLibrary: false }, // foto de álbum
+    { id: 'outra-igreja', tenantId: 'outro', inLibrary: true },
+  ];
+  const wheres: object[] = [];
+  const findFirst = async ({ where }: { where: Record<string, unknown> }) => {
+    wheres.push(where);
+    return assets.find((a) => Object.entries(where).every(([k, v]) => (a as Record<string, unknown>)[k] === v)) ?? null;
+  };
+  const { prisma } = locked({
+    mediaCollection: collections([MANUAL_A], [], { update: async () => ({ ...MANUAL_A, coverAssetId: COVER }) }),
+    mediaAsset: { findFirst, groupBy: async () => [], findMany: async () => [] },
+  });
+  const s = service(prisma);
+  await assert.rejects(s.update(user, 'a', { coverAssetId: COVER }), BadRequestException);
+  await assert.rejects(s.update(user, 'a', { coverAssetId: 'outra-igreja' }), BadRequestException);
+  assert.deepEqual(wheres[0], { id: COVER, tenantId: TENANT, inLibrary: true });
+
+  assets[0].inLibrary = true;
+  const node = await s.update(user, 'a', { coverAssetId: COVER });
+  assert.equal(node.id, 'a');
+});

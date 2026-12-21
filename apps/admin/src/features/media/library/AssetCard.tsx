@@ -14,13 +14,16 @@ export interface AssetCardProps {
   selected: boolean;
   /** Clique no cartão ou na caixa: marca ou desmarca; `shift` marca o intervalo. */
   onToggle: (shift: boolean) => void;
-  /** Sem a versão web e o original (restrito para quem não é da coordenação). */
-  locked: boolean;
+  /**
+   * Uso `RESTRICTED`: cadeado para todos, inclusive a coordenação. Quem pode abrir a versão web e o
+   * original (`canOpenFull`) é decidido no detalhe e no baixar, não aqui.
+   */
+  restricted: boolean;
   onOpen?: () => void;
 }
 
 /** Miniatura quadrada do acervo: tipo, cadeado se restrito, duração se vídeo. Clique marca; duplo clique abre. */
-export function AssetCard({ asset, selected, onToggle, locked, onOpen }: AssetCardProps) {
+export function AssetCard({ asset, selected, onToggle, restricted, onOpen }: AssetCardProps) {
   const [broken, setBroken] = useState(false);
   const KindIcon = KIND_ICONS[asset.kind] ?? FileText;
   const thumb = !broken ? asset.urls.thumb : null;
@@ -54,11 +57,12 @@ export function AssetCard({ asset, selected, onToggle, locked, onOpen }: AssetCa
         />
         <div className="flex items-center gap-1">
           {asset.status !== "ACTIVE" && <StatusBadge {...statusProps(MEDIA_STATUS, asset.status)} />}
-          {locked && (
+          {restricted && (
             <Tooltip>
               <TooltipTrigger asChild>
                 <span
                   tabIndex={0}
+                  role="img"
                   aria-label="Restrito à coordenação"
                   className="flex h-6 w-6 items-center justify-center rounded-full bg-black/60 text-white"
                 >

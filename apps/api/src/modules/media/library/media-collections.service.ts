@@ -106,8 +106,12 @@ export class MediaCollectionsService {
       if (dto.sortOrder !== undefined) data.sortOrder = dto.sortOrder;
       if (dto.coverAssetId !== undefined) {
         if (dto.coverAssetId !== null) {
-          const cover = await tx.mediaAsset.findFirst({ where: { id: dto.coverAssetId, tenantId }, select: { id: true } });
-          if (!cover) throw new BadRequestException('O arquivo escolhido como capa não existe.');
+          // Só arquivo da igreja que está no acervo (`inLibrary`): foto de álbum não vira capa.
+          const cover = await tx.mediaAsset.findFirst({
+            where: { id: dto.coverAssetId, tenantId, inLibrary: true },
+            select: { id: true },
+          });
+          if (!cover) throw new BadRequestException('O arquivo escolhido como capa não existe no acervo.');
         }
         data.coverAssetId = dto.coverAssetId;
       }
@@ -176,14 +180,14 @@ export class MediaCollectionsService {
   }
 
   /**
-   * Devolve o id da coleção de sistema, criando-a se faltar. Com `refId` procura por
+   * Devolve a coleção de sistema, criando-a se faltar. Com `refId` procura por
    * `(tenantId, type, refId)`; sem ele, por `(tenantId, type, parentId, name)` sem diferenciar maiúsculas.
    * Achou: não altera nada.
    */
   async ensureSystemCollection(
     tenantId: string,
     input: { type: MediaCollectionType; name: string; parentId?: string | null; refId?: string | null },
-  ): Promise<string> {
+  ): Promise<{ id: string }> {
     const parentId = input.parentId ?? null;
     const refId = input.refId ?? null;
     const where: Prisma.MediaCollectionWhereInput = refId
@@ -191,12 +195,12 @@ export class MediaCollectionsService {
       : { tenantId, type: input.type, parentId, name: { equals: input.name, mode: 'insensitive' } };
     return this.locked(tenantId, async (tx) => {
       const found = await tx.mediaCollection.findFirst({ where, select: { id: true } });
-      if (found) return found.id;
+      if (found) return { id: found.id };
       const created = await tx.mediaCollection.create({
         data: { tenantId, type: input.type, name: input.name, parentId, refId },
         select: { id: true },
       });
-      return created.id;
+      return { id: created.id };
     });
   }
 

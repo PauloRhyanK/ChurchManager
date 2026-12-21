@@ -4,7 +4,7 @@ import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { VALIDATION_PIPE_OPTIONS } from '../../../validation-options';
-import { FacetsQueryDto, ListAssetsQueryDto } from './dto/library.dto';
+import { FacetsQueryDto, ListAssetsQueryDto, UpdateCollectionDto } from './dto/library.dto';
 import { buildAssetOrderBy, buildAssetWhere } from './library-query';
 
 const T = 'tenant-1';
@@ -62,4 +62,12 @@ test('DTO das contagens: includeChildren também lê a string crua', async () =>
   const { dto, errors } = await parse(FacetsQueryDto, { includeChildren: 'false' });
   assert.deepEqual(errors, []);
   assert.equal(dto.includeChildren, false);
+});
+
+test('ordem da coleção: inteiro de 0 a 1.000.000 (valor enorme estouraria o int do banco)', async () => {
+  const errorsOf = async (sortOrder: unknown) => (await parse(UpdateCollectionDto, { sortOrder })).errors.map((e) => e.property);
+  assert.deepEqual(
+    [await errorsOf(0), await errorsOf(1_000_000), await errorsOf(1_000_001), await errorsOf(2 ** 31), await errorsOf(-1), await errorsOf(1.5)],
+    [[], [], ['sortOrder'], ['sortOrder'], ['sortOrder'], ['sortOrder']],
+  );
 });

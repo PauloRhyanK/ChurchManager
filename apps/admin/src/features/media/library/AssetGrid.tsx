@@ -3,11 +3,10 @@ import { useState, type ReactNode } from "react";
 import { EmptyState } from "@/components/kit";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useMediaAccess } from "../access";
 import type { MediaAsset } from "../types";
 import { libraryApi, libraryKeys } from "./api";
 import { AssetCard } from "./AssetCard";
-import { canOpenFull, toggleSelection } from "./library-rules";
+import { toggleSelection } from "./library-rules";
 import type { LibraryFilters } from "./types";
 
 const GRID = "grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6";
@@ -29,7 +28,6 @@ export interface AssetGridProps {
  * intervalo desde o último clique, sobre o que está carregado; "Abrir" e o duplo clique abrem.
  */
 export function AssetGrid({ filters, selected, onSelectedChange, onOpen, empty }: AssetGridProps) {
-  const { isAdmin } = useMediaAccess();
   const [anchor, setAnchor] = useState<string | null>(null);
   const q = useInfiniteQuery({
     queryKey: [...libraryKeys.list, filters],
@@ -84,7 +82,7 @@ export function AssetGrid({ filters, selected, onSelectedChange, onOpen, empty }
               asset={asset}
               selected={selected.includes(asset.id)}
               onToggle={(shift) => toggle(asset.id, shift)}
-              locked={!canOpenFull(asset, { isAdmin })}
+              restricted={asset.usage === "RESTRICTED"}
               onOpen={onOpen ? () => onOpen(asset, loadedIds) : undefined}
             />
           </li>

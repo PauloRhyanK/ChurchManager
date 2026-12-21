@@ -15,6 +15,7 @@ import {
   IsUUID,
   Length,
   Matches,
+  Max,
   Min,
   MaxLength,
   ValidateIf,
@@ -54,6 +55,7 @@ export class UpdateCollectionDto {
   @IsOptional()
   @IsInt({ message: 'A ordem deve ser um número inteiro.' })
   @Min(0, { message: 'A ordem não pode ser negativa.' })
+  @Max(1_000_000, { message: 'A ordem pode ir até 1.000.000.' })
   sortOrder?: number;
 }
 

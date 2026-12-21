@@ -71,8 +71,7 @@ export class LibraryDeleteService implements OnModuleInit {
     let deleted = 0;
     for (const row of rows) {
       try {
-        await this.erase(row, null, { reason: 'REJECTED_30_DAYS' });
-        deleted++;
+        if (await this.erase(row, null, { reason: 'REJECTED_30_DAYS' })) deleted++;
       } catch (err) {
         this.logger.warn(`Recusado ${row.id} fica para a próxima rodada: ${(err as Error).message}`);
       }
@@ -80,17 +79,21 @@ export class LibraryDeleteService implements OnModuleInit {
     return deleted;
   }
 
-  /** Objetos primeiro, um a um e fora de transação; depois registro e auditoria juntos. */
-  private async erase(row: Erasable, actor: { id: string } | null, meta: Record<string, unknown> | undefined) {
+  /**
+   * Objetos primeiro, um a um e fora de transação; depois registro e auditoria juntos. Devolve `false`
+   * se o registro já tinha sumido (outra exclusão chegou antes e já auditou).
+   */
+  private async erase(row: Erasable, actor: { id: string } | null, meta: Record<string, unknown> | undefined): Promise<boolean> {
     for (const key of [row.storageKey, row.thumbKey, row.webKey, row.watermarkKey]) {
       if (key) await this.storage.deletePrivateObject(key);
     }
-    await this.prisma.$transaction(async (tx) => {
+    return this.prisma.$transaction(async (tx) => {
       await tx.mediaCollection.updateMany({
         where: { tenantId: row.tenantId, coverAssetId: row.id },
         data: { coverAssetId: null },
       });
-      await tx.mediaAsset.deleteMany({ where: { id: row.id, tenantId: row.tenantId } });
+      const { count } = await tx.mediaAsset.deleteMany({ where: { id: row.id, tenantId: row.tenantId } });
+      if (count === 0) return false;
       await this.audit.record(
         {
           tenantId: row.tenantId,
@@ -109,6 +112,7 @@ export class LibraryDeleteService implements OnModuleInit {
         },
         tx,
       );
+      return true;
     });
   }
 }

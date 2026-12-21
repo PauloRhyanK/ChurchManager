@@ -8,7 +8,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useMediaAccess } from "../access";
 import { MEDIA_USAGE_LABELS } from "../labels";
 import type { MediaAsset, MediaAssetUsage } from "../types";
-import { libraryApi, libraryKeys } from "./api";
+import { libraryApi, libraryKeys, withLibraryError } from "./api";
 import { LIBRARY_USAGES } from "./filters";
 import { flattenCollections } from "./library-rules";
 import { TagInput } from "./TagInput";
@@ -84,7 +84,9 @@ export function BatchDialogs({ open, onClose, assets, onDone }: BatchDialogsProp
         defaultValues={{ collectionId: "" }}
         submitLabel="Mover"
         onSubmit={(v) =>
-          batch({ ids, action: "MOVE", collectionId: v.collectionId === NO_COLLECTION ? null : v.collectionId })
+          withLibraryError(() =>
+            batch({ ids, action: "MOVE", collectionId: v.collectionId === NO_COLLECTION ? null : v.collectionId }),
+          )
         }
         onSuccess={finish}
       >
@@ -107,7 +109,7 @@ export function BatchDialogs({ open, onClose, assets, onDone }: BatchDialogsProp
         title="Definir uso"
         schema={usageSchema}
         defaultValues={{ usage: "" }}
-        onSubmit={(v) => batch({ ids, action: "SET_USAGE", usage: v.usage as MediaAssetUsage })}
+        onSubmit={(v) => withLibraryError(() => batch({ ids, action: "SET_USAGE", usage: v.usage as MediaAssetUsage }))}
         onSuccess={finish}
       >
         {(form) => (
@@ -127,7 +129,9 @@ export function BatchDialogs({ open, onClose, assets, onDone }: BatchDialogsProp
         title="Etiquetar"
         schema={tagsSchema}
         defaultValues={{ mode: "add", names: [] }}
-        onSubmit={(v) => batch({ ids, action: v.mode === "add" ? "ADD_TAGS" : "REMOVE_TAGS", tagNames: v.names })}
+        onSubmit={(v) =>
+          withLibraryError(() => batch({ ids, action: v.mode === "add" ? "ADD_TAGS" : "REMOVE_TAGS", tagNames: v.names }))
+        }
         onSuccess={finish}
       >
         {(form) => (
@@ -159,22 +163,24 @@ export function BatchDialogs({ open, onClose, assets, onDone }: BatchDialogsProp
         schema={approveSchema}
         defaultValues={{ collectionId: KEEP, usage: KEEP, names: singleTags }}
         submitLabel="Aprovar"
-        onSubmit={async (v) => {
-          const collectionId = v.collectionId === KEEP ? undefined : v.collectionId;
-          const usage = v.usage === KEEP ? undefined : (v.usage as MediaAssetUsage);
-          if (single) {
-            const body: ReviewBody = { decision: "APPROVE" };
+        onSubmit={(v) =>
+          withLibraryError(async () => {
+            const collectionId = v.collectionId === KEEP ? undefined : v.collectionId;
+            const usage = v.usage === KEEP ? undefined : (v.usage as MediaAssetUsage);
+            if (single) {
+              const body: ReviewBody = { decision: "APPROVE" };
+              if (collectionId) body.collectionId = collectionId;
+              if (usage) body.usage = usage;
+              if (v.names.join("\n") !== singleTags.join("\n")) body.tagNames = v.names;
+              await libraryApi.review(single.id, body);
+              return { action: "APPROVE", updated: 1 } satisfies Result;
+            }
+            const body: BatchBody = { ids, action: "APPROVE" };
             if (collectionId) body.collectionId = collectionId;
             if (usage) body.usage = usage;
-            if (v.names.join("\n") !== singleTags.join("\n")) body.tagNames = v.names;
-            await libraryApi.review(single.id, body);
-            return { action: "APPROVE", updated: 1 } satisfies Result;
-          }
-          const body: BatchBody = { ids, action: "APPROVE" };
-          if (collectionId) body.collectionId = collectionId;
-          if (usage) body.usage = usage;
-          return batch(body);
-        }}
+            return batch(body);
+          })
+        }
         onSuccess={finish}
       >
         {(form) => (
@@ -213,11 +219,13 @@ export function BatchDialogs({ open, onClose, assets, onDone }: BatchDialogsProp
         schema={rejectSchema}
         defaultValues={{ reason: "" }}
         submitLabel="Recusar"
-        onSubmit={async (v) => {
-          if (!single) return batch({ ids, action: "REJECT", reason: v.reason });
-          await libraryApi.review(single.id, { decision: "REJECT", reason: v.reason });
-          return { action: "REJECT", updated: 1 } satisfies Result;
-        }}
+        onSubmit={(v) =>
+          withLibraryError(async () => {
+            if (!single) return batch({ ids, action: "REJECT", reason: v.reason });
+            await libraryApi.review(single.id, { decision: "REJECT", reason: v.reason });
+            return { action: "REJECT", updated: 1 } satisfies Result;
+          })
+        }
         onSuccess={finish}
       >
         {(form) => (
