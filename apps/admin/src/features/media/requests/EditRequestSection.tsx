@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getApiErrorMessage } from "@/lib/api";
 import { MEDIA_CHANNEL_LABELS } from "./labels";
-import { mediaRequestsApi } from "./api";
+import { mediaRequestsApi, type UpdateRequestBody } from "./api";
 import type { BriefingConfig, MediaChannel, RequestDetail } from "./types";
 
 const SELECT_CLASS =
@@ -40,17 +40,21 @@ export function EditRequestSection({ request, config, onSaved, onCancel }: EditR
     setPending(true);
     setError(null);
     try {
-      onSaved(
-        await mediaRequestsApi.update(request.id, {
-          title: title.trim(),
-          dueDate,
-          campaignStartDate: campaignStartDate || null,
-          ministryId: ministry === OTHER ? null : ministry,
-          ministryOther: ministry === OTHER ? ministryOther.trim() : null,
-          eventId: eventId || null,
-          channels: [...channels],
-        }),
-      );
+      // Só o que mudou: data parada passa pela conferência de prazo da API (400 em pedido atrasado).
+      const body: UpdateRequestBody = {};
+      if (title.trim() !== request.title) body.title = title.trim();
+      if (dueDate !== request.dueDate) body.dueDate = dueDate;
+      if (campaignStartDate !== (request.campaignStartDate ?? "")) body.campaignStartDate = campaignStartDate || null;
+      if (ministry !== (request.ministryId ?? (request.ministryOther ? OTHER : "")) || (ministry === OTHER && ministryOther.trim() !== (request.ministryOther ?? ""))) {
+        // A API confere os dois campos juntos: manda os dois, um deles vazio.
+        body.ministryId = ministry === OTHER ? null : ministry;
+        body.ministryOther = ministry === OTHER ? ministryOther.trim() : null;
+      }
+      if (eventId !== (request.eventId ?? "")) body.eventId = eventId || null;
+      const same = channels.length === request.channels.length && channels.every((c) => request.channels.includes(c));
+      if (!same) body.channels = [...channels];
+      if (Object.keys(body).length === 0) return onCancel();
+      onSaved(await mediaRequestsApi.update(request.id, body));
     } catch (err) {
       setError(getApiErrorMessage(err));
       setPending(false);

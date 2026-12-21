@@ -329,4 +329,25 @@ describe("painel lateral", () => {
     expect(screen.getByText(/Demanda #7/)).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Aceitar pedido" })).not.toBeInTheDocument();
   });
+
+  it("corrigir só o título de pedido com data já vencida manda só o título", async () => {
+    perms.modules = { MEDIA_ADMIN: "EDIT" };
+    api.get.mockResolvedValue({ ...DETAIL, dueDate: "2020-01-10" });
+    api.update.mockResolvedValue({ ...DETAIL, title: "Retiro de teste 2" });
+    renderMediaRoutesAt(`/pedidos/${DETAIL.id}`);
+    await user.click(await screen.findByRole("button", { name: "Corrigir" }));
+    await user.type(screen.getByLabelText("Título"), " Retiro de teste 2 ");
+    await user.click(screen.getByRole("button", { name: "Salvar correção" }));
+    await waitFor(() => expect(api.update).toHaveBeenCalledWith(DETAIL.id, { title: "Retiro de teste 2" }));
+  });
+
+  it("corrigir a data manda a data", async () => {
+    perms.modules = { MEDIA_ADMIN: "EDIT" };
+    api.update.mockResolvedValue(DETAIL);
+    renderMediaRoutesAt(`/pedidos/${DETAIL.id}`);
+    await user.click(await screen.findByRole("button", { name: "Corrigir" }));
+    await user.type(screen.getByLabelText("Data pedida"), "2027-01-15");
+    await user.click(screen.getByRole("button", { name: "Salvar correção" }));
+    await waitFor(() => expect(api.update).toHaveBeenCalledWith(DETAIL.id, { dueDate: "2027-01-15" }));
+  });
 });

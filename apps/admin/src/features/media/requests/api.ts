@@ -38,8 +38,8 @@ export type RequestStats = Record<"RECEIVED" | "NEEDS_INFO" | "ACCEPTED" | "REJE
   urgentOpen: number;
 };
 
-/** Corpo de `PATCH /requests/:id` (`UpdateRequestDto`): só estes campos. */
-export type UpdateRequestBody = {
+/** Corpo de `PATCH /requests/:id` (`UpdateRequestDto`): só estes campos, e só os que mudaram. */
+export type UpdateRequestBody = Partial<{
   title: string;
   dueDate: string;
   campaignStartDate: string | null;
@@ -47,7 +47,7 @@ export type UpdateRequestBody = {
   ministryOther: string | null;
   eventId: string | null;
   channels: MediaChannel[];
-};
+}>;
 
 export const mediaRequestKeys = {
   all: ["media", "requests"] as const,
