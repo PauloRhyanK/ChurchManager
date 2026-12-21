@@ -87,7 +87,8 @@ export class ProcessAssetHandler implements OnModuleInit {
     const { count } = await this.prisma.mediaAsset.updateMany({
       where: { id: asset.id, status: 'PROCESSING' },
       data: {
-        status: asset.source === 'UPLOAD_LINK' ? 'IN_REVIEW' : 'ACTIVE',
+        // Moderação só para o que veio de link e ainda não foi aprovado (reprocessar não devolve à fila).
+        status: asset.source === 'UPLOAD_LINK' && !asset.reviewedAt ? 'IN_REVIEW' : 'ACTIVE',
         processingError: null,
         ...(image ?? {}),
       },

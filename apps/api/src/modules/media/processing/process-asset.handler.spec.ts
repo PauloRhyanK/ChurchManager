@@ -41,6 +41,7 @@ function processing(over: Row = {}): Row {
     capturedAt: null,
     cameraModel: null,
     processingError: null,
+    reviewedAt: null,
     ...over,
   };
 }
@@ -132,6 +133,15 @@ test('imagem do painel termina ACTIVE com miniatura e web; a de link, IN_REVIEW'
   const b = build({ asset: processing({ source: 'UPLOAD_LINK' }), object: await photo({ width: 100, height: 100 }) });
   await b.handler.handle(job());
   assert.equal(b.assets[0].status, 'IN_REVIEW');
+});
+
+test('arquivo de link já aprovado volta a ACTIVE ao ser reprocessado, sem passar pela moderação de novo', async () => {
+  const { handler, assets } = build({
+    asset: processing({ source: 'UPLOAD_LINK', reviewedAt: new Date('2026-12-18T15:00:00Z') }),
+    object: await photo({ width: 100, height: 100 }),
+  });
+  await handler.handle(job());
+  assert.equal(assets[0].status, 'ACTIVE');
 });
 
 test('payload.watermark gera a prévia com as opções do provedor', async () => {

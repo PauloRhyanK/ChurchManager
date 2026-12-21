@@ -126,7 +126,8 @@ export class MediaAssetsService {
       orderBy: { createdAt: 'desc' },
       select: { payload: true },
     });
-    const payload = last?.payload ?? {};
+    // Sem job anterior (a limpeza apaga os antigos), a marca d'água segue a que o arquivo já tem.
+    const payload = last ? (last.payload ?? {}) : asset.watermarkKey ? { watermark: true } : {};
 
     await this.prisma.$transaction(async (tx) => {
       const { count } = await tx.mediaAsset.updateMany({

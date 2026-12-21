@@ -173,8 +173,8 @@ test('reprocess: em moderação ou com o objeto apagado, 409 e nenhum job', asyn
   assert.equal(gone.jobs.length, 0);
   assert.equal(gone.assets[0].status, 'FAILED');
 });
-test('reprocess: sem job anterior usa payload vazio; arquivo de outra igreja responde 404', async () => {
-  const { svc, jobs } = build({ assets: [row({ id: 'a1', status: 'ACTIVE' })] });
+test('reprocess: sem job anterior e sem marca d\'água usa payload vazio; arquivo de outra igreja responde 404', async () => {
+  const { svc, jobs } = build({ assets: [row({ id: 'a1', status: 'ACTIVE', watermarkKey: null })] });
   await assert.rejects(svc.reprocess(viewer({ MEDIA_ADMIN: 'EDIT' }, OTHER_TENANT), 'a1'), NotFoundException);
   assert.equal(jobs.length, 0);
   const dto = await svc.reprocess(viewer({ MEDIA_ADMIN: 'EDIT' }), 'a1');
@@ -208,4 +208,9 @@ test('toDto: sem coleção nem autor, null; etiquetas em ordem de nome; datas em
   assert.equal(dto.archivedAt, null);
   const many = await build().svc.toDtoMany([row({ id: 'a1' }), row({ id: 'a2' })], null);
   assert.deepEqual(many.map((d) => d.id), ['a1', 'a2']);
+});
+test('reprocess: sem job anterior (apagado pela limpeza), arquivo com marca d\'água mantém a marca', async () => {
+  const { svc, jobs } = build({ assets: [row({ id: 'a1', status: 'ACTIVE', watermarkKey: 'tenants/t/media/watermark/a.jpg' })] });
+  await svc.reprocess(viewer({ MEDIA_ADMIN: 'EDIT' }), 'a1');
+  assert.deepEqual(jobs.map((j) => j.payload), [{ watermark: true }]);
 });
