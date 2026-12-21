@@ -5,6 +5,8 @@ import { AuthModule } from '../auth/auth.module';
 import { MediaAssetsController } from './assets/media-assets.controller';
 import { MediaAssetsService } from './assets/media-assets.service';
 import { ProcessAssetHandler } from './processing/process-asset.handler';
+import { MediaRequestNotifier } from './requests/media-request-notifier';
+import { MediaRequestsService } from './requests/media-requests.service';
 import { MediaLinksService } from './requests/request-links';
 import { MediaFormTokenService } from './requests/request-tokens';
 import { MediaPieceTypesService } from './settings/media-piece-types.service';
@@ -54,6 +56,8 @@ import { MediaWorkerService } from './worker/media-worker.service';
     MediaWorkflowSettingsService,
     MediaFormTokenService,
     MediaLinksService,
+    MediaRequestNotifier,
+    MediaRequestsService,
   ],
   exports: [
     MediaJobRegistry,

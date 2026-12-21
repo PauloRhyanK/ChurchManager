@@ -1,0 +1,218 @@
+import { applyDecorators } from '@nestjs/common';
+import { MediaChannel } from '@prisma/client';
+import { Transform, Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  ArrayUnique,
+  IsArray,
+  IsEmail,
+  IsEnum,
+  IsInt,
+  IsNotEmpty,
+  IsObject,
+  IsOptional,
+  IsString,
+  IsUrl,
+  IsUUID,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  ValidateNested,
+} from 'class-validator';
+import { RequiredText } from '../../church/dto/field-decorators';
+import { IsDay } from '../../ledger/core/dto/day.validator';
+import { REQUEST_LIMITS, normalizePhone } from './request-rules';
+
+/** Corpo do pedido: formulário público (`POST /briefing`) e "Novo pedido" do painel. */
+
+const maxChars = (max: number, each = false) =>
+  MaxLength(max, { each, message: `$property deve ter no máximo ${max} caracteres` });
+
+const trimmed = (value: unknown) => (typeof value === 'string' ? value.trim() : value);
+
+/** Texto opcional: aparado; vazio vira `null`. */
+function OptionalText(max: number) {
+  return applyDecorators(
+    IsOptional(),
+    Transform(({ value }: { value: unknown }) => {
+      const v = trimmed(value);
+      return v === '' ? null : v;
+    }),
+    IsString({ message: '$property deve ser um texto' }),
+    maxChars(max),
+  );
+}
+
+/** Telefone com DDD: máscara e +55 saem; ficam 10 ou 11 dígitos. Vazio vira `null` (só nos opcionais passa). */
+function Phone(optional: boolean) {
+  return applyDecorators(
+    ...(optional ? [IsOptional()] : []),
+    Transform(({ value }: { value: unknown }) => {
+      if (typeof value !== 'string') return value;
+      const digits = normalizePhone(value);
+      return digits === '' && optional ? null : digits;
+    }),
+    IsString({ message: '$property deve ser um texto' }),
+    Matches(/^\d{10,11}$/, { message: '$property deve ter DDD e número, com 10 ou 11 dígitos' }),
+  );
+}
+
+/** E-mail opcional, aparado e em minúsculas; vazio vira `null`. */
+function OptionalEmail() {
+  return applyDecorators(
+    IsOptional(),
+    Transform(({ value }: { value: unknown }) => {
+      const v = trimmed(value);
+      return v === '' ? null : typeof v === 'string' ? v.toLowerCase() : v;
+    }),
+    IsEmail({}, { message: '$property deve ser um e-mail válido' }),
+    maxChars(255),
+  );
+}
+
+/** `YYYY-MM-DD` existente no calendário (recusa `2026-02-30`). */
+const Day = () => IsDay({ message: '$property deve ser uma data válida no formato AAAA-MM-DD' });
+
+const OptionalUuid = () =>
+  applyDecorators(IsOptional(), IsUUID('all', { message: '$property deve ser um id válido' }));
+
+export class RequesterDto {
+  @RequiredText()
+  @maxChars(255)
+  name!: string;
+
+  @Phone(false)
+  phone!: string;
+
+  @OptionalEmail()
+  email?: string | null;
+}
+
+/** Quem aprova pelo lado de quem pede. Tudo vazio = o próprio solicitante. */
+export class ApproverDto {
+  @OptionalText(255)
+  name?: string | null;
+
+  @Phone(true)
+  phone?: string | null;
+
+  @OptionalEmail()
+  email?: string | null;
+}
+
+export class RequestItemDto {
+  @IsUUID('all', { message: '$property deve ser o id de um tipo de peça' })
+  pieceTypeId!: string;
+
+  @IsInt({ message: '$property deve ser um número inteiro' })
+  @Min(1, { message: '$property deve ser no mínimo 1' })
+  @Max(REQUEST_LIMITS.maxQuantity, { message: `$property deve ser no máximo ${REQUEST_LIMITS.maxQuantity}` })
+  quantity!: number;
+
+  /** `{ [key]: valor }`; conferido contra as perguntas do tipo pelo serviço. */
+  @IsOptional()
+  @IsObject({ message: '$property deve ser um objeto' })
+  answers?: Record<string, unknown> | null;
+
+  @OptionalText(500)
+  notes?: string | null;
+}
+
+/** Corpo do pedido sem `formToken`, `attachmentIds` e `website` (só do formulário público). */
+export class RequestBodyDto {
+  @IsObject({ message: '$property deve ser um objeto' })
+  @ValidateNested()
+  @Type(() => RequesterDto)
+  requester!: RequesterDto;
+
+  /** Exatamente um entre `ministryId` e `ministryOther` (conferido pelo serviço). */
+  @OptionalUuid()
+  ministryId?: string | null;
+
+  @OptionalText(120)
+  ministryOther?: string | null;
+
+  @OptionalUuid()
+  eventId?: string | null;
+
+  @RequiredText()
+  @maxChars(160)
+  title!: string;
+
+  @RequiredText()
+  @maxChars(2000)
+  objective!: string;
+
+  @OptionalText(255)
+  audience?: string | null;
+
+  @OptionalText(2000)
+  mandatoryText?: string | null;
+
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => (Array.isArray(value) ? value.map(trimmed) : value))
+  @IsArray({ message: '$property deve ser uma lista' })
+  @ArrayMaxSize(REQUEST_LIMITS.maxReferenceLinks, {
+    message: `$property deve ter no máximo ${REQUEST_LIMITS.maxReferenceLinks} links`,
+  })
+  @IsUrl(
+    { protocols: ['http', 'https'], require_protocol: true },
+    { each: true, message: '$property deve ter só links http ou https' },
+  )
+  @maxChars(500, true)
+  referenceLinks?: string[] | null;
+
+  @IsOptional()
+  @IsArray({ message: '$property deve ser uma lista' })
+  @IsEnum(MediaChannel, { each: true, message: '$property deve ter só canais da lista' })
+  @ArrayUnique({ message: '$property não pode repetir canal' })
+  channels?: MediaChannel[] | null;
+
+  @IsOptional()
+  @Day()
+  campaignStartDate?: string | null;
+
+  @Day()
+  dueDate!: string;
+
+  @OptionalText(500)
+  urgentReason?: string | null;
+
+  @IsOptional()
+  @IsObject({ message: '$property deve ser um objeto' })
+  @ValidateNested()
+  @Type(() => ApproverDto)
+  approver?: ApproverDto | null;
+
+  @IsArray({ message: '$property deve ser uma lista' })
+  @ArrayMinSize(1, { message: '$property deve ter ao menos 1 peça' })
+  @ArrayMaxSize(REQUEST_LIMITS.maxItems, { message: `$property deve ter no máximo ${REQUEST_LIMITS.maxItems} peças` })
+  @ValidateNested({ each: true })
+  @Type(() => RequestItemDto)
+  items!: RequestItemDto[];
+}
+
+/** Corpo de `POST /briefing` (formulário público). */
+export class SubmitBriefingDto extends RequestBodyDto {
+  @IsString({ message: '$property deve ser um texto' })
+  @IsNotEmpty({ message: '$property não pode ficar vazio' })
+  @maxChars(2000)
+  formToken!: string;
+
+  @IsOptional()
+  @IsArray({ message: '$property deve ser uma lista' })
+  @ArrayMaxSize(REQUEST_LIMITS.maxAttachments, {
+    message: `$property deve ter no máximo ${REQUEST_LIMITS.maxAttachments} anexos`,
+  })
+  @IsUUID('all', { each: true, message: '$property deve ter só ids de anexo' })
+  @ArrayUnique({ message: '$property não pode repetir anexo' })
+  attachmentIds?: string[] | null;
+
+  /** Campo-armadilha: preenchido = robô (o controller responde 201 sem gravar). */
+  @IsOptional()
+  @IsString({ message: '$property deve ser um texto' })
+  @maxChars(255)
+  website?: string | null;
+}

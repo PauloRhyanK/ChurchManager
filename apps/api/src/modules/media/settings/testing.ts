@@ -29,8 +29,11 @@ import type { AuditRecordInput, AuditService } from '../../audit/audit.service';
 import type { AuthUser } from '../../auth/auth-user';
 import type { EmailMessage, Mailer } from '../../mail/mailer';
 import { MediaAccessGuard } from '../access/media-access.guard';
+import { MediaRequestNotifier } from '../requests/media-request-notifier';
+import type { RequestBodyDto, RequestItemDto } from '../requests/media-requests.dto';
+import { MediaRequestsService } from '../requests/media-requests.service';
 import { MediaLinksService } from '../requests/request-links';
-import { MediaFormTokenService } from '../requests/request-tokens';
+import { MediaFormTokenService, hashTrackingToken, newTrackingToken } from '../requests/request-tokens';
 import type { MediaUploadBegin, MediaUploadContext, MediaUploadFileInput } from '../upload/media-upload.types';
 import { defaultPieceTypesData } from './media-piece-type-defaults';
 import { MediaPieceTypesService } from './media-piece-types.service';
@@ -163,7 +166,19 @@ export async function allowedPerMinute(
 export type Row = Record<string, any>;
 
 /** Delegates do banco falso (nome do model como no `PrismaClient`). Cada task acrescenta os seus. */
-export const MODELS = ['adminUser', 'mediaPieceType', 'mediaWorkflowSettings', 'mediaRequestItem', 'mediaTask'] as const;
+export const MODELS = [
+  'adminUser',
+  'mediaPieceType',
+  'mediaWorkflowSettings',
+  'mediaRequestItem',
+  'mediaTask',
+  // Task 4: pedido, anexos e o que o pedido referencia.
+  'mediaRequest',
+  'mediaRequestAttachment',
+  'mediaAsset',
+  'ministry',
+  'event',
+] as const;
 export type Model = (typeof MODELS)[number];
 
 /** Padrões do schema que o banco preencheria no `create`. */
@@ -185,6 +200,46 @@ const DEFAULTS: Partial<Record<Model, () => Row>> = {
     approvalDueDays: 2,
     maxRoundsBeforeAlert: 3,
   }),
+  mediaRequest: () => ({
+    status: 'RECEIVED',
+    urgent: false,
+    urgentReason: null,
+    requesterEmail: null,
+    ministryId: null,
+    ministryOther: null,
+    eventId: null,
+    audience: null,
+    mandatoryText: null,
+    referenceLinks: [],
+    channels: [],
+    campaignStartDate: null,
+    approverName: null,
+    approverPhone: null,
+    approverEmail: null,
+    triagedById: null,
+    triagedByName: null,
+    triagedAt: null,
+    rejectReason: null,
+  }),
+  mediaRequestItem: () => ({ quantity: 1, answers: {}, notes: null, lateByDays: 0 }),
+  mediaAsset: () => ({
+    status: 'UPLOADING',
+    usage: 'INTERNAL',
+    inLibrary: true,
+    description: null,
+    thumbKey: null,
+    webKey: null,
+    watermarkKey: null,
+    collectionId: null,
+    ministryId: null,
+    eventId: null,
+    uploadLinkId: null,
+    uploadBatchId: null,
+    uploadedById: null,
+    uploadedByName: null,
+    archivedAt: null,
+  }),
+  ministry: () => ({ description: null, active: true, sortOrder: 0 }),
 };
 
 /** Chaves únicas (`@unique` e `@@unique`): repetir dá P2002, como no banco. */
@@ -192,6 +247,8 @@ const UNIQUE: Partial<Record<Model, string[][]>> = {
   adminUser: [['email']],
   mediaPieceType: [['tenantId', 'name']],
   mediaWorkflowSettings: [['tenantId']],
+  mediaRequest: [['tenantId', 'number'], ['trackingTokenHash']],
+  mediaRequestAttachment: [['requestId', 'assetId']],
 };
 
 type FieldInfo = { kind: string; type: string; isList: boolean };
@@ -224,13 +281,16 @@ export type Write = { model: Model; op: string; args: unknown };
 
 const defined = (data: Row): Row => Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined));
 
-/** Linha completa: `id`, padrões do model e `createdAt`/`updatedAt` em `NOW`; `data` vence. */
+/** O model tem o campo? (`MediaRequestItem` não tem datas; `MediaRequestAttachment` nem `id`.) */
+const hasField = (model: Model, field: string) => SCHEMA.get(schemaName(model))!.fields.has(field);
+
+/** Linha completa: `id`, padrões do model e `createdAt`/`updatedAt` em `NOW` (os que o model tem); `data` vence. */
 export function newRow(model: Model, data: Row): Row {
   return {
-    id: randomUUID(),
+    ...(hasField(model, 'id') ? { id: randomUUID() } : {}),
     ...DEFAULTS[model]?.(),
-    createdAt: new Date(NOW),
-    updatedAt: new Date(NOW),
+    ...(hasField(model, 'createdAt') ? { createdAt: new Date(NOW) } : {}),
+    ...(hasField(model, 'updatedAt') ? { updatedAt: new Date(NOW) } : {}),
     ...defined(data),
   };
 }
@@ -371,6 +431,7 @@ const ARGS: Record<string, string[]> = {
   findFirst: ['where', 'orderBy', 'select'],
   findUnique: ['where', 'select'],
   count: ['where'],
+  aggregate: ['where', '_max'],
   create: ['data', 'select'],
   createMany: ['data', 'skipDuplicates'],
   update: ['where', 'data', 'select'],
@@ -424,7 +485,7 @@ function table(model: Model, rows: Row[], writes: Write[]) {
   };
   const patch = (row: Row, data: Row) => {
     checkData(data);
-    const next = { ...row, updatedAt: new Date(NOW), ...defined(data) };
+    const next = { ...row, ...(hasField(model, 'updatedAt') ? { updatedAt: new Date(NOW) } : {}), ...defined(data) };
     assertUnique(next, row);
     return Object.assign(row, next);
   };
@@ -447,6 +508,27 @@ function table(model: Model, rows: Row[], writes: Write[]) {
     async count(args: { where?: Row } = {}) {
       checkArgs('count', args);
       return filter(args.where).length;
+    },
+    /** Só `_max` de campos (`{ campo: true }`); sem linha (ou só nulos), o máximo é `null`, como no banco. */
+    async aggregate(args: { where?: Row; _max?: Row }) {
+      checkArgs('aggregate', args);
+      const found = filter(args.where);
+      const max = (field: string) => {
+        const values = found.map((r) => r[field]).filter((v) => v !== null && v !== undefined);
+        return values.length ? values.reduce((a, b) => (b > a ? b : a)) : null;
+      };
+      const result: Row = {};
+      if (args._max) {
+        result._max = Object.fromEntries(
+          Object.entries(args._max)
+            .filter(([, on]) => on)
+            .map(([field, on]) => {
+              if (on !== true || fieldOf(name, field, '_max').kind === 'object') throw unsupported(`_max.${field}`);
+              return [field, max(field)];
+            }),
+        );
+      }
+      return result;
     },
     async create(args: { data: Row; select?: Row }) {
       write('create', args);
@@ -596,12 +678,84 @@ function fakeConfig(values: Record<string, string> = { ENCRYPTION_KEY: TEST_ENCR
   return { get: (key: string) => values[key] } as unknown as ConfigService;
 }
 
+/** Ids fixos dos seis tipos padrão da "Igreja Teste", na ordem de `DEFAULT_PIECE_TYPES` (0 = Arte para redes, 1 = Story). */
+export const PIECE_TYPE_IDS = [1, 2, 3, 4, 5, 6].map((n) => `a0000000-0000-4000-8000-00000000000${n}`);
+
 /** "Igreja Teste" pronta: os seis tipos padrão e o fluxo avisando a coordenação. Não conta em `writes`. */
 function seedChurch(db: FakeDb): void {
-  db.rows.mediaPieceType.push(...defaultPieceTypesData(TENANT.id).map((d) => newRow('mediaPieceType', d)));
+  db.rows.mediaPieceType.push(
+    ...defaultPieceTypesData(TENANT.id).map((d, i) => newRow('mediaPieceType', { ...d, id: PIECE_TYPE_IDS[i] })),
+  );
   db.rows.mediaWorkflowSettings.push(
     newRow('mediaWorkflowSettings', { tenantId: TENANT.id, notifyEmails: ['coord@exemplo.org'] }),
   );
+}
+
+// ---------- dados de exemplo dos pedidos (Task 4) ----------
+
+/** Lote do `formToken` dos specs. */
+export const BATCH = '33333333-3333-4333-8333-333333333333';
+/** Id de um anexo qualquer. */
+export const ASSET_X = '44444444-4444-4444-8444-444444444444';
+
+/** Uma peça de "Arte para redes". */
+export const ITEM: RequestItemDto = { pieceTypeId: PIECE_TYPE_IDS[0], quantity: 1 };
+
+/** Pedido no prazo no relógio `NOW`: Arte para redes (7 dias) e Story (5), para 30/12/2026. */
+export const BODY: RequestBodyDto = {
+  requester: { name: 'Fulano de Teste', phone: '27999990000' },
+  ministryOther: 'Jovens',
+  title: 'Retiro de jovens',
+  objective: 'Levar os jovens a se inscreverem',
+  channels: ['INSTAGRAM', 'WHATSAPP'],
+  dueDate: '2026-12-30',
+  items: [ITEM, { pieceTypeId: PIECE_TYPE_IDS[1], quantity: 1 }],
+};
+
+/** `BODY` como o formulário público envia (`SubmitBriefingDto`). */
+export const VALID = { ...BODY, formToken: 'token-do-formulario' };
+
+let sampleCrypto: CryptoService | undefined;
+
+/**
+ * Pedido já gravado da "Igreja Teste": aberto, de outro telefone (`27988880000`). `token` é o do
+ * link (hash e cifrado como o serviço grava), para o spec abrir o acompanhamento.
+ */
+export function savedRequest(fields: Row = {}, token: string = newTrackingToken().token): Row {
+  sampleCrypto ??= new CryptoService(fakeConfig());
+  return newRow('mediaRequest', {
+    tenantId: TENANT.id,
+    number: 1,
+    origin: 'PUBLIC_FORM',
+    requesterName: 'Fulano de Teste',
+    requesterPhone: '27988880000',
+    title: 'Pedido de teste',
+    objective: 'Divulgar o culto de jovens',
+    dueDate: new Date('2026-12-30T00:00:00.000Z'),
+    trackingTokenHash: hashTrackingToken(token),
+    trackingTokenEnc: sampleCrypto.encrypt(token),
+    ...fields,
+  });
+}
+
+/** Anexo do formulário já enviado: da "Igreja Teste", origem `REQUEST`, do lote `BATCH`, fora do acervo. */
+export function asset(fields: Row = {}): Row {
+  const id: string = fields.id ?? randomUUID();
+  return newRow('mediaAsset', {
+    id,
+    tenantId: TENANT.id,
+    kind: 'PHOTO',
+    status: 'ACTIVE',
+    source: 'REQUEST',
+    inLibrary: false,
+    title: 'referencia.jpg',
+    originalName: 'referencia.jpg',
+    contentType: 'image/jpeg',
+    sizeBytes: BigInt(1024),
+    storageKey: `tenants/${TENANT.id}/media/${id}/original.jpg`,
+    uploadBatchId: BATCH,
+    ...fields,
+  });
 }
 
 export type WorldOptions = {
@@ -639,6 +793,9 @@ export function world(opts: WorldOptions = {}) {
   const workflow = new MediaWorkflowSettingsService(prisma, auditService);
   const tokens = new MediaFormTokenService(crypto);
   const links = new MediaLinksService(config);
+  // Task 4: avisos e criação do pedido.
+  const notifier = new MediaRequestNotifier(mailer, links, workflow);
+  const requests = new MediaRequestsService(prisma, auditService, crypto, links, pieceTypes, notifier);
   // Tasks seguintes: o seu serviço aqui, depois dos que ele usa (`uploads` entra como
   // `uploads as unknown as MediaUploadService`), e devolvido abaixo.
 
@@ -657,6 +814,8 @@ export function world(opts: WorldOptions = {}) {
     workflow,
     tokens,
     links,
+    notifier,
+    requests,
   };
 }
 
