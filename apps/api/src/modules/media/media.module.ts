@@ -3,6 +3,10 @@ import { AccessModule } from '../access/access.module';
 import { AuthModule } from '../auth/auth.module';
 import { MediaAssetsController } from './assets/media-assets.controller';
 import { MediaAssetsService } from './assets/media-assets.service';
+import { MediaCollectionsController } from './library/media-collections.controller';
+import { MediaCollectionsService } from './library/media-collections.service';
+import { MediaTagsController } from './library/media-tags.controller';
+import { MediaTagsService } from './library/media-tags.service';
 import { ProcessAssetHandler } from './processing/process-asset.handler';
 import { MediaUploadService } from './upload/media-upload.service';
 import { MediaUploadsController } from './upload/media-uploads.controller';
@@ -24,6 +28,8 @@ import { MediaWorkerService } from './worker/media-worker.service';
     // cada etapa acrescenta as suas linhas no fim deste bloco
     MediaUploadsController,
     MediaJobsController,
+    MediaCollectionsController,
+    MediaTagsController,
 
     // Por último e sozinho: MediaAssetsController (dono de `assets/:id`). Antes dele,
     // uma rota fixa como `assets/facets` cairia no `:id` (o Express casa na ordem de registro).
@@ -39,6 +45,8 @@ import { MediaWorkerService } from './worker/media-worker.service';
     MediaUploadService,
     ProcessAssetHandler,
     MediaAssetsService,
+    MediaCollectionsService,
+    MediaTagsService,
     // cada etapa acrescenta as suas linhas no fim deste bloco
   ],
   exports: [
@@ -48,6 +56,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
     MediaJobsService,
     MediaUploadService,
     MediaAssetsService,
+    MediaCollectionsService,
   ],
 })
 export class MediaModule {}
