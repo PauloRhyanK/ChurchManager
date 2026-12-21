@@ -37,6 +37,9 @@ enum PermissionModule {
   SCHEDULES
   CELLS
   FINANCIAL_ADMIN
+  MEDIA
+  MEDIA_ADMIN
+  MEDIA_PHOTOS
 }
 
 enum PermissionLevel {
@@ -198,6 +201,22 @@ model Tenant {
   cellConsolidations     CellConsolidation[]
   cellConsolidationNotes CellConsolidationNote[]
   // ===== fim CÉLULAS =====
+
+  // ===== MÍDIA — ACERVO — dono: Mídia 0 e 1 =====
+  mediaAssets        MediaAsset[]
+  mediaCollections   MediaCollection[]
+  mediaTags          MediaTag[]
+  mediaAssetTags     MediaAssetTag[]
+  mediaUploadLinks   MediaUploadLink[]
+  mediaUploadBatches MediaUploadBatch[]
+  mediaJobs          MediaJob[]
+  // ===== fim MÍDIA — ACERVO =====
+
+  // ===== MÍDIA — DEMANDAS — dono: Mídia 2, 3, 4 e 9 =====
+  // ===== fim MÍDIA — DEMANDAS =====
+
+  // ===== MÍDIA — FOTOS — dono: Mídia 6, 7 e 8 =====
+  // ===== fim MÍDIA — FOTOS =====
 
   @@map("tenants")
 }
@@ -3136,3 +3155,261 @@ model CellConsolidationNote {
 }
 
 // ===== fim CÉLULAS =====
+
+// ===== MÍDIA — ACERVO — dono: Mídia 0 e 1 =====
+enum MediaAssetKind {
+  PHOTO
+  VIDEO
+  ARTWORK
+  BRAND
+  DOCUMENT
+  AUDIO
+}
+
+enum MediaAssetStatus {
+  UPLOADING
+  PROCESSING
+  IN_REVIEW
+  ACTIVE
+  REJECTED
+  FAILED
+}
+
+enum MediaAssetUsage {
+  PUBLISHABLE
+  INTERNAL
+  RESTRICTED
+}
+
+enum MediaAssetSource {
+  TEAM
+  UPLOAD_LINK
+  REQUEST
+  TASK
+  ALBUM
+}
+
+enum MediaCollectionType {
+  MANUAL
+  BRAND
+  TASK
+  ALBUM
+}
+
+enum MediaJobStatus {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+}
+
+model MediaAsset {
+  id                String           @id @default(uuid()) @db.Uuid
+  tenantId          String           @map("tenant_id") @db.Uuid
+  kind              MediaAssetKind
+  status            MediaAssetStatus @default(UPLOADING)
+  usage             MediaAssetUsage  @default(INTERNAL)
+  source            MediaAssetSource
+  /// false = arquivo de apoio (anexo de briefing, versão ainda não aprovada,
+  /// foto de culto que não é destaque). Não aparece no acervo.
+  inLibrary         Boolean          @default(true) @map("in_library")
+  title             String           @db.VarChar(255)
+  description       String?          @db.Text
+  originalName      String           @map("original_name") @db.VarChar(255)
+  contentType       String           @map("content_type") @db.VarChar(127)
+  sizeBytes         BigInt           @map("size_bytes")
+  /// Chaves no storage privado; nunca URL.
+  storageKey        String           @map("storage_key") @db.VarChar(512)
+  thumbKey          String?          @map("thumb_key") @db.VarChar(512)
+  webKey            String?          @map("web_key") @db.VarChar(512)
+  watermarkKey      String?          @map("watermark_key") @db.VarChar(512)
+  etag              String?          @db.VarChar(64)
+  width             Int?
+  height            Int?
+  durationSeconds   Int?             @map("duration_seconds")
+  capturedAt        DateTime?        @map("captured_at")
+  cameraModel       String?          @map("camera_model") @db.VarChar(120)
+  collectionId      String?          @map("collection_id") @db.Uuid
+  ministryId        String?          @map("ministry_id") @db.Uuid
+  eventId           String?          @map("event_id") @db.Uuid
+  worshipServiceId  String?          @map("worship_service_id") @db.Uuid
+  creditName        String?          @map("credit_name") @db.VarChar(255)
+  creditContact     String?          @map("credit_contact") @db.VarChar(255)
+  uploadLinkId      String?          @map("upload_link_id") @db.Uuid
+  /// Agrupa um lote de envio público: a sessão do formulário de briefing (etapa 2)
+  /// ou o id do MediaUploadBatch de um voluntário (etapa 5).
+  uploadBatchId     String?          @map("upload_batch_id") @db.VarChar(64)
+  uploadedById      String?          @map("uploaded_by_id") @db.Uuid
+  uploadedByName    String?          @map("uploaded_by_name") @db.VarChar(255)
+  /// Só enquanto UPLOADING em partes.
+  multipartUploadId String?          @map("multipart_upload_id") @db.VarChar(255)
+  processingError   String?          @map("processing_error") @db.VarChar(255)
+  reviewedById      String?          @map("reviewed_by_id") @db.Uuid
+  reviewedAt        DateTime?        @map("reviewed_at")
+  rejectReason      String?          @map("reject_reason") @db.VarChar(255)
+  archivedAt        DateTime?        @map("archived_at")
+  createdAt         DateTime         @default(now()) @map("created_at")
+  updatedAt         DateTime         @updatedAt @map("updated_at")
+
+  tenant     Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  collection MediaCollection? @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  uploadLink MediaUploadLink? @relation(fields: [uploadLinkId], references: [id], onDelete: SetNull)
+  tags       MediaAssetTag[]
+  jobs       MediaJob[]
+  // ----- relações de volta: DEMANDAS (etapa 2) -----
+  // ----- relações de volta: FOTOS (etapa 6) -----
+
+  @@index([tenantId, inLibrary, status])
+  @@index([tenantId, kind])
+  @@index([tenantId, collectionId])
+  @@index([tenantId, capturedAt])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, uploadBatchId])
+  @@map("media_assets")
+}
+
+/// Pasta do acervo, em árvore (até 4 níveis). TASK e ALBUM são criadas pelo sistema.
+model MediaCollection {
+  id           String              @id @default(uuid()) @db.Uuid
+  tenantId     String              @map("tenant_id") @db.Uuid
+  parentId     String?             @map("parent_id") @db.Uuid
+  type         MediaCollectionType @default(MANUAL)
+  name         String              @db.VarChar(120)
+  /// Origem da coleção automática (demanda ou álbum); UUID simples.
+  refId        String?             @map("ref_id") @db.Uuid
+  coverAssetId String?             @map("cover_asset_id") @db.Uuid
+  sortOrder    Int                 @default(0) @map("sort_order")
+  createdById  String?             @map("created_by_id") @db.Uuid
+  createdAt    DateTime            @default(now()) @map("created_at")
+  updatedAt    DateTime            @updatedAt @map("updated_at")
+
+  tenant      Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  parent      MediaCollection?  @relation("MediaCollectionTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children    MediaCollection[] @relation("MediaCollectionTree")
+  assets      MediaAsset[]
+  uploadLinks MediaUploadLink[]
+
+  @@index([tenantId, parentId])
+  @@index([tenantId, type, refId])
+  @@map("media_collections")
+}
+
+model MediaTag {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  name      String   @db.VarChar(60)
+  /// Nome em minúsculas e sem acento, para não duplicar.
+  slug      String   @db.VarChar(60)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  assets MediaAssetTag[]
+
+  @@unique([tenantId, slug])
+  @@index([tenantId])
+  @@map("media_tags")
+}
+
+model MediaAssetTag {
+  assetId  String @map("asset_id") @db.Uuid
+  tagId    String @map("tag_id") @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  asset  MediaAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  tag    MediaTag   @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([assetId, tagId])
+  @@index([tagId])
+  @@index([tenantId])
+  @@map("media_asset_tags")
+}
+
+/// Link de envio para quem não tem conta (etapa 5).
+model MediaUploadLink {
+  id                String    @id @default(uuid()) @db.Uuid
+  tenantId          String    @map("tenant_id") @db.Uuid
+  collectionId      String    @map("collection_id") @db.Uuid
+  /// 32 bytes aleatórios em base64url. Fica em claro: só dá direito a enviar para
+  /// moderação, e o QR Code precisa ser reaberto.
+  token             String    @unique @db.VarChar(64)
+  title             String    @db.VarChar(160)
+  message           String?   @db.Text
+  /// Texto do aceite de uso, como foi mostrado a quem enviou.
+  consentText       String    @map("consent_text") @db.Text
+  acceptVideo       Boolean   @default(true) @map("accept_video")
+  maxFilesPerSender Int       @default(200) @map("max_files_per_sender")
+  /// Quem recebe e-mail a cada lote recebido.
+  notifyEmails      String[]  @map("notify_emails")
+  expiresAt         DateTime? @map("expires_at")
+  revokedAt         DateTime? @map("revoked_at")
+  createdById       String?   @map("created_by_id") @db.Uuid
+  createdByName     String?   @map("created_by_name") @db.VarChar(255)
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  tenant     Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  collection MediaCollection    @relation(fields: [collectionId], references: [id], onDelete: Restrict)
+  assets     MediaAsset[]
+  batches    MediaUploadBatch[]
+
+  @@index([tenantId])
+  @@map("media_upload_links")
+}
+
+/// O envio de uma pessoa por um link (etapa 5). Guarda quem enviou e o aceite de uso
+/// como foi mostrado. MediaAsset.uploadBatchId aponta para cá (como texto).
+model MediaUploadBatch {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  uploadLinkId  String    @map("upload_link_id") @db.Uuid
+  senderName    String    @map("sender_name") @db.VarChar(255)
+  senderContact String?   @map("sender_contact") @db.VarChar(255)
+  consentText   String    @map("consent_text") @db.Text
+  consentAt     DateTime  @map("consent_at")
+  finishedAt    DateTime? @map("finished_at")
+  notifiedAt    DateTime? @map("notified_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  tenant     Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  uploadLink MediaUploadLink @relation(fields: [uploadLinkId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+  @@index([uploadLinkId])
+  @@map("media_upload_batches")
+}
+
+/// Fila de processamento. `type` é texto para as próximas etapas criarem tipos sem migration.
+/// Etapa 0: PROCESS_ASSET. Etapa 6: REWATERMARK, CLOSE_ALBUM. Etapa 7: INDEX_PHOTO_FACES,
+/// MATCH_MEMBER_ALBUM, UNINDEX_PHOTOS, PURGE_ALBUM_FACES. Etapa 8: SEND_PHOTO_NOTICE, BUILD_PACKAGE_ZIP.
+/// Etapa 9: RUN_TASK_RULES.
+model MediaJob {
+  id         String         @id @default(uuid()) @db.Uuid
+  tenantId   String         @map("tenant_id") @db.Uuid
+  type       String         @db.VarChar(32)
+  status     MediaJobStatus @default(QUEUED)
+  assetId    String?        @map("asset_id") @db.Uuid
+  payload    Json?
+  attempts   Int            @default(0)
+  runAfter   DateTime       @default(now()) @map("run_after")
+  startedAt  DateTime?      @map("started_at")
+  finishedAt DateTime?      @map("finished_at")
+  error      String?        @db.VarChar(500)
+  createdAt  DateTime       @default(now()) @map("created_at")
+
+  tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset  MediaAsset? @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([status, runAfter])
+  @@index([tenantId])
+  @@index([assetId])
+  @@map("media_jobs")
+}
+
+// ===== fim MÍDIA — ACERVO =====
+
+// ===== MÍDIA — DEMANDAS — dono: Mídia 2, 3, 4 e 9 =====
+// ===== fim MÍDIA — DEMANDAS =====
+
+// ===== MÍDIA — FOTOS — dono: Mídia 6, 7 e 8 =====
+// ===== fim MÍDIA — FOTOS =====

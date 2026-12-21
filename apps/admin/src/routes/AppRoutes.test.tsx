@@ -227,3 +227,24 @@ describe("AppRoutes — Palavras", () => {
     expect(screen.queryByText("Conferência dos slides")).not.toBeInTheDocument();
   });
 });
+
+describe("AppRoutes — Mídia", () => {
+  it("com só MEDIA_PHOTOS abre a visão geral, mas não os pedidos", async () => {
+    perms.modules = { MEDIA_PHOTOS: "VIEW" };
+    renderAt("/midia");
+    expect(await screen.findByText("Visão geral")).toBeInTheDocument();
+    act(() => void navigate("/midia/pedidos"));
+    expect(await screen.findByText("Página inicial")).toBeInTheDocument();
+  });
+
+  it("sem permissão de mídia /midia volta para o início", async () => {
+    perms.modules = { EVENTS: "VIEW" };
+    renderAt("/midia");
+    expect(await screen.findByText("Página inicial")).toBeInTheDocument();
+  });
+
+  it("/p/:slug/... é público (fora do login) e mostra o 404", async () => {
+    renderAt("/p/igreja-exemplo/qualquer");
+    expect(await screen.findByText("404")).toBeInTheDocument();
+  });
+});
