@@ -216,3 +216,37 @@ export class SubmitBriefingDto extends RequestBodyDto {
   @maxChars(255)
   website?: string | null;
 }
+
+/** `formToken` devolvido por `GET /briefing`; sempre no corpo, nunca na URL. */
+const FormToken = () =>
+  applyDecorators(
+    IsString({ message: '$property deve ser um texto' }),
+    IsNotEmpty({ message: '$property não pode ficar vazio' }),
+    maxChars(2000),
+  );
+
+/** Corpo de `POST /briefing/uploads/:assetId/complete`. */
+export class FormTokenDto {
+  @FormToken()
+  formToken!: string;
+}
+
+/**
+ * Corpo de `POST /briefing/uploads`. O formato sai da extensão de `fileName`; formato e tamanho
+ * fora do limite do anexo são conferidos pelo serviço (422), não aqui.
+ */
+export class BriefingUploadDto extends FormTokenDto {
+  @IsString({ message: '$property deve ser um texto' })
+  @IsNotEmpty({ message: '$property não pode ficar vazio' })
+  @maxChars(255)
+  fileName!: string;
+
+  @IsString({ message: '$property deve ser um texto' })
+  @maxChars(127)
+  @Matches(/^[\w.+-]+\/[\w.+-]+$/, { message: '$property deve ter o formato tipo/subtipo' })
+  contentType!: string;
+
+  @IsInt({ message: '$property deve ser um número inteiro' })
+  @Min(1, { message: '$property deve ser no mínimo 1' })
+  sizeBytes!: number;
+}

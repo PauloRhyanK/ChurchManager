@@ -82,6 +82,7 @@ function build(opts: BuildOpts = {}) {
   const completed: Rec[] = [];
   const aborted: string[] = [];
   const signed: number[] = [];
+  const uploadInputs: Rec[] = [];
 
   const prisma = {
     mediaAsset: {
@@ -131,6 +132,7 @@ function build(opts: BuildOpts = {}) {
   const key = (tenantId: string, folder: string, ext: string) => `tenants/${tenantId}/${folder}/${randomUUID()}.${ext}`;
   const storage = {
     createUploadUrl: async (i: { tenantId: string; folder: string; ext: string }) => {
+      uploadInputs.push(i);
       down();
       const k = key(i.tenantId, i.folder, i.ext);
       return { key: k, url: `https://r2.exemplo/${k}?put` };
@@ -166,7 +168,7 @@ function build(opts: BuildOpts = {}) {
   };
 
   const svc = new MediaUploadService(prisma as never, storage as never, jobsSvc as never);
-  return { svc, assets, jobs, deleted, completed, aborted, signed };
+  return { svc, assets, jobs, deleted, completed, aborted, signed, uploadInputs };
 }
 
 test('begin: até 64 MB abre envio simples e grava o arquivo em UPLOADING', async () => {
@@ -176,6 +178,14 @@ test('begin: até 64 MB abre envio simples e grava o arquivo em UPLOADING', asyn
   assert.deepEqual(pick(assets[0], 'status', 'kind', 'source', 'inLibrary', 'title', 'contentType'),
     { status: 'UPLOADING', kind: 'PHOTO', source: 'TEAM', inLibrary: true, title: 'IMG_4821', contentType: 'image/jpeg' });
   assert.match(assets[0].storageKey as string, /\/media\/original\/[0-9a-f-]{36}\.jpg$/);
+});
+test('begin com exactSize: o tamanho declarado vai para a URL de envio; sem ele, não vai', async () => {
+  const locked = build();
+  await locked.svc.begin(ctx({ exactSize: true }), file({ sizeBytes: 1024 }));
+  assert.equal(locked.uploadInputs[0].contentLength, 1024);
+  const free = build();
+  await free.svc.begin(ctx(), file());
+  assert.equal('contentLength' in free.uploadInputs[0], false);
 });
 test('begin: contentType genérico é aceito pela extensão; sem bucket, 503 e nada é gravado', async () => {
   const { svc, assets } = build();

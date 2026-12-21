@@ -2,11 +2,15 @@ import { Module } from '@nestjs/common';
 import { CryptoService } from '../../common/crypto.service';
 import { AccessModule } from '../access/access.module';
 import { AuthModule } from '../auth/auth.module';
+import { TenantsModule } from '../tenants/tenants.module';
 import { MediaAssetsController } from './assets/media-assets.controller';
 import { MediaAssetsService } from './assets/media-assets.service';
 import { ProcessAssetHandler } from './processing/process-asset.handler';
 import { MediaRequestNotifier } from './requests/media-request-notifier';
 import { MediaRequestsService } from './requests/media-requests.service';
+import { PublicBriefingService } from './requests/public-briefing.service';
+import { PublicMediaRequestsController } from './requests/public-media-requests.controller';
+import { RequestAttachmentsCleanup } from './requests/request-attachments.cleanup';
 import { MediaLinksService } from './requests/request-links';
 import { MediaFormTokenService } from './requests/request-tokens';
 import { MediaPieceTypesService } from './settings/media-piece-types.service';
@@ -28,12 +32,13 @@ import { MediaWorkerService } from './worker/media-worker.service';
  * controllers e providers aqui e registra jobs e rotinas pelos registros do worker.
  */
 @Module({
-  imports: [AuthModule, AccessModule],
+  imports: [AuthModule, AccessModule, TenantsModule],
   controllers: [
     // cada etapa acrescenta as suas linhas no fim deste bloco
     MediaUploadsController,
     MediaJobsController,
     MediaSettingsController,
+    PublicMediaRequestsController,
 
     // Por último e sozinho: MediaAssetsController (dono de `assets/:id`). Antes dele,
     // uma rota fixa como `assets/facets` cairia no `:id` (o Express casa na ordem de registro).
@@ -58,6 +63,8 @@ import { MediaWorkerService } from './worker/media-worker.service';
     MediaLinksService,
     MediaRequestNotifier,
     MediaRequestsService,
+    PublicBriefingService,
+    RequestAttachmentsCleanup,
   ],
   exports: [
     MediaJobRegistry,

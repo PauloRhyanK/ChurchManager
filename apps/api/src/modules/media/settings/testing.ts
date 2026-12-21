@@ -9,7 +9,9 @@
  *   2. método, argumento, filtro ou operador do Prisma que ainda não existe: em `table` ou
  *      `checkWhere`/`evaluate`. O que o banco falso não entende lança erro (campo que o model
  *      não tem, filtro não implementado, relação sem os dados na linha, `include`,
- *      `{ increment: 1 }`, `{ create: [...] }`…), para nenhum teste passar ou falhar por engano;
+ *      `{ increment: 1 }`, `{ create: [...] }`…), para nenhum teste passar ou falhar por engano.
+ *      Exceção: relação lista (`some`/`none`) sem os dados na linha é lida da tabela do outro
+ *      model, pela chave estrangeira do schema, se ele estiver em `MODELS`;
  *   3. serviço novo: montado em `world()`, depois dos que ele usa, e devolvido no objeto final;
  *   4. dados de exemplo: funções que montam a linha com `newRow(model, campos)`.
  * - Nada de dado real: "Igreja Teste", "Fulano de Teste", e-mails `@exemplo.org`.
@@ -28,13 +30,18 @@ import type { PermissionMap } from '../../access/permissions';
 import type { AuditRecordInput, AuditService } from '../../audit/audit.service';
 import type { AuthUser } from '../../auth/auth-user';
 import type { EmailMessage, Mailer } from '../../mail/mailer';
+import type { PrivateStorageService } from '../../storage/private-storage.service';
 import { MediaAccessGuard } from '../access/media-access.guard';
 import { MediaRequestNotifier } from '../requests/media-request-notifier';
 import type { RequestBodyDto, RequestItemDto } from '../requests/media-requests.dto';
 import { MediaRequestsService } from '../requests/media-requests.service';
+import { PublicBriefingService } from '../requests/public-briefing.service';
+import { RequestAttachmentsCleanup } from '../requests/request-attachments.cleanup';
 import { MediaLinksService } from '../requests/request-links';
 import { MediaFormTokenService, hashTrackingToken, newTrackingToken } from '../requests/request-tokens';
+import type { MediaUploadService } from '../upload/media-upload.service';
 import type { MediaUploadBegin, MediaUploadContext, MediaUploadFileInput } from '../upload/media-upload.types';
+import { MediaRoutineRegistry } from '../worker/media-routine.registry';
 import { defaultPieceTypesData } from './media-piece-type-defaults';
 import { MediaPieceTypesService } from './media-piece-types.service';
 import { MediaTeamService } from './media-team.service';
@@ -178,6 +185,9 @@ export const MODELS = [
   'mediaAsset',
   'ministry',
   'event',
+  // Task 5: o que referencia um arquivo (a limpeza dos anexos soltos filtra por `none`).
+  'mediaTaskAsset',
+  'mediaDeliverableFile',
 ] as const;
 export type Model = (typeof MODELS)[number];
 
@@ -251,14 +261,33 @@ const UNIQUE: Partial<Record<Model, string[][]>> = {
   mediaRequestAttachment: [['requestId', 'assetId']],
 };
 
-type FieldInfo = { kind: string; type: string; isList: boolean };
+type FieldInfo = {
+  kind: string;
+  type: string;
+  isList: boolean;
+  relationName?: string | null;
+  relationFromFields?: readonly string[];
+  relationToFields?: readonly string[];
+};
 
 /** Campos de cada model e as chaves compostas (`tenantId_name`), lidos do schema do Prisma. */
 const SCHEMA = new Map(
   Prisma.dmmf.datamodel.models.map((m) => [
     m.name,
     {
-      fields: new Map<string, FieldInfo>(m.fields.map((f) => [f.name, { kind: f.kind, type: f.type, isList: f.isList }])),
+      fields: new Map<string, FieldInfo>(
+        m.fields.map((f) => [
+          f.name,
+          {
+            kind: f.kind,
+            type: f.type,
+            isList: f.isList,
+            relationName: f.relationName,
+            relationFromFields: f.relationFromFields,
+            relationToFields: f.relationToFields,
+          },
+        ]),
+      ),
       compound: new Map<string, readonly string[]>(
         [...m.uniqueIndexes, ...(m.primaryKey ? [m.primaryKey] : [])].map((u) => [u.name ?? u.fields.join('_'), u.fields]),
       ),
@@ -310,7 +339,10 @@ const same = (a: unknown, b: unknown) =>
   a instanceof Date && b instanceof Date ? a.getTime() === b.getTime() : a === b;
 
 /** Filtros de campo já implementados. */
-const SCALAR_FILTERS = ['equals', 'in', 'not', 'mode'];
+const SCALAR_FILTERS = ['equals', 'in', 'not', 'mode', 'lt', 'gte'];
+
+/** Filtros de relação lista já implementados. */
+const LIST_FILTERS = ['some', 'none'] as const;
 
 /**
  * Confere o `where` contra o schema antes de olhar as linhas (tabela vazia também acusa): campo que
@@ -335,9 +367,12 @@ function checkWhere(where: Row | undefined, model: string): void {
       if (other) throw unsupported(`where.${key}.${other}`);
       if (isObject(cond.not)) checkWhere({ [key]: cond.not }, model);
     } else if (field.isList) {
-      const other = Object.keys(cond).find((k) => k !== 'some');
-      if (other || !isObject(cond.some)) throw unsupported(`where.${key}.${other ?? 'some'}`);
-      checkWhere(cond.some, field.type);
+      const other = Object.keys(cond).find((k) => k !== 'some' && k !== 'none');
+      const ops = LIST_FILTERS.filter((k) => k in cond);
+      if (other || ops.length === 0 || ops.some((k) => !isObject(cond[k]))) {
+        throw unsupported(`where.${key}.${other ?? 'some'}`);
+      }
+      for (const k of ops) checkWhere(cond[k], field.type);
     } else {
       const op = ['is', 'isNot'].find((k) => k in cond);
       if (op) throw unsupported(`where.${key}.${op}`);
@@ -347,38 +382,80 @@ function checkWhere(where: Row | undefined, model: string): void {
 }
 
 /**
+ * Linhas do outro lado de uma relação lista (`MediaAsset.requestAttachments`) que a linha não traz,
+ * lidas da tabela do model no banco falso, pela chave estrangeira do schema.
+ */
+type Related = (model: string, key: string, row: Row) => Row[];
+
+/** Nome do delegate de um model do schema (`MediaRequestAttachment` → `mediaRequestAttachment`). */
+const delegateName = (schemaModel: string) => schemaModel[0].toLowerCase() + schemaModel.slice(1);
+
+function relatedRows(tables: Record<Model, Row[]>): Related {
+  return (model, key, row) => {
+    const field = fieldOf(model, key, 'where');
+    const side = [...(SCHEMA.get(field.type)?.fields.values() ?? [])].find(
+      (f) => f.relationName === field.relationName && (f.relationFromFields?.length ?? 0) > 0,
+    );
+    const target = delegateName(field.type) as Model;
+    if (!side || !(MODELS as readonly string[]).includes(target)) {
+      throw new Error(
+        `fakeDb: a linha não tem os dados da relação "${key}"; monte-os na linha do teste ou acrescente "${target}" em MODELS`,
+      );
+    }
+    const from = side.relationFromFields ?? [];
+    const to = side.relationToFields ?? [];
+    return tables[target].filter((other) => from.every((f, i) => same(other[f], row[to[i]])));
+  };
+}
+
+/**
  * `where` do Prisma sobre uma linha de `model` (nome do schema): igualdade, `AND`/`OR`/`NOT`,
- * `equals`/`in`/`not` (com `mode`), chave composta (`tenantId_name: {…}`), relação 1:1 e `some`.
- * Lança erro no que o banco falso não entende e na relação cujos dados a linha não traz.
+ * `equals`/`in`/`not` (com `mode`), `lt`/`gte`, chave composta (`tenantId_name: {…}`), relação 1:1
+ * e `some`/`none`. Lança erro no que o banco falso não entende e na relação cujos dados a linha não
+ * traz (dentro do `fakeDb`, a relação lista sem dados na linha é lida da tabela do outro model).
  */
 export function matches(row: Row, where: Row | undefined, model: string): boolean {
   checkWhere(where, model);
   return evaluate(row, where, model);
 }
 
-function evaluate(row: Row, where: Row | undefined, model: string): boolean {
+function evaluate(row: Row, where: Row | undefined, model: string, related?: Related): boolean {
   return Object.entries(where ?? {}).every(([key, cond]) => {
     if (cond === undefined) return true;
-    if (key === 'AND') return [cond].flat().every((w: Row) => evaluate(row, w, model));
-    if (key === 'OR') return (cond as Row[]).some((w) => evaluate(row, w, model));
-    if (key === 'NOT') return ![cond].flat().some((w: Row) => evaluate(row, w, model));
-    if (SCHEMA.get(model)?.compound.has(key) && isObject(cond)) return evaluate(row, cond, model);
+    if (key === 'AND') return [cond].flat().every((w: Row) => evaluate(row, w, model, related));
+    if (key === 'OR') return (cond as Row[]).some((w) => evaluate(row, w, model, related));
+    if (key === 'NOT') return ![cond].flat().some((w: Row) => evaluate(row, w, model, related));
+    if (SCHEMA.get(model)?.compound.has(key) && isObject(cond)) return evaluate(row, cond, model, related);
     const field = fieldOf(model, key, 'where');
     if (field.kind !== 'object') return isObject(cond) ? matchScalar(row[key], cond) : same(row[key], cond);
+    if (field.isList && !(key in row) && related) {
+      return matchList(related(model, key, row), cond, field.type, related);
+    }
     if (!(key in row)) {
       throw new Error(`fakeDb: a linha não tem os dados da relação "${key}"; monte-os na linha do teste`);
     }
     const value: unknown = row[key];
-    if (field.isList) return Array.isArray(value) && value.some((item: Row) => evaluate(item, cond.some, field.type));
-    return isObject(value) && evaluate(value, cond, field.type);
+    if (field.isList) return Array.isArray(value) && matchList(value, cond, field.type, related);
+    return isObject(value) && evaluate(value, cond, field.type, related);
   });
+}
+
+/** `some`: ao menos uma linha casa; `none`: nenhuma casa (lista vazia passa). */
+function matchList(items: Row[], cond: Row, model: string, related?: Related): boolean {
+  if ('some' in cond && !items.some((item) => evaluate(item, cond.some, model, related))) return false;
+  if ('none' in cond && items.some((item) => evaluate(item, cond.none, model, related))) return false;
+  return true;
 }
 
 function matchScalar(value: unknown, filter: Row): boolean {
   const fold = (v: unknown) => (filter.mode === 'insensitive' && typeof v === 'string' ? v.toLowerCase() : v);
+  const order = (v: unknown) => (v instanceof Date ? v.getTime() : v) as number;
   if ('equals' in filter && !same(fold(value), fold(filter.equals))) return false;
   if ('in' in filter && !(filter.in as unknown[]).some((v) => same(fold(value), fold(v)))) return false;
   if ('not' in filter && (isObject(filter.not) ? matchScalar(value, filter.not) : same(value, filter.not))) return false;
+  // `lt`/`gte` como no SQL: valor nulo não casa.
+  if ('lt' in filter && !(value != null && order(value) < order(filter.lt))) return false;
+  if ('gte' in filter && !(value != null && order(value) >= order(filter.gte))) return false;
   return true;
 }
 
@@ -423,11 +500,11 @@ function project(row: Row, select: Row | undefined, model: string): Row {
 const prismaError = (code: 'P2002' | 'P2025', message: string, meta?: Record<string, unknown>) =>
   new Prisma.PrismaClientKnownRequestError(`fakeDb: ${message}`, { code, clientVersion: 'fake', meta });
 
-type FindArgs = { where?: Row; orderBy?: OrderBy; select?: Row };
+type FindArgs = { where?: Row; orderBy?: OrderBy; select?: Row; take?: number };
 
-/** Argumentos que cada método entende; outro (`include`, `take`, `distinct`…) lança erro. */
+/** Argumentos que cada método entende; outro (`include`, `skip`, `distinct`…) lança erro. */
 const ARGS: Record<string, string[]> = {
-  findMany: ['where', 'orderBy', 'select'],
+  findMany: ['where', 'orderBy', 'select', 'take'],
   findFirst: ['where', 'orderBy', 'select'],
   findUnique: ['where', 'select'],
   count: ['where'],
@@ -437,10 +514,11 @@ const ARGS: Record<string, string[]> = {
   update: ['where', 'data', 'select'],
   upsert: ['where', 'create', 'update', 'select'],
   delete: ['where'],
+  deleteMany: ['where'],
 };
 
 /** Delegate de um model sobre `rows`. Toda escrita entra em `writes`. */
-function table(model: Model, rows: Row[], writes: Write[]) {
+function table(model: Model, rows: Row[], writes: Write[], related: Related) {
   const name = schemaName(model);
   const checkArgs = (op: string, args: object) => {
     const other = Object.keys(args).find((k) => !ARGS[op].includes(k));
@@ -462,7 +540,7 @@ function table(model: Model, rows: Row[], writes: Write[]) {
   };
   const filter = (where?: Row) => {
     checkWhere(where, name);
-    return rows.filter((r) => evaluate(r, where, name));
+    return rows.filter((r) => evaluate(r, where, name, related));
   };
   const findOne = (where: Row) => {
     const [row] = filter(where);
@@ -491,9 +569,13 @@ function table(model: Model, rows: Row[], writes: Write[]) {
   };
 
   return {
+    /** `take` só positivo ou zero (do começo da ordem), como o Prisma sem cursor. */
     async findMany(args: FindArgs = {}) {
       checkArgs('findMany', args);
-      return sortRows(filter(args.where), args.orderBy, name).map((r) => project(r, args.select, name));
+      if (args.take !== undefined && !(Number.isInteger(args.take) && args.take >= 0)) throw unsupported(`take: ${args.take}`);
+      const sorted = sortRows(filter(args.where), args.orderBy, name);
+      const taken = args.take === undefined ? sorted : sorted.slice(0, args.take);
+      return taken.map((r) => project(r, args.select, name));
     },
     async findFirst(args: FindArgs = {}) {
       checkArgs('findFirst', args);
@@ -563,6 +645,12 @@ function table(model: Model, rows: Row[], writes: Write[]) {
       rows.splice(rows.indexOf(row), 1);
       return { ...row };
     },
+    async deleteMany(args: { where?: Row } = {}) {
+      write('deleteMany', args);
+      const found = filter(args.where);
+      for (const row of found) rows.splice(rows.indexOf(row), 1);
+      return { count: found.length };
+    },
   };
 }
 
@@ -580,9 +668,11 @@ export function fakeDb() {
   const writes: Write[] = [];
   const locks: string[] = [];
   const tracked: unknown[][] = [];
-  const delegates = Object.fromEntries(MODELS.map((m) => [m, table(m, rows[m], writes)])) as Record<Model, Table>;
+  const related = relatedRows(rows);
+  const delegates = Object.fromEntries(MODELS.map((m) => [m, table(m, rows[m], writes, related)]));
+  const tables = delegates as Record<Model, Table>;
   const db = {
-    ...delegates,
+    ...tables,
     rows,
     writes,
     locks,
@@ -669,6 +759,18 @@ function fakeUploads() {
     async complete(ctx: MediaUploadContext, assetId: string): Promise<MediaAsset> {
       calls.push({ method: 'complete', ctx, assetId });
       return { id: assetId, tenantId: ctx.tenantId } as MediaAsset;
+    },
+  };
+}
+
+/** `PrivateStorageService` falso: configurado; guarda em `deleted` cada chave apagada. */
+function fakeStorage() {
+  const deleted: string[] = [];
+  return {
+    deleted,
+    isConfigured: () => true,
+    async deletePrivateObject(key: string): Promise<void> {
+      deleted.push(key);
     },
   };
 }
@@ -796,6 +898,21 @@ export function world(opts: WorldOptions = {}) {
   // Task 4: avisos e criação do pedido.
   const notifier = new MediaRequestNotifier(mailer, links, workflow);
   const requests = new MediaRequestsService(prisma, auditService, crypto, links, pieceTypes, notifier);
+  // Task 5: formulário público e limpeza dos anexos soltos.
+  const storage = fakeStorage();
+  const briefing = new PublicBriefingService(
+    prisma,
+    tokens,
+    workflow,
+    pieceTypes,
+    requests,
+    uploads as unknown as MediaUploadService,
+  );
+  const cleanup = new RequestAttachmentsCleanup(
+    prisma,
+    storage as unknown as PrivateStorageService,
+    new MediaRoutineRegistry(),
+  );
   // Tasks seguintes: o seu serviço aqui, depois dos que ele usa (`uploads` entra como
   // `uploads as unknown as MediaUploadService`), e devolvido abaixo.
 
@@ -816,6 +933,9 @@ export function world(opts: WorldOptions = {}) {
     links,
     notifier,
     requests,
+    storage,
+    briefing,
+    cleanup,
   };
 }
 

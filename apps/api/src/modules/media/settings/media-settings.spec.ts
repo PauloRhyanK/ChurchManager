@@ -56,7 +56,9 @@ test('banco falso: campo desconhecido, relação sem dados, operador de escrita 
   assert.equal(byKey?.minLeadDays, 5); // chave composta do schema funciona
   await assert.rejects(w.db.mediaPieceType.findUnique({ where: { tenantId_slug: { tenantId: TENANT.id, slug: 'x' } } }), unknown);
   await assert.rejects(w.db.adminUser.findFirst({ where: { permisionGroups: { some: {} } } }), unknown); // tabela vazia também
-  await assert.rejects(w.db.mediaPieceType.findMany({ where: { requestItems: { none: {} } } }), unknown);
+  await assert.rejects(w.db.mediaPieceType.findMany({ where: { requestItems: { every: {} } } }), unknown);
+  await assert.rejects(w.db.mediaPieceType.findMany({ where: { tenant: { slug: TENANT.slug } } }), unknown); // 1:1 sem dados na linha
+  assert.equal((await w.db.mediaPieceType.findMany({ where: { requestItems: { none: {} } } })).length, 6); // lista: lida da tabela
   await assert.rejects(w.db.mediaPieceType.findMany({ include: { tasks: true } } as never), unknown);
   const story = w.db.rows.mediaPieceType[1];
   await assert.rejects(w.db.mediaPieceType.update({ where: { id: story.id }, data: { sortOrder: { increment: 1 } } }), unknown);

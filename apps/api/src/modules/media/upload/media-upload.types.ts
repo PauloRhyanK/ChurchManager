@@ -29,6 +29,12 @@ export type MediaUploadContext = {
   uploadBatchId?: string | null;
   limits?: MediaUploadLimits;
   watermark?: boolean;
+  /**
+   * Envio simples com o tamanho preso na URL: `begin` assina o `PUT` com `content-length` igual a
+   * `sizeBytes`, e o R2 recusa corpo de outro tamanho. Para rota pública (anexo do briefing).
+   * Não vale para o envio em partes; ausente, a URL não prende o tamanho.
+   */
+  exactSize?: boolean;
 };
 
 export type MediaUploadFileInput = {
