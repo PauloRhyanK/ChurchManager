@@ -1,9 +1,10 @@
 import { Route, Routes } from "react-router-dom";
-import { ClipboardList, Clapperboard, Images, KanbanSquare, Settings } from "lucide-react";
+import { ClipboardList, Clapperboard, Images, KanbanSquare } from "lucide-react";
 import { ComingSoonPage } from "@/components/kit";
 import NotFound from "@/pages/NotFound";
 import { PermissionRoute } from "@/routes/PermissionRoute";
 import LibraryUploadPage from "./upload/LibraryUploadPage";
+import MediaSettingsPage from "./settings/MediaSettingsPage";
 
 /**
  * Rotas internas de Mídia, relativas a "/midia". O `AppRoutes` monta este componente em
@@ -22,10 +23,7 @@ export default function MediaRoutes() {
           path="pedidos"
           element={<ComingSoonPage title="Pedidos" icon={ClipboardList} description="Triagem dos pedidos de material recebidos." />}
         />
-        <Route
-          path="configuracoes"
-          element={<ComingSoonPage title="Configurações de mídia" icon={Settings} description="Regras, coleções e fila de processamento." />}
-        />
+        <Route path="configuracoes" element={<MediaSettingsPage />} />
       </Route>
       <Route
         path="demandas"
