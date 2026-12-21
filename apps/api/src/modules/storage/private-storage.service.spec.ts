@@ -125,6 +125,15 @@ test('getDownloadUrl: 5 minutos e Content-Disposition seguro', async () => {
   assert.ok(!cd.slice('attachment; filename="'.length).split('"')[0].includes('\\'));
 });
 
+test('getDownloadUrl e getSignedUrl: response-content-type só quando o tipo é informado', async () => {
+  const s = real();
+  const ct = (u: string) => new URL(u).searchParams.get('response-content-type');
+  assert.equal(ct(await s.getDownloadUrl(KEY, 'a.jpg', 'image/jpeg')), 'image/jpeg');
+  assert.equal(ct(await s.getDownloadUrl(KEY, 'a.jpg')), null);
+  assert.equal(ct(await s.getSignedUrl(KEY, 3600, 'video/mp4')), 'video/mp4');
+  assert.equal(ct(await s.getSignedUrl(KEY)), null);
+});
+
 test('multipart: cria, assina parte, conclui e aborta com os comandos certos', async () => {
   const { service, sent } = fake(async (cmd) =>
     cmd.constructor.name === 'CreateMultipartUploadCommand' ? { UploadId: 'up1' } : {},

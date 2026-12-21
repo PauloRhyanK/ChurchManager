@@ -1,4 +1,4 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { SkipThrottle } from '@nestjs/throttler';
 import { PermissionLevel, PermissionModule } from '@prisma/client';
@@ -8,7 +8,7 @@ import { CurrentUser } from '../../auth/current-user.decorator';
 import { MediaAccessGuard } from '../access/media-access.guard';
 import { RequireMediaAccess } from '../access/require-media-access.decorator';
 import type { MediaAssetDto } from '../assets/media-asset.dto';
-import { FacetsQueryDto, ListAssetsQueryDto } from './dto/library.dto';
+import { DownloadQueryDto, FacetsQueryDto, ListAssetsQueryDto } from './dto/library.dto';
 import { LibraryAssetsService, type AssetFacets } from './library-assets.service';
 
 /** Atalhos para as rotas de escrita das próximas tarefas. */
@@ -34,5 +34,15 @@ export class LibraryAssetsController {
   @Get('facets')
   facets(@CurrentUser() user: AuthUser, @Query() q: FacetsQueryDto): Promise<AssetFacets> {
     return this.library.facets(user, q);
+  }
+
+  @Get(':id/download')
+  download(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Query() q: DownloadQueryDto) {
+    return this.library.download(user, id, q.variant);
+  }
+
+  @Get(':id/play')
+  play(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.library.play(user, id);
   }
 }

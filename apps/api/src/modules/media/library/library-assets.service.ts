@@ -1,8 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { MediaAssetKind, MediaAssetUsage } from '@prisma/client';
 import { pageArgs, toPaged, type Paged } from '../../../common/pagination';
 import { PrismaService } from '../../../prisma/prisma.service';
 import type { AuthUser } from '../../auth/auth-user';
+import { PrivateStorageService } from '../../storage/private-storage.service';
+import { mediaAccess } from '../access/media-access';
 import { MEDIA_ASSET_INCLUDE, type MediaAssetDto, type MediaAssetRow } from '../assets/media-asset.dto';
 import { MediaAssetsService } from '../assets/media-assets.service';
 import { LIBRARY_STATUSES, type FacetsQueryDto, type LibraryStatus, type ListAssetsQueryDto } from './dto/library.dto';
@@ -24,6 +26,7 @@ export class LibraryAssetsService {
     private readonly prisma: PrismaService,
     private readonly assets: MediaAssetsService,
     private readonly collections: MediaCollectionsService,
+    private readonly storage: PrivateStorageService,
   ) {}
 
   async list(user: AuthUser, q: ListAssetsQueryDto): Promise<Paged<MediaAssetDto>> {
@@ -74,6 +77,43 @@ export class LibraryAssetsService {
     });
     if (!row) throw new NotFoundException('Arquivo não encontrado.');
     return row;
+  }
+
+  /** Link de download de 5 minutos: o original, ou a versão web (JPEG) com o nome trocado para `.jpg`. */
+  async download(user: AuthUser, id: string, variant: 'original' | 'web') {
+    const asset = await this.openable(user, id);
+    let url: string;
+    let fileName = asset.originalName;
+    if (variant === 'web') {
+      if (!asset.webKey) throw new NotFoundException('Este arquivo não tem versão web.');
+      fileName = `${fileName.replace(/\.[^./\\]*$/, '')}.jpg`;
+      url = await this.storage.getDownloadUrl(asset.webKey, fileName, 'image/jpeg');
+    } else {
+      url = await this.storage.getDownloadUrl(asset.storageKey, fileName, asset.contentType);
+    }
+    return { url, fileName, expiresAt: new Date(Date.now() + 300_000).toISOString() };
+  }
+
+  /** Link de 1 hora para tocar o original de vídeo ou áudio. */
+  async play(user: AuthUser, id: string) {
+    const asset = await this.openable(user, id);
+    if (asset.kind !== 'VIDEO' && asset.kind !== 'AUDIO') {
+      throw new BadRequestException('Só vídeo e áudio podem ser tocados.');
+    }
+    const url = await this.storage.getSignedUrl(asset.storageKey, 3600, asset.contentType);
+    return { url, expiresAt: new Date(Date.now() + 3_600_000).toISOString() };
+  }
+
+  /** Acha no acervo e confere uso restrito e processamento, antes de assinar qualquer coisa. */
+  private async openable(user: AuthUser, id: string): Promise<MediaAssetRow> {
+    const asset = await this.findInLibraryOrThrow(user.tenantId, id);
+    if (asset.usage === 'RESTRICTED' && !mediaAccess(user).isAdmin) {
+      throw new ForbiddenException('Arquivo restrito à coordenação.');
+    }
+    if (asset.status === 'UPLOADING' || asset.status === 'PROCESSING') {
+      throw new ConflictException('O arquivo ainda está sendo processado.');
+    }
+    return asset;
   }
 
   /** `undefined` = qualquer coleção; `null` = sem coleção; id alheio ou inexistente → 404 do `scopeIds`. */

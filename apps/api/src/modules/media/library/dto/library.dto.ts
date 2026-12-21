@@ -210,3 +210,8 @@ export class ListAssetsQueryDto extends PageQueryDto {
   @IsIn(['asc', 'desc'], { message: 'Direção inválida.' })
   dir?: 'asc' | 'desc';
 }
+
+export class DownloadQueryDto {
+  @IsIn(['original', 'web'], { message: 'Variante inválida.' })
+  variant: 'original' | 'web' = 'original';
+}
