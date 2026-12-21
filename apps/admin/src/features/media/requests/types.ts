@@ -1,4 +1,7 @@
 /** Tipos da etapa de pedidos (contrato da API em `apps/api/src/modules/media/requests`). */
+import type { MediaAsset } from "../types";
+
+export type MediaRequestMessageAuthor = "REQUESTER" | "TEAM";
 
 export type MediaChannel = "INSTAGRAM" | "WHATSAPP" | "SCREEN" | "SITE" | "PRINT" | "PULPIT" | "OTHER";
 export type MediaRequestStatus = "RECEIVED" | "NEEDS_INFO" | "ACCEPTED" | "REJECTED" | "CANCELED";
@@ -89,9 +92,9 @@ export interface TrackingView {
   items: {
     pieceType: string;
     quantity: number;
-    task: { number: number; status: string; dueDate: string | null } | null;
+    task: { number: number; status: MediaTaskStatus; dueDate: string | null } | null;
   }[];
-  messages: { author: string; authorName: string; body: string; createdAt: string }[];
+  messages: { author: MediaRequestMessageAuthor; authorName: string; body: string; createdAt: string }[];
 }
 
 export interface RequestListItem {
@@ -150,9 +153,19 @@ export interface RequestDetail {
     quantity: number;
     notes: string | null;
     answers: { label: string; value: unknown }[];
-    task: { id: string; number: number; title: string; status: string; [key: string]: unknown } | null;
+    task: {
+      id: string;
+      number: number;
+      title: string;
+      status: MediaTaskStatus;
+      dueDate: string | null;
+      assignee: { id: string; name: string } | null;
+    } | null;
   }[];
-  [key: string]: unknown;
+  attachments: MediaAsset[];
+  messages: { author: MediaRequestMessageAuthor; authorName: string; body: string; createdAt: string }[];
+  trackingUrl: string;
+  whatsappUrl: string;
 }
 
 export interface TaskListItem {
