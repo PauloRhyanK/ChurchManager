@@ -28,7 +28,7 @@ export function isInlineWorker(env: Record<string, string | undefined>): boolean
 
 class MediaJobTimeout extends Error {}
 
-/** Rejeita se `work` não terminar em `ms`. O trabalho atrasado não é cancelado; o resultado dele é ignorado. */
+/** Rejeita se `work` não terminar em `ms`. O trabalho atrasado não é cancelado (ver `abandon`). */
 function withTimeout(work: Promise<void>, ms: number): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   const limit = new Promise<never>((_, reject) => {
@@ -48,8 +48,13 @@ export class MediaWorkerService implements OnApplicationBootstrap, OnModuleDestr
   private timer: NodeJS.Timeout | null = null;
   private started = false;
   private ticking = false;
-  /** Jobs em andamento neste processo, por id. */
+  /** Jobs em andamento neste processo (até o resultado ser gravado), por id. */
   private readonly running = new Map<string, Promise<void>>();
+  /**
+   * Handlers que estouraram o tempo e ainda rodam, por id do job. Continuam ocupando
+   * vaga (CPU e memória) e o job não é reivindicado de novo até eles terminarem.
+   */
+  private readonly abandoned = new Map<string, Promise<void>>();
   /** Última execução de cada rotina (ms). */
   private readonly routineLastRun = new Map<string, number>();
 
@@ -123,7 +128,7 @@ export class MediaWorkerService implements OnApplicationBootstrap, OnModuleDestr
     }
   }
 
-  /** Resolve quando nenhum job deste processo está rodando. */
+  /** Resolve quando nenhum job deste processo espera o resultado ser gravado (não espera handler abandonado). */
   async idle(): Promise<void> {
     while (this.running.size) {
       await Promise.allSettled([...this.running.values()]);
@@ -131,7 +136,7 @@ export class MediaWorkerService implements OnApplicationBootstrap, OnModuleDestr
   }
 
   private async fillSlots(): Promise<void> {
-    while (this.running.size < this.concurrency) {
+    while (this.busySlots() < this.concurrency) {
       const job = await this.claim();
       if (!job) return;
       const run = this.run(job).finally(() => this.running.delete(job.id));
@@ -139,11 +144,21 @@ export class MediaWorkerService implements OnApplicationBootstrap, OnModuleDestr
     }
   }
 
+  /** Vagas ocupadas: jobs em curso mais handlers abandonados (sem contar o mesmo job duas vezes). */
+  private busySlots(): number {
+    return new Set([...this.running.keys(), ...this.abandoned.keys()]).size;
+  }
+
   /** O job mais antigo que já pode rodar; `null` se não há ou se outro processo levou. */
   private async claim(): Promise<MediaJob | null> {
     const now = this.now();
+    const stillRunning = [...this.abandoned.keys()];
     const next = await this.prisma.mediaJob.findFirst({
-      where: { status: 'QUEUED', runAfter: { lte: now } },
+      where: {
+        status: 'QUEUED',
+        runAfter: { lte: now },
+        ...(stillRunning.length ? { id: { notIn: stillRunning } } : {}),
+      },
       orderBy: [{ runAfter: 'asc' }, { createdAt: 'asc' }],
     });
     if (!next) return null;
@@ -160,10 +175,13 @@ export class MediaWorkerService implements OnApplicationBootstrap, OnModuleDestr
     try {
       const entry = this.jobs.get(job.type);
       if (!entry) throw new Error(`Tipo de job de mídia sem processador: ${job.type}`);
-      await withTimeout(
-        Promise.resolve().then(() => entry.handler(job)),
-        entry.timeoutMs,
-      );
+      const work = Promise.resolve().then(() => entry.handler(job));
+      try {
+        await withTimeout(work, entry.timeoutMs);
+      } catch (err) {
+        if (err instanceof MediaJobTimeout) this.abandon(job, work);
+        throw err;
+      }
       await this.prisma.mediaJob.updateMany({
         where: { id: job.id, status: 'RUNNING' },
         data: { status: 'DONE', error: null, finishedAt: this.now() },
@@ -175,6 +193,24 @@ export class MediaWorkerService implements OnApplicationBootstrap, OnModuleDestr
         this.logger.error(`Não foi possível registrar a falha do job de mídia ${job.id}: ${(e as Error).message}`);
       }
     }
+  }
+
+  /**
+   * O handler que estourou o tempo segue ocupando a vaga até terminar de verdade. O
+   * término atrasado só vai para o log: o resultado do job já foi gravado no estouro.
+   */
+  private abandon(job: MediaJob, work: Promise<void>): void {
+    this.logger.warn(`Job de mídia ${job.id} (${job.type}) passou do tempo; o processamento segue ocupando a vaga até terminar.`);
+    const tracked = work
+      .then(
+        () => this.logger.warn(`Job de mídia ${job.id} (${job.type}) terminou depois do tempo limite; resultado descartado.`),
+        (err: unknown) =>
+          this.logger.warn(
+            `Job de mídia ${job.id} (${job.type}) falhou depois do tempo limite: ${err instanceof Error ? err.message : String(err)}`,
+          ),
+      )
+      .finally(() => this.abandoned.delete(job.id));
+    this.abandoned.set(job.id, tracked);
   }
 
   private async fail(job: MediaJob, err: unknown): Promise<void> {

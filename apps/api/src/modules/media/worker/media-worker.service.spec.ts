@@ -51,8 +51,9 @@ const time = (v: unknown) => (v instanceof Date ? v.getTime() : (v as number));
 function matches(row: Row, where: Where): boolean {
   return Object.entries(where).every(([key, cond]) => {
     if (cond && typeof cond === 'object' && !(cond instanceof Date)) {
-      const c = cond as { in?: unknown[]; lt?: unknown; lte?: unknown; gte?: unknown };
+      const c = cond as { in?: unknown[]; notIn?: unknown[]; lt?: unknown; lte?: unknown; gte?: unknown };
       if (c.in) return c.in.includes(row[key]);
+      if (c.notIn) return !c.notIn.includes(row[key]);
       if ('lt' in c) return time(row[key]) < time(c.lt);
       if ('lte' in c) return time(row[key]) <= time(c.lte);
       if ('gte' in c) return time(row[key]) >= time(c.gte);
@@ -205,4 +206,45 @@ test('rotina vencida roda uma vez por intervalo; erro numa não impede a outra',
   assert.equal(segunda, 1);
   clock.advance(60_000); await worker.tick();
   assert.equal(segunda, 2);
+});
+
+/** Handler que só termina quando o teste manda; `release()` solta o mais antigo ainda preso. */
+function stuckHandler() {
+  const pending: Array<() => void> = [];
+  return {
+    handler: () => new Promise<void>((resolve) => { pending.push(resolve); }),
+    release: () => pending.shift()?.(),
+    releaseAll: () => { while (pending.length) pending.shift()?.(); },
+  };
+}
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+test('handler que estoura o tempo continua ocupando a vaga até terminar de verdade', async () => {
+  const { worker, jobs, registry } = build({ jobs: ['a', 'b', 'c'].map((id) => job(id, { type: 'PRESO' })) });
+  const preso = stuckHandler();
+  registry.register('PRESO', preso.handler, { timeoutMs: 20 });
+  await worker.tick(); await worker.idle();
+  assert.deepEqual(['a', 'b'].map((id) => pick(jobs.find((j) => j.id === id)!)), [
+    { status: 'QUEUED', attempts: 1, runAfter: clock.at(60_000) },
+    { status: 'QUEUED', attempts: 1, runAfter: clock.at(60_000) },
+  ]);
+  await worker.tick();
+  assert.deepEqual({ status: status(jobs, 'c'), attempts: jobs.find((j) => j.id === 'c')!.attempts }, { status: 'QUEUED', attempts: 0 });
+  preso.release(); await settle();
+  await worker.tick();
+  assert.equal(status(jobs, 'c'), 'RUNNING');
+  preso.releaseAll(); await worker.idle(); preso.releaseAll(); await settle();
+});
+
+test('job com handler abandonado não é reivindicado de novo enquanto o handler antigo roda', async () => {
+  const { worker, jobs, registry } = build({ jobs: [job('a', { type: 'PRESO' })] });
+  const preso = stuckHandler();
+  registry.register('PRESO', preso.handler, { timeoutMs: 20 });
+  await worker.tick(); await worker.idle();
+  clock.advance(61_000); await worker.tick();
+  assert.deepEqual({ status: jobs[0].status, attempts: jobs[0].attempts }, { status: 'QUEUED', attempts: 1 });
+  preso.release(); await settle();
+  await worker.tick();
+  assert.equal(jobs[0].attempts, 2);
+  await worker.idle(); preso.releaseAll(); await settle();
 });
