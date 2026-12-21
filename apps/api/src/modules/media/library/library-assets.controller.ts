@@ -1,4 +1,4 @@
-import { Controller, Get, Param, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { SkipThrottle } from '@nestjs/throttler';
 import { PermissionLevel, PermissionModule } from '@prisma/client';
@@ -8,7 +8,16 @@ import { CurrentUser } from '../../auth/current-user.decorator';
 import { MediaAccessGuard } from '../access/media-access.guard';
 import { RequireMediaAccess } from '../access/require-media-access.decorator';
 import type { MediaAssetDto } from '../assets/media-asset.dto';
-import { DownloadQueryDto, FacetsQueryDto, ListAssetsQueryDto } from './dto/library.dto';
+import {
+  BatchAssetsDto,
+  DownloadQueryDto,
+  FacetsQueryDto,
+  ListAssetsQueryDto,
+  ReviewAssetDto,
+  SetTagsDto,
+  UpdateAssetDto,
+} from './dto/library.dto';
+import { LibraryActionsService } from './library-actions.service';
 import { LibraryAssetsService, type AssetFacets } from './library-assets.service';
 
 /** Atalhos para as rotas de escrita das próximas tarefas. */
@@ -24,7 +33,10 @@ export const ADMIN = () => RequireMediaAccess({ module: PermissionModule.MEDIA_A
 @UseGuards(AuthGuard('jwt'), MediaAccessGuard)
 @RequireMediaAccess({ module: PermissionModule.MEDIA, level: PermissionLevel.VIEW })
 export class LibraryAssetsController {
-  constructor(private readonly library: LibraryAssetsService) {}
+  constructor(
+    private readonly library: LibraryAssetsService,
+    private readonly actions: LibraryActionsService,
+  ) {}
 
   @Get()
   list(@CurrentUser() user: AuthUser, @Query() q: ListAssetsQueryDto): Promise<Paged<MediaAssetDto>> {
@@ -36,6 +48,12 @@ export class LibraryAssetsController {
     return this.library.facets(user, q);
   }
 
+  @Post('batch')
+  @EDIT()
+  batch(@CurrentUser() user: AuthUser, @Body() dto: BatchAssetsDto): Promise<{ updated: number }> {
+    return this.actions.batch(user, dto);
+  }
+
   @Get(':id/download')
   download(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Query() q: DownloadQueryDto) {
     return this.library.download(user, id, q.variant);
@@ -44,5 +62,35 @@ export class LibraryAssetsController {
   @Get(':id/play')
   play(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.library.play(user, id);
+  }
+
+  @Patch(':id')
+  @EDIT()
+  update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateAssetDto) {
+    return this.actions.update(user, id, dto);
+  }
+
+  @Put(':id/tags')
+  @EDIT()
+  setTags(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SetTagsDto) {
+    return this.actions.setTags(user, id, dto.names);
+  }
+
+  @Post(':id/review')
+  @EDIT()
+  review(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReviewAssetDto) {
+    return this.actions.review(user, id, dto);
+  }
+
+  @Post(':id/archive')
+  @EDIT()
+  archive(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.actions.setArchived(user, id, true);
+  }
+
+  @Post(':id/restore')
+  @EDIT()
+  restore(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.actions.setArchived(user, id, false);
   }
 }

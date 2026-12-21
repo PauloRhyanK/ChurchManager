@@ -2,6 +2,9 @@ import { MediaAssetKind, MediaAssetSource, MediaAssetUsage } from '@prisma/clien
 import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
+  ArrayUnique,
+  IsArray,
   IsBoolean,
   IsEnum,
   IsIn,
@@ -14,9 +17,10 @@ import {
   Matches,
   Min,
   MaxLength,
+  ValidateIf,
 } from 'class-validator';
 import { PageQueryDto } from '../../../../common/pagination';
-import { cleanTagName, MAX_TAG_NAME } from '../tag-names';
+import { cleanTagName, MAX_TAG_NAME, MAX_TAGS_PER_ASSET } from '../tag-names';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const cleanTag = ({ value }: { value: unknown }) => (typeof value === 'string' ? cleanTagName(value) : value);
@@ -214,4 +218,140 @@ export class ListAssetsQueryDto extends PageQueryDto {
 export class DownloadQueryDto {
   @IsIn(['original', 'web'], { message: 'Variante inválida.' })
   variant: 'original' | 'web' = 'original';
+}
+
+const cleanTagList = ({ value }: { value: unknown }) =>
+  Array.isArray(value) ? value.map((v) => (typeof v === 'string' ? cleanTagName(v) : v)) : value;
+const defined = (_o: unknown, v: unknown) => v !== undefined;
+
+/** Parcial. `null` limpa só os campos que aceitam; `title`, `kind` e `usage` não são anuláveis. */
+export class UpdateAssetDto {
+  @ValidateIf(defined)
+  @Transform(trim)
+  @IsString({ message: 'Informe o título.' })
+  @Length(1, 255, { message: 'O título deve ter de 1 a 255 caracteres.' })
+  title?: string;
+
+  @IsOptional()
+  @IsString({ message: 'Descrição inválida.' })
+  description?: string | null;
+
+  @ValidateIf(defined)
+  @IsEnum(MediaAssetKind, { message: 'Tipo de arquivo inválido.' })
+  kind?: MediaAssetKind;
+
+  @ValidateIf(defined)
+  @IsEnum(MediaAssetUsage, { message: 'Uso inválido.' })
+  usage?: MediaAssetUsage;
+
+  @IsOptional()
+  @IsUUID('all', { message: 'Coleção inválida.' })
+  collectionId?: string | null;
+
+  @IsOptional()
+  @IsUUID('all', { message: 'Ministério inválido.' })
+  ministryId?: string | null;
+
+  @IsOptional()
+  @IsUUID('all', { message: 'Evento inválido.' })
+  eventId?: string | null;
+
+  @IsOptional()
+  @IsUUID('all', { message: 'Culto inválido.' })
+  worshipServiceId?: string | null;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString({ message: 'Crédito inválido.' })
+  @MaxLength(255, { message: 'O crédito deve ter até 255 caracteres.' })
+  creditName?: string | null;
+
+  @IsOptional()
+  @IsISO8601({ strict: true }, { message: 'Data de captura inválida.' })
+  capturedAt?: string | null;
+}
+
+export class SetTagsDto {
+  @Transform(cleanTagList)
+  @IsArray({ message: 'Informe a lista de etiquetas.' })
+  @ArrayMaxSize(MAX_TAGS_PER_ASSET, { message: `Use no máximo ${MAX_TAGS_PER_ASSET} etiquetas.` })
+  @IsString({ each: true, message: 'Etiqueta inválida.' })
+  names!: string[];
+}
+
+export class ReviewAssetDto {
+  @IsIn(['APPROVE', 'REJECT'], { message: 'Decisão inválida.' })
+  decision!: 'APPROVE' | 'REJECT';
+
+  @ValidateIf((o: ReviewAssetDto) => o.decision === 'REJECT')
+  @Transform(trim)
+  @IsString({ message: 'Informe o motivo da recusa.' })
+  @Length(1, 255, { message: 'O motivo deve ter de 1 a 255 caracteres.' })
+  reason?: string;
+
+  @IsOptional()
+  @IsUUID('all', { message: 'Coleção inválida.' })
+  collectionId?: string;
+
+  @IsOptional()
+  @IsEnum(MediaAssetUsage, { message: 'Uso inválido.' })
+  usage?: MediaAssetUsage;
+
+  @IsOptional()
+  @Transform(cleanTagList)
+  @IsArray()
+  @ArrayMaxSize(MAX_TAGS_PER_ASSET, { message: `Use no máximo ${MAX_TAGS_PER_ASSET} etiquetas.` })
+  @IsString({ each: true, message: 'Etiqueta inválida.' })
+  tagNames?: string[];
+}
+
+export const BATCH_ACTIONS = [
+  'MOVE',
+  'ADD_TAGS',
+  'REMOVE_TAGS',
+  'SET_USAGE',
+  'SET_KIND',
+  'ARCHIVE',
+  'RESTORE',
+  'APPROVE',
+  'REJECT',
+] as const;
+export type BatchAction = (typeof BATCH_ACTIONS)[number];
+
+/** Os campos de cada ação são conferidos no service (400 se faltar o da ação). */
+export class BatchAssetsDto {
+  @IsArray({ message: 'Informe os arquivos.' })
+  @ArrayMinSize(1, { message: 'Selecione ao menos um arquivo.' })
+  @ArrayMaxSize(200, { message: 'Selecione no máximo 200 arquivos.' })
+  @ArrayUnique({ message: 'Há arquivos repetidos na seleção.' })
+  @IsUUID('all', { each: true, message: 'Arquivo inválido.' })
+  ids!: string[];
+
+  @IsIn(BATCH_ACTIONS, { message: 'Ação inválida.' })
+  action!: BatchAction;
+
+  @IsOptional()
+  @IsUUID('all', { message: 'Coleção inválida.' })
+  collectionId?: string | null;
+
+  @IsOptional()
+  @Transform(cleanTagList)
+  @IsArray()
+  @ArrayMaxSize(MAX_TAGS_PER_ASSET, { message: `Use no máximo ${MAX_TAGS_PER_ASSET} etiquetas.` })
+  @IsString({ each: true, message: 'Etiqueta inválida.' })
+  tagNames?: string[];
+
+  @IsOptional()
+  @IsEnum(MediaAssetUsage, { message: 'Uso inválido.' })
+  usage?: MediaAssetUsage;
+
+  @IsOptional()
+  @IsEnum(MediaAssetKind, { message: 'Tipo de arquivo inválido.' })
+  kind?: MediaAssetKind;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString({ message: 'Motivo inválido.' })
+  @Length(1, 255, { message: 'O motivo deve ter de 1 a 255 caracteres.' })
+  reason?: string;
 }

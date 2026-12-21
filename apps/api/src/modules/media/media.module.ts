@@ -3,6 +3,7 @@ import { AccessModule } from '../access/access.module';
 import { AuthModule } from '../auth/auth.module';
 import { MediaAssetsController } from './assets/media-assets.controller';
 import { MediaAssetsService } from './assets/media-assets.service';
+import { LibraryActionsService } from './library/library-actions.service';
 import { LibraryAssetsController } from './library/library-assets.controller';
 import { LibraryAssetsService } from './library/library-assets.service';
 import { MediaCollectionsController } from './library/media-collections.controller';
@@ -52,6 +53,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
     MediaTagsService,
     LibraryAssetsService,
     // cada etapa acrescenta as suas linhas no fim deste bloco
+    LibraryActionsService,
   ],
   exports: [
     MediaJobRegistry,
