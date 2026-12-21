@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AccessModule } from '../access/access.module';
 import { AuthModule } from '../auth/auth.module';
+import { ProcessAssetHandler } from './processing/process-asset.handler';
 import { MediaUploadService } from './upload/media-upload.service';
 import { MediaUploadsController } from './upload/media-uploads.controller';
 import { MediaCleanupRoutine } from './worker/media-cleanup.routine';
@@ -31,6 +32,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
     MediaWorkerService,
     MediaCleanupRoutine,
     MediaUploadService,
+    ProcessAssetHandler,
     // cada etapa acrescenta as suas linhas no fim deste bloco
   ],
   exports: [
