@@ -3,7 +3,7 @@ import { AxiosError, type AxiosResponse } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { MediaAssetStatusItem, MediaUploadBegin, MediaUploadPart } from "../types";
 import { createTransport, putToStorage, type MediaUploadTransport } from "./upload-client";
-import { fileIdentity, saveResume } from "./resume-store";
+import { fileIdentity, resumeScope, saveResume } from "./resume-store";
 import { useMediaUpload, type UseMediaUploadOptions } from "./useMediaUpload";
 
 vi.mock("./upload-client", () => ({ createTransport: vi.fn(), putToStorage: vi.fn() }));
@@ -71,8 +71,8 @@ function setup(opts: SetupOpts = {}) {
         return { etag: n ? `e${n}` : '"etag"' };
       }),
   );
-  const { result } = renderHook(() => useMediaUpload(BASE, opts.options));
-  return { result, transport, put };
+  const { result, unmount } = renderHook(() => useMediaUpload(BASE, opts.options));
+  return { result, transport, put, unmount };
 }
 
 /** `PUT` que só termina quando o sinal é abortado. */
@@ -153,13 +153,61 @@ describe("useMediaUpload", () => {
 
   it("depois de recarregar, o mesmo arquivo reaproveita o assetId e não abre outro envio", async () => {
     const file = big();
-    saveResume(BASE, fileIdentity(file), "as1");
+    saveResume(resumeScope(BASE), fileIdentity(file), "as1");
     const { result, transport } = setup({ begin: MULTIPART_3, uploaded: [{ number: 1, etag: "e1" }] });
     act(() => result.current.add([file]));
     await flush();
     expect(transport.begin).not.toHaveBeenCalled();
     expect(transport.parts).toHaveBeenCalledWith("as1", [1, 2, 3]);
     expect(transport.complete).toHaveBeenCalledWith("as1", [{ number: 1, etag: "e1" }, { number: 2, etag: "e2" }, { number: 3, etag: "e3" }]);
+  });
+
+  it.each([
+    ["coleção", { beginFields: { collectionId: "col-x" } }, { beginFields: { collectionId: "col-y" } }],
+    ["token", { tokenFields: { batchToken: "lote-a" } }, { tokenFields: { batchToken: "lote-b" } }],
+  ])("retomada só vale para o mesmo destino (%s diferente abre outro envio)", async (_, before: UseMediaUploadOptions, now: UseMediaUploadOptions) => {
+    // Primeiro envio interrompido (página fechada) com um destino; o mesmo arquivo volta com outro.
+    const first = setup({ begin: (n) => Promise.resolve({ ...MULTIPART_3, assetId: `as${n}` }), put: hangingPut, options: before });
+    act(() => first.result.current.add([big()]));
+    await flush();
+    first.unmount();
+    const second = renderHook(() => useMediaUpload(BASE, now));
+    act(() => second.result.current.add([big()]));
+    await flush();
+    expect(first.transport.begin).toHaveBeenCalledTimes(2);
+    expect(first.transport.parts.mock.calls.filter(([id]) => id === "as1")).toHaveLength(1);
+    expect(second.result.current.items[0].assetId).toBe("as2");
+  });
+
+  it("mesmo destino (coleção e token iguais) continua retomando, sem o token em texto puro", async () => {
+    const file = big();
+    const options: UseMediaUploadOptions = { beginFields: { collectionId: "col-x" }, tokenFields: { batchToken: "lote-a" } };
+    saveResume(resumeScope(BASE, { collectionId: "col-x" }, { batchToken: "lote-a" }), fileIdentity(file), "as1");
+    for (let i = 0; i < localStorage.length; i += 1) expect(localStorage.getItem(localStorage.key(i)!)).not.toContain("lote-a");
+    const { result, transport } = setup({ begin: MULTIPART_3, options });
+    act(() => result.current.add([file]));
+    await flush();
+    expect(transport.begin).not.toHaveBeenCalled();
+    expect(transport.parts).toHaveBeenCalledWith("as1", [1, 2, 3]);
+  });
+
+  it("o mesmo arquivo solto de novo enquanto envia abre envio próprio, e cancelar não apaga o primeiro", async () => {
+    const { result, transport } = setup({
+      begin: (n) => Promise.resolve({ ...MULTIPART_3, assetId: `as${n}` }),
+      put: hangingPut,
+    });
+    act(() => result.current.add([big()]));
+    await flush();
+    act(() => result.current.add([big()]));
+    await flush();
+    expect(transport.begin).toHaveBeenCalledTimes(2);
+    expect(transport.parts.mock.calls.filter(([id]) => id === "as1")).toHaveLength(1);
+    expect(result.current.items.map((i) => i.assetId)).toEqual(["as1", "as2"]);
+    act(() => result.current.cancel(result.current.items[1].localId));
+    await flush();
+    expect(transport.cancel).toHaveBeenCalledWith("as2");
+    expect(transport.cancel).not.toHaveBeenCalledWith("as1");
+    expect(result.current.items[0].state).toBe("uploading");
   });
 
   it("recusa da API ao abrir vira falha com a mensagem e a fila segue", async () => {

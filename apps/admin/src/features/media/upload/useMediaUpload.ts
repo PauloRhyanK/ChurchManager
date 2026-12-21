@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { getApiErrorMessage } from "@/lib/api";
 import type { MediaUploadParts } from "../types";
 import { probeFile } from "./file-probe";
-import { clearResume, fileIdentity, findResume, saveResume } from "./resume-store";
+import { clearResume, fileIdentity, findResume, resumeScope, saveResume } from "./resume-store";
 import {
   createTransport,
   putToStorage,
@@ -54,6 +54,8 @@ interface Entry {
   item: MediaUploadItem;
   file: File;
   identity: string;
+  /** Destino do envio (rota-base e campos), fixado no `add`: grava e limpa a retomada até o fim. */
+  scope: string;
   /** `assetId` aberto na API (o da tela pode não ser atualizado depois de cancelar). */
   assetId: string | null;
   /** Execução em curso; `null` quando parado (na fila, processando, terminado). */
@@ -135,17 +137,22 @@ class UploadQueue {
   }
 
   add = (files: File[]) => {
+    const { baseUrl, options } = this.config;
+    const scope = resumeScope(baseUrl, options?.beginFields, options?.tokenFields);
     for (const file of files) {
       const localId = `up-${Date.now().toString(36)}-${(localSeq += 1)}`;
       const identity = fileIdentity(file);
+      const saved = findResume(scope, identity);
       this.entries.set(localId, {
         item: { localId, name: file.name, sizeBytes: file.size, state: "queued", progress: 0, assetId: null, thumbUrl: null, error: null },
         file,
         identity,
+        scope,
         assetId: null,
         run: null,
         uploadOpen: false,
-        resumeAssetId: findResume(this.config.baseUrl, identity),
+        // Se outra entrada viva da fila já usa esse envio, este arquivo abre um envio próprio.
+        resumeAssetId: saved && !this.holds(saved) ? saved : null,
         canceled: false,
       });
       this.order.push(localId);
@@ -186,6 +193,15 @@ class UploadQueue {
     });
     this.publish();
   };
+
+  /** Alguma entrada não terminada (na fila, enviando, pausada ou com falha) usa este `assetId`. */
+  private holds(assetId: string): boolean {
+    for (const e of this.entries.values()) {
+      if (!["queued", "uploading", "paused", "failed"].includes(e.item.state)) continue;
+      if (e.assetId === assetId || e.resumeAssetId === assetId) return true;
+    }
+    return false;
+  }
 
   private transport(): MediaUploadTransport {
     const { baseUrl, options } = this.config;
@@ -305,7 +321,7 @@ class UploadQueue {
     this.patch(e, { state: "uploading", error: null });
     try {
       await this.upload(e, this.transport(), ctrl.signal);
-      if (e.resumeAssetId) clearResume(this.config.baseUrl, e.identity);
+      if (e.resumeAssetId) clearResume(e.scope, e.identity, e.resumeAssetId);
       e.resumeAssetId = null;
       e.uploadOpen = false;
       this.patch(e, { state: "processing", progress: 100 });
@@ -358,7 +374,7 @@ class UploadQueue {
     this.patch(e, { assetId: begin.assetId });
     if (begin.mode === "multipart") {
       e.resumeAssetId = begin.assetId;
-      saveResume(this.config.baseUrl, e.identity, begin.assetId);
+      saveResume(e.scope, e.identity, begin.assetId);
     }
     if (signal.aborted) throw abortError();
     if (probe.poster) await t.poster(begin.assetId, probe.poster).catch(() => undefined);
@@ -481,7 +497,8 @@ class UploadQueue {
   }
 
   private forgetResume(e: Entry) {
-    clearResume(this.config.baseUrl, e.identity);
+    const own = e.resumeAssetId ?? e.assetId;
+    if (own) clearResume(e.scope, e.identity, own);
     e.resumeAssetId = null;
   }
 
