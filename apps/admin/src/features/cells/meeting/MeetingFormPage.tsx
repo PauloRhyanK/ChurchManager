@@ -52,7 +52,8 @@ export default function MeetingFormPage() {
   const [supervisorVisit, setSupervisorVisit] = useState(false);
   const [present, setPresent] = useState<Set<string>>(new Set());
   const [visitors, setVisitors] = useState<Person[]>([]);
-  const [newVisitors, setNewVisitors] = useState<{ fullName: string; phone: string }[]>([]);
+  const [newVisitors, setNewVisitors] = useState<{ fullName: string; phone: string; decided: boolean }[]>([]);
+  const [decided, setDecided] = useState<Set<string>>(new Set());
   const [hasDecisions, setHasDecisions] = useState(false);
   const [decisions, setDecisions] = useState("1");
   const [offering, setOffering] = useState<number | null>(null);
@@ -112,7 +113,11 @@ export default function MeetingFormPage() {
         visitorMemberIds: canceled ? [] : visitors.map((v) => v.memberId),
         newVisitors: canceled
           ? []
-          : newVisitors.filter((v) => v.fullName.trim().length >= 2).map((v) => ({ fullName: v.fullName.trim(), phone: v.phone || null })),
+          : newVisitors
+              .filter((v) => v.fullName.trim().length >= 2)
+              .map((v) => ({ fullName: v.fullName.trim(), phone: v.phone || null, decided: hasDecisions && v.decided })),
+        decisionMemberIds:
+          canceled || !hasDecisions ? [] : [...decided].filter((mid2) => present.has(mid2) || visitors.some((v) => v.memberId === mid2)),
       };
       const saved = editing ? await cellsApi.updateMeeting(id, mid as string, body) : await cellsApi.createMeeting(id, body);
       if (photo && !canceled) {
@@ -124,9 +129,12 @@ export default function MeetingFormPage() {
       }
       return saved;
     },
-    onSuccess: () => {
+    onSuccess: (saved) => {
       void qc.invalidateQueries({ queryKey: cellKeys.all });
+      void qc.invalidateQueries({ queryKey: ["ledger"] });
       toast.success(editing ? "Frequência atualizada." : "Frequência lançada.");
+      // A frequência já está salva; se o Financeiro recusou a oferta (ex.: período fechado), avisa com a mensagem dele.
+      if (saved.ledger?.message) toast.warning(saved.ledger.message, { duration: 12_000 });
       navigate(`/celulas/${id}`);
     },
     onError: (e) => setError(getApiErrorMessage(e)),
@@ -379,6 +387,16 @@ export default function MeetingFormPage() {
                     onChange={(phone: string) => setNewVisitors((prev) => prev.map((x, j) => (j === i ? { ...x, phone } : x)))}
                     className="col-span-2 sm:col-span-1 sm:order-none"
                   />
+                  {hasDecisions && (
+                    <label className="col-span-2 flex items-center gap-2 text-sm sm:col-span-3">
+                      <Switch
+                        checked={v.decided}
+                        onCheckedChange={(on) => setNewVisitors((prev) => prev.map((x, j) => (j === i ? { ...x, decided: on } : x)))}
+                        aria-label={`${v.fullName || "Visitante"} decidiu por Cristo`}
+                      />
+                      Decidiu por Cristo
+                    </label>
+                  )}
                   <IconButton
                     icon={Trash2}
                     label="Tirar visitante"
@@ -389,7 +407,7 @@ export default function MeetingFormPage() {
                   />
                 </div>
               ))}
-              <Button type="button" variant="outline" size="sm" className="gap-2" onClick={() => setNewVisitors((p) => [...p, { fullName: "", phone: "" }])}>
+              <Button type="button" variant="outline" size="sm" className="gap-2" onClick={() => setNewVisitors((p) => [...p, { fullName: "", phone: "", decided: false }])}>
                 <UserPlus className="h-4 w-4" aria-hidden="true" /> Visitante novo
               </Button>
             </section>
@@ -418,6 +436,41 @@ export default function MeetingFormPage() {
                 <MoneyInput id="offering" value={offering} onChange={setOffering} />
               </div>
             </div>
+            {hasDecisions && (
+              <section className="space-y-2 rounded-lg border p-3" aria-label="Quem decidiu">
+                <h2 className="text-sm font-semibold">
+                  Quem decidiu <span className="font-normal text-muted-foreground">(vira item na Consolidação)</span>
+                </h2>
+                {[...roster.filter((p) => present.has(p.memberId)), ...visitors].length === 0 && newVisitors.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Marque a presença ou adicione visitantes para escolher quem decidiu.</p>
+                ) : (
+                  <ul className="flex flex-wrap gap-2">
+                    {[...roster.filter((p) => present.has(p.memberId)), ...visitors].map((p) => {
+                      const on = decided.has(p.memberId);
+                      return (
+                        <li key={p.memberId}>
+                          <button
+                            type="button"
+                            aria-pressed={on}
+                            onClick={() =>
+                              setDecided((prev) => {
+                                const n = new Set(prev);
+                                if (n.has(p.memberId)) n.delete(p.memberId);
+                                else n.add(p.memberId);
+                                return n;
+                              })
+                            }
+                            className={cn("min-h-9 rounded-full border px-3 text-sm", on ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}
+                          >
+                            {p.name}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+            )}
           </>
         )}
 

@@ -9,7 +9,9 @@ import { MemberSelect } from "@/features/members/shared";
 import { SelectField } from "@/features/members/shared/SelectField";
 import { getApiErrorMessage } from "@/lib/api";
 import { formatDate } from "@/lib/format";
+import { usePermissions } from "@/features/access/hooks/use-permissions";
 import { cellsApi } from "../shared/cells-api";
+import { PublicFinderSection } from "./PublicFinderSection";
 import { whenLabel } from "../shared/helpers";
 import { FREQUENCY_OPTIONS, KIND_OPTIONS, cellKeys, type CellDetail, type LeaderRole } from "../shared/types";
 
@@ -30,6 +32,7 @@ type LeadersValues = z.infer<typeof leadersSchema>;
 /** Perfil da célula: dados, líderes e situação. */
 export function ProfileTab({ cell, onEdit }: { cell: CellDetail; onEdit: () => void }) {
   const qc = useQueryClient();
+  const { can } = usePermissions();
   const [editingLeaders, setEditingLeaders] = useState(false);
   const [closing, setClosing] = useState(false);
   const refresh = () => void qc.invalidateQueries({ queryKey: cellKeys.all });
@@ -77,12 +80,12 @@ export function ProfileTab({ cell, onEdit }: { cell: CellDetail; onEdit: () => v
           {cell.leaders.filter((l) => l.role === "ASSISTANT").map((l) => l.name).join(", ")}
         </Item>
         <Item label="Origem">{cell.originCell?.name}</Item>
-        <Item label="Buscador do site">{cell.isPublic ? "Aparece" : "Não aparece"}</Item>
         {cell.status !== "ACTIVE" && (
           <Item label="Encerrada em">{cell.closedAt ? `${formatDate(cell.closedAt)}${cell.closedReason ? ` · ${cell.closedReason}` : ""}` : null}</Item>
         )}
       </dl>
       {cell.description && <p className="whitespace-pre-line text-sm text-muted-foreground">{cell.description}</p>}
+      <PublicFinderSection cell={cell} canEdit={can("CELLS", "EDIT")} />
 
       <SideSheetForm<LeadersValues, LeadersValues>
         open={editingLeaders}

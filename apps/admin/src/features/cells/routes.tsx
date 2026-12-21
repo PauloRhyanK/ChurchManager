@@ -4,6 +4,7 @@ import CellsPage from "./list/CellsPage";
 import CellDetailPage from "./detail/CellDetailPage";
 import MeetingFormPage from "./meeting/MeetingFormPage";
 import MyCellPage from "./mine/MyCellPage";
+import GeneralCalendarPage from "./calendar/GeneralCalendarPage";
 import SupervisionPage from "./supervision/SupervisionPage";
 import ConsolidationPage from "./consolidation/ConsolidationPage";
 import CellsReportsPage from "./reports/CellsReportsPage";
@@ -18,6 +19,7 @@ export default function CellsRoutes() {
     <Routes>
       <Route index element={<CellsPage />} />
       <Route path="minha" element={<MyCellPage />} />
+      <Route path="calendario" element={<GeneralCalendarPage />} />
       <Route path="supervisao" element={<SupervisionPage />} />
       <Route path="consolidacao" element={<ConsolidationPage />} />
       <Route path="relatorios" element={<CellsReportsPage />} />
