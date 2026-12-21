@@ -78,6 +78,10 @@ function ascii(head: Buffer, start: number, end: number): string {
   return head.subarray(start, end).toString('latin1');
 }
 
+function hasNoNullByte(head: Buffer): boolean {
+  return !head.includes(0x00);
+}
+
 /** Identifica o formato pelos primeiros bytes. */
 export function sniffMediaFile(head: Buffer): MediaSniff | null {
   if (startsWith(head, [0xff, 0xd8, 0xff])) return 'jpeg';
@@ -95,8 +99,7 @@ export function sniffMediaFile(head: Buffer): MediaSniff | null {
   if (startsWith(head, [0x50, 0x4b, 0x03, 0x04]) || startsWith(head, [0x50, 0x4b, 0x05, 0x06])) return 'zip';
   if (ascii(head, 0, 3) === 'ID3') return 'mp3';
   if (head.length >= 2 && head[0] === 0xff && (head[1] & 0xe0) === 0xe0) return 'mp3';
-  const isText = !head.includes(0x00);
-  if (isText) {
+  if (hasNoNullByte(head)) {
     let text = head.toString('utf8');
     if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
     text = text.trim();
@@ -107,6 +110,8 @@ export function sniffMediaFile(head: Buffer): MediaSniff | null {
 }
 
 export function matchesMediaFileType(type: MediaFileType, head: Buffer): boolean {
+  // Texto puro pode, por acaso, casar com uma assinatura anterior (ex.: "The free…").
+  if (type.sniff.includes('text') && hasNoNullByte(head)) return true;
   const found = sniffMediaFile(head);
   return found !== null && type.sniff.includes(found);
 }

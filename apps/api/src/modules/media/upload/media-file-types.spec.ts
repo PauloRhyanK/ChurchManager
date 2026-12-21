@@ -28,3 +28,11 @@ test('os bytes decidem: executável renomeado não confere; MOV antigo, AI em PD
   assert.equal(ok('a.srt', Buffer.from('1\n00:00:01,000 --> 00:00:02,000\nOlá\n')), true);
   assert.equal(ok('a.svg', Buffer.from('<html><script>')), false);
 });
+
+test('texto que por acaso casa com assinatura de vídeo continua sendo texto', () => {
+  const ok = (name: string, head: Buffer) => matchesMediaFileType(findMediaFileType(name)!, head);
+  assert.equal(ok('a.txt', Buffer.from('The free software')), true);
+  assert.equal(ok('a.srt', Buffer.from('Our skip list\n')), true);
+  assert.equal(ok('a.txt', Buffer.from([0x54, 0x00, 0x68, 0x00])), false);
+  assert.equal(ok('a.jpg', Buffer.from('The free software')), false);
+});
