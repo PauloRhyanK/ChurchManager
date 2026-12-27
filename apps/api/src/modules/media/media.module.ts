@@ -5,6 +5,14 @@ import { AuthModule } from '../auth/auth.module';
 import { TenantsModule } from '../tenants/tenants.module';
 import { MediaAssetsController } from './assets/media-assets.controller';
 import { MediaAssetsService } from './assets/media-assets.service';
+import { LibraryActionsService } from './library/library-actions.service';
+import { LibraryAssetsController } from './library/library-assets.controller';
+import { LibraryAssetsService } from './library/library-assets.service';
+import { LibraryDeleteService } from './library/library-delete.service';
+import { MediaCollectionsController } from './library/media-collections.controller';
+import { MediaCollectionsService } from './library/media-collections.service';
+import { MediaTagsController } from './library/media-tags.controller';
+import { MediaTagsService } from './library/media-tags.service';
 import { ProcessAssetHandler } from './processing/process-asset.handler';
 import { MediaRequestAcceptService } from './requests/media-request-accept.service';
 import { MediaRequestNotifier } from './requests/media-request-notifier';
@@ -43,6 +51,9 @@ import { MediaWorkerService } from './worker/media-worker.service';
     // cada etapa acrescenta as suas linhas no fim deste bloco
     MediaUploadsController,
     MediaJobsController,
+    MediaCollectionsController,
+    MediaTagsController,
+    LibraryAssetsController,
     MediaSettingsController,
     PublicMediaRequestsController,
     MediaRequestsController,
@@ -62,7 +73,12 @@ import { MediaWorkerService } from './worker/media-worker.service';
     MediaUploadService,
     ProcessAssetHandler,
     MediaAssetsService,
+    MediaCollectionsService,
+    MediaTagsService,
+    LibraryAssetsService,
     // cada etapa acrescenta as suas linhas no fim deste bloco
+    LibraryActionsService,
+    LibraryDeleteService,
     CryptoService,
     MediaTeamService,
     MediaPieceTypesService,
@@ -85,6 +101,8 @@ import { MediaWorkerService } from './worker/media-worker.service';
     MediaJobsService,
     MediaUploadService,
     MediaAssetsService,
+    MediaCollectionsService,
+    LibraryAssetsService,
     MediaPieceTypesService,
     MediaWorkflowSettingsService,
     MediaTeamService,

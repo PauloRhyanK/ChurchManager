@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CalendarCheck, CalendarOff, Info, Loader2, UserX, X } from "lucide-react";
+import { Check, CalendarCheck, CalendarOff, Info, Loader2, Repeat, UserX, X } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -19,6 +19,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getApiErrorMessage } from "@/lib/api";
+import { opsApi } from "../shared/ops-api";
+import { SwapDialog } from "./SwapDialog";
 import { AvailabilityGrid } from "../shared/AvailabilityGrid";
 import { BlocksEditor } from "../shared/BlocksEditor";
 import { schedulesApi } from "../shared/api";
@@ -28,7 +30,7 @@ import type { AvailabilityCell, MyScheduleItem } from "../shared/types";
 const KEY = [...SCHEDULES_KEY, "mine"];
 const br = (d: string) => d.split("-").reverse().join("/");
 
-function ScheduleCard({ item, onConfirm, onDecline, busy }: { item: MyScheduleItem; onConfirm: () => void; onDecline: () => void; busy: boolean }) {
+function ScheduleCard({ item, onConfirm, onDecline, onSwap, busy }: { item: MyScheduleItem; onConfirm: () => void; onDecline: () => void; onSwap: () => void; busy: boolean }) {
   return (
     <Card>
       <CardContent className="space-y-2 p-4">
@@ -64,6 +66,13 @@ function ScheduleCard({ item, onConfirm, onDecline, busy }: { item: MyScheduleIt
               Não posso
             </Button>
           )}
+          {item.canSwap && (
+            <Button size="sm" variant="outline" onClick={onSwap} disabled={busy}>
+              <Repeat className="mr-1.5 h-4 w-4" aria-hidden="true" />
+              Pedir troca
+            </Button>
+          )}
+          {item.status === "SWAP_REQUESTED" && <span className="text-xs text-muted-foreground">Troca pedida: aguardando substituto.</span>}
           {item.declineHint && <span className="text-xs text-muted-foreground">{item.declineHint}</span>}
         </div>
       </CardContent>
@@ -75,6 +84,16 @@ export default function MySchedulesPage() {
   const qc = useQueryClient();
   const query = useQuery({ queryKey: KEY, queryFn: schedulesApi.mine });
   const [declining, setDeclining] = useState<MyScheduleItem | null>(null);
+  const [swapping, setSwapping] = useState<MyScheduleItem | null>(null);
+  const incoming = useQuery({ queryKey: [...SCHEDULES_KEY, "mine-swaps"], queryFn: opsApi.mySwaps });
+  const acceptSwap = useMutation({
+    mutationFn: (id: string) => opsApi.acceptSwap(id),
+    onSuccess: (r) => {
+      toast.success(r.status === "DONE" ? "Você assumiu a vaga." : "Aceito. Falta o líder aprovar.");
+      return refresh();
+    },
+    onError: (e) => toast.error(getApiErrorMessage(e)),
+  });
   const [reason, setReason] = useState("");
   const [avail, setAvail] = useState<AvailabilityCell[] | null>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: SCHEDULES_KEY });
@@ -145,13 +164,34 @@ export default function MySchedulesPage() {
 
   return (
     <PageShell title="Minhas escalas" icon={CalendarCheck} description={`Olá, ${data.member.name}. Confirme as escalas e avise quando não puder.`}>
-      <div className="grid gap-6 lg:grid-cols-[1fr_24rem]">
-        <div className="space-y-6">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_24rem]">
+        <div className="min-w-0 space-y-6">
+          {(incoming.data?.length ?? 0) > 0 && (
+            <section className="space-y-2">
+              <h2 className="text-sm font-medium">Pedidos de troca para você ({incoming.data!.length})</h2>
+              {incoming.data!.map((s) => (
+                <Card key={s.id}>
+                  <CardContent className="flex flex-wrap items-center gap-3 p-4">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-medium">{s.eventName}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {br(s.date)} às {s.time} · {s.roleName} · {s.requestedBy} não pode ir{s.reason ? ` (“${s.reason}”)` : ""}
+                      </p>
+                    </div>
+                    <Button size="sm" onClick={() => acceptSwap.mutate(s.id)} disabled={acceptSwap.isPending}>
+                      <Check className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                      Assumir a vaga
+                    </Button>
+                  </CardContent>
+                </Card>
+              ))}
+            </section>
+          )}
           {pending.length > 0 && (
             <section className="space-y-2">
               <h2 className="text-sm font-medium">Aguardando sua resposta ({pending.length})</h2>
               {pending.map((i) => (
-                <ScheduleCard key={i.id} item={i} busy={confirm.isPending} onConfirm={() => confirm.mutate(i.id)} onDecline={() => setDeclining(i)} />
+                <ScheduleCard key={i.id} item={i} busy={confirm.isPending} onConfirm={() => confirm.mutate(i.id)} onDecline={() => setDeclining(i)} onSwap={() => setSwapping(i)} />
               ))}
             </section>
           )}
@@ -161,13 +201,13 @@ export default function MySchedulesPage() {
               <EmptyState compact icon={CalendarCheck} title="Nenhuma escala por enquanto" description="Quando o líder notificar, ela aparece aqui." />
             ) : (
               others.map((i) => (
-                <ScheduleCard key={i.id} item={i} busy={confirm.isPending} onConfirm={() => confirm.mutate(i.id)} onDecline={() => setDeclining(i)} />
+                <ScheduleCard key={i.id} item={i} busy={confirm.isPending} onConfirm={() => confirm.mutate(i.id)} onDecline={() => setDeclining(i)} onSwap={() => setSwapping(i)} />
               ))
             )}
           </section>
         </div>
 
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-base">Quando posso servir</CardTitle>
@@ -207,6 +247,7 @@ export default function MySchedulesPage() {
         </div>
       </div>
 
+      <SwapDialog item={swapping} onClose={() => setSwapping(null)} onDone={refresh} />
       <AlertDialog open={!!declining} onOpenChange={(o) => !o && setDeclining(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>

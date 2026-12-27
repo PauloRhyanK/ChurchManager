@@ -58,6 +58,7 @@ function MinistryCard({ row, canEdit }: { row: MinistrySettingsRow; canEdit: boo
         maxDaysPerWeek: v.maxDaysPerWeek,
         requireRoleValidation: v.requireRoleValidation,
         oneSchedulePerDay: v.oneSchedulePerDay,
+        swapRequiresApproval: v.swapRequiresApproval,
       }),
     onSuccess: () => {
       toast.success(`${row.name} salvo.`);
@@ -87,6 +88,7 @@ function MinistryCard({ row, canEdit }: { row: MinistrySettingsRow; canEdit: boo
         <Row title="Autoconfirmar ao notificar"><Tri value={v.autoConfirm} onChange={(x) => setV({ ...v, autoConfirm: x })} disabled={!canEdit} /></Row>
         <Row title="Permitir desistir/trocar"><Tri value={v.swapAllowed} onChange={(x) => setV({ ...v, swapAllowed: x })} disabled={!canEdit} /></Row>
         <Row title="Prazo para desistir (dias antes)">{num(v.swapDeadlineDays, "swapDeadlineDays")}</Row>
+        <Row title="Troca precisa de aprovação"><Tri value={v.swapRequiresApproval} onChange={(x) => setV({ ...v, swapRequiresApproval: x })} disabled={!canEdit} /></Row>
         <Row title="Exigir função validada"><Tri value={v.requireRoleValidation} onChange={(x) => setV({ ...v, requireRoleValidation: x })} disabled={!canEdit} /></Row>
         <Row title="Uma escala por dia"><Tri value={v.oneSchedulePerDay} onChange={(x) => setV({ ...v, oneSchedulePerDay: x })} disabled={!canEdit} /></Row>
         {canEdit && (
@@ -122,6 +124,7 @@ export default function SchedulesSettingsPage() {
         requireRoleValidation: v.requireRoleValidation,
         oneSchedulePerDay: v.oneSchedulePerDay,
         notifyLeadersOnSwap: v.notifyLeadersOnSwap,
+        swapRequiresApproval: v.swapRequiresApproval,
       }),
     onSuccess: () => {
       toast.success("Configurações salvas.");
@@ -151,10 +154,10 @@ export default function SchedulesSettingsPage() {
               <Row title="Prazo para desistir" hint="Dias antes do evento.">
                 <Input type="number" min={0} max={60} className="h-8 w-24" value={s.swapDeadlineDays} disabled={!canEdit} onChange={(e) => setS({ ...s, swapDeadlineDays: Number(e.target.value) || 0 })} aria-label="Prazo em dias" />
               </Row>
-              <Row title="Limite de dias por semana" hint="Usado na saúde da escala (em breve).">
+              <Row title="Limite de dias por semana" hint="Conta na saúde da escala e na geração automática.">
                 <Input type="number" min={1} max={7} className="h-8 w-24" value={s.maxDaysPerWeek} disabled={!canEdit} onChange={(e) => setS({ ...s, maxDaysPerWeek: Math.min(7, Math.max(1, Number(e.target.value) || 1)) })} aria-label="Dias por semana" />
               </Row>
-              <Row title="Bloquear notificação acima do limite" hint="Usado na saúde da escala (em breve).">
+              <Row title="Bloquear notificação acima do limite" hint="Não deixa notificar quem passa do limite de dias por semana.">
                 <Switch checked={s.blockOnWeeklyLimit} onCheckedChange={(v) => setS({ ...s, blockOnWeeklyLimit: v })} disabled={!canEdit} aria-label="Bloquear acima do limite" />
               </Row>
               <Row title="Exigir função validada" hint="Só escala quem teve a função validada.">
@@ -162,6 +165,9 @@ export default function SchedulesSettingsPage() {
               </Row>
               <Row title="Uma escala por dia" hint="Avisa ao escalar alguém em dois eventos no mesmo dia.">
                 <Switch checked={s.oneSchedulePerDay} onCheckedChange={(v) => setS({ ...s, oneSchedulePerDay: v })} disabled={!canEdit} aria-label="Uma escala por dia" />
+              </Row>
+              <Row title="Troca precisa da aprovação do líder" hint="O substituto aceita e o líder aprova antes de a vaga mudar de mãos.">
+                <Switch checked={s.swapRequiresApproval} onCheckedChange={(v) => setS({ ...s, swapRequiresApproval: v })} disabled={!canEdit} aria-label="Troca precisa de aprovação" />
               </Row>
               <Row title="Avisar líderes nas trocas">
                 <Switch checked={s.notifyLeadersOnSwap} onCheckedChange={(v) => setS({ ...s, notifyLeadersOnSwap: v })} disabled={!canEdit} aria-label="Avisar líderes" />

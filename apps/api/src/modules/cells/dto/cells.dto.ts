@@ -105,6 +105,8 @@ export class CellFieldsDto {
   @IsOptional() @IsBoolean() isOnline?: boolean;
   @OptionalText(2048) onlineUrl?: string | null;
   @IsOptional() @IsBoolean() isPublic?: boolean;
+  @IsOptional() @IsBoolean() publicLeaderContact?: boolean;
+  @IsOptional() @IsBoolean() rolesRotate?: boolean;
   @IsOptional() @Transform(trimOrNull) @IsUUID() nodeId?: string | null;
   @IsOptional() @Transform(trimOrNull) @IsUUID() branchId?: string | null;
   @IsOptional() @Transform(trimOrNull) @IsUUID() originCellId?: string | null;
@@ -156,6 +158,8 @@ export class LeaveParticipantDto {
 // ---------- reuniões ----------
 
 export class NewVisitorDto {
+  /** Fez uma decisão por Cristo nesta reunião. */
+  @IsOptional() @IsBoolean() decided?: boolean;
   @Name(2, 255) fullName!: string;
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.replace(/\D/g, '') || null : value))
@@ -178,6 +182,8 @@ export class SaveMeetingDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100_000_000) offeringCents?: number;
   @IsOptional() @IsArray() @ArrayMaxSize(300) @IsUUID('all', { each: true }) presentMemberIds?: string[];
   @IsOptional() @IsArray() @ArrayMaxSize(100) @IsUUID('all', { each: true }) visitorMemberIds?: string[];
+  /** Quem fez a decisão por Cristo (presentes ou visitantes já cadastrados): vira item da consolidação. */
+  @IsOptional() @IsArray() @ArrayMaxSize(100) @IsUUID('all', { each: true }) decisionMemberIds?: string[];
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(50)

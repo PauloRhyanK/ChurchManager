@@ -200,6 +200,7 @@ model Tenant {
   cellTrainees           CellTrainee[]
   cellConsolidations     CellConsolidation[]
   cellConsolidationNotes CellConsolidationNote[]
+  cellSettings           CellSettings?
   // ===== fim CÉLULAS =====
 
   // ===== MÍDIA — ACERVO — dono: Mídia 0 e 1 =====
@@ -328,9 +329,16 @@ model EventRegistration {
   fieldValues EventRegistrationFieldValue[]
   memberId    String?                       @map("member_id") @db.Uuid
   member      Member?                       @relation(fields: [memberId], references: [id], onDelete: SetNull)
+  /// Presença na inscrição (check-in por rosto ou manual). Nulo => ainda não entrou.
+  checkedInAt       DateTime? @map("checked_in_at")
+  checkedInByUserId String?   @map("checked_in_by_user_id") @db.Uuid
+  checkedInByName   String?   @map("checked_in_by_name") @db.VarChar(255)
+  /// FACE | MANUAL
+  checkedInVia      String?   @map("checked_in_via") @db.VarChar(16)
 
   /// Sem unicidade: a mesma pessoa pode inscrever familiares com o próprio e-mail.
   @@index([eventId, email], map: "event_registrations_event_email_idx")
+  @@index([eventId, checkedInAt], map: "event_registrations_event_checked_in_idx")
   @@index([tenantId])
   @@index([eventId])
   @@index([email])
@@ -1650,7 +1658,7 @@ model MemberMinistry {
 
 /// Linha do tempo. kind: CREATED, STATUS_CHANGED, CONVERSION, BAPTISM, ADMISSION,
 /// MINISTRY_JOINED, MINISTRY_LEFT, CONSENT_GRANTED, CONSENT_REVOKED, FACE_ENROLLED,
-/// FACE_REMOVED, MERGED, NOTE.
+/// FACE_REMOVED, FACE_MATCHED, MERGED, NOTE.
 model MemberTimelineEvent {
   id            String   @id @default(uuid()) @db.Uuid
   tenantId      String   @map("tenant_id") @db.Uuid
@@ -2736,6 +2744,8 @@ model ScaleSettings {
   requireRoleValidation Boolean  @default(false) @map("require_role_validation")
   oneSchedulePerDay     Boolean  @default(false) @map("one_schedule_per_day")
   notifyLeadersOnSwap   Boolean  @default(true) @map("notify_leaders_on_swap")
+  /// Troca só conclui depois que o líder aprova.
+  swapRequiresApproval  Boolean  @default(false) @map("swap_requires_approval")
   updatedAt             DateTime @updatedAt @map("updated_at")
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -2754,6 +2764,7 @@ model ScaleMinistrySettings {
   maxDaysPerWeek        Int?     @map("max_days_per_week")
   requireRoleValidation Boolean? @map("require_role_validation")
   oneSchedulePerDay     Boolean? @map("one_schedule_per_day")
+  swapRequiresApproval  Boolean? @map("swap_requires_approval")
   updatedAt             DateTime @updatedAt @map("updated_at")
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -2939,6 +2950,10 @@ model Cell {
   multiplicationDate DateTime?     @map("multiplication_date") @db.Date
   goalParticipants   Int?          @map("goal_participants")
   newHostMemberId    String?       @map("new_host_member_id") @db.Uuid
+  /// Mostrar nome e telefone do líder no buscador público (só com a permissão dele).
+  publicLeaderContact Boolean      @default(false) @map("public_leader_contact")
+  /// Girar os papéis da célula para a próxima pessoa a cada reunião lançada.
+  rolesRotate        Boolean       @default(false) @map("roles_rotate")
   createdById        String?       @map("created_by_id") @db.Uuid
   createdAt          DateTime      @default(now()) @map("created_at")
   updatedAt          DateTime      @updatedAt @map("updated_at")
@@ -3167,6 +3182,20 @@ model CellConsolidationNote {
 
   @@index([consolidationId])
   @@map("cell_consolidation_notes")
+}
+
+/// Configurações das Células por igreja: de onde sai o lançamento da oferta no Financeiro.
+model CellSettings {
+  id                   String   @id @default(uuid()) @db.Uuid
+  tenantId             String   @unique @map("tenant_id") @db.Uuid
+  offeringAccountId    String?  @map("offering_account_id") @db.Uuid
+  offeringCategoryId   String?  @map("offering_category_id") @db.Uuid
+  offeringCostCenterId String?  @map("offering_cost_center_id") @db.Uuid
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("cell_settings")
 }
 
 // ===== fim CÉLULAS =====

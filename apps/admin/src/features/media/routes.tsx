@@ -1,9 +1,10 @@
 import { Route, Routes } from "react-router-dom";
-import { ClipboardList, Clapperboard, Images, KanbanSquare, Settings } from "lucide-react";
+import { Clapperboard, Images } from "lucide-react";
 import { ComingSoonPage } from "@/components/kit";
 import NotFound from "@/pages/NotFound";
 import { PermissionRoute } from "@/routes/PermissionRoute";
-import LibraryUploadPage from "./upload/LibraryUploadPage";
+import AssetDetailPage from "./library/AssetDetailPage";
+import LibraryPage from "./library/LibraryPage";
 import MediaSettingsPage from "./settings/MediaSettingsPage";
 import RequestsPage from "./requests/RequestsPage";
 import TasksSimpleListPage from "./requests/TasksSimpleListPage";
@@ -25,8 +26,9 @@ export default function MediaRoutes() {
         <Route path="pedidos/:id" element={<RequestsPage />} />
         <Route path="configuracoes" element={<MediaSettingsPage />} />
       </Route>
+      <Route path="acervo" element={<LibraryPage />} />
+      <Route path="acervo/:id" element={<AssetDetailPage />} />
       <Route path="demandas" element={<TasksSimpleListPage />} />
-      <Route path="acervo" element={<LibraryUploadPage />} />
       <Route element={<PermissionRoute module="MEDIA_PHOTOS" />}>
         <Route
           path="fotos"
