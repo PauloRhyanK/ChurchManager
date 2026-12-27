@@ -49,6 +49,20 @@ services:
       retries: 5
       start_period: 60s
 
+  media-worker:
+    image: "${API_IMAGE:?Defina API_IMAGE no .env}"
+    env_file: [.env]
+    environment:
+      NODE_ENV: production
+    entrypoint: ["node", "dist/media-worker.js"]
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    cpus: "1.0"
+    mem_limit: 1g
+    networks: [default]
+
   db:
     image: postgres:15-alpine
     container_name: churchmanager_db

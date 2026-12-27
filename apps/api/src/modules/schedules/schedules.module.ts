@@ -1,6 +1,15 @@
 import { Module } from '@nestjs/common';
 import { AccessModule } from '../access/access.module';
 import { AuthModule } from '../auth/auth.module';
+import { ScaleCatalogService } from './scale-catalog.service';
+import { ScaleEventsService } from './scale-events.service';
+import { ScaleGridService } from './scale-grid.service';
+import { ScaleHistoryService } from './scale-history.service';
+import { ScaleMineService } from './scale-mine.service';
+import { ScaleNotifyService } from './scale-notify.service';
+import { ScaleSettingsService } from './scale-settings.service';
+import { ScaleVolunteersService } from './scale-volunteers.service';
+import { SchedulesController } from './schedules.controller';
 
 /**
  * Escalas de voluntários (permissão `SCHEDULES`).
@@ -17,8 +26,17 @@ import { AuthModule } from '../auth/auth.module';
  */
 @Module({
   imports: [AuthModule, AccessModule],
-  controllers: [],
-  providers: [],
+  controllers: [SchedulesController],
+  providers: [
+    ScaleCatalogService,
+    ScaleEventsService,
+    ScaleGridService,
+    ScaleHistoryService,
+    ScaleMineService,
+    ScaleNotifyService,
+    ScaleSettingsService,
+    ScaleVolunteersService,
+  ],
   exports: [],
 })
 export class SchedulesModule {}

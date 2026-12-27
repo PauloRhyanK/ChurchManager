@@ -1,6 +1,9 @@
 import { Module } from '@nestjs/common';
 import { AccessModule } from '../access/access.module';
 import { AuthModule } from '../auth/auth.module';
+import { CryptoService } from '../../common/crypto.service';
+import { MembersFaceController } from './face/members-face.controller';
+import { MembersFaceService } from './face/members-face.service';
 import { MemberLookupGuard } from './members-access';
 import { MembersConsentsService } from './members-consents.service';
 import { MembersFamilyService } from './members-family.service';
@@ -34,6 +37,7 @@ import { MembersReportsService } from './reports/members-reports.service';
     MembersLinksController,
     MembersReportsController,
     MembersEventsController,
+    MembersFaceController,
     MembersController,
   ],
   providers: [
@@ -47,6 +51,8 @@ import { MembersReportsService } from './reports/members-reports.service';
     MembersDuplicatesService,
     MembersLinksService,
     MembersReportsService,
+    MembersFaceService,
+    CryptoService,
   ],
   exports: [MembersService],
 })

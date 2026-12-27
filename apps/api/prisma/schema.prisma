@@ -37,6 +37,9 @@ enum PermissionModule {
   SCHEDULES
   CELLS
   FINANCIAL_ADMIN
+  MEDIA
+  MEDIA_ADMIN
+  MEDIA_PHOTOS
 }
 
 enum PermissionLevel {
@@ -163,10 +166,57 @@ model Tenant {
   // ===== fim LEDGER =====
 
   // ===== ESCALAS — dono: fluxos de Escalas =====
+  scaleArea              ScaleArea[]
+  scaleRole              ScaleRole[]
+  scaleVolunteerRole     ScaleVolunteerRole[]
+  scaleAvailability      ScaleAvailability[]
+  scaleBlock             ScaleBlock[]
+  scaleTeam              ScaleTeam[]
+  scaleTeamMember        ScaleTeamMember[]
+  scaleEvent             ScaleEvent[]
+  scaleEventSchedule     ScaleEventSchedule[]
+  scaleSlot              ScaleSlot[]
+  scaleVolunteering      ScaleVolunteering[]
+  scaleSwapRequest       ScaleSwapRequest[]
+  scaleEventHistory      ScaleEventHistory[]
+  scaleVolunteeringToken ScaleVolunteeringToken[]
+  scaleSettings          ScaleSettings?
+  scaleMinistrySettings  ScaleMinistrySettings[]
   // ===== fim ESCALAS =====
 
   // ===== CÉLULAS — dono: fluxos de Células =====
+  cellNodeTypes          CellNodeType[]
+  cellNodes              CellNode[]
+  cellNodeLeaders        CellNodeLeader[]
+  cellLessons            CellLesson[]
+  cells                  Cell[]
+  cellLeaders            CellLeader[]
+  cellParticipants       CellParticipant[]
+  cellMeetings           CellMeeting[]
+  cellAttendances        CellAttendance[]
+  cellPlanningEvents     CellPlanningEvent[]
+  cellRecesses           CellRecess[]
+  cellRoleAssignments    CellRoleAssignment[]
+  cellTrainees           CellTrainee[]
+  cellConsolidations     CellConsolidation[]
+  cellConsolidationNotes CellConsolidationNote[]
   // ===== fim CÉLULAS =====
+
+  // ===== MÍDIA — ACERVO — dono: Mídia 0 e 1 =====
+  mediaAssets        MediaAsset[]
+  mediaCollections   MediaCollection[]
+  mediaTags          MediaTag[]
+  mediaAssetTags     MediaAssetTag[]
+  mediaUploadLinks   MediaUploadLink[]
+  mediaUploadBatches MediaUploadBatch[]
+  mediaJobs          MediaJob[]
+  // ===== fim MÍDIA — ACERVO =====
+
+  // ===== MÍDIA — DEMANDAS — dono: Mídia 2, 3, 4 e 9 =====
+  // ===== fim MÍDIA — DEMANDAS =====
+
+  // ===== MÍDIA — FOTOS — dono: Mídia 6, 7 e 8 =====
+  // ===== fim MÍDIA — FOTOS =====
 
   @@map("tenants")
 }
@@ -2299,6 +2349,8 @@ model LedgerSettings {
   offeringCategoryId     String?  @map("offering_category_id") @db.Uuid
   /// Repasse da filial para a sede, em centésimos de por cento (1000 = 10%). Financeiro 6.
   remittancePercentBps   Int?     @map("remittance_percent_bps")
+  /// Categorias de receita que formam a base do repasse. Vazio = dízimos e ofertas (categorias padrão acima).
+  remittanceCategoryIds  String[] @default([]) @map("remittance_category_ids") @db.Uuid
   updatedAt              DateTime @updatedAt @map("updated_at")
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -2309,7 +2361,1055 @@ model LedgerSettings {
 // ===== fim LEDGER =====
 
 // ===== ESCALAS — dono: fluxos de Escalas =====
+/// Período do dia da disponibilidade semanal. "Dia inteiro" = os três períodos marcados.
+enum ScalePeriod {
+  MORNING
+  AFTERNOON
+  EVENING
+}
+
+/// Estado da função do voluntário. Com "validação de função" ligada, só VALIDATED entra na escala.
+enum ScaleRoleStatus {
+  PENDING_VALIDATION
+  VALIDATED
+}
+
+/// Periodicidade do evento recorrente (a cada N dias, mensal, trimestral).
+enum ScalePeriodicity {
+  DAILY
+  WEEKLY
+  BIWEEKLY
+  TRIWEEKLY
+  EVERY_28_DAYS
+  EVERY_35_DAYS
+  EVERY_42_DAYS
+  EVERY_49_DAYS
+  MONTHLY
+  QUARTERLY
+}
+
+enum ScaleVolunteeringStatus {
+  NOT_NOTIFIED
+  PENDING
+  CONFIRMED
+  DECLINED
+  SWAP_REQUESTED
+  PRESENT
+  CHECKED_OUT
+}
+
+enum ScaleSwapStatus {
+  OPEN
+  ACCEPTED
+  CANCELLED
+  EXPIRED
+}
+
+/// Área (agrupador opcional de funções) dentro de um ministério. `ministryId` aponta para `Ministry` (sem FK: model de outro domínio).
+model ScaleArea {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  ministryId String   @map("ministry_id") @db.Uuid
+  name       String   @db.VarChar(120)
+  sortOrder  Int      @default(0) @map("sort_order")
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  roles  ScaleRole[]
+
+  @@index([tenantId, ministryId])
+  @@map("scale_areas")
+}
+
+/// Função de escala (ex.: Câmera 1, Recepção). `isGeneric` = vaga sem função específica.
+model ScaleRole {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  ministryId   String   @map("ministry_id") @db.Uuid
+  areaId       String?  @map("area_id") @db.Uuid
+  name         String   @db.VarChar(120)
+  /// Descritivo da função, mostrado ao voluntário.
+  instructions String?  @db.Text
+  isGeneric    Boolean  @default(false) @map("is_generic")
+  sortOrder    Int      @default(0) @map("sort_order")
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  tenant         Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  area           ScaleArea?           @relation(fields: [areaId], references: [id], onDelete: SetNull)
+  volunteerRoles ScaleVolunteerRole[]
+  slots          ScaleSlot[]
+  teamMembers    ScaleTeamMember[]
+  volunteerings  ScaleVolunteering[]
+
+  @@index([tenantId, ministryId])
+  @@map("scale_roles")
+}
+
+/// Voluntário × função. Voluntário = `Member` (`memberId`, sem FK). Quem tem ao menos uma linha aqui é voluntário.
+model ScaleVolunteerRole {
+  id        String          @id @default(uuid()) @db.Uuid
+  tenantId  String          @map("tenant_id") @db.Uuid
+  memberId  String          @map("member_id") @db.Uuid
+  roleId    String          @map("role_id") @db.Uuid
+  status    ScaleRoleStatus @default(VALIDATED)
+  /// 1 (mais alta) a 6.
+  priority  Int             @default(3)
+  createdAt DateTime        @default(now()) @map("created_at")
+  updatedAt DateTime        @updatedAt @map("updated_at")
+
+  tenant Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  role   ScaleRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([memberId, roleId])
+  @@index([tenantId, memberId])
+  @@index([roleId])
+  @@map("scale_volunteer_roles")
+}
+
+/// Disponibilidade semanal. Sem nenhuma linha = disponível em qualquer dia. `weekday` 0 (domingo) a 6.
+model ScaleAvailability {
+  id        String      @id @default(uuid()) @db.Uuid
+  tenantId  String      @map("tenant_id") @db.Uuid
+  memberId  String      @map("member_id") @db.Uuid
+  weekday   Int
+  period    ScalePeriod
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([memberId, weekday, period])
+  @@index([tenantId, memberId])
+  @@map("scale_availability")
+}
+
+/// Bloqueio de data (indisponibilidade) por intervalo.
+model ScaleBlock {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  memberId  String   @map("member_id") @db.Uuid
+  startsAt  DateTime @map("starts_at")
+  endsAt    DateTime @map("ends_at")
+  reason    String?  @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, memberId])
+  @@index([tenantId, startsAt, endsAt])
+  @@map("scale_blocks")
+}
+
+/// Time: equipe fixa de um ministério, aplicável de uma vez numa escala (Onda 3).
+model ScaleTeam {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  ministryId  String   @map("ministry_id") @db.Uuid
+  name        String   @db.VarChar(120)
+  description String?  @db.VarChar(255)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  tenant  Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  members ScaleTeamMember[]
+
+  @@index([tenantId, ministryId])
+  @@map("scale_teams")
+}
+
+model ScaleTeamMember {
+  id       String  @id @default(uuid()) @db.Uuid
+  tenantId String  @map("tenant_id") @db.Uuid
+  teamId   String  @map("team_id") @db.Uuid
+  memberId String  @map("member_id") @db.Uuid
+  roleId   String? @map("role_id") @db.Uuid
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  team   ScaleTeam  @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  role   ScaleRole? @relation(fields: [roleId], references: [id], onDelete: SetNull)
+
+  @@unique([teamId, memberId, roleId])
+  @@index([tenantId, memberId])
+  @@map("scale_team_members")
+}
+
+/// Evento escalável: pode apontar para um culto (`worshipServiceId`), um evento (`eventId`) ou ser avulso.
+/// Recorrência: cada ocorrência é uma linha; `seriesId` é o id da primeira ocorrência (null = avulso).
+model ScaleEvent {
+  id               String            @id @default(uuid()) @db.Uuid
+  tenantId         String            @map("tenant_id") @db.Uuid
+  name             String            @db.VarChar(160)
+  description      String?           @db.Text
+  startsAt         DateTime          @map("starts_at")
+  endsAt           DateTime?         @map("ends_at")
+  location         String?           @db.VarChar(255)
+  branchId         String?           @map("branch_id") @db.Uuid
+  worshipServiceId String?           @map("worship_service_id") @db.Uuid
+  eventId          String?           @map("event_id") @db.Uuid
+  seriesId         String?           @map("series_id") @db.Uuid
+  periodicity      ScalePeriodicity?
+  /// Data final da recorrência (inclusive). Máximo de 54 ocorrências.
+  repeatUntil      DateTime?         @map("repeat_until") @db.Date
+  /// Aberto à autoinscrição (Onda 3).
+  opened           Boolean           @default(false)
+  createdById      String?           @map("created_by_id") @db.Uuid
+  createdAt        DateTime          @default(now()) @map("created_at")
+  updatedAt        DateTime          @updatedAt @map("updated_at")
+
+  tenant        Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  schedules     ScaleEventSchedule[]
+  volunteerings ScaleVolunteering[]
+  history       ScaleEventHistory[]
+
+  @@index([tenantId, startsAt])
+  @@index([tenantId, seriesId])
+  @@index([worshipServiceId])
+  @@index([eventId])
+  @@map("scale_events")
+}
+
+/// Escala de um ministério dentro do evento (uma por evento × ministério).
+model ScaleEventSchedule {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  eventId    String    @map("event_id") @db.Uuid
+  ministryId String    @map("ministry_id") @db.Uuid
+  /// Última vez em que o líder notificou os voluntários.
+  notifiedAt DateTime? @map("notified_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  tenant        Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  event         ScaleEvent          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  slots         ScaleSlot[]
+  volunteerings ScaleVolunteering[]
+
+  @@unique([eventId, ministryId])
+  @@index([tenantId, ministryId])
+  @@map("scale_event_schedules")
+}
+
+/// Vaga: função × mínimo/máximo de voluntários no evento.
+model ScaleSlot {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  scheduleId    String   @map("schedule_id") @db.Uuid
+  roleId        String   @map("role_id") @db.Uuid
+  minVolunteers Int      @default(1) @map("min_volunteers")
+  maxVolunteers Int      @default(1) @map("max_volunteers")
+  sortOrder     Int      @default(0) @map("sort_order")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  tenant        Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  schedule      ScaleEventSchedule  @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  role          ScaleRole           @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  volunteerings ScaleVolunteering[]
+
+  @@unique([scheduleId, roleId])
+  @@index([tenantId])
+  @@map("scale_slots")
+}
+
+/// Voluntariado: um voluntário numa vaga. `warning`: BLOCKED (data bloqueada), UNAVAILABLE, CONFLICT (outro evento no horário).
+model ScaleVolunteering {
+  id            String                  @id @default(uuid()) @db.Uuid
+  tenantId      String                  @map("tenant_id") @db.Uuid
+  eventId       String                  @map("event_id") @db.Uuid
+  scheduleId    String                  @map("schedule_id") @db.Uuid
+  slotId        String                  @map("slot_id") @db.Uuid
+  roleId        String                  @map("role_id") @db.Uuid
+  memberId      String                  @map("member_id") @db.Uuid
+  status        ScaleVolunteeringStatus @default(NOT_NOTIFIED)
+  autoAssigned  Boolean                 @default(false) @map("auto_assigned")
+  selfJoined    Boolean                 @default(false) @map("self_joined")
+  warning       String?                 @db.VarChar(64)
+  notifiedAt    DateTime?               @map("notified_at")
+  respondedAt   DateTime?               @map("responded_at")
+  declineReason String?                 @map("decline_reason") @db.VarChar(255)
+  checkinAt     DateTime?               @map("checkin_at")
+  checkoutAt    DateTime?               @map("checkout_at")
+  createdById   String?                 @map("created_by_id") @db.Uuid
+  createdAt     DateTime                @default(now()) @map("created_at")
+  updatedAt     DateTime                @updatedAt @map("updated_at")
+
+  tenant       Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  event        ScaleEvent               @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  schedule     ScaleEventSchedule       @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  slot         ScaleSlot                @relation(fields: [slotId], references: [id], onDelete: Cascade)
+  role         ScaleRole                @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  swapRequests ScaleSwapRequest[]
+  tokens       ScaleVolunteeringToken[]
+
+  @@unique([slotId, memberId])
+  @@index([tenantId, memberId, status])
+  @@index([eventId])
+  @@index([scheduleId])
+  @@map("scale_volunteerings")
+}
+
+/// Pedido de troca (Onda 3).
+model ScaleSwapRequest {
+  id                  String          @id @default(uuid()) @db.Uuid
+  tenantId            String          @map("tenant_id") @db.Uuid
+  volunteeringId      String          @map("volunteering_id") @db.Uuid
+  requestedByMemberId String          @map("requested_by_member_id") @db.Uuid
+  suggestedMemberId   String?         @map("suggested_member_id") @db.Uuid
+  replacementMemberId String?         @map("replacement_member_id") @db.Uuid
+  status              ScaleSwapStatus @default(OPEN)
+  reason              String?         @db.VarChar(255)
+  createdAt           DateTime        @default(now()) @map("created_at")
+  resolvedAt          DateTime?       @map("resolved_at")
+
+  tenant       Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  volunteering ScaleVolunteering @relation(fields: [volunteeringId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status])
+  @@index([volunteeringId])
+  @@map("scale_swap_requests")
+}
+
+/// Histórico de alterações do evento. `kind`: EVENT_CREATED, EVENT_UPDATED, VOLUNTEER_ADDED, VOLUNTEER_REMOVED, NOTIFIED, CONFIRMED, DECLINED, SLOTS_CHANGED…
+model ScaleEventHistory {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  eventId     String   @map("event_id") @db.Uuid
+  actorName   String?  @map("actor_name") @db.VarChar(255)
+  actorId     String?  @map("actor_id") @db.Uuid
+  kind        String   @db.VarChar(40)
+  description String   @db.VarChar(500)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  event  ScaleEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId, createdAt])
+  @@index([tenantId])
+  @@map("scale_event_history")
+}
+
+/// Token público (só o hash) para confirmar/recusar/trocar sem login (Onda 3).
+model ScaleVolunteeringToken {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  volunteeringId String    @map("volunteering_id") @db.Uuid
+  tokenHash      String    @unique @map("token_hash") @db.VarChar(64)
+  expiresAt      DateTime  @map("expires_at")
+  usedAt         DateTime? @map("used_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  tenant       Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  volunteering ScaleVolunteering @relation(fields: [volunteeringId], references: [id], onDelete: Cascade)
+
+  @@index([volunteeringId])
+  @@map("scale_volunteering_tokens")
+}
+
+/// Configurações da igreja (uma linha por tenant).
+model ScaleSettings {
+  id                    String   @id @default(uuid()) @db.Uuid
+  tenantId              String   @unique @map("tenant_id") @db.Uuid
+  autoConfirm           Boolean  @default(false) @map("auto_confirm")
+  swapAllowed           Boolean  @default(true) @map("swap_allowed")
+  /// Prazo máximo, em dias antes do evento, para pedir troca.
+  swapDeadlineDays      Int      @default(2) @map("swap_deadline_days")
+  maxDaysPerWeek        Int      @default(2) @map("max_days_per_week")
+  /// Bloqueia a notificação quando passa do limite semanal (Onda 3: saúde da escala).
+  blockOnWeeklyLimit    Boolean  @default(false) @map("block_on_weekly_limit")
+  requireRoleValidation Boolean  @default(false) @map("require_role_validation")
+  oneSchedulePerDay     Boolean  @default(false) @map("one_schedule_per_day")
+  notifyLeadersOnSwap   Boolean  @default(true) @map("notify_leaders_on_swap")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("scale_settings")
+}
+
+/// Configurações por ministério; campo nulo = vale o da igreja.
+model ScaleMinistrySettings {
+  id                    String   @id @default(uuid()) @db.Uuid
+  tenantId              String   @map("tenant_id") @db.Uuid
+  ministryId            String   @map("ministry_id") @db.Uuid
+  autoConfirm           Boolean? @map("auto_confirm")
+  swapAllowed           Boolean? @map("swap_allowed")
+  swapDeadlineDays      Int?     @map("swap_deadline_days")
+  maxDaysPerWeek        Int?     @map("max_days_per_week")
+  requireRoleValidation Boolean? @map("require_role_validation")
+  oneSchedulePerDay     Boolean? @map("one_schedule_per_day")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, ministryId])
+  @@map("scale_ministry_settings")
+}
+
 // ===== fim ESCALAS =====
 
 // ===== CÉLULAS — dono: fluxos de Células =====
+/// Situação da célula.
+enum CellStatus {
+  ACTIVE
+  CLOSED
+  MULTIPLIED
+}
+
+enum CellFrequency {
+  WEEKLY
+  BIWEEKLY
+  MONTHLY
+}
+
+enum CellKind {
+  MIXED
+  MEN
+  WOMEN
+  COUPLES
+  YOUTH
+  TEENS
+  KIDS
+  SENIORS
+  OTHER
+}
+
+enum CellLeaderRole {
+  LEADER
+  ASSISTANT
+}
+
+enum CellPlanningEventType {
+  COMMUNION
+  EVANGELISM
+  PRAYER
+  PLANNING
+  OTHER
+}
+
+/// Funções fixas "responsável por organizar" (uma pessoa por função, sem data).
+enum CellRoleKey {
+  WORSHIP
+  HOSPITALITY
+  GROUP_ACTIVITY
+  WEEKLY_ATTENDANCE
+  CONNECTION_EVENTS
+}
+
+enum CellConsolidationStatus {
+  DECISION
+  TRIAGE
+  ASSIGNED
+  FOLLOWING
+  COMPLETED
+  INTERRUPTED
+}
+
+/// Nome dado a cada nível da hierarquia (ex.: Rede, Supervisão). `level` 1 = topo.
+model CellNodeType {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  name      String   @db.VarChar(80)
+  level     Int      @default(1)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  nodes  CellNode[]
+
+  @@unique([tenantId, level])
+  @@index([tenantId])
+  @@map("cell_node_types")
+}
+
+/// Nó da árvore de redes/supervisões. A célula pendura num nó (`Cell.nodeId`).
+model CellNode {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  typeId    String   @map("type_id") @db.Uuid
+  parentId  String?  @map("parent_id") @db.Uuid
+  name      String   @db.VarChar(120)
+  /// `ChurchBranch.id` (sem FK: outro domínio).
+  branchId  String?  @map("branch_id") @db.Uuid
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant   Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  type     CellNodeType     @relation(fields: [typeId], references: [id], onDelete: Restrict)
+  parent   CellNode?        @relation("CellNodeTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children CellNode[]       @relation("CellNodeTree")
+  leaders  CellNodeLeader[]
+  cells    Cell[]
+
+  @@index([tenantId, parentId])
+  @@map("cell_nodes")
+}
+
+/// Responsável(is) do nó (supervisor da supervisão, líder da rede...). `memberId` = `Member.id` (sem FK).
+model CellNodeLeader {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  nodeId    String   @map("node_id") @db.Uuid
+  memberId  String   @map("member_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  node   CellNode @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+
+  @@unique([nodeId, memberId])
+  @@index([tenantId, memberId])
+  @@map("cell_node_leaders")
+}
+
+/// Lição/material simples para o select "Lição da igreja".
+model CellLesson {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  title       String   @db.VarChar(200)
+  description String?  @db.Text
+  /// Chave no storage privado (`cells/lessons`); nunca URL.
+  fileKey     String?  @map("file_key") @db.VarChar(512)
+  fileName    String?  @map("file_name") @db.VarChar(255)
+  linkUrl     String?  @map("link_url") @db.VarChar(2048)
+  published   Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  tenant   Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  meetings CellMeeting[]
+
+  @@index([tenantId, published])
+  @@map("cell_lessons")
+}
+
+model Cell {
+  id                 String        @id @default(uuid()) @db.Uuid
+  tenantId           String        @map("tenant_id") @db.Uuid
+  nodeId             String?       @map("node_id") @db.Uuid
+  /// `ChurchBranch.id` (sem FK: outro domínio).
+  branchId           String?       @map("branch_id") @db.Uuid
+  /// Célula que originou esta por multiplicação.
+  originCellId       String?       @map("origin_cell_id") @db.Uuid
+  name               String        @db.VarChar(160)
+  kind               CellKind      @default(MIXED)
+  description        String?       @db.Text
+  /// 0 = domingo … 6 = sábado.
+  weekday            Int?
+  /// "HH:mm".
+  startsAt           String?       @map("starts_at") @db.VarChar(5)
+  endsAt             String?       @map("ends_at") @db.VarChar(5)
+  frequency          CellFrequency @default(WEEKLY)
+  zipCode            String?       @map("zip_code") @db.Char(8)
+  street             String?       @db.VarChar(255)
+  streetNumber       String?       @map("street_number") @db.VarChar(20)
+  complement         String?       @db.VarChar(120)
+  district           String?       @db.VarChar(120)
+  city               String?       @db.VarChar(120)
+  state              String?       @db.Char(2)
+  latitude           Float?
+  longitude          Float?
+  isOnline           Boolean       @default(false) @map("is_online")
+  onlineUrl          String?       @map("online_url") @db.VarChar(2048)
+  /// Aparece no buscador público (Onda 3).
+  isPublic           Boolean       @default(false) @map("is_public")
+  status             CellStatus    @default(ACTIVE)
+  closedAt           DateTime?     @map("closed_at")
+  closedReason       String?       @map("closed_reason") @db.VarChar(255)
+  multipliedAt       DateTime?     @map("multiplied_at")
+  /// Submetas.
+  multiplicationDate DateTime?     @map("multiplication_date") @db.Date
+  goalParticipants   Int?          @map("goal_participants")
+  newHostMemberId    String?       @map("new_host_member_id") @db.Uuid
+  createdById        String?       @map("created_by_id") @db.Uuid
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+
+  tenant         Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  node           CellNode?            @relation(fields: [nodeId], references: [id], onDelete: SetNull)
+  origin         Cell?                @relation("CellMultiplication", fields: [originCellId], references: [id], onDelete: SetNull)
+  offspring      Cell[]               @relation("CellMultiplication")
+  leaders        CellLeader[]
+  participants   CellParticipant[]
+  meetings       CellMeeting[]
+  planningEvents CellPlanningEvent[]
+  recesses       CellRecess[]
+  roles          CellRoleAssignment[]
+  trainees       CellTrainee[]
+  consolidations CellConsolidation[]
+
+  @@index([tenantId, status])
+  @@index([tenantId, nodeId])
+  @@index([tenantId, branchId])
+  @@map("cells")
+}
+
+/// Líder ou auxiliar da célula. `memberId` = `Member.id` (sem FK).
+model CellLeader {
+  id        String         @id @default(uuid()) @db.Uuid
+  tenantId  String         @map("tenant_id") @db.Uuid
+  cellId    String         @map("cell_id") @db.Uuid
+  memberId  String         @map("member_id") @db.Uuid
+  role      CellLeaderRole @default(LEADER)
+  createdAt DateTime       @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  cell   Cell   @relation(fields: [cellId], references: [id], onDelete: Cascade)
+
+  @@unique([cellId, memberId])
+  @@index([tenantId, memberId])
+  @@map("cell_leaders")
+}
+
+/// Participação na célula. Saiu = `leftAt` preenchido (ex-participante). Pode voltar: nova linha.
+model CellParticipant {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  cellId     String    @map("cell_id") @db.Uuid
+  memberId   String    @map("member_id") @db.Uuid
+  joinedAt   DateTime  @default(now()) @map("joined_at") @db.Date
+  leftAt     DateTime? @map("left_at") @db.Date
+  leftReason String?   @map("left_reason") @db.VarChar(255)
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  cell   Cell   @relation(fields: [cellId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, cellId, leftAt])
+  @@index([tenantId, memberId])
+  @@map("cell_participants")
+}
+
+/// Reunião/frequência semanal.
+model CellMeeting {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @map("tenant_id") @db.Uuid
+  cellId          String   @map("cell_id") @db.Uuid
+  date            DateTime @db.Date
+  canceled        Boolean  @default(false)
+  /// Motivo de "não houve reunião" (ex.: "Recesso").
+  cancelReason    String?  @map("cancel_reason") @db.VarChar(255)
+  speakerMemberId String?  @map("speaker_member_id") @db.Uuid
+  lessonId        String?  @map("lesson_id") @db.Uuid
+  otherTopic      String?  @map("other_topic") @db.VarChar(255)
+  /// 1 = triste, 2 = neutro, 3 = feliz.
+  godPresence     Int?     @map("god_presence")
+  happenings      String?  @db.Text
+  /// Chave no storage privado (`cells/meetings`); nunca URL.
+  photoKey        String?  @map("photo_key") @db.VarChar(512)
+  supervisorVisit Boolean  @default(false) @map("supervisor_visit")
+  decisionsCount  Int      @default(0) @map("decisions_count")
+  offeringCents   Int      @default(0) @map("offering_cents")
+  /// Lançamento do livro-caixa gerado pela oferta (Onda 3).
+  ledgerEntryId   String?  @map("ledger_entry_id") @db.Uuid
+  createdById     String?  @map("created_by_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  cell        Cell             @relation(fields: [cellId], references: [id], onDelete: Cascade)
+  lesson      CellLesson?      @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  attendances CellAttendance[]
+
+  @@unique([cellId, date])
+  @@index([tenantId, date])
+  @@map("cell_meetings")
+}
+
+/// Presença por pessoa. `isVisitor` = visitante naquela reunião (não é participante da célula).
+model CellAttendance {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  meetingId String   @map("meeting_id") @db.Uuid
+  memberId  String   @map("member_id") @db.Uuid
+  present   Boolean  @default(true)
+  isVisitor Boolean  @default(false) @map("is_visitor")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant  Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  meeting CellMeeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingId, memberId])
+  @@index([tenantId, memberId])
+  @@map("cell_attendances")
+}
+
+/// Evento de planejamento da célula (Onda 3).
+model CellPlanningEvent {
+  id          String                @id @default(uuid()) @db.Uuid
+  tenantId    String                @map("tenant_id") @db.Uuid
+  cellId      String                @map("cell_id") @db.Uuid
+  type        CellPlanningEventType @default(COMMUNION)
+  title       String                @db.VarChar(200)
+  description String?               @db.Text
+  allDay      Boolean               @default(false) @map("all_day")
+  startDate   DateTime              @map("start_date") @db.Date
+  endDate     DateTime?             @map("end_date") @db.Date
+  /// "HH:mm".
+  startTime   String?               @map("start_time") @db.VarChar(5)
+  endTime     String?               @map("end_time") @db.VarChar(5)
+  createdById String?               @map("created_by_id") @db.Uuid
+  createdAt   DateTime              @default(now()) @map("created_at")
+  updatedAt   DateTime              @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  cell   Cell   @relation(fields: [cellId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, cellId, startDate])
+  @@map("cell_planning_events")
+}
+
+/// Recesso: `cellId` nulo = recesso geral da igreja (Onda 3).
+model CellRecess {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  cellId    String?  @map("cell_id") @db.Uuid
+  startDate DateTime @map("start_date") @db.Date
+  endDate   DateTime @map("end_date") @db.Date
+  reason    String?  @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  cell   Cell?  @relation(fields: [cellId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, cellId, startDate])
+  @@map("cell_recesses")
+}
+
+/// Papéis da célula (Onda 3). Uma pessoa por função.
+model CellRoleAssignment {
+  id        String      @id @default(uuid()) @db.Uuid
+  tenantId  String      @map("tenant_id") @db.Uuid
+  cellId    String      @map("cell_id") @db.Uuid
+  role      CellRoleKey
+  memberId  String      @map("member_id") @db.Uuid
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  cell   Cell   @relation(fields: [cellId], references: [id], onDelete: Cascade)
+
+  @@unique([cellId, role])
+  @@map("cell_role_assignments")
+}
+
+/// Submeta "líderes em treinamento" (Onda 3).
+model CellTrainee {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  cellId    String   @map("cell_id") @db.Uuid
+  memberId  String   @map("member_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  cell   Cell   @relation(fields: [cellId], references: [id], onDelete: Cascade)
+
+  @@unique([cellId, memberId])
+  @@map("cell_trainees")
+}
+
+/// Consolidação: decisão → triagem → designado → acompanhando → concluída/interrompida (Onda 3).
+model CellConsolidation {
+  id                   String                  @id @default(uuid()) @db.Uuid
+  tenantId             String                  @map("tenant_id") @db.Uuid
+  /// Pessoa que decidiu (`Member.id`, sem FK).
+  memberId             String                  @map("member_id") @db.Uuid
+  cellId               String?                 @map("cell_id") @db.Uuid
+  meetingId            String?                 @map("meeting_id") @db.Uuid
+  status               CellConsolidationStatus @default(DECISION)
+  decisionDate         DateTime                @map("decision_date") @db.Date
+  source               String?                 @db.VarChar(120)
+  consolidatorMemberId String?                 @map("consolidator_member_id") @db.Uuid
+  supervisorMemberId   String?                 @map("supervisor_member_id") @db.Uuid
+  assignedAt           DateTime?               @map("assigned_at")
+  finishedAt           DateTime?               @map("finished_at")
+  interruptedReason    String?                 @map("interrupted_reason") @db.VarChar(255)
+  createdById          String?                 @map("created_by_id") @db.Uuid
+  createdAt            DateTime                @default(now()) @map("created_at")
+  updatedAt            DateTime                @updatedAt @map("updated_at")
+
+  tenant Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  cell   Cell?                   @relation(fields: [cellId], references: [id], onDelete: SetNull)
+  notes  CellConsolidationNote[]
+
+  @@index([tenantId, status])
+  @@index([tenantId, memberId])
+  @@map("cell_consolidations")
+}
+
+model CellConsolidationNote {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @map("tenant_id") @db.Uuid
+  consolidationId String   @map("consolidation_id") @db.Uuid
+  text            String   @db.Text
+  createdById     String?  @map("created_by_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  tenant        Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  consolidation CellConsolidation @relation(fields: [consolidationId], references: [id], onDelete: Cascade)
+
+  @@index([consolidationId])
+  @@map("cell_consolidation_notes")
+}
+
 // ===== fim CÉLULAS =====
+
+// ===== MÍDIA — ACERVO — dono: Mídia 0 e 1 =====
+enum MediaAssetKind {
+  PHOTO
+  VIDEO
+  ARTWORK
+  BRAND
+  DOCUMENT
+  AUDIO
+}
+
+enum MediaAssetStatus {
+  UPLOADING
+  PROCESSING
+  IN_REVIEW
+  ACTIVE
+  REJECTED
+  FAILED
+}
+
+enum MediaAssetUsage {
+  PUBLISHABLE
+  INTERNAL
+  RESTRICTED
+}
+
+enum MediaAssetSource {
+  TEAM
+  UPLOAD_LINK
+  REQUEST
+  TASK
+  ALBUM
+}
+
+enum MediaCollectionType {
+  MANUAL
+  BRAND
+  TASK
+  ALBUM
+}
+
+enum MediaJobStatus {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+}
+
+model MediaAsset {
+  id                String           @id @default(uuid()) @db.Uuid
+  tenantId          String           @map("tenant_id") @db.Uuid
+  kind              MediaAssetKind
+  status            MediaAssetStatus @default(UPLOADING)
+  usage             MediaAssetUsage  @default(INTERNAL)
+  source            MediaAssetSource
+  /// false = arquivo de apoio (anexo de briefing, versão ainda não aprovada,
+  /// foto de culto que não é destaque). Não aparece no acervo.
+  inLibrary         Boolean          @default(true) @map("in_library")
+  title             String           @db.VarChar(255)
+  description       String?          @db.Text
+  originalName      String           @map("original_name") @db.VarChar(255)
+  contentType       String           @map("content_type") @db.VarChar(127)
+  sizeBytes         BigInt           @map("size_bytes")
+  /// Chaves no storage privado; nunca URL.
+  storageKey        String           @map("storage_key") @db.VarChar(512)
+  thumbKey          String?          @map("thumb_key") @db.VarChar(512)
+  webKey            String?          @map("web_key") @db.VarChar(512)
+  watermarkKey      String?          @map("watermark_key") @db.VarChar(512)
+  etag              String?          @db.VarChar(64)
+  width             Int?
+  height            Int?
+  durationSeconds   Int?             @map("duration_seconds")
+  capturedAt        DateTime?        @map("captured_at")
+  cameraModel       String?          @map("camera_model") @db.VarChar(120)
+  collectionId      String?          @map("collection_id") @db.Uuid
+  ministryId        String?          @map("ministry_id") @db.Uuid
+  eventId           String?          @map("event_id") @db.Uuid
+  worshipServiceId  String?          @map("worship_service_id") @db.Uuid
+  creditName        String?          @map("credit_name") @db.VarChar(255)
+  creditContact     String?          @map("credit_contact") @db.VarChar(255)
+  uploadLinkId      String?          @map("upload_link_id") @db.Uuid
+  /// Agrupa um lote de envio público: a sessão do formulário de briefing (etapa 2)
+  /// ou o id do MediaUploadBatch de um voluntário (etapa 5).
+  uploadBatchId     String?          @map("upload_batch_id") @db.VarChar(64)
+  uploadedById      String?          @map("uploaded_by_id") @db.Uuid
+  uploadedByName    String?          @map("uploaded_by_name") @db.VarChar(255)
+  /// Só enquanto UPLOADING em partes.
+  multipartUploadId String?          @map("multipart_upload_id") @db.VarChar(255)
+  processingError   String?          @map("processing_error") @db.VarChar(255)
+  reviewedById      String?          @map("reviewed_by_id") @db.Uuid
+  reviewedAt        DateTime?        @map("reviewed_at")
+  rejectReason      String?          @map("reject_reason") @db.VarChar(255)
+  archivedAt        DateTime?        @map("archived_at")
+  createdAt         DateTime         @default(now()) @map("created_at")
+  updatedAt         DateTime         @updatedAt @map("updated_at")
+
+  tenant     Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  collection MediaCollection? @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  uploadLink MediaUploadLink? @relation(fields: [uploadLinkId], references: [id], onDelete: SetNull)
+  tags       MediaAssetTag[]
+  jobs       MediaJob[]
+  // ----- relações de volta: DEMANDAS (etapa 2) -----
+  // ----- relações de volta: FOTOS (etapa 6) -----
+
+  @@index([tenantId, inLibrary, status])
+  @@index([tenantId, kind])
+  @@index([tenantId, collectionId])
+  @@index([tenantId, capturedAt])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, uploadBatchId])
+  @@map("media_assets")
+}
+
+/// Pasta do acervo, em árvore (até 4 níveis). TASK e ALBUM são criadas pelo sistema.
+model MediaCollection {
+  id           String              @id @default(uuid()) @db.Uuid
+  tenantId     String              @map("tenant_id") @db.Uuid
+  parentId     String?             @map("parent_id") @db.Uuid
+  type         MediaCollectionType @default(MANUAL)
+  name         String              @db.VarChar(120)
+  /// Origem da coleção automática (demanda ou álbum); UUID simples.
+  refId        String?             @map("ref_id") @db.Uuid
+  coverAssetId String?             @map("cover_asset_id") @db.Uuid
+  sortOrder    Int                 @default(0) @map("sort_order")
+  createdById  String?             @map("created_by_id") @db.Uuid
+  createdAt    DateTime            @default(now()) @map("created_at")
+  updatedAt    DateTime            @updatedAt @map("updated_at")
+
+  tenant      Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  parent      MediaCollection?  @relation("MediaCollectionTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children    MediaCollection[] @relation("MediaCollectionTree")
+  assets      MediaAsset[]
+  uploadLinks MediaUploadLink[]
+
+  @@index([tenantId, parentId])
+  @@index([tenantId, type, refId])
+  @@map("media_collections")
+}
+
+model MediaTag {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  name      String   @db.VarChar(60)
+  /// Nome em minúsculas e sem acento, para não duplicar.
+  slug      String   @db.VarChar(60)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  assets MediaAssetTag[]
+
+  @@unique([tenantId, slug])
+  @@index([tenantId])
+  @@map("media_tags")
+}
+
+model MediaAssetTag {
+  assetId  String @map("asset_id") @db.Uuid
+  tagId    String @map("tag_id") @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  asset  MediaAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  tag    MediaTag   @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([assetId, tagId])
+  @@index([tagId])
+  @@index([tenantId])
+  @@map("media_asset_tags")
+}
+
+/// Link de envio para quem não tem conta (etapa 5).
+model MediaUploadLink {
+  id                String    @id @default(uuid()) @db.Uuid
+  tenantId          String    @map("tenant_id") @db.Uuid
+  collectionId      String    @map("collection_id") @db.Uuid
+  /// 32 bytes aleatórios em base64url. Fica em claro: só dá direito a enviar para
+  /// moderação, e o QR Code precisa ser reaberto.
+  token             String    @unique @db.VarChar(64)
+  title             String    @db.VarChar(160)
+  message           String?   @db.Text
+  /// Texto do aceite de uso, como foi mostrado a quem enviou.
+  consentText       String    @map("consent_text") @db.Text
+  acceptVideo       Boolean   @default(true) @map("accept_video")
+  maxFilesPerSender Int       @default(200) @map("max_files_per_sender")
+  /// Quem recebe e-mail a cada lote recebido.
+  notifyEmails      String[]  @map("notify_emails")
+  expiresAt         DateTime? @map("expires_at")
+  revokedAt         DateTime? @map("revoked_at")
+  createdById       String?   @map("created_by_id") @db.Uuid
+  createdByName     String?   @map("created_by_name") @db.VarChar(255)
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  tenant     Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  collection MediaCollection    @relation(fields: [collectionId], references: [id], onDelete: Restrict)
+  assets     MediaAsset[]
+  batches    MediaUploadBatch[]
+
+  @@index([tenantId])
+  @@map("media_upload_links")
+}
+
+/// O envio de uma pessoa por um link (etapa 5). Guarda quem enviou e o aceite de uso
+/// como foi mostrado. MediaAsset.uploadBatchId aponta para cá (como texto).
+model MediaUploadBatch {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  uploadLinkId  String    @map("upload_link_id") @db.Uuid
+  senderName    String    @map("sender_name") @db.VarChar(255)
+  senderContact String?   @map("sender_contact") @db.VarChar(255)
+  consentText   String    @map("consent_text") @db.Text
+  consentAt     DateTime  @map("consent_at")
+  finishedAt    DateTime? @map("finished_at")
+  notifiedAt    DateTime? @map("notified_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  tenant     Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  uploadLink MediaUploadLink @relation(fields: [uploadLinkId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+  @@index([uploadLinkId])
+  @@map("media_upload_batches")
+}
+
+/// Fila de processamento. `type` é texto para as próximas etapas criarem tipos sem migration.
+/// Etapa 0: PROCESS_ASSET. Etapa 6: REWATERMARK, CLOSE_ALBUM. Etapa 7: INDEX_PHOTO_FACES,
+/// MATCH_MEMBER_ALBUM, UNINDEX_PHOTOS, PURGE_ALBUM_FACES. Etapa 8: SEND_PHOTO_NOTICE, BUILD_PACKAGE_ZIP.
+/// Etapa 9: RUN_TASK_RULES.
+model MediaJob {
+  id         String         @id @default(uuid()) @db.Uuid
+  tenantId   String         @map("tenant_id") @db.Uuid
+  type       String         @db.VarChar(32)
+  status     MediaJobStatus @default(QUEUED)
+  assetId    String?        @map("asset_id") @db.Uuid
+  payload    Json?
+  attempts   Int            @default(0)
+  runAfter   DateTime       @default(now()) @map("run_after")
+  startedAt  DateTime?      @map("started_at")
+  finishedAt DateTime?      @map("finished_at")
+  error      String?        @db.VarChar(500)
+  createdAt  DateTime       @default(now()) @map("created_at")
+
+  tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  asset  MediaAsset? @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([status, runAfter])
+  @@index([tenantId])
+  @@index([assetId])
+  @@map("media_jobs")
+}
+
+// ===== fim MÍDIA — ACERVO =====
+
+// ===== MÍDIA — DEMANDAS — dono: Mídia 2, 3, 4 e 9 =====
+// ===== fim MÍDIA — DEMANDAS =====
+
+// ===== MÍDIA — FOTOS — dono: Mídia 6, 7 e 8 =====
+// ===== fim MÍDIA — FOTOS =====

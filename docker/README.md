@@ -297,6 +297,21 @@ Confirma que `.env` contém `API_IMAGE=ghcr.io/<user>/churchmanager/api:latest` 
 
 **Migração:** se ainda tens `.env.production` ou `.env.docker`, une o conteúdo num único `.env` e apaga os ficheiros antigos.
 
+## Mídia: worker de processamento
+
+O serviço `media-worker` (`docker-compose.prod.yml`) usa a mesma imagem da API e roda `node dist/media-worker.js`: processa a fila de arquivos de mídia (miniaturas, versão web, marca d'água). Não roda migration (quem roda é a API) e não abre porta; só sobe depois de a API ficar saudável.
+
+| Variável | Padrão | Para quê |
+|---|---|---|
+| `MEDIA_WORKER_INLINE` | `false` | `true` roda o worker dentro da API (dev e qa). Em produção fica `false`; nunca os dois ao mesmo tempo. |
+| `MEDIA_WORKER_CONCURRENCY` | `2` | Jobs ao mesmo tempo. |
+
+O deploy automático (`.github/workflows/api-ci-cd.yml`) atualiza o worker logo depois da API e falha se ele não ficar na imagem nova ou não estiver rodando. Subir à mão, na VPS (avise o dono antes):
+
+```bash
+sudo docker compose -f docker-compose.prod.yml up -d media-worker
+```
+
 ## Build manual da imagem da API
 
 ```bash

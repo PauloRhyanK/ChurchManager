@@ -165,6 +165,17 @@ O banco guarda só a chave do objeto (`tenants/<tenantId>/<pasta>/<uuid>.<ext>`)
 
 Sem `R2_PRIVATE_BUCKET_NAME` a API sobe normalmente e só essas funções respondem 503 ("Armazenamento privado não configurado."). A API recusa usar como privado o mesmo bucket de `R2_BUCKET_NAME`.
 
+#### CORS do bucket privado (envio direto da Mídia)
+
+O painel envia os arquivos da Mídia direto ao bucket privado, por URL assinada. Passo manual no Cloudflare, no bucket da qa e no de produção: bucket privado → **Settings** → **CORS Policy** → cole:
+
+```json
+[{ "AllowedOrigins": ["https://admin.seudominio.com", "https://admin-qa.seudominio.com", "http://localhost:8080", "http://localhost:5173"],
+   "AllowedMethods": ["PUT", "GET"], "AllowedHeaders": ["Content-Type"], "ExposeHeaders": ["ETag"] }]
+```
+
+Ajuste `AllowedOrigins` para os domínios reais do painel de cada ambiente.
+
 ---
 
 ## 4. Ficheiro `.env` do clone QA

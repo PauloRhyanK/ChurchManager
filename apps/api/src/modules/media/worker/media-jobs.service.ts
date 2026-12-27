@@ -1,0 +1,51 @@
+import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PrismaService } from '../../../prisma/prisma.service';
+
+/** Tamanho da coluna `media_jobs.type`. */
+const MAX_TYPE_LENGTH = 32;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Põe jobs na fila da mídia e resume a fila de uma igreja. */
+@Injectable()
+export class MediaJobsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /** Com `tx`, o job nasce na mesma transação de quem chama. */
+  async enqueue(
+    input: { tenantId: string; type: string; payload?: unknown; assetId?: string; runAfter?: Date },
+    tx?: Prisma.TransactionClient,
+  ): Promise<{ id: string }> {
+    if (input.type.length > MAX_TYPE_LENGTH) {
+      throw new Error(`Tipo de job de mídia com mais de ${MAX_TYPE_LENGTH} caracteres: ${input.type}`);
+    }
+    const client = tx ?? this.prisma;
+    return client.mediaJob.create({
+      data: {
+        tenantId: input.tenantId,
+        type: input.type,
+        payload: input.payload === undefined ? undefined : (input.payload as Prisma.InputJsonValue),
+        assetId: input.assetId,
+        runAfter: input.runAfter,
+      },
+      select: { id: true },
+    });
+  }
+
+  async summary(
+    tenantId: string,
+  ): Promise<{ queued: number; running: number; failedLast24h: number; oldestQueuedAt: Date | null }> {
+    const since = new Date(Date.now() - DAY_MS);
+    const [queued, running, failedLast24h, oldest] = await Promise.all([
+      this.prisma.mediaJob.count({ where: { tenantId, status: 'QUEUED' } }),
+      this.prisma.mediaJob.count({ where: { tenantId, status: 'RUNNING' } }),
+      this.prisma.mediaJob.count({ where: { tenantId, status: 'FAILED', finishedAt: { gte: since } } }),
+      this.prisma.mediaJob.findFirst({
+        where: { tenantId, status: 'QUEUED' },
+        orderBy: { createdAt: 'asc' },
+        select: { createdAt: true },
+      }),
+    ]);
+    return { queued, running, failedLast24h, oldestQueuedAt: oldest?.createdAt ?? null };
+  }
+}

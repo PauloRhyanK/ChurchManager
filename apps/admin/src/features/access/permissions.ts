@@ -79,6 +79,21 @@ export const PERMISSION_MODULES: PermissionModuleMeta[] = [
     description: "Células, participantes, frequência semanal e supervisão.",
   },
   {
+    module: "MEDIA",
+    label: "Mídia — equipe",
+    description: "Acervo, demandas e envio de arquivos.",
+  },
+  {
+    module: "MEDIA_ADMIN",
+    label: "Mídia — coordenação",
+    description: "Triagem de pedidos, aprovações, configurações e fila de processamento.",
+  },
+  {
+    module: "MEDIA_PHOTOS",
+    label: "Mídia — fotos do culto",
+    description: "Álbuns de fotos do culto: envio e curadoria.",
+  },
+  {
     module: "SETTINGS",
     label: "Configurações",
     description: "Credenciais Asaas e origens públicas.",

@@ -43,6 +43,8 @@ const MembersRoutes = lazy(() => import("@/features/members/routes"));
 const LedgerRoutes = lazy(() => import("@/features/ledger/routes"));
 const SchedulesRoutes = lazy(() => import("@/features/schedules/routes"));
 const CellsRoutes = lazy(() => import("@/features/cells/routes"));
+const MediaRoutes = lazy(() => import("@/features/media/routes"));
+const MediaPublicRoutes = lazy(() => import("@/features/media/public-routes"));
 
 // Vitrine do kit de telas: só existe no servidor de desenvolvimento (some do build).
 const KitPage = import.meta.env.DEV ? lazy(() => import("@/pages/dev/KitPage")) : null;
@@ -93,6 +95,15 @@ export function AppRoutes() {
       <Route path="/recuperar-senha/:token" element={<ResetPasswordPage />} />
       <Route path="/cadastro/:token" element={<PublicSignupPage />} />
       <Route path="/convite/:token" element={<AcceptInvitationPage />} />
+      {/* Páginas públicas da Mídia: fora do login; o `:slug` vem no endereço. */}
+      <Route
+        path="/p/*"
+        element={
+          <Suspense fallback={null}>
+            <MediaPublicRoutes />
+          </Suspense>
+        }
+      />
       {KitPage && (
         <Route
           path="/kit"
@@ -117,6 +128,9 @@ export function AppRoutes() {
         </Route>
         <Route element={<PermissionRoute module="CELLS" />}>
           <Route path="/celulas/*" element={<ModuleRoutes><CellsRoutes /></ModuleRoutes>} />
+        </Route>
+        <Route element={<PermissionRoute module={["MEDIA", "MEDIA_ADMIN", "MEDIA_PHOTOS"]} />}>
+          <Route path="/midia/*" element={<ModuleRoutes><MediaRoutes /></ModuleRoutes>} />
         </Route>
         <Route element={<PermissionRoute module="EVENTS" />}>
           <Route path="/eventos" element={<EventsListPage />} />

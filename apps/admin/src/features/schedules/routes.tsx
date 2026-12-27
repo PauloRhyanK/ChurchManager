@@ -1,6 +1,7 @@
 import { Route, Routes } from "react-router-dom";
 import NotFound from "@/pages/NotFound";
 import SchedulesPage from "./list/SchedulesPage";
+import GridPage from "./grid/GridPage";
 import MySchedulesPage from "./mine/MySchedulesPage";
 import VolunteersPage from "./volunteers/VolunteersPage";
 import MinistriesPage from "./ministries/MinistriesPage";
@@ -15,6 +16,7 @@ export default function SchedulesRoutes() {
   return (
     <Routes>
       <Route index element={<SchedulesPage />} />
+      <Route path="montar" element={<GridPage />} />
       <Route path="minhas" element={<MySchedulesPage />} />
       <Route path="voluntarios" element={<VolunteersPage />} />
       <Route path="ministerios" element={<MinistriesPage />} />

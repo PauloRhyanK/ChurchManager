@@ -1,5 +1,6 @@
 import axios, { type AxiosError } from "axios";
 import { cellsFieldLabels } from "@/features/cells/field-labels";
+import { mediaFieldLabels } from "@/features/media/field-labels";
 import { ledgerFieldLabels } from "@/features/ledger/field-labels";
 import { membersFieldLabels } from "@/features/members/field-labels";
 import { schedulesFieldLabels } from "@/features/schedules/field-labels";
@@ -69,6 +70,7 @@ const FIELD_LABELS: Record<string, string> = {
   ...ledgerFieldLabels,
   ...schedulesFieldLabels,
   ...cellsFieldLabels,
+  ...mediaFieldLabels,
   ...BASE_FIELD_LABELS,
 };
 
