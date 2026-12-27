@@ -8,7 +8,7 @@ import { MembersService } from '../members.service';
 import { MembersTimelineService } from '../members-timeline.service';
 import { Actor, MODULE, STATUS_LABEL, dateOnlyToString } from '../members.shared';
 import { stripAccents } from '../import/import-rows';
-import { moveCellLinks, movePhotoLinks, moveScheduleLinks } from './members-merge-links';
+import { moveCellLinks, movePhotoLinks, movePhotoPackages, moveScheduleLinks } from './members-merge-links';
 import { cancelPendingChanges, lockMember } from '../site/site-rules';
 import { ListDuplicatesQueryDto, MergeDto } from './members-duplicates.dto';
 
@@ -297,6 +297,7 @@ export class MembersDuplicatesService {
       await moveScheduleLinks(tx, tenantId, o.id, s.id);
       await moveCellLinks(tx, tenantId, o.id, s.id);
       facePhotos.push(...(await movePhotoLinks(tx, tenantId, o.id, s.id)));
+      await movePhotoPackages(tx, tenantId, o.id, s.id);
       // Outros pares que citavam a ficha que saiu perdem o sentido.
       await tx.memberDuplicateCandidate.deleteMany({
         where: { tenantId, id: { not: id }, status: 'PENDING', OR: [{ memberAId: o.id }, { memberBId: o.id }] },

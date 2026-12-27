@@ -157,3 +157,27 @@ dbTest('mesclar leva o rosto da busca de fotos e as ligações; se as duas têm,
   assert.deepEqual(kept.map((e) => [e.memberId, e.photoKey]), [[both.stay, 'fica']]);
   assert.ok(c.storage.deleted.includes('sai') && !c.storage.deleted.includes('fica'));
 });
+
+dbTest('mesclar leva os pacotes de fotos: no mesmo álbum fica um só, liberado se um deles era, com itens e pedidos dos dois', async () => {
+  const c = services();
+  const ch = await newChurch(c);
+  const t = ch.tenantId;
+  const p = await pair(c, ch);
+  const album = async () => (await c.prisma.mediaAlbum.create({ data: { tenantId: t, title: 'Álbum exemplo', date: new Date('2026-12-06') } })).id;
+  const [only, both] = [await album(), await album()];
+  const asset = await c.prisma.mediaAsset.create({
+    data: { tenantId: t, title: 'foto', kind: 'PHOTO', source: 'ALBUM', originalName: 'foto.jpg', contentType: 'image/jpeg', sizeBytes: 1, storageKey: `x/${randomUUID()}`, status: 'ACTIVE' },
+  });
+  const photo = await c.prisma.mediaAlbumPhoto.create({ data: { tenantId: t, albumId: both, assetId: asset.id } });
+  const pkg = (memberId: string, albumId: string, data = {}) => c.prisma.mediaPhotoPackage.create({ data: { tenantId: t, memberId, albumId, ...data } });
+  await pkg(p.gone, only);
+  await pkg(p.stay, both);
+  const paid = await pkg(p.gone, both, { status: 'RELEASED', releaseReason: 'PAID', releasedAt: new Date(), downloadUntil: new Date('2027-12-01') });
+  await c.prisma.mediaPhotoPackageItem.create({ data: { tenantId: t, packageId: paid.id, albumPhotoId: photo.id } });
+  await c.prisma.mediaPhotoOrder.create({ data: { tenantId: t, packageId: paid.id, amountCents: 2000, idempotencyKey: 'chave-0001', status: 'CONFIRMED' } });
+  await p.merge();
+  const rows = await c.prisma.mediaPhotoPackage.findMany({ where: { tenantId: t }, include: { items: true, orders: true } });
+  assert.deepEqual(rows.map((r) => [r.memberId, r.albumId === both ? r.status : 'só da outra']).sort(), [[p.stay, 'RELEASED'], [p.stay, 'só da outra']].sort());
+  const kept = rows.find((r) => r.albumId === both)!;
+  assert.deepEqual([kept.items.length, kept.orders.length, kept.releaseReason], [1, 1, 'PAID']);
+});

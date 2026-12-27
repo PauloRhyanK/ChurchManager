@@ -14,6 +14,15 @@ export const PHOTO_REJECTED_ENROLLMENT_DAYS = 30;
 export const PHOTO_TX_TYPE = 'MEDIA_PHOTO_PACKAGE';
 export const DEFAULT_CONTRIBUTION_TEXT = 'O valor vai para o ministério de mídia.';
 
+
+export const JOB_PHOTO_NOTICE = 'SEND_PHOTO_NOTICE';
+/** Apaga no Asaas a cobrança de um pedido cancelado ou vencido. */
+export const JOB_CANCEL_PHOTO_CHARGE = 'CANCEL_PHOTO_CHARGE';
+export const JOB_BUILD_PHOTO_ZIP = 'BUILD_PACKAGE_ZIP';
+/** Apaga do storage um arquivo único que não vale mais. */
+export const JOB_DROP_PHOTO_ZIP = 'DROP_PHOTO_ZIP';
+export const PHOTO_ZIP_FOLDER = 'media/zip';
+
 export function isValidOfferAmount(cents: unknown): cents is number {
   return (
     typeof cents === 'number' &&

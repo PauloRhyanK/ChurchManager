@@ -1,7 +1,8 @@
-import { Logger, Module } from '@nestjs/common';
+import { forwardRef, Logger, Module } from '@nestjs/common';
 import { CryptoService } from '../../common/crypto.service';
 import { AccessModule } from '../access/access.module';
 import { AuthModule } from '../auth/auth.module';
+import { FinancialModule } from '../financial/financial.module';
 import { MembersModule } from '../members/members.module';
 import { TenantsModule } from '../tenants/tenants.module';
 import { AnnotationsService } from './approvals/annotations.service';
@@ -52,6 +53,10 @@ import { FacePurgeService } from './photos/faces/face-purge.service';
 import { PersonMatchesController } from './photos/faces/person-matches.controller';
 import { PersonMatchesService } from './photos/faces/person-matches.service';
 import { ReferencePhotosService } from './photos/faces/reference-photos.service';
+import { MediaPhotoNoticesService } from './photos/offer/media-photo-notices.service';
+import { MediaPhotoOrdersService } from './photos/offer/media-photo-orders.service';
+import { MediaPhotoPackagesService } from './photos/offer/media-photo-packages.service';
+import { PhotoOfferRegistrar } from './photos/offer/photo-offer.registrar';
 import { PhotoSettingsController } from './photos/photo-settings.controller';
 import { PhotoSettingsService } from './photos/photo-settings.service';
 import { AlbumRoutine } from './photos/worker/album-routine';
@@ -109,7 +114,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
  * controllers e providers aqui e registra jobs e rotinas pelos registros do worker.
  */
 @Module({
-  imports: [AuthModule, AccessModule, TenantsModule, MembersModule],
+  imports: [AuthModule, AccessModule, TenantsModule, MembersModule, forwardRef(() => FinancialModule)],
   controllers: [
     // cada etapa acrescenta as suas linhas no fim deste bloco
     MediaUploadsController,
@@ -229,6 +234,10 @@ import { MediaWorkerService } from './worker/media-worker.service';
     FaceEnrollmentsService,
     PersonMatchesService,
     FaceJobs,
+    MediaPhotoNoticesService,
+    MediaPhotoPackagesService,
+    MediaPhotoOrdersService,
+    PhotoOfferRegistrar,
   ],
   exports: [
     MediaJobRegistry,
@@ -242,6 +251,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
     MediaPieceTypesService,
     MediaWorkflowSettingsService,
     MediaTeamService,
+    MediaPhotoOrdersService,
   ],
 })
 export class MediaModule {}

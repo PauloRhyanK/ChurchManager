@@ -253,6 +253,29 @@ export class AsaasClient {
     return data;
   }
 
+  /** Código "copia e cola" de uma cobrança PIX (GET /payments/{id}/pixQrCode). */
+  async getPixQrCode(input: {
+    apiKey: string;
+    paymentId: string;
+  }): Promise<{ encodedImage?: string; payload?: string; expirationDate?: string }> {
+    const res = await fetch(
+      `${this.baseUrl}/payments/${encodeURIComponent(input.paymentId)}/pixQrCode`,
+      { headers: this.headers(input.apiKey) },
+    );
+    const data = (await res.json().catch(() => ({}))) as {
+      encodedImage?: string;
+      payload?: string;
+      expirationDate?: string;
+      errors?: Array<{ description?: string }>;
+    };
+    if (!res.ok) {
+      const msg =
+        data.errors?.[0]?.description ?? `Asaas pixQrCode ${res.status}`;
+      throw new InternalServerErrorException(msg);
+    }
+    return data;
+  }
+
   async createPaymentLink(input: {
     apiKey: string;
     body: AsaasPaymentLinkCreateInput;
