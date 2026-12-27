@@ -16,11 +16,14 @@ const api = vi.hoisted(() => ({
   photos: vi.fn(),
   batch: vi.fn(),
   reprocess: vi.fn(),
+  remove: vi.fn(),
 }));
 
-const queue = vi.hoisted(() => ({ items: [] as object[] }));
+const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }));
+vi.mock("sonner", () => ({ toast: toasts }));
+const queue = vi.hoisted(() => ({ items: [] as object[], busy: false }));
 vi.mock("../upload/useMediaUpload", () => ({
-  useMediaUpload: () => ({ ...queue, add: vi.fn(), cancel: vi.fn(), retry: vi.fn(), clearFinished: vi.fn(), online: true, busy: false }),
+  useMediaUpload: () => ({ ...queue, add: vi.fn(), cancel: vi.fn(), retry: vi.fn(), clearFinished: vi.fn(), online: true }),
 }));
 vi.mock("./api", async (orig) => ({ ...(await orig<typeof import("./api")>()), photosApi: api }));
 vi.mock("@/components/layout/DashboardLayout", () => ({
@@ -79,6 +82,7 @@ const key = (k: string) => act(() => void fireEvent.keyDown(window, { key: k }))
 beforeEach(() => {
   vi.clearAllMocks();
   queue.items = [];
+  queue.busy = false;
   perms.modules = { MEDIA_PHOTOS: "EDIT", MEDIA_ADMIN: "EDIT" };
   api.get.mockResolvedValue(album());
   api.photos.mockResolvedValue(pageOf([photo("p1"), photo("p2"), photo("p3")]));
@@ -95,6 +99,36 @@ describe("encerrar", () => {
     expect(api.close).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Encerrar" }));
     await waitFor(() => expect(api.close).toHaveBeenCalledWith("a1"));
+  });
+
+  it("espera os destaques ainda na fila antes de concluir ou encerrar, e refaz a conta", async () => {
+    let release = () => {};
+    api.batch.mockImplementation(() => new Promise((ok) => (release = () => ok({ updated: 1 }))));
+    renderMediaRoutesAt("/fotos/a1?aba=curadoria");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Selecionar Foto p1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Destaque" }));
+    fireEvent.click(screen.getByRole("button", { name: "Concluir curadoria" }));
+    fireEvent.click(screen.getByRole("button", { name: "Encerrar álbum" }));
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(api.transition).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    api.transition.mockReturnValue(new Promise(() => {}));
+    api.get.mockResolvedValue(album({ counts: { ...album().counts, highlights: 25 } }));
+    await act(async () => release());
+    await waitFor(() => expect(api.transition).toHaveBeenCalledWith("a1", "finish-curation"));
+  });
+
+  it("destaque recusado interrompe o encerramento", async () => {
+    let refuse = () => {};
+    api.batch.mockImplementation(() => new Promise((_, no) => (refuse = () => no(httpError(409, { message: "Não." })))));
+    renderMediaRoutesAt("/fotos/a1?aba=curadoria");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Selecionar Foto p1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Destaque" }));
+    fireEvent.click(screen.getByRole("button", { name: "Encerrar álbum" }));
+    await waitFor(() => expect(api.batch).toHaveBeenCalled());
+    await act(async () => refuse());
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   it("quem não é da coordenação não vê o botão", async () => {
@@ -125,7 +159,76 @@ describe("envio", () => {
   });
 });
 
+describe("situação do álbum", () => {
+  it("em curadoria com foto processando, continua se atualizando", async () => {
+    api.get.mockResolvedValue(album({ counts: { ...album().counts, processing: 37 } }));
+    renderMediaRoutesAt("/fotos/a1");
+    await screen.findByText(/37 processando/);
+    api.get.mockResolvedValue(album());
+    await waitFor(() => expect(screen.queryByText(/processando/)).toBeNull(), { timeout: 5000 });
+  }, 10_000);
+
+  it("sair da página com envio em curso pergunta antes", async () => {
+    queue.busy = true;
+    api.list.mockResolvedValue({ items: [], total: 0, page: 1, limit: 24 });
+    renderMediaRoutesAt("/fotos/a1");
+    fireEvent.click(await screen.findByRole("link", { name: "Fotos do culto" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(api.list).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Sair e parar o envio" }));
+    await waitFor(() => expect(api.list).toHaveBeenCalled());
+  });
+
+  it("álbum vazio pode ser apagado; com foto, não", async () => {
+    const open = { status: "OPEN", permissions: { canUpload: true, canCurate: true, canClose: false } } as const;
+    api.get.mockResolvedValue(album({ ...open, counts: { ...album().counts, photos: 0, highlights: 0 } }));
+    api.remove.mockResolvedValue(undefined);
+    api.list.mockResolvedValue({ items: [], total: 0, page: 1, limit: 24 });
+    const view = renderMediaRoutesAt("/fotos/a1");
+    fireEvent.click(await screen.findByRole("button", { name: "Apagar álbum" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Apagar" }));
+    await waitFor(() => expect(api.list).toHaveBeenCalled());
+    expect(api.remove).toHaveBeenCalledWith("a1");
+    view.unmount();
+    api.get.mockResolvedValue(album(open));
+    renderMediaRoutesAt("/fotos/a1");
+    await screen.findByRole("button", { name: "Fechar envio" });
+    expect(screen.queryByRole("button", { name: "Apagar álbum" })).toBeNull();
+  });
+});
+
 describe("curadoria", () => {
+  it("página que chega depois do destaque não apaga a estrela", async () => {
+    let arrive = () => {};
+    api.photos.mockImplementation((_a: string, { page = 1 }: { page?: number }) =>
+      page === 1
+        ? Promise.resolve({ items: [photo("p1"), photo("p2")], total: 3, page: 1, limit: 2 })
+        : new Promise((ok) => (arrive = () => ok({ items: [photo("p3")], total: 3, page: 2, limit: 2 }))),
+    );
+    renderMediaRoutesAt("/fotos/a1?aba=curadoria");
+    await screen.findByRole("checkbox", { name: "Selecionar Foto p1" });
+    fireEvent.click(screen.getByRole("button", { name: "Carregar mais" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Selecionar Foto p1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Destaque" }));
+    expect(await screen.findByRole("img", { name: "Destaque" })).toBeInTheDocument();
+    await waitFor(() => expect(api.batch).toHaveBeenCalled());
+    await act(async () => arrive());
+    await screen.findByRole("checkbox", { name: "Selecionar Foto p3" });
+    expect(screen.getByRole("img", { name: "Destaque" })).toBeInTheDocument();
+  });
+
+  it("o Desfazer de um aviso desfaz a ação daquele aviso", async () => {
+    renderMediaRoutesAt("/fotos/a1?aba=curadoria");
+    for (const id of ["p1", "p2"]) {
+      fireEvent.click(await screen.findByRole("checkbox", { name: `Selecionar Foto ${id}` }));
+      fireEvent.click(screen.getByRole("button", { name: "Destaque" }));
+      await waitFor(() => expect(api.batch).toHaveBeenLastCalledWith("a1", [id], "HIGHLIGHT", undefined));
+    }
+    await waitFor(() => expect(toasts.success).toHaveBeenCalledTimes(2));
+    act(() => toasts.success.mock.calls[0][1].action.onClick());
+    await waitFor(() => expect(api.batch).toHaveBeenLastCalledWith("a1", ["p1"], "UNHIGHLIGHT", undefined));
+  });
+
   it("apagar pede confirmação e manda só as marcadas", async () => {
     renderMediaRoutesAt("/fotos/a1?aba=curadoria");
     fireEvent.click(await screen.findByRole("checkbox", { name: "Selecionar Foto p1" }));

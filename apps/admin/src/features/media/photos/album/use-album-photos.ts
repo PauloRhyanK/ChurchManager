@@ -1,15 +1,14 @@
-import { useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
-import type { Paged } from "@/components/kit";
 import { retryUnlessClientError } from "../../library/api";
 import { photosApi, photosErrorMessage } from "../api";
 import { photoCount } from "../labels";
-import { photoKeys, type AlbumPhoto, type AlbumPhotoView } from "../types";
+import { photoKeys, type AlbumPhotoView } from "../types";
 import { applyOp, undoOps, type CurationMark, type CurationOp } from "./curation-state";
+import type { CurationQueue } from "./use-curation-queue";
 
 const PAGE_SIZE = 100;
-type PhotoPages = InfiniteData<Paged<AlbumPhoto>, number>;
 
 /** Fotos de uma visão do álbum, de 100 em 100. */
 export function useAlbumPhotos(albumId: string, view: AlbumPhotoView) {
@@ -28,15 +27,18 @@ export function useAlbumPhotos(albumId: string, view: AlbumPhotoView) {
   return { query, photos };
 }
 
-/**
- * Curadoria de uma visão: a tela muda na hora e a API recebe uma ação por vez, na ordem. Se a API
- * recusa, a grade volta ao que está gravado.
- */
-export function useCuration(albumId: string, view: AlbumPhotoView) {
+export interface CurationStep {
+  op: CurationOp;
+  before: CurationMark[];
+}
+
+/** Curadoria de uma visão: a tela muda na hora e a ação entra na fila do álbum. */
+export function useCuration(albumId: string, view: AlbumPhotoView, queue: CurationQueue) {
   const qc = useQueryClient();
-  const { query, photos } = useAlbumPhotos(albumId, view);
-  const chain = useRef<Promise<unknown>>(Promise.resolve());
-  const last = useRef<{ op: CurationOp; before: CurationMark[] } | null>(null);
+  const { query, photos: loaded } = useAlbumPhotos(albumId, view);
+  const { ops, send, flush } = queue;
+  const photos = useMemo(() => (ops.length ? loaded.map((p) => ops.reduce(applyOp, p)) : loaded), [loaded, ops]);
+  const last = useRef<CurationStep | null>(null);
   /** A visão filtrada perdeu ou ganhou fotos: a próxima página da API não emenda mais na última. */
   const stale = useRef(false);
   const current = useRef(photos);
@@ -45,57 +47,44 @@ export function useCuration(albumId: string, view: AlbumPhotoView) {
   }, [photos]);
   useEffect(() => {
     stale.current = false;
-    last.current = null;
   }, [view]);
 
-  const send = useCallback(
+  const run = useCallback(
     (op: CurationOp) => {
-      const key = photoKeys.photos(albumId);
       current.current = current.current.map((p) => applyOp(p, op));
-      qc.setQueryData<PhotoPages>([...key, view], (data) =>
-        data && { ...data, pages: data.pages.map((page) => ({ ...page, items: page.items.map((p) => applyOp(p, op)) })) },
-      );
       stale.current = true;
-      const run = async () => {
-        try {
-          await photosApi.batch(albumId, op.ids, op.action, op.reason);
-          // As outras visões só buscam de novo quando forem abertas.
-          void qc.invalidateQueries({ queryKey: key, refetchType: "none" });
-          return true;
-        } catch (err) {
-          last.current = null;
-          toast.error(photosErrorMessage(err));
-          await qc.invalidateQueries({ queryKey: key });
-          return false;
-        } finally {
-          void qc.invalidateQueries({ queryKey: photoKeys.album(albumId) });
-        }
-      };
-      const result = chain.current.then(run);
-      chain.current = result;
-      return result;
+      return send(op, view);
     },
-    [albumId, qc, view],
+    [send, view],
   );
 
+  /** Devolve o passo, para o aviso daquela ação poder desfazê-la. */
   const apply = useCallback(
     (op: CurationOp) => {
-      last.current = { op, before: current.current.filter((p) => op.ids.includes(p.id)) };
-      return send(op);
+      const step: CurationStep = { op, before: current.current.filter((p) => op.ids.includes(p.id)) };
+      last.current = step;
+      const saved = run(op);
+      void saved.then((ok) => {
+        if (!ok && last.current === step) last.current = null;
+      });
+      return { step, saved };
     },
-    [send],
+    [run],
   );
 
-  const undo = useCallback(() => {
-    const done = last.current;
-    last.current = null;
-    if (done) undoOps(done.op, done.before).forEach((op) => void send(op));
-  }, [send]);
+  /** Sem passo, desfaz a última ação. */
+  const undo = useCallback(
+    (step: CurationStep | null = last.current) => {
+      if (step === last.current) last.current = null;
+      if (step) undoOps(step.op, step.before).forEach((op) => void run(op));
+    },
+    [run],
+  );
 
   /** Apaga de vez; a recusa sobe para o diálogo de confirmação. */
   const remove = useCallback(
     async (ids: string[]) => {
-      await chain.current;
+      await flush();
       try {
         const { updated } = await photosApi.batch(albumId, ids, "DELETE");
         toast.success(`${photoCount(updated)} ${updated === 1 ? "apagada" : "apagadas"}.`);
@@ -107,18 +96,18 @@ export function useCuration(albumId: string, view: AlbumPhotoView) {
         void qc.invalidateQueries({ queryKey: photoKeys.album(albumId) });
       }
     },
-    [albumId, qc],
+    [albumId, flush, qc],
   );
 
   const { refetch, fetchNextPage } = query;
   const loadMore = useCallback(async () => {
     if (stale.current && view !== "all") {
-      await chain.current;
+      await flush();
       await refetch();
       stale.current = false;
     }
     await fetchNextPage();
-  }, [fetchNextPage, refetch, view]);
+  }, [fetchNextPage, flush, refetch, view]);
   /** No visualizador, recarregar a visão filtrada tiraria a foto aberta do lugar. */
   const canExtend = useCallback(() => view === "all" || !stale.current, [view]);
 

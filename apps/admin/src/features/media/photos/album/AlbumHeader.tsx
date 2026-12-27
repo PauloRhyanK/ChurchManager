@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Archive, Check, Droplets, Loader2, RotateCcw, Undo2 } from "lucide-react";
+import { Archive, Check, Droplets, Loader2, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { ConfirmDialog, IconButton, StatusBadge, statusProps } from "@/components/kit";
 import { Button } from "@/components/ui/button";
@@ -8,6 +9,7 @@ import { useMediaAccess } from "../../access";
 import { photosApi, photosErrorMessage } from "../api";
 import { ALBUM_STATE, closeWarning, photoCount } from "../labels";
 import { photoKeys, type Album, type AlbumStatus, type AlbumTransition } from "../types";
+import type { CurationQueue } from "./use-curation-queue";
 
 /** A ação da vez, por situação. */
 const NEXT_ACTION: Partial<Record<AlbumStatus, { action: AlbumTransition; label: string }>> = {
@@ -16,11 +18,21 @@ const NEXT_ACTION: Partial<Record<AlbumStatus, { action: AlbumTransition; label:
   READY: { action: "reopen-curation", label: "Reabrir curadoria" },
 };
 
-/** Situação e ações do álbum, à direita do título. `uploading`: há envio em curso nesta aba. */
-export function AlbumHeader({ album, uploading }: { album: Album; uploading: boolean }) {
+interface AlbumHeaderProps {
+  album: Album;
+  /** Há envio em curso nesta aba. */
+  uploading: boolean;
+  curation: Pick<CurationQueue, "flush">;
+}
+
+/** Situação e ações do álbum, à direita do título. */
+export function AlbumHeader({ album, uploading, curation }: AlbumHeaderProps) {
+  const navigate = useNavigate();
   const qc = useQueryClient();
   const { isPhotos, isAdmin } = useMediaAccess();
   const [closing, setClosing] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [waiting, setWaiting] = useState(false);
   const { canClose } = album.permissions;
 
   const saved = (next: Album) => {
@@ -46,13 +58,34 @@ export function AlbumHeader({ album, uploading }: { album: Album; uploading: boo
     onError,
   });
 
+  /** Só depois de gravada a curadoria: um destaque ainda na fila ficaria de fora (e seria apagado ao encerrar). */
+  const afterCuration = async (work: () => unknown) => {
+    setWaiting(true);
+    try {
+      if (await curation.flush()) await work();
+    } catch (err) {
+      onError(err);
+    } finally {
+      setWaiting(false);
+    }
+  };
+  const go = (action: AlbumTransition) => void afterCuration(() => transition.mutate(action));
+  const askToClose = () =>
+    void afterCuration(async () => {
+      // O aviso diz quantas fotos somem: a conta é a de agora.
+      await qc.fetchQuery({ queryKey: photoKeys.album(album.id), queryFn: () => photosApi.get(album.id), staleTime: 0 });
+      setClosing(true);
+    });
+
   const next = isPhotos || isAdmin ? NEXT_ACTION[album.status] : undefined;
-  const busy = transition.isPending || uploading;
+  const busy = transition.isPending || waiting || uploading;
+  const empty = album.status === "OPEN" && album.permissions.canUpload && album.counts.photos + album.counts.uploading === 0;
 
   return (
     <>
       <StatusBadge {...statusProps(ALBUM_STATE, album.displayState)} />
-      {canClose && (
+      {empty && <IconButton icon={Trash2} label="Apagar álbum" disabled={busy} onClick={() => setRemoving(true)} />}
+      {canClose && !empty && (
         <>
           <IconButton
             icon={Droplets}
@@ -65,21 +98,21 @@ export function AlbumHeader({ album, uploading }: { album: Album; uploading: boo
             label="Encerrar álbum"
             disabled={busy}
             className="text-destructive hover:text-destructive"
-            onClick={() => setClosing(true)}
+            onClick={askToClose}
           />
         </>
       )}
       {next && album.status === "CURATION" && (
-        <IconButton icon={Undo2} label="Reabrir envio" disabled={busy} onClick={() => transition.mutate("reopen-uploads")} />
+        <IconButton icon={Undo2} label="Reabrir envio" disabled={busy} onClick={() => go("reopen-uploads")} />
       )}
       {next && (
         <Button
           className="gap-2"
           variant={album.status === "READY" ? "outline" : "default"}
           disabled={busy || (album.status === "OPEN" && album.counts.photos === 0)}
-          onClick={() => transition.mutate(next.action)}
+          onClick={() => go(next.action)}
         >
-          {transition.isPending ? (
+          {transition.isPending || waiting ? (
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
           ) : album.status === "READY" ? (
             <RotateCcw className="h-4 w-4" aria-hidden="true" />
@@ -89,6 +122,24 @@ export function AlbumHeader({ album, uploading }: { album: Album; uploading: boo
           {next.label}
         </Button>
       )}
+      <ConfirmDialog
+        open={removing}
+        onOpenChange={setRemoving}
+        title="Apagar o álbum?"
+        description="Ele está vazio. Dá para criar outro do mesmo culto."
+        confirmLabel="Apagar"
+        destructive
+        onConfirm={async () => {
+          try {
+            await photosApi.remove(album.id);
+          } catch (err) {
+            throw new Error(photosErrorMessage(err));
+          }
+          void qc.invalidateQueries({ queryKey: photoKeys.albums });
+          void qc.invalidateQueries({ queryKey: photoKeys.sources });
+          navigate("/midia/fotos");
+        }}
+      />
       <ConfirmDialog
         open={closing}
         onOpenChange={setClosing}

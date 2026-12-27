@@ -14,7 +14,9 @@ import { photoKeys, type Album } from "../types";
 import { AlbumHeader } from "./AlbumHeader";
 import { ClosedView } from "./ClosedView";
 import { CurationTab } from "./CurationTab";
+import { LeaveGuard } from "./LeaveGuard";
 import { UploadTab } from "./UploadTab";
+import { useCurationQueue, type CurationQueue } from "./use-curation-queue";
 
 const POLL_MS = 3000;
 const BACK = { to: "/midia/fotos", label: "Fotos do culto" };
@@ -22,10 +24,10 @@ const BACK = { to: "/midia/fotos", label: "Fotos do culto" };
 const UPLOAD_OPTIONS = { transport: { status: mediaApi.assetStatus } };
 
 /** Abas do álbum; as etapas seguintes acrescentam uma linha cada. */
-function albumTabs(album: Album, upload: UseMediaUpload): EntityTab[] {
+function albumTabs(album: Album, upload: UseMediaUpload, curation: CurationQueue): EntityTab[] {
   return [
     { value: "envio", label: "Envio", icon: UploadCloud, content: <UploadTab album={album} upload={upload} /> },
-    { value: "curadoria", label: "Curadoria", icon: Sparkles, content: <CurationTab album={album} /> },
+    { value: "curadoria", label: "Curadoria", icon: Sparkles, content: <CurationTab album={album} queue={curation} /> },
   ];
 }
 
@@ -40,26 +42,21 @@ function AlbumContent({ id }: { id: string }) {
   // A fila mora aqui: trocar de aba desmonta o conteúdo dela e não pode parar o envio.
   const upload = useMediaUpload(albumUploadBase(id), UPLOAD_OPTIONS);
   const { busy } = upload;
+  const curation = useCurationQueue(id);
   const query = useQuery({
     queryKey: photoKeys.album(id),
     queryFn: () => photosApi.get(id),
-    refetchInterval: ({ state }) =>
-      busy || state.data?.displayState === "PROCESSING" || state.data?.displayState === "CLOSING" ? POLL_MS : false,
+    // Fechado o envio, a situação já não diz "Processando", mas ainda pode haver foto na fila.
+    refetchInterval: ({ state: { data } }) =>
+      busy || data?.displayState === "PROCESSING" || data?.displayState === "CLOSING" || (data?.counts.processing ?? 0) > 0
+        ? POLL_MS
+        : false,
     retry: retryUnlessClientError,
   });
 
   useEffect(() => {
-    if (!busy) return;
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => {
-      window.removeEventListener("beforeunload", warn);
-      // Fim do lote: os números do álbum mudaram.
-      void qc.invalidateQueries({ queryKey: photoKeys.album(id) });
-    };
+    // Fim do lote: os números do álbum mudaram.
+    if (busy) return () => void qc.invalidateQueries({ queryKey: photoKeys.album(id) });
   }, [busy, id, qc]);
 
   const album = query.data;
@@ -89,9 +86,10 @@ function AlbumContent({ id }: { id: string }) {
       description={`${formatDate(album.date)}${deadline}`}
       icon={Images}
       back={BACK}
-      actions={<AlbumHeader album={album} uploading={busy} />}
+      actions={<AlbumHeader album={album} uploading={busy} curation={curation} />}
     >
-      {album.status === "CLOSED" ? <ClosedView album={album} /> : <EntityTabs tabs={albumTabs(album, upload)} />}
+      <LeaveGuard uploading={busy} saving={curation.pending} />
+      {album.status === "CLOSED" ? <ClosedView album={album} /> : <EntityTabs tabs={albumTabs(album, upload, curation)} />}
     </PageShell>
   );
 }

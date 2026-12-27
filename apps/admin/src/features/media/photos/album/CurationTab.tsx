@@ -11,6 +11,7 @@ import { PhotoList } from "./PhotoList";
 import { PhotoViewer } from "./PhotoViewer";
 import { SelectionBar } from "./SelectionBar";
 import { useCuration } from "./use-album-photos";
+import type { CurationQueue } from "./use-curation-queue";
 
 const NONE: SelectionState = { selected: [], anchor: null };
 /** Faltando estas fotos para o fim, o visualizador já pede a próxima página. */
@@ -35,11 +36,11 @@ function views({ counts }: Album): { value: CurationView; label: string; icon: L
 }
 
 /** Escolher destaques, tirar da oferta e apagar. Sem `canCurate`, só leitura. */
-export function CurationTab({ album }: { album: Album }) {
+export function CurationTab({ album, queue }: { album: Album; queue: CurationQueue }) {
   const qc = useQueryClient();
   const { canCurate } = album.permissions;
   const [view, setView] = useState<CurationView>("all");
-  const { query, photos, apply, undo, remove, loadMore, canExtend } = useCuration(album.id, view);
+  const { query, photos, apply, undo, remove, loadMore, canExtend } = useCuration(album.id, view, queue);
   const [selection, setSelection] = useState<SelectionState>(NONE);
   const [lastReason, setLastReason] = useState<AlbumExclusion | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -76,9 +77,10 @@ export function CurationTab({ album }: { album: Album }) {
   };
   const runBatch = async (op: CurationOp) => {
     setSelection(NONE);
-    if (await run(op)) {
+    const { step, saved } = run(op);
+    if (await saved) {
       const n = op.ids.length;
-      toast.success(n === 1 ? "1 foto atualizada." : `${n} fotos atualizadas.`, { action: { label: "Desfazer", onClick: undo } });
+      toast.success(n === 1 ? "1 foto atualizada." : `${n} fotos atualizadas.`, { action: { label: "Desfazer", onClick: () => undo(step) } });
     }
   };
 
@@ -130,10 +132,10 @@ export function CurationTab({ album }: { album: Album }) {
           onClose={closeViewer}
           canCurate={canCurate}
           lastReason={lastReason}
-          onUndo={undo}
+          onUndo={() => undo()}
           onOp={(op) => {
             setKept((k) => new Set([...k, ...op.ids]));
-            void run(op);
+            run(op);
           }}
         />
       )}
