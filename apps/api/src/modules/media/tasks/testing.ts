@@ -10,6 +10,7 @@ import { adminUserRow, matches, member, newRow, OTHER_TENANT, type Row, TENANT, 
 import { TaskActivityService } from './task-activity.service';
 import { TaskApprovalSummary } from './task-approval-summary';
 import { TasksReadService } from './tasks-read.service';
+import { TasksService } from './tasks.service';
 
 export const TENANT_A = TENANT.id;
 export const TENANT_B = OTHER_TENANT.id;
@@ -92,6 +93,7 @@ export function taskWorld(opts: WorldOptions = {}) {
   const summary = new TaskApprovalSummary();
   const read = new TasksReadService(w.prisma, w.assets, summary);
   const activity = new TaskActivityService(w.prisma, read);
+  const tasks = new TasksService(w.prisma, w.auditService, read, w.requests, w.team, w.pieceTypes, w.history);
 
   let number = 0;
   return {
@@ -102,6 +104,7 @@ export function taskWorld(opts: WorldOptions = {}) {
     summary,
     read,
     activity,
+    tasks,
     /** Demanda gravada na igreja A; `over` vence. */
     task(id: string, over: Row = {}): Row {
       number += 1;

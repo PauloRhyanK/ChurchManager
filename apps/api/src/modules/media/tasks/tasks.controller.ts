@@ -1,4 +1,4 @@
-import { Controller, Get, Param, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { SkipThrottle } from '@nestjs/throttler';
 import { PermissionLevel, PermissionModule } from '@prisma/client';
@@ -8,8 +8,10 @@ import { CurrentUser } from '../../auth/current-user.decorator';
 import { MediaAccessGuard } from '../access/media-access.guard';
 import { RequireMediaAccess } from '../access/require-media-access.decorator';
 import { BoardQueryDto, CalendarQueryDto, ListTasksQueryDto } from './dto/task-query.dto';
+import { CreateTaskDto, UpdateTaskDto } from './dto/task-write.dto';
 import { TaskActivityService } from './task-activity.service';
 import { TasksReadService } from './tasks-read.service';
+import { TasksService } from './tasks.service';
 
 /**
  * Quadro de demandas. Toda rota, inclusive as de escrita, pede só `MEDIA` `VIEW`: o voluntário trabalha
@@ -23,6 +25,7 @@ export class TasksController {
   constructor(
     private readonly read: TasksReadService,
     private readonly activities: TaskActivityService,
+    private readonly tasks: TasksService,
   ) {}
 
   @Get('board')
@@ -40,10 +43,20 @@ export class TasksController {
     return this.read.calendar(user, query);
   }
 
+  @Post()
+  create(@CurrentUser() user: AuthUser, @Body() dto: CreateTaskDto) {
+    return this.tasks.create(user, dto);
+  }
+
   // Rotas com `:id`: depois das de segmento fixo.
   @Get(':id')
   get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.read.detail(user, id);
+  }
+
+  @Patch(':id')
+  update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateTaskDto) {
+    return this.tasks.update(user, id, dto);
   }
 
   @Get(':id/activity')

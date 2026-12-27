@@ -33,6 +33,7 @@ import { TaskActivityService } from './tasks/task-activity.service';
 import { TaskApprovalSummary } from './tasks/task-approval-summary';
 import { TasksController } from './tasks/tasks.controller';
 import { TasksReadService } from './tasks/tasks-read.service';
+import { TasksService } from './tasks/tasks.service';
 import { MediaUploadService } from './upload/media-upload.service';
 import { MediaUploadsController } from './upload/media-uploads.controller';
 import { MediaCleanupRoutine } from './worker/media-cleanup.routine';
@@ -97,6 +98,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
     TaskApprovalSummary,
     TasksReadService,
     TaskActivityService,
+    TasksService,
   ],
   exports: [
     MediaJobRegistry,
