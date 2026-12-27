@@ -25,14 +25,15 @@ export const PAYMENT_STATUS_EVENTS = new Set([
 ]);
 
 /** Status de quem já pagou (inclui o que vem depois do pagamento). */
-const PAID_OR_AFTER = new Set([
+export const PAID_OR_AFTER_STATUSES = [
   'CONFIRMED',
   'REFUND_IN_PROGRESS',
   'REFUNDED',
   'CHARGEBACK_REQUESTED',
   'CHARGEBACK_DISPUTE',
   'AWAITING_CHARGEBACK_REVERSAL',
-]);
+];
+const PAID_OR_AFTER = new Set(PAID_OR_AFTER_STATUSES);
 
 /** Status de cobrança em aberto vindo no payload (`payment.status`). */
 function openStatusFromPayload(payloadStatus: string | undefined): string {

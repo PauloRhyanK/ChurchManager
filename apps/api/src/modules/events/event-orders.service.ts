@@ -113,7 +113,7 @@ export class EventOrdersService {
       return false;
     }
 
-    const payerName = order.payer?.name ?? 'Participante';
+    const payerName = order.contactName || order.payer?.name || 'Participante';
     const ticketsData: Prisma.EventTicketCreateManyInput[] = [];
 
     for (const line of order.lines) {

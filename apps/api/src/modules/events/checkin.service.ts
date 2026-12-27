@@ -132,7 +132,7 @@ export class CheckinService {
       },
       include: {
         ticketType: { select: { name: true } },
-        order: { select: { id: true, payer: { select: { name: true } } } },
+        order: { select: { id: true, contactName: true, payer: { select: { name: true } } } },
       },
       orderBy: [{ orderId: 'asc' }, { createdAt: 'asc' }],
     });
@@ -144,7 +144,7 @@ export class CheckinService {
     for (const row of rows) {
       const lote = lotes.get(row.orderId) ?? {
         orderId: row.orderId,
-        buyerName: row.order.payer?.name ?? null,
+        buyerName: row.order.contactName ?? row.order.payer?.name ?? null,
         tickets: [],
       };
       lote.tickets.push(this.toTicketDto(row));
@@ -279,6 +279,7 @@ export class CheckinService {
           select: {
             id: true,
             eventId: true,
+            contactName: true,
             payer: { select: { name: true } },
             event: { select: { title: true, date: true, timeStart: true } },
           },
@@ -303,7 +304,7 @@ export class CheckinService {
       },
       lote: {
         orderId: ticket.orderId,
-        buyerName: ticket.order.payer?.name ?? null,
+        buyerName: ticket.order.contactName ?? ticket.order.payer?.name ?? null,
         tickets: siblings.map((s) => this.toTicketDto(s)),
       },
     };

@@ -79,6 +79,16 @@ test('envia bilhetes e marca a entrega', async () => {
   assert.equal(updates.length, 1);
 });
 
+test('contato do pedido vale mais que o cadastro do pagador', async () => {
+  const { svc, sent } = harness(
+    confirmedOrder({ contactName: 'João', contactEmail: 'joao@exemplo.com' }),
+  );
+
+  await svc.sendTicketsForOrder(ORDER_ID);
+
+  assert.equal(sent[0].to, 'joao@exemplo.com');
+});
+
 test('não reenvia quando ticketsEmailSentAt já está preenchido', async () => {
   const { svc, sent, updates } = harness(
     confirmedOrder({ ticketsEmailSentAt: new Date() }),
