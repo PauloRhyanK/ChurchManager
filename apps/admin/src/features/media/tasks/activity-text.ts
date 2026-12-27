@@ -36,6 +36,12 @@ export function activityText(item: TaskActivityItem, names?: ReadonlyMap<string,
       return `Lembrete enviado: prazo em ${day(meta.dueDate)}`;
     case "OVERDUE_NOTICE":
       return `Aviso de atraso enviado: prazo era ${day(meta.dueDate)}`;
+    case "RULE_NOTIFIED":
+      return "Aviso enviado";
+    case "RULE_CHECKLIST_ADDED": {
+      const items = Array.isArray(meta.items) ? meta.items.join(", ") : "";
+      return `Itens acrescentados ao checklist${items && `: ${items}`}`;
+    }
     default:
       return item.kind ?? "";
   }
