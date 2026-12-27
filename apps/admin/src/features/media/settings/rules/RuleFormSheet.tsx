@@ -63,15 +63,25 @@ const optionsOf = <K extends string>(keys: readonly K[], labels: Record<K, strin
   keys.map((value) => ({ value, label: labels[value] }));
 const columnOptions = (keys: typeof MOVED_STATUSES): FilterOption[] => keys.map((value) => ({ value, label: MEDIA_TASK_STATUS[value].label }));
 
+function withCurrent(options: FilterOption[], current: { id: string; name: string }[] = []): FilterOption[] {
+  const missing = current.filter((c) => !options.some((o) => o.value === c.id));
+  return [...options, ...missing.map((c) => ({ value: c.id, label: c.name }))];
+}
+
 function Fields({ form, rule }: { form: UseFormReturn<RuleFormValues>; rule?: Rule }) {
   const v = form.watch();
   const { control } = form;
   const { ministries } = useTaskOptions();
   const team = useQuery({ queryKey: mediaSettingsKeys.team, queryFn: mediaSettingsApi.team });
   const types = useQuery({ queryKey: mediaSettingsKeys.pieceTypes, queryFn: mediaSettingsApi.pieceTypes });
-  const typeOptions = (types.data ?? [])
-    .filter((t) => t.active || v.pieceTypeIds.includes(t.id))
-    .map((t) => ({ value: t.id, label: t.active ? t.name : `${t.name} (inativo)` }));
+  // O que a regra já usa continua à vista, mesmo inativo ou apagado: sem ele, salvar ampliaria a regra.
+  const typeOptions = withCurrent(
+    (types.data ?? [])
+      .filter((t) => t.active || v.pieceTypeIds.includes(t.id))
+      .map((t) => ({ value: t.id, label: t.active ? t.name : `${t.name} (inativo)` })),
+    rule?.pieceTypes,
+  );
+  const ministryOptions = withCurrent(ministries ?? [], rule?.ministries);
 
   function changeTrigger(trigger: RuleTrigger) {
     form.setValue("trigger", trigger, { shouldDirty: true });
@@ -120,9 +130,9 @@ function Fields({ form, rule }: { form: UseFormReturn<RuleFormValues>; rule?: Ru
         <FormRow control={control} name="channels" label="Canais">
           {(f) => <ChannelsField value={f.value} onChange={f.onChange} />}
         </FormRow>
-        {ministries && ministries.length > 0 && (
+        {ministryOptions.length > 0 && (
           <FormRow control={control} name="ministryIds" label="Ministério">
-            {(f) => <CheckList label="Ministério" options={ministries} value={f.value} onChange={f.onChange} />}
+            {(f) => <CheckList label="Ministério" options={ministryOptions} value={f.value} onChange={f.onChange} />}
           </FormRow>
         )}
         <FormRow control={control} name="urgentOnly" label="Só urgentes" className="flex items-center gap-3 space-y-0">

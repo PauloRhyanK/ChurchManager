@@ -29,6 +29,8 @@ const ATTENTION: Record<AttentionKind, { icon: LucideIcon; text: (n: number) => 
 /** O resumo do dia. Cada pessoa recebe da API só os blocos a que tem direito. */
 export function OverviewTab() {
   const { can } = usePermissions();
+  // Demandas, versões e acervo pedem o módulo Mídia; a coordenação pode não ter, e aí o número aparece sem link.
+  const inMedia = (to: string) => (can("MEDIA", "VIEW") ? to : undefined);
   const q = useQuery({
     queryKey: overviewKey,
     queryFn: overviewApi.get,
@@ -65,7 +67,7 @@ export function OverviewTab() {
 
   return (
     <div className="space-y-6">
-      {failed("counters") ? <Failed onRetry={retry} card /> : counters && <Counters counters={counters} />}
+      {failed("counters") ? <Failed onRetry={retry} card /> : counters && <Counters counters={counters} linkTo={inMedia} />}
 
       {failed("attention") ? (
         <Block title="Precisa de atenção">
@@ -81,7 +83,7 @@ export function OverviewTab() {
                 // Aviso de uma etapa mais nova da API: esta versão da tela ainda não sabe mostrar.
                 if (!known) return null;
                 return (
-                  <Row key={kind} to={overviewLinks[kind]}>
+                  <Row key={kind} to={kind === "JOBS_FAILED" ? inMedia(overviewLinks[kind]) : overviewLinks[kind]}>
                     <known.icon className="h-4 w-4 flex-none text-amber-600" aria-hidden="true" />
                     <span className="min-w-0 flex-1 text-sm">{known.text(count)}</span>
                   </Row>
@@ -95,14 +97,14 @@ export function OverviewTab() {
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
         <div className="space-y-6 empty:hidden">
           {block("upcoming", "Próximas entregas", upcoming, () => (
-            <TaskRows tasks={upcoming!} empty="Nenhuma entrega com prazo" showAssignee />
+            <TaskRows linkTo={inMedia} tasks={upcoming!} empty="Nenhuma entrega com prazo" showAssignee />
           ))}
           {block(
             "mine",
             "Minhas demandas",
             mine,
-            () => <TaskRows tasks={mine!.items} empty="Nenhuma demanda com você" />,
-            mine && mine.total > 0 ? { to: overviewLinks.mine, label: `Ver todas (${mine.total})` } : undefined,
+            () => <TaskRows linkTo={inMedia} tasks={mine!.items} empty="Nenhuma demanda com você" />,
+            mine && mine.total > 0 ? { to: inMedia(overviewLinks.mine), label: `Ver todas (${mine.total})` } : undefined,
           )}
         </div>
         <div className="space-y-6 empty:hidden">
@@ -116,7 +118,7 @@ export function OverviewTab() {
               ) : (
                 <Rows>
                   {toApprove!.items.map((a) => (
-                    <Row key={a.deliverableId} to={`${TASKS_PATH}/${a.taskId}/versao/${a.deliverableId}`}>
+                    <Row key={a.deliverableId} to={inMedia(`${TASKS_PATH}/${a.taskId}/versao/${a.deliverableId}`)}>
                       <RowText title={a.title} detail={`#${a.number} · versão ${a.version}`} />
                       {a.overdue ? (
                         <StatusBadge label="Atrasada" tone="danger" />
@@ -127,7 +129,7 @@ export function OverviewTab() {
                   ))}
                 </Rows>
               ),
-            toApprove && toApprove.total > toApprove.items.length ? { to: overviewLinks.toApprove, label: `Ver todas (${toApprove.total})` } : undefined,
+            toApprove && toApprove.total > toApprove.items.length ? { to: inMedia(overviewLinks.toApprove), label: `Ver todas (${toApprove.total})` } : undefined,
           )}
           {block(
             "photos.albums",
@@ -153,8 +155,7 @@ export function OverviewTab() {
               <EmptyState compact icon={UploadCloud} title="Nada esperando moderação" />
             ) : (
               <Rows>
-                {/* A tela dos recebidos pede o módulo Mídia; a coordenação pode não ter. */}
-                <Row to={can("MEDIA", "VIEW") ? overviewLinks.uploads : undefined}>
+                <Row to={inMedia(overviewLinks.uploads)}>
                   <UploadCloud className="h-4 w-4 flex-none text-muted-foreground" aria-hidden="true" />
                   <span className="min-w-0 flex-1 text-sm">
                     {uploads!.inReview === 1 ? "1 arquivo em moderação" : `${uploads!.inReview} arquivos em moderação`}
@@ -169,16 +170,18 @@ export function OverviewTab() {
   );
 }
 
-function Counters({ counters: c }: { counters: NonNullable<Overview["counters"]> }) {
+type LinkTo = (to: string) => string | undefined;
+
+function Counters({ counters: c, linkTo }: { counters: NonNullable<Overview["counters"]>; linkTo: LinkTo }) {
   const items: StatItem[] = [
-    { title: "Em produção", value: String(c.inProduction), icon: Clapperboard, href: overviewLinks.inProduction },
-    { title: "Esperando aprovação", value: String(c.waitingApproval), icon: BadgeCheck, href: overviewLinks.waitingApproval },
+    { title: "Em produção", value: String(c.inProduction), icon: Clapperboard, href: linkTo(overviewLinks.inProduction) },
+    { title: "Esperando aprovação", value: String(c.waitingApproval), icon: BadgeCheck, href: linkTo(overviewLinks.waitingApproval) },
     {
       title: "Atrasadas",
       value: String(c.late),
       icon: ClockAlert,
       iconColor: c.late > 0 ? "bg-red-500/10 text-red-600" : undefined,
-      href: overviewLinks.late,
+      href: linkTo(overviewLinks.late),
     },
   ];
   if (c.inbox !== null) {
@@ -193,14 +196,14 @@ function Counters({ counters: c }: { counters: NonNullable<Overview["counters"]>
   return <StatGrid className={EVEN_CARDS} items={items} columns={items.length === 4 ? 4 : 3} />;
 }
 
-type BlockLink = { to: string; label: string };
+type BlockLink = { to?: string; label: string };
 
 function Block({ title, link, children }: { title: string; link?: BlockLink; children: ReactNode }) {
   return (
     <Card className="border-0 shadow-sm">
       <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 pb-2">
         <CardTitle className="text-base">{title}</CardTitle>
-        {link && (
+        {link?.to && (
           <Link to={link.to} className="text-sm text-primary hover:underline">
             {link.label}
           </Link>
@@ -236,14 +239,14 @@ const RowText = ({ title, detail }: { title: string; detail: string }) => (
   </span>
 );
 
-function TaskRows({ tasks, empty, showAssignee }: { tasks: OverviewTask[]; empty: string; showAssignee?: boolean }) {
+function TaskRows({ tasks, empty, showAssignee, linkTo }: { linkTo: LinkTo; tasks: OverviewTask[]; empty: string; showAssignee?: boolean }) {
   if (tasks.length === 0) return <EmptyState compact icon={CalendarClock} title={empty} />;
   return (
     <Rows>
       {tasks.map((t) => {
         const who = showAssignee ? (t.assignee?.name ?? "sem responsável") : null;
         return (
-          <Row key={t.id} to={`${TASKS_PATH}/${t.id}`}>
+          <Row key={t.id} to={linkTo(`${TASKS_PATH}/${t.id}`)}>
             <RowText title={t.title} detail={[`#${t.number}`, statusProps(MEDIA_TASK_STATUS, t.status).label, who].filter(Boolean).join(" · ")} />
             {t.urgent && <UrgentBadge />}
             <DueBadge dueDate={t.dueDate} dueState={t.dueState} />

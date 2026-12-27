@@ -27,6 +27,8 @@ import type { AssignParams, ChecklistParams, NotifyParams, RuleConditions, Trigg
 /** Enquanto o job tem menos que isto, acontecimento ausente pode ser transação ainda aberta. */
 export const RULE_EVENT_WAIT_MS = 60_000;
 export const MAX_FAILS = 5;
+/** Tentativas de um aviso por tempo que não chegou a ninguém. */
+const MAX_TRIES = 3;
 export const RULE_MAIL_GAP_MS = 600;
 export const RUNS_KEEP_DAYS = 180;
 
@@ -283,13 +285,13 @@ export class MediaRuleRunnerService implements OnModuleInit {
     });
     const seen = new Set(done.map((r) => `${r.ruleId}|${r.dedupeKey}`));
 
-    const runs: { id: string; rule: MediaRule; task: CandidateTask; total: number; sent: number }[] = [];
+    const runs: { id: string; rule: MediaRule; task: CandidateTask; key: string; total: number; sent: number }[] = [];
     const inbox = new Map<string, { to: string; items: DigestItem[]; runs: typeof runs }>();
     for (const { rule, task, key, to } of due) {
       if (seen.has(`${rule.id}|${key}`)) continue;
-      const id = await this.claim(rule, task.id, key);
+      const id = await this.claim(rule, task.id, key, now);
       if (!id) continue;
-      const run = { id, rule, task, total: to.length, sent: 0 };
+      const run = { id, rule, task, key, total: to.length, sent: 0 };
       runs.push(run);
       for (const email of to) {
         const box = inbox.get(addressKey(email)) ?? { to: email, items: [], runs: [] };
@@ -311,6 +313,7 @@ export class MediaRuleRunnerService implements OnModuleInit {
     }
     for (const run of runs) {
       await this.finish(run.id, await this.noticeOutcome(run.rule, { id: run.task.id, tenantId }, run.sent, run.total));
+      if (run.sent === 0) await this.releaseForRetry(run.id, run.rule.id, run.key);
     }
     for (const rule of rules) if (runs.some((r) => r.rule === rule && r.sent === 0)) await this.disableIfFailing(rule);
   }
@@ -323,14 +326,21 @@ export class MediaRuleRunnerService implements OnModuleInit {
   // ---------- comum ----------
 
   /** Reserva a execução; a chave única por regra impede a repetição. `null`: já foi feita. */
-  private async claim(rule: MediaRule, taskId: string, dedupeKey: string): Promise<string | null> {
+  private async claim(rule: MediaRule, taskId: string, dedupeKey: string, createdAt = new Date()): Promise<string | null> {
     try {
-      const data = { tenantId: rule.tenantId, ruleId: rule.id, taskId, dedupeKey, outcome: 'FAILED' as const, detail: UNFINISHED };
+      const data = { tenantId: rule.tenantId, ruleId: rule.id, taskId, dedupeKey, outcome: 'FAILED' as const, detail: UNFINISHED, createdAt };
       return (await this.prisma.mediaRuleRun.create({ data, select: { id: true } })).id;
     } catch (error) {
       if (isDuplicate(error)) return null;
       throw error;
     }
+  }
+
+  /** Ninguém recebeu: a chave volta a ficar livre para a próxima rodada, até `MAX_TRIES` tentativas. */
+  private async releaseForRetry(id: string, ruleId: string, key: string): Promise<void> {
+    const tries = Array.from({ length: MAX_TRIES - 1 }, (_, n) => `${key}#${n + 1}`);
+    const used = await this.prisma.mediaRuleRun.count({ where: { ruleId, dedupeKey: { in: tries } } });
+    if (used < tries.length) await this.prisma.mediaRuleRun.update({ where: { id }, data: { dedupeKey: tries[used] } });
   }
 
   private async finish(id: string, { outcome, detail }: Outcome): Promise<void> {
@@ -371,16 +381,21 @@ export class MediaRuleRunnerService implements OnModuleInit {
     return (await this.prisma.mediaPieceType.count({ where: { tenantId: rule.tenantId, active: true, id: { in: pieceTypeIds } } })) > 0;
   }
 
+  /** Falhas seguidas: cada acontecimento conta uma; nas regras por tempo, a rodada inteira conta uma. */
   private async disableIfFailing(rule: MediaRule): Promise<void> {
     const last = await this.prisma.mediaRuleRun.findMany({
       // Só desde a última edição: religar a regra começa a conta de novo.
       where: { ruleId: rule.id, outcome: { in: ['APPLIED', 'FAILED'] }, createdAt: { gte: rule.updatedAt } },
       orderBy: { createdAt: 'desc' },
-      take: MAX_FAILS * 4,
-      select: { outcome: true, detail: true },
+      take: MAX_FAILS * 200,
+      select: { outcome: true, detail: true, createdAt: true, dedupeKey: true },
     });
-    const real = last.filter((r) => r.detail !== UNFINISHED).slice(0, MAX_FAILS);
-    if (real.length === MAX_FAILS && real.every((r) => r.outcome === 'FAILED')) await this.disableRule(rule, TOO_MANY_FAILS);
+    // As execuções de uma rodada por tempo nascem com o mesmo horário.
+    const byTime = TIME_TRIGGERS.includes(rule.trigger);
+    const roundOf = (r: (typeof last)[number]) => (byTime ? r.createdAt.toISOString() : r.dedupeKey);
+    const applied = new Set(last.filter((r) => r.outcome === 'APPLIED').map(roundOf));
+    const rounds = [...new Set(last.filter((r) => r.detail !== UNFINISHED).map(roundOf))].slice(0, MAX_FAILS);
+    if (rounds.length === MAX_FAILS && !rounds.some((r) => applied.has(r))) await this.disableRule(rule, TOO_MANY_FAILS);
   }
 
   /** Desliga, registra sem autor e avisa a coordenação, uma vez só. */

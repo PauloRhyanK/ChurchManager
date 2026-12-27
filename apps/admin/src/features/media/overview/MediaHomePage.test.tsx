@@ -64,7 +64,7 @@ it("sem MEDIA_ADMIN a aba Indicadores não existe e o voluntário só vê os blo
 });
 
 it('com MEDIA_ADMIN a aba aparece, o bloco que falhou mostra "Tentar de novo" e cada número leva à lista filtrada', async () => {
-  perms.modules = ["MEDIA_ADMIN"];
+  perms.modules = ["MEDIA", "MEDIA_ADMIN"];
   renderHome({ upcoming: null, failed: ["upcoming"] });
   expect(await screen.findByText("Não foi possível carregar")).toBeInTheDocument();
   expect(screen.getByRole("tab", { name: "Indicadores" })).toBeInTheDocument();
@@ -77,8 +77,7 @@ it('com MEDIA_ADMIN a aba aparece, o bloco que falhou mostra "Tentar de novo" e 
   for (const href of [overviewLinks.inbox, overviewLinks.inProduction, overviewLinks.waitingApproval, overviewLinks.late, overviewLinks.RULES_DISABLED])
     expect(hrefs).toContain(href);
   expect(hrefs).toContain("/midia/demandas/t2/versao/d2");
-  // `/acervo/recebidos` pede MEDIA: sem ele, o número aparece sem link.
-  expect(hrefs).not.toContain(overviewLinks.uploads);
+  expect(hrefs).toContain(overviewLinks.uploads);
   fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
   await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
 });
@@ -88,4 +87,15 @@ it("quem só tem fotos vê só os álbuns", async () => {
   renderHome({ counters: null, upcoming: null, mine: null, toApprove: null, uploads: null, attention: null });
   expect(await screen.findByText("Domingo à noite")).toBeInTheDocument();
   expect(screen.queryByText("Minhas demandas")).not.toBeInTheDocument();
+});
+
+it("coordenação sem o módulo Mídia vê os números, sem link nem botão para o que a API recusaria", async () => {
+  perms.modules = ["MEDIA_ADMIN"];
+  renderHome({ attention: [{ kind: "JOBS_FAILED", count: 2 }], mine: { total: 1, items: [TASK] } });
+  expect((await screen.findAllByText("Arte do culto")).length).toBeGreaterThan(0);
+  expect(screen.getByText(/2 processamentos falharam/)).toBeInTheDocument();
+  const hrefs = screen.getAllByRole("link").map((a) => a.getAttribute("href") ?? "");
+  expect(hrefs).toContain(overviewLinks.inbox);
+  expect(hrefs.filter((h) => /^\/midia\/(demandas|acervo)/.test(h))).toEqual([]);
+  expect(screen.queryByRole("button", { name: "Nova demanda" })).not.toBeInTheDocument();
 });

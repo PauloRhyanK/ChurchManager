@@ -18,7 +18,8 @@ export default function MediaHomePage() {
   const { can } = usePermissions();
   const { isTeam, isAdmin } = useMediaAccess();
   const coordination = can("MEDIA_ADMIN", "VIEW");
-  const canCreate = isTeam || isAdmin;
+  // Criar demanda pede o módulo Mídia, que a coordenação pode não ter.
+  const canCreate = (isTeam || isAdmin) && can("MEDIA", "VIEW");
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
   // Buscado antes do clique: o navegador só deixa copiar logo depois dele.

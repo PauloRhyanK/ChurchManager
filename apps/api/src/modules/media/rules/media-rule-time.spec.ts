@@ -105,3 +105,30 @@ test('limpeza apaga só execução com mais de 180 dias', async () => {
   await w.runner.cleanupRuns(NOON);
   assert.deepEqual(w.runs().map((r) => r.dedupeKey), ['nova']);
 });
+
+const HALF_HOUR = 30 * 60_000;
+
+test('uma queda do e-mail com muitas demandas não desliga a regra, e o aviso sai na rodada seguinte', async () => {
+  let down = true;
+  const w = timeWorld({ mailFailsFor: () => down });
+  for (const id of ['t4', 't5', 't6', 't7']) w.task(id, { assigneeId: 'ana', createdAt: SIX_DAYS_AGO, status: 'IN_PROGRESS', title: id });
+  await w.runner.runTimeRules(NOON);
+  assert.ok(w.rows.mediaRule.every((r) => r.active)); // seis falhas, mas de uma rodada só
+  down = false;
+  await w.runner.runTimeRules(new Date(NOON.getTime() + HALF_HOUR));
+  assert.deepEqual([w.to().sort(), outcomes(w, 'APPLIED')], [['ana@example.com', 'coord@exemplo.org'], 7]);
+  await w.runner.runTimeRules(new Date(NOON.getTime() + 2 * HALF_HOUR));
+  assert.equal(w.mails.length, 2); // quem já recebeu não recebe de novo
+});
+
+test('cada demanda é tentada até 3 vezes, e a regra só é desligada depois de 5 rodadas sem nenhum envio', async () => {
+  const w = timeWorld({ mailFailsFor: () => true });
+  const publish = w.rows.mediaRule.find((r) => r.name === 'Publicar')!;
+  for (let n = 0; n < 4; n++) await w.runner.runTimeRules(new Date(NOON.getTime() + n * HALF_HOUR));
+  assert.deepEqual([w.runs().filter((r) => r.ruleId === publish.id).length, publish.active], [3, true]);
+  for (let n = 4; n < 6; n++) {
+    w.task(`p${n}`, { assigneeId: 'ana', createdAt: SIX_DAYS_AGO, status: 'APPROVED', title: 'Nova', publishDate: day('2026-12-21') });
+    await w.runner.runTimeRules(new Date(NOON.getTime() + n * HALF_HOUR));
+  }
+  assert.equal(publish.active, false);
+});

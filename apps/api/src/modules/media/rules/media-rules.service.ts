@@ -354,9 +354,10 @@ export class MediaRulesService {
         staleStatus: r.staleStatus ?? null,
         days: r.days ?? null,
         daysBefore: r.daysBefore ?? null,
-        pieceTypes: types.filter((t) => r.pieceTypeIds?.includes(t.id)),
+        // O apagado continua no filtro: sumir da resposta faria a próxima edição ampliar a regra.
+        pieceTypes: (r.pieceTypeIds ?? []).map((id) => types.find((t) => t.id === id) ?? { id, name: 'Tipo removido', active: false }),
         channels: r.channels ?? [],
-        ministries: ministries.filter((m) => r.ministryIds?.includes(m.id)),
+        ministries: (r.ministryIds ?? []).map((id) => ministries.find((m) => m.id === id) ?? { id, name: 'Ministério removido' }),
         urgentOnly: r.urgentOnly ?? false,
         action: rule.action,
         assignUser: r.assignUserId

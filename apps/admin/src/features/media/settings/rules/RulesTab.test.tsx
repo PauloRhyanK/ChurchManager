@@ -101,3 +101,18 @@ it("trocar para um gatilho por tempo deixa só o aviso", async () => {
   const action = within(sheet).getByLabelText("O que fazer");
   expect([within(action).getAllByRole("option").map((o) => o.textContent), (action as HTMLSelectElement).value]).toEqual([["Avisar por e-mail"], "NOTIFY"]);
 });
+
+it("filtro apagado continua marcado: editar a regra não a amplia", async () => {
+  rules.list.mockResolvedValue([
+    { ...RULE, ministries: [{ id: "m9", name: "Ministério removido" }], pieceTypes: [{ id: "p9", name: "Tipo removido", active: false }] },
+  ]);
+  rules.update.mockResolvedValue(RULE);
+  renderMediaRoutesAt("/configuracoes?aba=regras");
+  fireEvent.click(await screen.findByRole("button", { name: `Editar ${RULE.name}` }));
+  const sheet = await screen.findByRole("dialog");
+  expect(await within(sheet).findByRole("checkbox", { name: "Ministério removido" })).toBeChecked();
+  expect(within(sheet).getByRole("checkbox", { name: /Tipo removido/ })).toBeChecked();
+  fireEvent.change(within(sheet).getByLabelText("Nome da regra"), { target: { value: "Novo nome" } });
+  fireEvent.click(within(sheet).getByRole("button", { name: "Salvar" }));
+  await waitFor(() => expect(rules.update).toHaveBeenCalledWith("r1", expect.objectContaining({ name: "Novo nome", ministryIds: ["m9"], pieceTypeIds: ["p9"] })));
+});

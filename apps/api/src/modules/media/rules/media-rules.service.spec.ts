@@ -103,3 +103,16 @@ test('rotas: ver exige MEDIA_ADMIN VIEW; escrever, EDIT; a equipe não entra', (
     assert.throws(() => check(MediaRulesController, m, bia), is403);
   }
 });
+
+test('ministério ou tipo de peça apagado continua no filtro da regra, com o nome de removido', async () => {
+  const ministry = newRow('ministry', { tenantId: TENANT.id, name: 'Jovens' });
+  w.rows.ministry.push(ministry);
+  const { id } = await w.rules.create(coord, { ...NOTIFY, ministryIds: [ministry.id], pieceTypeIds: [PIECE_TYPE_IDS[0]] });
+  w.rows.ministry.splice(0);
+  w.rows.mediaPieceType.splice(w.rows.mediaPieceType.findIndex((t) => t.id === PIECE_TYPE_IDS[0]), 1);
+  const [rule] = await w.rules.list(TENANT.id);
+  assert.deepEqual(rule.ministries, [{ id: ministry.id, name: 'Ministério removido' }]);
+  assert.deepEqual(rule.pieceTypes, [{ id: PIECE_TYPE_IDS[0], name: 'Tipo removido', active: false }]);
+  const saved = await w.rules.update(coord, id, { message: 'Oi', ministryIds: [ministry.id], pieceTypeIds: [PIECE_TYPE_IDS[0]] });
+  assert.equal(saved.ministries.length, 1);
+});
