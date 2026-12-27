@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Logger, Module } from '@nestjs/common';
 import { CryptoService } from '../../common/crypto.service';
 import { AccessModule } from '../access/access.module';
 import { AuthModule } from '../auth/auth.module';
@@ -37,6 +37,8 @@ import { AlbumPhotosService } from './photos/album-photos.service';
 import { AlbumUploadsService } from './photos/album-uploads.service';
 import { AlbumsController } from './photos/albums.controller';
 import { AlbumsService } from './photos/albums.service';
+import { FACE_ENGINE, type FaceEngine } from './photos/faces/engine/face-engine';
+import { buildFaceEngine, FaceEngineGate, readFaceEngineConfig } from './photos/faces/engine/face-engine.provider';
 import { PhotoSettingsController } from './photos/photo-settings.controller';
 import { PhotoSettingsService } from './photos/photo-settings.service';
 import { AlbumRoutine } from './photos/worker/album-routine';
@@ -183,6 +185,19 @@ import { MediaWorkerService } from './worker/media-worker.service';
     PublicApprovalViewService,
     ApprovalSummaryService,
     ApprovalRoutines,
+    {
+      provide: FACE_ENGINE,
+      useFactory: () => {
+        const cfg = readFaceEngineConfig(process.env);
+        if (cfg.problem) new Logger('FaceEngine').error(`${cfg.problem} Reconhecimento desligado.`);
+        return buildFaceEngine(cfg);
+      },
+    },
+    {
+      provide: FaceEngineGate,
+      useFactory: (engine: FaceEngine | null) => new FaceEngineGate(engine, readFaceEngineConfig(process.env)),
+      inject: [FACE_ENGINE],
+    },
   ],
   exports: [
     MediaJobRegistry,
