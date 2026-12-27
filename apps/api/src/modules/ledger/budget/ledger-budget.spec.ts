@@ -24,6 +24,18 @@ dbTest('repasse: percentual sobre dízimos e ofertas recebidos no mês, com subc
   assert.deepEqual([r.total.baseCents, r.total.dueCents, r.total.balanceCents], [150_000, 15_000, 15_000]);
 });
 
+dbTest('repasse: sem categorias escolhidas em lugar nenhum, a base é dízimos e ofertas do plano padrão', async () => {
+  const c = services();
+  const ch = await newChurch(c);
+  const l = await newLedger(c, ch);
+  await c.remittance.putConfig(ch.tenantId, ch.userId, { percentBps: 1_000, categoryIds: [] });
+  await l.income(100_000, '2026-11-10');
+  await l.income(50_000, '2026-11-11', { categoryId: l.cat('income.offerings.worship') });
+  await l.income(70_000, '2026-11-12', { categoryId: l.cat('income.events') });
+  const r = await c.remittance.report(ch.tenantId, '2026-11');
+  assert.deepEqual([r.configured, r.total.baseCents, r.total.dueCents], [true, 150_000, 15_000]);
+});
+
 dbTest('gerar o repasse duas vezes cria uma conta a pagar só; o que foi pago abate do saldo', async () => {
   const { c, t, u, l } = await setup();
   await l.income(100_000, '2026-10-04');

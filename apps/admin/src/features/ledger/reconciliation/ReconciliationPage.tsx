@@ -101,7 +101,7 @@ export default function ReconciliationPage() {
   const { can } = usePermissions();
   const canEdit = can("FINANCIAL", "EDIT");
   const invalidate = useInvalidateLedger();
-  const { data: lookups } = useLedgerLookups();
+  const { data: lookups, isLoading: loadingLookups } = useLedgerLookups();
   const [accountId, setAccountId] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -207,7 +207,7 @@ export default function ReconciliationPage() {
       <StatGrid
         columns={2}
         className="xl:grid-cols-4"
-        loading={ws.isLoading}
+        loading={loadingLookups || ws.isLoading}
         items={[
           { title: "Movimento do extrato", value: formatCents(data?.summary.statementCents ?? 0), icon: Upload, hint: "Créditos menos débitos das linhas importadas no período." },
           { title: "Movimento no sistema", value: formatCents(data?.summary.systemCents ?? 0), icon: Scale, hint: "Lançamentos pagos da conta no mesmo período." },
@@ -229,7 +229,9 @@ export default function ReconciliationPage() {
         ]}
       />
 
-      {!activeAccount ? (
+      {loadingLookups ? (
+        <Skeleton className="h-64 w-full" />
+      ) : !activeAccount ? (
         <EmptyState title="Cadastre uma conta" description="Crie uma conta bancária em Contas e caixas para importar o extrato." />
       ) : ws.isLoading ? (
         <Skeleton className="h-64 w-full" />
