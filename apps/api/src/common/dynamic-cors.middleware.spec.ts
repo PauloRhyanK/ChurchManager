@@ -62,3 +62,10 @@ test('requestOrigin usa Referer quando Origin ausente', () => {
   } as Request;
   assert.equal(requestOrigin(req), 'https://admin-qa.example.com');
 });
+
+test('isAdminFamilyPath cobre as páginas públicas da Mídia, que são do painel', () => {
+  assert.equal(isAdminFamilyPath('/api/public/tenants/demo/media/upload-links/tok'), true);
+  assert.equal(isAdminFamilyPath('/public/tenants/demo/media/briefing'), true);
+  assert.equal(isAdminFamilyPath('/api/public/tenants/demo/mediateca'), false);
+  assert.equal(isAdminFamilyPath('/api/public/tenants/demo/media'), false);
+});

@@ -51,9 +51,8 @@ export function BatchCard({ batch, access, onApprove, onReject, onOpen, onDelete
       <div className="min-w-0 space-y-0.5">
         <h2 className="truncate font-semibold">{batch.senderName}</h2>
         {access.isAdmin && batch.senderContact && <p className="truncate text-sm">{batch.senderContact}</p>}
-        <p className="truncate text-sm text-muted-foreground">
-          {batch.link.title} · {formatDate(batch.createdAt, "datetime")}
-        </p>
+        <p className="truncate text-sm text-muted-foreground">{batch.link.title}</p>
+        <p className="text-sm text-muted-foreground">{formatDate(batch.createdAt, "datetime")}</p>
       </div>
       <BatchCounts counts={batch.counts} />
       <div className="mt-auto flex justify-end border-t pt-2">
