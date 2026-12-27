@@ -348,7 +348,7 @@ export class AlbumRecognitionService {
     await this.count(rec.id, {
       photosIndexed: { increment: 1 },
       minorsSkipped: { increment: minors },
-      facesIndexed: { increment: photo.faces.length - drop.length },
+      facesIndexed: { increment: photo.faces.filter((f) => f.engineFaceId && !drop.includes(f)).length },
     });
   }
 

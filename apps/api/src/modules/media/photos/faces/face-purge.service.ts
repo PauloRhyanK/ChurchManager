@@ -124,6 +124,40 @@ export class FacePurgeService implements OnModuleInit {
     await this.gate.require().deleteFaces(rec.collectionId, engineFaceIds);
   }
 
+  /**
+   * Rostos que já deviam ter saído do motor e cujo job desistiu: menores (e a foto que saiu da oferta
+   * sozinha) de rodada terminada, e as retiradas que falharam. Sem isto ficariam até o fim do prazo.
+   */
+  async resumeRemovals(): Promise<void> {
+    if (!this.gate.enabled) return;
+    await this.prisma.mediaJob.updateMany({
+      where: { type: JOB_UNINDEX_PHOTOS, status: 'FAILED' },
+      data: { status: 'QUEUED', attempts: 0, runAfter: new Date(), finishedAt: null },
+    });
+    const recs = await this.prisma.mediaAlbumRecognition.findMany({
+      where: { collectionId: { not: null }, engine: this.gate.name, status: { in: ['DONE', 'FAILED'] } },
+      select: { tenantId: true, albumId: true },
+    });
+    const faces = await this.prisma.mediaFace.findMany({
+      where: {
+        albumId: { in: recs.map((r) => r.albumId) },
+        engineFaceId: { not: null },
+        OR: [{ minor: true }, { albumPhoto: { autoExcluded: true } }],
+      },
+      select: { id: true, albumId: true, engineFaceId: true },
+    });
+    for (const { tenantId, albumId } of recs) {
+      const mine = faces.filter((f) => f.albumId === albumId);
+      if (mine.length === 0) continue;
+      try {
+        await this.unindex(tenantId, albumId, mine.map((f) => f.engineFaceId!));
+        await this.prisma.mediaFace.updateMany({ where: { id: { in: mine.map((f) => f.id) } }, data: { engineFaceId: null } });
+      } catch (err) {
+        this.logger.error(`Rostos do álbum ${albumId} ainda não saíram do motor: ${(err as Error).message}`);
+      }
+    }
+  }
+
   async enqueueExpired(now = new Date()): Promise<number> {
     if (!this.gate.enabled) return 0;
     const rows = await this.prisma.mediaAlbumRecognition.findMany({

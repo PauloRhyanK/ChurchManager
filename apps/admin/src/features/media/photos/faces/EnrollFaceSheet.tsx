@@ -76,6 +76,14 @@ function EnrollSteps({ open, onOpenChange }: SheetProps) {
   const [method, setMethod] = useState<ConsentMethod | null>(null);
   const [photo, setPhoto] = useState<Blob | null>(null);
   const term = useQuery({ queryKey: faceKeys.term, queryFn: facesApi.term, enabled: step === 1 });
+  /** A autorização e a foto são da pessoa: não passam para a próxima. */
+  const choose = (next: PersonLookupItem | null) => {
+    if (next?.id === person?.id) return;
+    setPerson(next);
+    setBirthDate("");
+    setMethod(null);
+    setPhoto(null);
+  };
   const needsBirthDate = person !== null && !person.hasBirthDate;
 
   const save = useMutation({
@@ -90,7 +98,7 @@ function EnrollSteps({ open, onOpenChange }: SheetProps) {
       // Já tem cadastro, ou a autorização caiu: a escolha da pessoa não vale mais.
       if (!isConflict(err)) return;
       void qc.invalidateQueries({ queryKey: faceKeys.lookup });
-      setPerson(null);
+      choose(null);
       setStep(0);
     },
   });
@@ -134,8 +142,7 @@ function EnrollSteps({ open, onOpenChange }: SheetProps) {
               value={person?.id}
               onPick={(next) => {
                 save.reset();
-                setPerson(next);
-                setBirthDate("");
+                choose(next);
               }}
             />
           </div>

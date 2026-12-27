@@ -120,3 +120,24 @@ test('outra igreja recebe 404 em pessoas, lista, rostos, marcação e desfazer',
     await assert.rejects(call, NotFoundException);
   }
 });
+
+test('rosto já confirmado para outra pessoa: confirmar ou marcar responde 409 e nada muda', async () => {
+  const w = await facesWorld({
+    ...indexedAlbum(),
+    members: [adult(M9)],
+    matches: [
+      engineMatch(M1, 'p1', 'CONFIRMED', { id: 'a1', faceId: 'f-p1', decidedAt: new Date() }),
+      engineMatch(M2, 'p1', 'PENDING', { id: 'a2', faceId: 'f-p1', similarity: 98 }),
+    ],
+  });
+  await assert.rejects(() => w.matches.decide(TENANT_A, ACTOR, ALBUM, { ids: ['a2'], decision: 'CONFIRM' }), /já está confirmado para Pessoa 1/);
+  await assert.rejects(() => w.matches.tag(TENANT_A, ACTOR, ALBUM, 'p1', { memberId: M9, faceId: 'f-p1' }), /já está confirmado para Pessoa 1/);
+  assert.deepEqual([by(w, 'a1').status, by(w, 'a2').status, w.db.mediaPersonMatch.length], ['CONFIRMED', 'PENDING', 2]);
+  await w.matches.decide(TENANT_A, ACTOR, ALBUM, { ids: ['a2'], decision: 'REJECT' });
+});
+
+test('marcar à mão num rosto recusa as sugestões pendentes de outras pessoas nele', async () => {
+  const w = await facesWorld({ ...conflict(), members: [adult(M9)] });
+  await w.matches.tag(TENANT_A, ACTOR, ALBUM, 'p1', { memberId: M9, faceId: 'f-p1' });
+  assert.deepEqual([by(w, 'a1').status, by(w, 'a2').status, by(w, 'a2').rejectedBy], ['REJECTED', 'REJECTED', 'REVIEWER']);
+});

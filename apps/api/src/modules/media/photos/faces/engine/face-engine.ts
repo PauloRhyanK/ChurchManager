@@ -16,7 +16,7 @@ export interface FaceEngine {
   /** Não falha se a coleção já não existe. */
   deleteCollection(collectionId: string): Promise<void>;
   listCollections(prefix: string): Promise<string[]>;
-  /** Detecta e guarda no índice os rostos de uma foto do álbum. */
+  /** Detecta e guarda no índice os rostos de uma foto do álbum. Sem `faceId` = visto, mas não guardado. */
   indexImage(collectionId: string, image: Buffer, externalId: string, maxFaces: number): Promise<EngineFace[]>;
   deleteFaces(collectionId: string, faceIds: string[]): Promise<void>;
   /** Procura no índice o maior rosto da imagem. Não guarda a imagem. */

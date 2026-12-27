@@ -52,6 +52,7 @@ export class FaceJobs implements OnModuleInit {
       await this.purge.purgeIneligible();
       await this.purge.enqueueExpired();
       await this.recognition.failStalled();
+      await this.purge.resumeRemovals();
     });
     this.routines.register('faces-orphan-collections', FACES_ORPHANS_MINUTES, async () => {
       await this.purge.deleteOrphanCollections();

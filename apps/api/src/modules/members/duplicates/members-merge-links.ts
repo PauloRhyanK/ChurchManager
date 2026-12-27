@@ -111,6 +111,8 @@ export async function movePhotoLinks(tx: Tx, tenantId: string, from: string, to:
   const kept = { where: { tenantId, memberId: to } };
   const data = { memberId: to };
 
+  // Antes das ligações: a busca em curso tranca esta linha, então o que ela gravou já aparece abaixo.
+  await tx.$executeRaw`SELECT 1 FROM media_face_enrollments WHERE member_id IN (${from}::uuid, ${to}::uuid) ORDER BY id FOR UPDATE`;
   const matches = new Map((await tx.mediaPersonMatch.findMany(kept)).map((m) => [m.albumPhotoId, m]));
   for (const m of await tx.mediaPersonMatch.findMany(mine)) {
     const same = matches.get(m.albumPhotoId);

@@ -74,12 +74,23 @@ export class AlbumRoutine {
       select: { id: true, tenantId: true },
     });
     if (closed.length === 0) return;
-    const pending = await this.prisma.mediaAlbumPhoto.groupBy({
-      by: ['albumId'],
-      where: { OR: closed.map((a) => closeDeletablePhotosWhere(a.id)) },
-      _count: { _all: true },
-    });
-    const stuck = new Set(pending.map((p) => p.albumId));
+    const albumId = { in: closed.map((a) => a.id) };
+    const left = await Promise.all([
+      this.prisma.mediaAlbumPhoto.groupBy({
+        by: ['albumId'],
+        where: { OR: closed.map((a) => closeDeletablePhotosWhere(a.id)) },
+        _count: { _all: true },
+      }),
+      // Rostos e ligações saem antes das fotos: álbum só com destaques também pode ter parado aí.
+      this.prisma.mediaPersonMatch.groupBy({ by: ['albumId'], where: { albumId }, _count: { _all: true } }),
+      this.prisma.mediaFace.groupBy({ by: ['albumId'], where: { albumId }, _count: { _all: true } }),
+      // Vencida, a coleção é da rotina do prazo.
+      this.prisma.mediaAlbumRecognition.findMany({
+        where: { albumId, collectionId: { not: null }, indexExpiresAt: { gt: now } },
+        select: { albumId: true },
+      }),
+    ]);
+    const stuck = new Set(left.flat().map((row) => row.albumId));
     for (const { id, tenantId } of closed.filter((a) => stuck.has(a.id))) {
       const live = await this.prisma.mediaJob.count({
         where: {

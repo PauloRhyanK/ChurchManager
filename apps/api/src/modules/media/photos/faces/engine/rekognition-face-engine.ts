@@ -81,7 +81,12 @@ export class RekognitionFaceEngine implements FaceEngine {
       Face?: { FaceId?: string; BoundingBox?: BoundingBox; Confidence?: number };
       FaceDetail?: FaceDetail;
     }[];
-    return records.map((r) => toEngineFace(r.FaceDetail ?? {}, r.Face?.FaceId, r.Face?.BoundingBox, r.Face?.Confidence));
+    // Vistos e não guardados (borrados, pequenos): sem id, mas a idade deles ainda decide a oferta da foto.
+    const unindexed = (res.UnindexedFaces ?? []) as { FaceDetail?: FaceDetail }[];
+    return [
+      ...records.map((r) => toEngineFace(r.FaceDetail ?? {}, r.Face?.FaceId, r.Face?.BoundingBox, r.Face?.Confidence)),
+      ...unindexed.map((u) => toEngineFace(u.FaceDetail ?? {})),
+    ];
   }
 
   /** Rosto ou coleção que já não existe conta como apagado: a tentativa anterior pode ter passado. */

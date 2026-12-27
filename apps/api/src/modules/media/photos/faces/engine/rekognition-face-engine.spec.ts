@@ -69,3 +69,10 @@ test('rosto que o motor já não tem, ou coleção que já foi, conta como apaga
   await new RekognitionFaceEngine(CFG, client).deleteFaces('c', ['a']);
   await new RekognitionFaceEngine(CFG, fail('ResourceNotFoundException')).deleteFaces('c', ['a']);
 });
+
+test('rosto que o motor viu e não indexou volta sem id: a criança borrada em primeiro plano ainda conta', async () => {
+  const detail = (low: number) => ({ BoundingBox: { Left: 0, Top: 0, Width: 0.5, Height: 0.5 }, Confidence: 95, AgeRange: { Low: low, High: low + 4 } });
+  const client = stub(() => ({ FaceRecords: [], UnindexedFaces: [{ Reasons: ['LOW_SHARPNESS'], FaceDetail: detail(4) }] }));
+  const [face] = await new RekognitionFaceEngine(CFG, client).indexImage('c', Buffer.from('x'), 'foto-1', 20);
+  assert.deepEqual([face.faceId, face.ageLow, face.box.width], [undefined, 4, 0.5]);
+});

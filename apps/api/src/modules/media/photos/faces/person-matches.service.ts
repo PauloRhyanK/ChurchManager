@@ -19,6 +19,9 @@ const TAG_STATUSES: MediaAlbumStatus[] = ['CURATION', 'READY', 'PUBLISHED'];
 const LINKED: MediaPersonMatchStatus[] = ['PENDING', 'CONFIRMED'];
 const PHOTO_NOT_FOUND = 'Foto não encontrada.';
 
+const REFUSED = { status: 'REJECTED', rejectedBy: 'REVIEWER' } as const;
+type DecidedBy = { decidedById: string; decidedByName: string | null; decidedAt: Date };
+
 const PERSON = { id: true, fullName: true, socialName: true } as const;
 const PERSON_WITH_FACE = { ...PERSON, mediaFaceEnrollment: { select: { photoKey: true } } } as const;
 const BOX = { id: true, boxLeft: true, boxTop: true, boxWidth: true, boxHeight: true } as const;
@@ -144,21 +147,23 @@ export class PersonMatchesService {
         throw new ConflictException('Duas pessoas para o mesmo rosto. Confirme uma por vez.');
       }
       const by = await this.decidedBy(tx, actor);
-      const reject = { ...by, status: 'REJECTED', rejectedBy: 'REVIEWER' } as const;
       const { count } = await tx.mediaPersonMatch.updateMany({
         where: { id: { in: ids }, status: 'PENDING' },
-        data: decision === 'CONFIRM' ? { ...by, status: 'CONFIRMED' } : reject,
+        data: decision === 'CONFIRM' ? { ...by, status: 'CONFIRMED' } : { ...by, ...REFUSED },
       });
       if (count !== ids.length) throw new ConflictException('Alguma ligação já foi respondida. Atualize a lista.');
-      if (decision === 'CONFIRM') {
-        await tx.mediaPersonMatch.updateMany({
-          where: { tenantId, faceId: { in: faceIds }, id: { notIn: ids }, status: 'PENDING' },
-          data: reject,
-        });
-      }
+      if (decision === 'CONFIRM') await this.claimFaces(tx, tenantId, faceIds, ids, by);
       await this.record(tx, tenantId, actor, albumId, 'DECIDE', { decision, count });
       return { updated: count };
     }, ALBUM_TX);
+  }
+
+  /** O rosto é de uma pessoa só: as outras sugestões dele são recusadas, e uma já confirmada barra. */
+  private async claimFaces(tx: Prisma.TransactionClient, tenantId: string, faceIds: string[], keep: string[], by: DecidedBy): Promise<void> {
+    const others = { tenantId, faceId: { in: faceIds }, id: { notIn: keep } };
+    const taken = await tx.mediaPersonMatch.findFirst({ where: { ...others, status: 'CONFIRMED' }, select: { member: { select: PERSON } } });
+    if (taken) throw new ConflictException(`Este rosto já está confirmado para ${personRef(taken.member).name}. Tire a marcação antes.`);
+    await tx.mediaPersonMatch.updateMany({ where: { ...others, status: 'PENDING' }, data: { ...by, ...REFUSED } });
   }
 
   async faces(tenantId: string, albumId: string, photoId: string): Promise<PhotoFacesDto> {
@@ -203,7 +208,9 @@ export class PersonMatchesService {
 
       const old = await tx.mediaPersonMatch.findFirst({ where: { tenantId, albumPhotoId: photoId, memberId } });
       if (old?.status === 'CONFIRMED') throw new ConflictException('Pessoa já marcada nesta foto.');
-      const confirmed = { ...(await this.decidedBy(tx, actor)), status: 'CONFIRMED', rejectedBy: null, ...(faceId ? { faceId } : {}) } as const;
+      const by = await this.decidedBy(tx, actor);
+      if (faceId) await this.claimFaces(tx, tenantId, [faceId], old ? [old.id] : [], by);
+      const confirmed = { ...by, status: 'CONFIRMED', rejectedBy: null, ...(faceId ? { faceId } : {}) } as const;
       const match = old
         ? await tx.mediaPersonMatch.update({
             where: { id: old.id },
@@ -228,7 +235,7 @@ export class PersonMatchesService {
       else {
         await tx.mediaPersonMatch.update({
           where: { id: matchId },
-          data: { ...(await this.decidedBy(tx, actor)), status: 'REJECTED', rejectedBy: 'REVIEWER' },
+          data: { ...(await this.decidedBy(tx, actor)), ...REFUSED },
         });
       }
       await this.record(tx, tenantId, actor, matchId, 'UNTAG', { albumId, photoId, memberId: match.memberId });
@@ -263,7 +270,7 @@ export class PersonMatchesService {
     return this.storage.getSignedUrl(m.mediaFaceEnrollment.photoKey, REFERENCE_URL_SECONDS).catch(() => null);
   }
 
-  private async decidedBy(tx: Prisma.TransactionClient, actor: Actor) {
+  private async decidedBy(tx: Prisma.TransactionClient, actor: Actor): Promise<DecidedBy> {
     const user = await tx.adminUser.findUnique({ where: { id: actor.id }, select: { name: true, email: true } });
     return { decidedById: actor.id, decidedByName: user?.name || user?.email || null, decidedAt: new Date() };
   }

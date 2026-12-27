@@ -59,12 +59,10 @@ export function MatchReview({ albumId, canReview, pendingOf }: MatchReviewProps)
       setAnswered((done) => new Set([...done, ...ids]));
       void refresh();
     } catch (err) {
-      // Outra pessoa respondeu antes: a lista nova já diz o que falta.
-      if (isConflict(err)) await refresh();
-      else {
-        toast.error(photosErrorMessage(err));
-        void refresh();
-      }
+      // 409: outra pessoa respondeu antes, ou o rosto já é de alguém. A lista nova e a frase dizem o que falta.
+      if (isConflict(err)) toast.info(photosErrorMessage(err));
+      else toast.error(photosErrorMessage(err));
+      await refresh();
     } finally {
       setSaving(false);
     }
@@ -95,7 +93,9 @@ export function MatchReview({ albumId, canReview, pendingOf }: MatchReviewProps)
   };
 
   const onKey = (e: KeyboardEvent) => {
-    if (zoomed || !canReview || e.repeat || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
+    if (!canReview || e.repeat || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
+    // Com qualquer diálogo aberto a fila está escondida: a tecla não pode responder por ela.
+    if (document.querySelector("[role=dialog],[role=alertdialog]")) return;
     const decision = answerForKey(e.key);
     // Espaço num botão com foco é o clique dele.
     if (!decision || (decision === "SKIP" && e.target instanceof HTMLElement && e.target.closest("button,a,[role=tab]"))) return;

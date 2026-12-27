@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { toast } from "sonner";
 import { beforeEach, expect, it, vi } from "vitest";
 import { httpError, renderMediaRoutesAt } from "../../settings/test-utils";
 import type { Album, AlbumPhoto } from "../types";
@@ -296,4 +297,47 @@ it("revogar é só da coordenação, exige motivo e avisa o que se perde", async
   fireEvent.change(sheet.getByLabelText(/Motivo/), { target: { value: "Pediu para sair" } });
   fireEvent.click(sheet.getByRole("button", { name: "Revogar" }));
   await waitFor(() => expect(api.revoke).toHaveBeenCalledWith("e1", "Pediu para sair"));
+});
+
+it("com um diálogo aberto, os atalhos da conferência não respondem por trás dele", async () => {
+  renderMediaRoutesAt("/fotos/a1?aba=pessoas");
+  await screen.findByText(/Ana Exemplo · 2 fotos a conferir/);
+  fireEvent.click(screen.getByRole("button", { name: /Apagar índice agora/ }));
+  await screen.findByRole("alertdialog");
+  press("s");
+  press("n");
+  await act(async () => {});
+  expect(api.decide).not.toHaveBeenCalled();
+});
+
+it("ligação recusada pela API: a frase dela aparece, porque diz o que fazer", async () => {
+  api.decide.mockRejectedValueOnce(httpError(409, { message: "Este rosto já está confirmado para Caio Exemplo. Tire a marcação antes." }));
+  renderMediaRoutesAt("/fotos/a1?aba=pessoas");
+  await screen.findByText(/Ana Exemplo · 2 fotos a conferir/);
+  press("s");
+  await waitFor(() => expect(toast.info).toHaveBeenCalledWith("Este rosto já está confirmado para Caio Exemplo. Tire a marcação antes."));
+});
+
+it("trocar de pessoa no cadastro apaga a autorização e a foto da anterior", async () => {
+  api.lookup.mockResolvedValue([person("m1", "Ana Exemplo"), person("m6", "Gil Exemplo")]);
+  renderMediaRoutesAt("/fotos/pessoas");
+  fireEvent.click(await screen.findByRole("button", { name: /Cadastrar rosto/ }));
+  const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  fireEvent.click(await screen.findByRole("option", { name: /Ana Exemplo/ }));
+  click("Continuar");
+  await screen.findByText("Texto do termo.");
+  fireEvent.click(screen.getByRole("radio", { name: "Presencial" }));
+  click("Continuar");
+  fireEvent.change(await screen.findByLabelText("Arquivo da foto"), { target: { files: [new File(["x"], "a.jpg", { type: "image/jpeg" })] } });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Cadastrar" })).toBeEnabled());
+  click("Voltar");
+  click("Voltar");
+  fireEvent.click(await screen.findByRole("option", { name: /Gil Exemplo/ }));
+  click("Continuar");
+  await screen.findByText("Texto do termo.");
+  expect(screen.getByRole("radio", { name: "Presencial" })).not.toBeChecked();
+  expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("radio", { name: "Presencial" }));
+  click("Continuar");
+  expect(await screen.findByRole("button", { name: "Cadastrar" })).toBeDisabled();
 });

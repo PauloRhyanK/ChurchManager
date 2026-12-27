@@ -256,3 +256,30 @@ test('o andamento não leva nome de coleção, e conta pessoas e pendências', a
   assert.deepEqual(sums.get(ALBUM), { status: 'DONE', people: 2, pending: 1 });
   assert.equal((await w.recognition.summaries(TENANT_B, [ALBUM])).size, 0);
 });
+
+test('menor que o motor não conseguiu apagar: a rotina tira do índice sem ninguém pedir', async () => {
+  const w = await facesWorld(album([p('p1', [{ person: 'a' }, { person: 'filho', ageLow: 14, ageHigh: 16, box: { left: 0, top: 0, width: 0.1, height: 0.1 } }]), p('p2', [{ person: 'b' }])]));
+  w.engine.failNext('deleteFaces', 3);
+  await w.recognition.startForAlbum(TENANT_A, ALBUM, ACTOR);
+  await w.runJobs();
+  assert.deepEqual([w.rec().status, w.rec().photosFailed, w.engine.faceCount(COL)], ['DONE', 1, 3]);
+  await w.purge.resumeRemovals();
+  assert.equal(w.engine.faceCount(COL), 2);
+  assert.equal(w.db.mediaFace.find((f) => f.minor)!.engineFaceId, null);
+  assertNoIoInTx(w);
+  await w.recognition.retry(TENANT_A, ACTOR, ALBUM);
+  await w.runJobs();
+  assert.deepEqual([w.rec().photosFailed, w.rec().photosIndexed], [0, 2]);
+});
+
+test('retirada que falhou três vezes volta para a fila; com o motor desligado, espera', async () => {
+  const failed = () => ({ id: 'j', tenantId: TENANT_A, type: 'UNINDEX_PHOTOS', status: 'FAILED', attempts: 3, payload: {}, finishedAt: new Date() });
+  const w = await facesWorld(indexedAlbum());
+  w.db.mediaJob.push(failed());
+  await w.purge.resumeRemovals();
+  assert.deepEqual([w.db.mediaJob[0].status, w.db.mediaJob[0].attempts], ['QUEUED', 0]);
+  const off = await facesWorld({ ...indexedAlbum(), engineOff: true });
+  off.db.mediaJob.push(failed());
+  await off.purge.resumeRemovals();
+  assert.equal(off.db.mediaJob[0].status, 'FAILED');
+});
