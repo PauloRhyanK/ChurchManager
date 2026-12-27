@@ -9,6 +9,7 @@ import LibraryPage from "./library/LibraryPage";
 import MediaSettingsPage from "./settings/MediaSettingsPage";
 import AlbumPage from "./photos/album/AlbumPage";
 import AlbumsPage from "./photos/list/AlbumsPage";
+import PeoplePage from "./photos/faces/PeoplePage";
 import RequestsPage from "./requests/RequestsPage";
 import TasksRoutes from "./tasks/routes";
 import ReceivedBatchPage from "./upload-links/ReceivedBatchPage";
@@ -44,6 +45,7 @@ export default function MediaRoutes() {
       </Route>
       <Route element={<PermissionRoute module={["MEDIA_PHOTOS", "MEDIA_ADMIN"]} />}>
         <Route path="fotos" element={<AlbumsPage />} />
+        <Route path="fotos/pessoas" element={<PeoplePage />} />
         <Route path="fotos/:id" element={<AlbumPage />} />
       </Route>
       <Route path="demandas/:id/versao/:did" element={<DeliverableViewerPage />} />

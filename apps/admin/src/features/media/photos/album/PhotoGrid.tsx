@@ -1,10 +1,10 @@
-import { AlertTriangle, EyeOff, ImageIcon, Loader2, Maximize2, Star } from "lucide-react";
+import { AlertTriangle, EyeOff, ImageIcon, Loader2, Maximize2, Star, Users } from "lucide-react";
 import { memo, useState, type ReactNode } from "react";
 import { IconButton } from "@/components/kit";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { EXCLUSION_LABEL } from "../labels";
+import { EXCLUSION_LABEL, peopleCount } from "../labels";
 import type { AlbumPhoto } from "../types";
 
 export const PHOTO_GRID = "grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-7";
@@ -83,6 +83,12 @@ const PhotoCard = memo(function PhotoCard({ photo, selected, onOpen, onToggle }:
           <span />
         )}
         <div className="flex gap-1">
+          {photo.people > 0 && (
+            <Seal label={peopleCount(photo.people)}>
+              <Users className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="tabular-nums">{photo.people}</span>
+            </Seal>
+          )}
           {photo.highlight && (
             <Seal label="Destaque">
               <Star className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
@@ -113,7 +119,7 @@ function Seal({ label, children }: { label: string; children: ReactNode }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span role="img" aria-label={label} className="flex h-6 w-6 items-center justify-center rounded-full bg-black/60 text-white">
+        <span role="img" aria-label={label} className="flex h-6 min-w-6 items-center justify-center gap-1 rounded-full bg-black/60 px-1.5 text-xs text-white">
           {children}
         </span>
       </TooltipTrigger>

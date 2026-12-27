@@ -6,7 +6,7 @@ export type MemberSex = "MALE" | "FEMALE";
 export type MaritalStatus = "SINGLE" | "MARRIED" | "STABLE_UNION" | "DIVORCED" | "WIDOWED";
 export type AdmissionType = "BAPTISM" | "TRANSFER" | "ACCLAMATION" | "PROFESSION_OF_FAITH" | "RECONCILIATION";
 export type RelationType = "SPOUSE" | "PARENT" | "CHILD" | "SIBLING" | "GRANDPARENT" | "GRANDCHILD" | "GUARDIAN" | "OTHER";
-export type ConsentPurpose = "REGISTRATION" | "IMAGE" | "BIOMETRICS" | "COMMUNICATION";
+export type ConsentPurpose = "REGISTRATION" | "IMAGE" | "BIOMETRICS" | "COMMUNICATION" | "PHOTO_SEARCH";
 export type FieldType = "TEXT" | "NUMBER" | "DATE" | "BOOLEAN" | "SELECT";
 
 export const MEMBER_STATUS: StatusMap<MemberStatus> = {
@@ -60,6 +60,7 @@ export const PURPOSE_LABEL: Record<ConsentPurpose, string> = {
   IMAGE: "Uso de imagem",
   BIOMETRICS: "Dados faciais",
   COMMUNICATION: "Comunicação",
+  PHOTO_SEARCH: "Encontrar minhas fotos",
 };
 
 export const PURPOSE_HINT: Record<ConsentPurpose, string> = {
@@ -67,6 +68,7 @@ export const PURPOSE_HINT: Record<ConsentPurpose, string> = {
   IMAGE: "Usar fotos e vídeos da pessoa nas mídias da igreja.",
   BIOMETRICS: "Guardar dados do rosto para identificar a pessoa. Revogar apaga tudo.",
   COMMUNICATION: "Enviar avisos por telefone, WhatsApp e e-mail.",
+  PHOTO_SEARCH: "Usar uma foto do rosto para encontrar as fotos dos cultos. Revogar apaga a foto e as buscas.",
 };
 
 export const METHOD_OPTIONS = [

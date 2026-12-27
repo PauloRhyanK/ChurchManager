@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Images, Sparkles, UploadCloud } from "lucide-react";
+import { Images, Sparkles, UploadCloud, UserSearch } from "lucide-react";
 import { useEffect } from "react";
 import { useParams } from "react-router-dom";
 import { EmptyState, EntityTabs, PageShell, type EntityTab } from "@/components/kit";
@@ -10,7 +10,8 @@ import { mediaApi } from "../../api";
 import { retryUnlessClientError } from "../../library/api";
 import { useMediaUpload, type UseMediaUpload } from "../../upload/useMediaUpload";
 import { albumUploadBase, photosApi, photosErrorMessage } from "../api";
-import { photoKeys, type Album } from "../types";
+import { AlbumPeopleTab } from "../faces/AlbumPeopleTab";
+import { photoKeys, type Album, type AlbumDisplayState } from "../types";
 import { AlbumHeader } from "./AlbumHeader";
 import { ClosedView } from "./ClosedView";
 import { CurationTab } from "./CurationTab";
@@ -19,6 +20,7 @@ import { UploadTab } from "./UploadTab";
 import { useCurationQueue, type CurationQueue } from "./use-curation-queue";
 
 const POLL_MS = 3000;
+const CHANGING: AlbumDisplayState[] = ["PROCESSING", "RECOGNIZING", "CLOSING"];
 const BACK = { to: "/midia/fotos", label: "Fotos do culto" };
 /** A situação dos arquivos é a da Mídia inteira, não a do álbum. */
 const UPLOAD_OPTIONS = { transport: { status: mediaApi.assetStatus } };
@@ -28,6 +30,7 @@ function albumTabs(album: Album, upload: UseMediaUpload, curation: CurationQueue
   return [
     { value: "envio", label: "Envio", icon: UploadCloud, content: <UploadTab album={album} upload={upload} /> },
     { value: "curadoria", label: "Curadoria", icon: Sparkles, content: <CurationTab album={album} queue={curation} /> },
+    { value: "pessoas", label: "Pessoas", icon: UserSearch, content: <AlbumPeopleTab album={album} /> },
   ];
 }
 
@@ -48,7 +51,7 @@ function AlbumContent({ id }: { id: string }) {
     queryFn: () => photosApi.get(id),
     // Fechado o envio, a situação já não diz "Processando", mas ainda pode haver foto na fila.
     refetchInterval: ({ state: { data } }) =>
-      busy || data?.displayState === "PROCESSING" || data?.displayState === "CLOSING" || (data?.counts.processing ?? 0) > 0
+      busy || (data && (CHANGING.includes(data.displayState) || data.counts.processing > 0))
         ? POLL_MS
         : false,
     retry: retryUnlessClientError,

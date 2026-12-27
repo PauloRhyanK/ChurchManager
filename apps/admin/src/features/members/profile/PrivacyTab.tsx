@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, Globe, Link2, MessageCircle, ScanFace, ShieldCheck, ShieldOff, UserCog } from "lucide-react";
+import { Camera, Globe, Link2, MessageCircle, ScanFace, ScanSearch, ShieldCheck, ShieldOff, UserCog } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -24,12 +24,13 @@ import {
   type MemberDetail,
 } from "../shared/types";
 
-const PURPOSES: ConsentPurpose[] = ["REGISTRATION", "IMAGE", "COMMUNICATION", "BIOMETRICS"];
+const PURPOSES: ConsentPurpose[] = ["REGISTRATION", "IMAGE", "COMMUNICATION", "BIOMETRICS", "PHOTO_SEARCH"];
 const ICON: Record<ConsentPurpose, typeof Camera> = {
   REGISTRATION: ShieldCheck,
   IMAGE: Camera,
   COMMUNICATION: MessageCircle,
   BIOMETRICS: ScanFace,
+  PHOTO_SEARCH: ScanSearch,
 };
 
 const grantSchema = z.object({ method: z.string().min(1, "Escolha como foi coletado."), grantedAt: z.string() });
@@ -244,6 +245,11 @@ export function PrivacyTab({ member, canEdit }: { member: MemberDetail; canEdit:
             {revoking?.purpose === "BIOMETRICS" && (
               <p className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
                 Revogar apaga o perfil facial, as amostras e as fotos de referência desta pessoa. Não dá para desfazer.
+              </p>
+            )}
+            {revoking?.purpose === "PHOTO_SEARCH" && (
+              <p className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
+                Revogar apaga a foto do rosto e as fotos encontradas pelo reconhecimento. Não dá para desfazer.
               </p>
             )}
             <FormRow control={form.control} name="reason" label="Motivo (opcional)">

@@ -6,6 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useMediaAccess } from "../../access";
 import { photosApi, photosErrorMessage } from "../api";
 import { photoKeys, type AlbumStatus } from "../types";
+import { PhotosTabs } from "../PhotosTabs";
 import { AlbumCard } from "./AlbumCard";
 import { NewAlbumDialog } from "./NewAlbumDialog";
 
@@ -37,7 +38,7 @@ export default function AlbumsPage() {
   const pages = Math.max(1, Math.ceil((query.data?.total ?? 0) / limit));
 
   const { refetch } = query;
-  const processing = items.some((a) => a.displayState === "PROCESSING" || a.displayState === "CLOSING");
+  const processing = items.some((a) => ["PROCESSING", "RECOGNIZING", "CLOSING"].includes(a.displayState));
   useEffect(() => {
     if (!processing) return;
     const timer = setInterval(() => void refetch(), PROCESSING_POLL_MS);
@@ -52,6 +53,7 @@ export default function AlbumsPage() {
 
   return (
     <PageShell title="Fotos do culto" icon={Images} actions={newAlbum || undefined}>
+      <PhotosTabs />
       <FilterBar
         period={{ value: { from: filters.from, to: filters.to }, onChange: list.setPeriod, allowAll: true }}
         selects={[
