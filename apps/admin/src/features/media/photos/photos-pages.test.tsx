@@ -159,12 +159,12 @@ describe("curadoria", () => {
   });
 
   it("numa visão filtrada, carregar mais depois de tirar fotos não pula nenhuma", async () => {
-    // Com 100 por página e 101 na oferta: tirar uma da primeira puxa a 101ª para ela.
-    const all = Array.from({ length: 101 }, (_, i) => photo(`f${i}`));
+    // Com 3 por página e 4 na oferta: tirar uma da primeira puxa a 4ª para ela.
+    const all = Array.from({ length: 4 }, (_, i) => photo(`f${i}`));
     const out = new Set<string>();
     api.photos.mockImplementation(async (_id: string, { page = 1 }: { page?: number }) => {
       const offered = all.filter((p) => !out.has(p.id));
-      return pageOf(offered.slice((page - 1) * 100, page * 100), offered.length, page);
+      return { items: offered.slice((page - 1) * 3, page * 3), total: offered.length, page, limit: 3 };
     });
     api.batch.mockImplementation(async (_album: string, ids: string[]) => {
       ids.forEach((id) => out.add(id));
@@ -177,8 +177,8 @@ describe("curadoria", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: "Qualidade" }));
     await waitFor(() => expect(screen.queryByRole("checkbox", { name: "Selecionar Foto f0" })).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "Carregar mais", hidden: true }));
-    expect(await screen.findByRole("checkbox", { name: "Selecionar Foto f100", hidden: true })).toBeInTheDocument();
-  }, 20_000);
+    expect(await screen.findByRole("checkbox", { name: "Selecionar Foto f3", hidden: true })).toBeInTheDocument();
+  });
 
   it("ação recusada: a foto volta ao que está gravado", async () => {
     api.batch.mockRejectedValue(httpError(409, { message: "O álbum está pronto e não aceita esta ação. Recarregue a página." }));
