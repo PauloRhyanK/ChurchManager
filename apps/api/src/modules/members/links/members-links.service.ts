@@ -157,9 +157,9 @@ export class MembersLinksService {
     return { ok: true };
   }
 
-  /** Aceita em lote só CPF e usuário legado. */
+  /** Aceita em lote só CPF. */
   async acceptBatch(tenantId: string, actor: Actor, dto: AcceptBatchDto) {
-    if ((dto.matchBy as string) === 'EMAIL_NAME') throw new BadRequestException('E-mail e nome exigem aceite um a um.');
+    if (dto.matchBy !== 'CPF') throw new BadRequestException('Só as sugestões por CPF podem ser aceitas em lote.');
     const ids = await this.prisma.memberLinkSuggestion.findMany({
       where: { tenantId, status: 'PENDING', matchBy: dto.matchBy, ...(dto.sourceType ? { sourceType: dto.sourceType } : {}) },
       select: { id: true }, take: 2000,

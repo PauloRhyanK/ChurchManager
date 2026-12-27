@@ -17,7 +17,7 @@ const LABELS: Record<string, string> = {
   state: "UF", branchId: "Filial", titleId: "Cargo", status: "Situação", conversionDate: "Conversão", waterBaptismDate: "Batismo nas águas",
   waterBaptismChurch: "Igreja do batismo", holySpiritBaptismDate: "Batismo no Espírito", membershipDate: "Membresia",
   admissionType: "Admissão", originChurch: "Igreja de origem", occupation: "Profissão", education: "Escolaridade",
-  howFoundChurch: "Como conheceu", adminNotes: "Observações restritas", photoKey: "Foto", legacyUserId: "Usuário do site",
+  howFoundChurch: "Como conheceu", adminNotes: "Observações restritas", photoKey: "Foto", legacyUserId: "Conta do site",
 };
 const STATUS: Record<string, string> = { VISITOR: "Visitante", ATTENDEE: "Congregado", MEMBER: "Membro", INACTIVE: "Inativo", REMOVED: "Desligado", DECEASED: "Falecido" };
 const SEX: Record<string, string> = { MALE: "Masculino", FEMALE: "Feminino" };

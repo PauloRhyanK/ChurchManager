@@ -7,6 +7,9 @@ export const PHOTO_FOLDER = 'members/photos';
 
 export type Actor = { id: string };
 
+/** Autor registrado quando é a própria pessoa quem age, pela conta do site. */
+export const SITE_ACTOR = { name: 'Membro, pelo site' };
+
 export const STATUS_LABEL: Record<string, string> = {
   VISITOR: 'Visitante',
   ATTENDEE: 'Congregado',

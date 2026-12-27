@@ -265,11 +265,15 @@ export class MembersService {
       ministries,
       faceProfile,
       adminUser,
+      legacyUserId,
+      siteLinkedAt,
       ...rest
     } = m;
     void _fv;
     return {
       ...rest,
+      // Só diz que há conta: nem o id nem o e-mail dela saem para o painel.
+      siteAccount: { linked: !!legacyUserId, linkedAt: legacyUserId ? siteLinkedAt : null },
       cpf: rest.cpf ? (viewer.canEdit ? rest.cpf : maskCpfDigits(rest.cpf)) : null,
       cpfMasked: !viewer.canEdit,
       adminNotes: viewer.canEdit ? rest.adminNotes : null,
@@ -475,13 +479,20 @@ export class MembersService {
     return this.getDetail(tenantId, id, viewer);
   }
 
-  /** Atualiza a ficha sem reler o detalhe. */
-  async updateCore(tenantId: string, actor: Actor, id: string, dto: UpdateMemberDto): Promise<void> {
+  /** Atualiza a ficha sem reler o detalhe. `before` roda na mesma transação, antes de gravar; se lançar, nada muda. */
+  async updateCore(
+    tenantId: string,
+    actor: Actor,
+    id: string,
+    dto: UpdateMemberDto,
+    before?: (tx: Prisma.TransactionClient) => Promise<void>,
+  ): Promise<void> {
     const current = await this.prisma.member.findFirst({ where: { id, tenantId } });
     if (!current) throw new NotFoundException('Pessoa não encontrada.');
     await this.assertRefs(tenantId, dto);
     try {
       await this.prisma.$transaction(async (tx) => {
+        await before?.(tx);
         const data = this.buildData(dto);
         const existing = new Set(
           (await tx.memberFieldValue.findMany({ where: { memberId: id }, include: { field: true } })).map(

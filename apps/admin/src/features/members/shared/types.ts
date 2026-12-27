@@ -183,6 +183,8 @@ export interface MemberDetail {
   consents: { id: string; purpose: ConsentPurpose; termVersion: string; method: string; grantedAt: string; collectedBy: string | null }[];
   hasFaceProfile: boolean;
   linkedUser: { id: string; name: string | null; email: string } | null;
+  /** Conta do site ligada à ficha. A API não diz qual é. */
+  siteAccount: { linked: boolean; linkedAt: string | null };
 }
 
 export interface ConsentRecord {

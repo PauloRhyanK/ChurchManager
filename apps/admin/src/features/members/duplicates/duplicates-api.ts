@@ -63,7 +63,7 @@ export const duplicatesApi = {
   linkScan: async (): Promise<{ found: number } & LinkSummary> => (await api.post(`${BASE}/links/scan`)).data,
   accept: async (id: string) => (await api.post(`${BASE}/links/${id}/accept`)).data,
   reject: async (id: string) => (await api.post(`${BASE}/links/${id}/reject`)).data,
-  acceptBatch: async (body: { matchBy: "CPF" | "LEGACY_USER"; sourceType?: string }): Promise<{ accepted: number; skipped: number }> =>
+  acceptBatch: async (body: { matchBy: "CPF"; sourceType?: string }): Promise<{ accepted: number; skipped: number }> =>
     (await api.post(`${BASE}/links/accept-batch`, { matchBy: body.matchBy, sourceType: body.sourceType })).data,
   createFromPayers: async (): Promise<{ created: number; linked: number; errors: { name: string; message: string }[] }> =>
     (await api.post(`${BASE}/links/create-from-payers`, {})).data,

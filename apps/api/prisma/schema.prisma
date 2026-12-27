@@ -144,6 +144,8 @@ model Tenant {
   memberImportJobs          MemberImportJob[]
   memberDuplicateCandidates MemberDuplicateCandidate[]
   memberLinkSuggestions     MemberLinkSuggestion[]
+  memberSiteLinkRequests    MemberSiteLinkRequest[]
+  memberChangeRequests      MemberChangeRequest[]
   // ===== fim MEMBROS =====
 
   // ===== LEDGER — dono: fluxos do Financeiro (livro-caixa) =====
@@ -1571,8 +1573,10 @@ model Member {
   howFoundChurch        String?              @map("how_found_church") @db.VarChar(255)
   /// Observações restritas: só quem tem MEMBERS nível EDIT lê.
   adminNotes            String?              @map("admin_notes") @db.Text
-  /// ID do usuário no Supabase legado do site; sem FK.
+  /// Conta do site ligada à ficha (id do usuário no login do site); sem FK. Única por igreja: índice parcial na migration.
   legacyUserId          String?              @map("legacy_user_id") @db.Uuid
+  /// Quando a conta do site foi ligada.
+  siteLinkedAt          DateTime?            @map("site_linked_at")
   archivedAt            DateTime?            @map("archived_at")
   createdById           String?              @map("created_by_id") @db.Uuid
   createdAt             DateTime             @default(now()) @map("created_at")
@@ -1592,6 +1596,7 @@ model Member {
   payerProfiles   FinancialPayerProfile[]
   registrations   EventRegistration[]
   linkSuggestions MemberLinkSuggestion[]
+  changeRequests  MemberChangeRequest[]
 
   @@unique([tenantId, cpf])
   @@unique([tenantId, registrationNumber])
@@ -1874,6 +1879,71 @@ model MemberConsentTerm {
   @@unique([tenantId, purpose])
   @@index([tenantId])
   @@map("member_consent_terms")
+}
+
+enum MemberSiteRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELED
+}
+
+/// Pedido de ligação entre uma conta do site e uma ficha. Os dados declarados são apagados na decisão.
+/// Um pendente por conta: índice único parcial na migration.
+model MemberSiteLinkRequest {
+  id              String                  @id @default(uuid()) @db.Uuid
+  tenantId        String                  @map("tenant_id") @db.Uuid
+  siteUserId      String                  @map("site_user_id") @db.Uuid
+  accountEmail    String?                 @map("account_email") @db.VarChar(255)
+  declaredName    String?                 @map("declared_name") @db.VarChar(255)
+  declaredCpf     String?                 @map("declared_cpf") @db.Char(11)
+  declaredBirth   DateTime?               @map("declared_birth") @db.Date
+  /// HMAC do CPF: conta pedidos por CPF sem guardar o número depois da decisão.
+  cpfHash         String                  @map("cpf_hash") @db.Char(64)
+  tooManyAttempts Boolean                 @default(false) @map("too_many_attempts")
+  status          MemberSiteRequestStatus @default(PENDING)
+  /// Ligada sem passar pela equipe.
+  automatic       Boolean                 @default(false)
+  /// UUID simples, sem relação: a ficha pode ser juntada ou apagada depois.
+  memberId        String?                 @map("member_id") @db.Uuid
+  /// IN_PERSON | PHONE | DOCUMENT
+  verifiedBy      String?                 @map("verified_by") @db.VarChar(16)
+  decisionNote    String?                 @map("decision_note") @db.VarChar(255)
+  decidedById     String?                 @map("decided_by_id") @db.Uuid
+  decidedAt       DateTime?               @map("decided_at")
+  createdAt       DateTime                @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status, createdAt])
+  @@index([tenantId, siteUserId, createdAt])
+  @@index([tenantId, cpfHash, createdAt])
+  @@map("member_site_link_requests")
+}
+
+/// Pedido de correção de um campo da ficha. Os valores são apagados na decisão.
+/// Um pendente por ficha e campo: índice único parcial na migration.
+model MemberChangeRequest {
+  id             String                  @id @default(uuid()) @db.Uuid
+  tenantId       String                  @map("tenant_id") @db.Uuid
+  memberId       String                  @map("member_id") @db.Uuid
+  /// fullName | socialName | email | birthDate | cpf
+  field          String                  @db.VarChar(32)
+  previousValue  String?                 @map("previous_value") @db.VarChar(255)
+  requestedValue String?                 @map("requested_value") @db.VarChar(255)
+  status         MemberSiteRequestStatus @default(PENDING)
+  /// Lida pela pessoa quando o pedido é recusado.
+  message        String?                 @db.VarChar(255)
+  decidedById    String?                 @map("decided_by_id") @db.Uuid
+  decidedAt      DateTime?               @map("decided_at")
+  createdAt      DateTime                @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status, createdAt])
+  @@index([memberId])
+  @@map("member_change_requests")
 }
 
 // ===== fim MEMBROS =====
