@@ -351,6 +351,10 @@ model EventOrder {
   tenantId           String           @map("tenant_id") @db.Uuid
   eventId            String           @map("event_id") @db.Uuid
   payerProfileId     String?          @map("payer_profile_id") @db.Uuid
+  /// Contato informado neste pedido; nulo nos pedidos antigos (vale o do pagador).
+  contactName        String?          @map("contact_name") @db.VarChar(255)
+  contactEmail       String?          @map("contact_email") @db.VarChar(255)
+  contactPhone       String?          @map("contact_phone") @db.VarChar(20)
   couponId           String?          @map("coupon_id") @db.Uuid
   couponCode         String?          @map("coupon_code") @db.VarChar(32)
   discountCents      Int              @default(0) @map("discount_cents")

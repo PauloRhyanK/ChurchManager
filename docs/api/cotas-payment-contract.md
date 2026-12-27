@@ -30,6 +30,8 @@ Resposta `200`:
 }
 ```
 
+Se o CPF já tem pagamento feito, nome, e-mail e telefone do cadastro não mudam por esta rota; a resposta é a mesma.
+
 ### 1.2 Criar cobrança (intenção de pagamento)
 
 **Implementado:** `POST /api/public/tenants/:slug/payment-intents`
