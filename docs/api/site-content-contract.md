@@ -243,6 +243,12 @@ Se algum componente `"use client"` chamar o endpoint diretamente do browser, aí
 
 ---
 
+## Fotos do culto
+
+"Minhas fotos" (ver, contribuir por PIX e baixar) tem contrato próprio, só de servidor para servidor: [media-photos-contract.md](./media-photos-contract.md).
+
+---
+
 ## Pendências (decisões fora do código)
 
 Três coisas precisam de resposta antes de as secções correspondentes irem para produção:

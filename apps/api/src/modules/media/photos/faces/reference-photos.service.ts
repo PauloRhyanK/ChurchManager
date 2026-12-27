@@ -54,6 +54,11 @@ export class ReferencePhotosService {
     }
   }
 
+  /** Foto trocada: o apagamento nasce com a gravação da nova. */
+  async dropLater(tx: Prisma.TransactionClient, tenantId: string, photoKey: string): Promise<void> {
+    await this.jobs.enqueue({ tenantId, type: JOB_DROP_FACE_REF, payload: { photoKey } }, tx);
+  }
+
   async dropIfUnused(tenantId: string, photoKey: string): Promise<void> {
     if (!photoKey.startsWith(`tenants/${tenantId}/${FACE_REF_FOLDER}/`)) return;
     if ((await this.prisma.mediaFaceEnrollment.count({ where: { photoKey } })) > 0) return;

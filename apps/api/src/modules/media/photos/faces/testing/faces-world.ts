@@ -289,7 +289,7 @@ export async function facesWorld(seed: FacesSeed = {}) {
   const members = { photoUrl: async (key: string | null) => (key ? `https://r2.exemplo/${key}` : null) };
   const settings = make(PhotoSettingsService, prisma, audit, storage);
   const notices = make(AlbumNoticesService, prisma, settings, mailer, config);
-  const purge = make(FacePurgeService, prisma, storage, gate, jobs, audit, consents);
+  const purge = make(FacePurgeService, prisma, storage, gate, jobs, audit, consents, { pruneEmptyForMember: async () => ({ removed: 0 }) });
   purge.onModuleInit();
   const recognition = make(AlbumRecognitionService, prisma, gate, jobs, storage, settings, notices, purge, audit);
   const references = make(ReferencePhotosService, prisma, storage, jobs);

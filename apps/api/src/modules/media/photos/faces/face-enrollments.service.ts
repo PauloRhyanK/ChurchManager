@@ -45,6 +45,9 @@ export interface FaceEnrollmentDto {
   referenceUrl: string | null;
   consent: { id: string; termVersion: string; method: string; grantedAt: string } | null;
   capturedBy: { id: string; name: string } | null;
+  /** Quem conferiu o cadastro feito pelo site. */
+  reviewedBy: { id: string; name: string } | null;
+  rejectReason: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -311,6 +314,8 @@ export class FaceEnrollmentsService {
           referenceUrl: await this.storage.getSignedUrl(r.photoKey, REFERENCE_URL_SECONDS).catch(() => null),
           consent: c ? { id: c.id, termVersion: c.termVersion, method: c.method, grantedAt: c.grantedAt.toISOString() } : null,
           capturedBy: r.capturedById ? { id: r.capturedById, name: r.capturedByName ?? '' } : null,
+          reviewedBy: r.reviewedById ? { id: r.reviewedById, name: r.reviewedByName ?? '' } : null,
+          rejectReason: r.rejectReason,
           createdAt: r.createdAt.toISOString(),
           updatedAt: r.updatedAt.toISOString(),
         };

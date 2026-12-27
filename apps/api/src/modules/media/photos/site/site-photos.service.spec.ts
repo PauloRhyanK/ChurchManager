@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { ReadySiteIdentity } from '../../../members/site/site-identity';
 import { bornYearsAgo, daysAhead, dbTest, hoursAgo, offerChurch, offerWorld, readyIdentity, type Offer } from '../offer/testing';
+import { SiteEnrollmentService } from './site-enrollment.service';
 import { SitePhotosService } from './site-photos.service';
 
 const codeOf = (code: string) => (e: { getResponse(): unknown }) => (e.getResponse() as { code?: string }).code === code;
@@ -9,7 +10,7 @@ const codeOf = (code: string) => (e: { getResponse(): unknown }) => (e.getRespon
 /** Uma igreja, um álbum no ar, Ana com `photos` fotos e o pacote já criado. */
 async function scene(photos = 1, opts: { album?: object; person?: object } = {}) {
   const w = offerWorld();
-  const site = new SitePhotosService(w.prisma, w.packages, w.orders, w.notices, w.photos, w.settings, w.memberSettings, w.audit, w.storage as never, w.zip);
+  const site = new SitePhotosService(w.prisma, w.packages, w.orders, w.notices, w.photos, w.settings, w.memberSettings, w.audit, w.storage as never, w.zip, new SiteEnrollmentService(w.prisma, w.gate, w.references, w.enrollments, w.memberSettings, w.consents, w.purge, w.audit));
   const ch = await offerChurch(w);
   const album = await ch.album(opts.album);
   const ana = await ch.person({ fullName: 'Ana Souza', cpf: '52998224725', ...opts.person });
@@ -81,6 +82,7 @@ dbTest('lista: só álbuns com foto da pessoa, do mais novo ao mais antigo, com 
   assert.deepEqual(s.w.storage.signed.sort(), [(await s.asset(photo)).watermarkKey, (await s.asset(s.ids[0])).watermarkKey].sort());
   assert.deepEqual([me.state, me.member, me.needsBirthDate, me.isMinor, me.term?.version], ['READY', { firstName: 'Ana' }, false, false, '1']);
   assert.equal(me.albums[1].date, '2026-12-14');
+  assert.deepEqual(me.enrollment, { status: 'NONE', rejectReason: null, updatedAt: null });
 });
 
 dbTest('lista: álbum recolhido some; liberado continua até o prazo de baixar, mesmo com o álbum encerrado', async () => {

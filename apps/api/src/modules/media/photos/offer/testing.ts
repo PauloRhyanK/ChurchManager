@@ -8,6 +8,7 @@ import { PayerProfilesService } from '../../../financial/payer-profiles.service'
 import type { EmailMessage } from '../../../mail/mailer';
 import type { ReadySiteIdentity } from '../../../members/site/site-identity';
 import { TenantPublicWebOriginService } from '../../../tenants/tenant-public-web-origin.service';
+import { MembersConsentsService } from '../../../members/members-consents.service';
 import { MembersSettingsService } from '../../../members/members-settings.service';
 import { MediaAssetsService } from '../../assets/media-assets.service';
 import { MediaUploadService } from '../../upload/media-upload.service';
@@ -160,11 +161,13 @@ function buildOffer() {
   const gateOff = new FaceEngineGate(null, { engine: 'off', region: 'x', prefix: '' });
   const priv = storage as never;
   const albumNotices = new AlbumNoticesService(prisma, settings, mailer, config);
-  const purge = new FacePurgeService(prisma, priv, gate, jobs, audit, c.consents, packages);
+  // Um por mundo: o tratador da revogação apaga no storage deste.
+  const consents = new MembersConsentsService(prisma, audit, priv, c.timeline, memberSettings);
+  const purge = new FacePurgeService(prisma, priv, gate, jobs, audit, consents, packages);
   purge.onModuleInit();
   const recognition = new AlbumRecognitionService(prisma, gate, jobs, priv, settings, albumNotices, purge, audit);
   const references = new ReferencePhotosService(prisma, priv, jobs);
-  const enrollments = new FaceEnrollmentsService(prisma, gate, references, priv, c.consents, memberSettings, c.members, recognition, purge, audit);
+  const enrollments = new FaceEnrollmentsService(prisma, gate, references, priv, consents, memberSettings, c.members, recognition, purge, audit);
   // A imagem de roteiro do motor falso não é um JPEG de verdade.
   enrollments.prepare = async (file) => file;
   const uploads = new MediaUploadService(prisma, priv, jobs);
@@ -174,7 +177,7 @@ function buildOffer() {
   const assets = new MediaAssetsService(prisma, priv, jobs, audit);
   const photos = new AlbumPhotosService(prisma, albums, assets, {} as never, eraser, priv, jobs, audit, uploads, purge, matches);
   return {
-    memberSettings, engine, gate, gateOff, albumNotices, purge, recognition, references, enrollments, uploads, albums, eraser, matches, photos, zip,
+    consents, memberSettings, engine, gate, gateOff, albumNotices, purge, recognition, references, enrollments, uploads, albums, eraser, matches, photos, zip,
     orders, c, prisma, audit, storage, asaas, mails, mailer, config, jobs, settings, origins, credentials, notices, packages,
   };
 }

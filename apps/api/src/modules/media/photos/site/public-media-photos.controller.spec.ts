@@ -8,14 +8,14 @@ import { ThrottlerException, ThrottlerGuard, type ThrottlerStorage } from '@nest
 import { VALIDATION_PIPE_OPTIONS } from '../../../../validation-options';
 import { ParticipantSecretGuard } from '../../../events/participant-secret.guard';
 import { SiteIdentityGuard } from '../../../members/site/site-identity.guard';
-import { CreatePhotoOrderDto, DownloadDto, RemovalRequestDto } from './dto/site-photos.dto';
+import { CreatePhotoOrderDto, DownloadDto, RemovalRequestDto, SiteEnrollmentDto } from './dto/site-photos.dto';
 import { PublicMediaPhotosController } from './public-media-photos.controller';
 
 const SECRET = 'segredo-de-teste';
 const USER = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
 const proto = PublicMediaPhotosController.prototype as unknown as Record<string, (...args: never[]) => unknown>;
-const HANDLERS = ['me', 'album', 'notMe', 'requestRemoval', 'createOrder', 'orderStatus', 'download', 'zip'];
+const HANDLERS = ['me', 'album', 'notMe', 'requestRemoval', 'createOrder', 'orderStatus', 'download', 'zip', 'createEnrollment', 'deleteEnrollment'];
 
 test('toda rota do controller está na lista, e o segredo vem antes da identidade', () => {
   assert.deepEqual(Object.getOwnPropertyNames(proto).filter((n) => n !== 'constructor').sort(), [...HANDLERS].sort());
@@ -38,6 +38,8 @@ test('rotas e códigos de resposta são os do contrato', () => {
     createOrder: ['POST', 'me/albums/:albumId/orders', undefined],
     orderStatus: ['GET', 'me/orders/:orderId', undefined],
     download: ['POST', 'me/albums/:albumId/downloads', 200],
+    createEnrollment: ['POST', 'me/enrollment', undefined],
+    deleteEnrollment: ['DELETE', 'me/enrollment', undefined],
     zip: ['POST', 'me/albums/:albumId/zip', 200],
   });
 });
@@ -88,11 +90,11 @@ function throttled() {
   };
 }
 
-test('limites por conta: leitura 120, pedido 6, retirada 10; outra conta no mesmo IP tem a própria contagem', async () => {
+test('limites por conta: leitura 120, pedido 6, retirada 10, cadastro 5; outra conta no mesmo IP tem a própria contagem', async () => {
   const before = process.env.PUBLIC_PARTICIPANT_API_SECRET;
   process.env.PUBLIC_PARTICIPANT_API_SECRET = SECRET;
   try {
-    for (const [handler, limit] of [['me', 120], ['createOrder', 6], ['requestRemoval', 10]] as const) {
+    for (const [handler, limit] of [['me', 120], ['createOrder', 6], ['requestRemoval', 10], ['createEnrollment', 5]] as const) {
       const hit = throttled();
       assert.equal(await hit(handler, USER), limit, handler);
       assert.equal(await hit(handler, OTHER), limit, handler);
@@ -110,5 +112,9 @@ test('corpos: campo desconhecido, id que não é UUID e texto longo respondem 40
   await bad(DownloadDto as never, { photoId: USER, memberId: USER });
   await bad(RemovalRequestDto as never, { note: 'x'.repeat(256) });
   await bad(CreatePhotoOrderDto as never, { amountCents: 2000, idempotencyKey: 'chave-longa', memberId: USER });
+  await bad(SiteEnrollmentDto as never, { termVersion: '1' });
+  await bad(SiteEnrollmentDto as never, { accept: 'false', termVersion: '1' });
+  await bad(SiteEnrollmentDto as never, { accept: 'true', termVersion: '1', birthDate: '10/05/1990' });
+  await pipe.transform({ accept: 'true', termVersion: '1' }, { type: 'body', metatype: SiteEnrollmentDto });
   await pipe.transform({}, { type: 'body', metatype: RemovalRequestDto });
 });

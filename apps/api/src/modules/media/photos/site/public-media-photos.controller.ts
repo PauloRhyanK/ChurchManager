@@ -1,15 +1,18 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { ParticipantSecretGuard } from '../../../events/participant-secret.guard';
 import { ReadyMember, type ReadySiteIdentity, type SiteIdentity, SiteIdentityParam } from '../../../members/site/site-identity';
 import { SiteIdentityGuard } from '../../../members/site/site-identity.guard';
 import { perPerson } from '../../../members/site/site-throttle';
 import { MediaPhotoOrdersService } from '../offer/media-photo-orders.service';
-import { CreatePhotoOrderDto, DownloadDto, RemovalRequestDto } from './dto/site-photos.dto';
+import { CreatePhotoOrderDto, DownloadDto, RemovalRequestDto, SiteEnrollmentDto } from './dto/site-photos.dto';
+import { FacePhotoUploadInterceptor } from './face-photo-upload.interceptor';
+import { SiteEnrollmentService } from './site-enrollment.service';
 import { SitePhotosService } from './site-photos.service';
 
 const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 
 /**
  * Minhas fotos (contrato em `docs/api/media-photos-contract.md`). Só o servidor do site chama. Nenhuma
@@ -23,11 +26,24 @@ export class PublicMediaPhotosController {
   constructor(
     private readonly photos: SitePhotosService,
     private readonly orders: MediaPhotoOrdersService,
+    private readonly enrollments: SiteEnrollmentService,
   ) {}
 
   @Get('me')
   me(@SiteIdentityParam() who: SiteIdentity) {
     return this.photos.me(who);
+  }
+
+  @Post('me/enrollment')
+  @Throttle(perPerson(5, HOUR))
+  @UseInterceptors(FacePhotoUploadInterceptor)
+  createEnrollment(@ReadyMember() who: ReadySiteIdentity, @Body() dto: SiteEnrollmentDto, @UploadedFile() file?: { buffer: Buffer }) {
+    return this.enrollments.create(who, { termVersion: dto.termVersion, birthDate: dto.birthDate, file: file?.buffer });
+  }
+
+  @Delete('me/enrollment')
+  deleteEnrollment(@ReadyMember() who: ReadySiteIdentity) {
+    return this.enrollments.remove(who);
   }
 
   @Get('me/albums/:albumId')

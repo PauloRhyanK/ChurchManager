@@ -15,6 +15,8 @@ const RULES = [
   { purpose: MemberConsentPurpose.COMMUNICATION, grant: true, revoke: true },
   { purpose: MemberConsentPurpose.IMAGE, grant: true, revoke: true },
   { purpose: MemberConsentPurpose.BIOMETRICS, grant: false, revoke: true },
+  // Dada junto com a foto do rosto, em Minhas fotos.
+  { purpose: MemberConsentPurpose.PHOTO_SEARCH, grant: false, revoke: true },
 ];
 const ruleOf = (purpose: MemberConsentPurpose) => RULES.find((r) => r.purpose === purpose);
 const notAllowed = () =>

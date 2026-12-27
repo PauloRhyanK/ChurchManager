@@ -589,7 +589,7 @@ export function build(seed: Seed = {}) {
   const notices = make(AlbumNoticesService, prisma, settings, mail, config);
   const engine = new FakeFaceEngine();
   const gate = new FaceEngineGate(seed.faceEngine ? engine : null, { engine: seed.faceEngine ? 'fake' : 'off', region: 'x', prefix: 'cm-fake' });
-  const purge = make(FacePurgeService, prisma, storage, gate, jobs, audit, null);
+  const purge = make(FacePurgeService, prisma, storage, gate, jobs, audit, null, { pruneEmptyForMember: async () => ({ removed: 0 }) });
   const recognition = make(AlbumRecognitionService, prisma, gate, jobs, storage, settings, notices, purge, audit);
   const matches = make(PersonMatchesService, prisma, storage, audit);
   const albums = make(AlbumsService, prisma, storage, audit, upload, recognition);

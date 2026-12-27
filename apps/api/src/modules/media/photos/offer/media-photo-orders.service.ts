@@ -15,7 +15,7 @@ import { AsaasClient } from '../../../financial/asaas/asaas.client';
 import { PayerProfilesService } from '../../../financial/payer-profiles.service';
 import { SITE_ACTOR } from '../../../members/members.shared';
 import type { ReadySiteIdentity } from '../../../members/site/site-identity';
-import { isUniqueError } from '../../../members/site/site-rules';
+import { assertSelfService, isUniqueError, selfServiceOf } from '../../../members/site/site-rules';
 import { TenantCredentialsService } from '../../../tenants/tenant-credentials.service';
 import { lockAlbumRow } from '../album-lock';
 import { ALBUM_TX } from '../photos.constants';
@@ -65,6 +65,7 @@ export class MediaPhotoOrdersService {
 
   async create(who: ReadySiteIdentity, albumId: string, dto: CreatePhotoOrderDto): Promise<PhotoOrderView> {
     const { tenant, member } = who;
+    if (selfServiceOf(member.birthDate) === 'MINOR') assertSelfService(member);
     const pkg = await this.prisma.mediaPhotoPackage.findFirst({
       where: { tenantId: tenant.id, albumId, memberId: member.id },
       include: { album: { select: { title: true, status: true } } },

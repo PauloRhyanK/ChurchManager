@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import type { MediaJob } from '@prisma/client';
 import { MediaJobRegistry } from '../../worker/media-job.registry';
 import { MediaRoutineRegistry } from '../../worker/media-routine.registry';
+import { FaceEnrollmentReviewService } from '../site/face-enrollment-review.service';
 import { MediaPhotoNoticesService } from './media-photo-notices.service';
 import { MediaPhotoOrdersService } from './media-photo-orders.service';
 import { MediaPhotoPackagesService } from './media-photo-packages.service';
@@ -22,6 +23,7 @@ export class PhotoOfferRegistrar implements OnModuleInit {
     private readonly packages: MediaPhotoPackagesService,
     private readonly orders: MediaPhotoOrdersService,
     private readonly zips: MediaPhotoZipService,
+    private readonly review: FaceEnrollmentReviewService,
   ) {}
 
   onModuleInit(): void {
@@ -36,6 +38,10 @@ export class PhotoOfferRegistrar implements OnModuleInit {
     );
     this.routines.register('photos-orders', 15, async () => {
       await this.orders.expireAndRepair();
+    });
+    this.routines.register('photos-enrollments-pending', 60, () => this.review.notifyPending());
+    this.routines.register('photos-rejected-enrollments', 24 * 60, async () => {
+      await this.review.purgeRejected();
     });
     this.routines.register('photos-zip-cleanup', 24 * 60, async () => {
       await this.zips.cleanup();

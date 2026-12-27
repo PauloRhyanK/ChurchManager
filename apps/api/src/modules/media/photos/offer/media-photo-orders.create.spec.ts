@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { HttpException } from '@nestjs/common';
 import { ALBUM_TX } from '../photos.constants';
-import { dbTest, hoursAgo, offerChurch, offerWorld, readyIdentity } from './testing';
+import { bornYearsAgo, dbTest, hoursAgo, offerChurch, offerWorld, readyIdentity } from './testing';
 
 const CPF = '52998224725';
 const CPF2 = '11144477735';
@@ -179,4 +179,11 @@ dbTest('pedido pendente com mais de 24 horas não é reaproveitado', async () =>
   const { orderId } = await s.create();
   await s.w.prisma.mediaPhotoOrder.update({ where: { id: orderId }, data: { createdAt: hoursAgo(25) } });
   assert.notEqual((await s.create({ idempotencyKey: 'tentativa-0002' })).orderId, orderId);
+});
+
+dbTest('ficha que passou a ser de menor de 18: 403, sem cobrança', async () => {
+  const s = await setup();
+  await s.w.prisma.member.update({ where: { id: s.memberId }, data: { birthDate: bornYearsAgo(15) } });
+  await assert.rejects(s.create(), refused(403, 'MINOR'));
+  assert.deepEqual([s.w.asaas.calls.length, (await s.orders()).length], [0, 0]);
 });

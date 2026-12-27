@@ -61,6 +61,8 @@ import { PhotoOfferRegistrar } from './photos/offer/photo-offer.registrar';
 import { PhotoSettingsController } from './photos/photo-settings.controller';
 import { PhotoSettingsService } from './photos/photo-settings.service';
 import { PublicMediaPhotosController } from './photos/site/public-media-photos.controller';
+import { FaceEnrollmentReviewService } from './photos/site/face-enrollment-review.service';
+import { SiteEnrollmentService } from './photos/site/site-enrollment.service';
 import { SitePhotosService } from './photos/site/site-photos.service';
 import { AlbumRoutine } from './photos/worker/album-routine';
 import { CloseAlbumProcessor } from './photos/worker/close-album.processor';
@@ -242,6 +244,8 @@ import { MediaWorkerService } from './worker/media-worker.service';
     MediaPhotoPackagesService,
     MediaPhotoOrdersService,
     MediaPhotoZipService,
+    SiteEnrollmentService,
+    FaceEnrollmentReviewService,
     SitePhotosService,
     PhotoOfferRegistrar,
   ],

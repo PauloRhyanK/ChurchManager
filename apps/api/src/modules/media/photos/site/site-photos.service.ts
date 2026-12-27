@@ -19,15 +19,11 @@ import { MediaPhotoZipService, type ZipStatus } from '../offer/media-photo-zip.s
 import { DEFAULT_CONTRIBUTION_TEXT, PHOTO_OFFER } from '../offer/photo-offer.constants';
 import { ALBUM_TX } from '../photos.constants';
 import { PhotoSettingsService } from '../photo-settings.service';
+import { SiteEnrollmentService, type SiteEnrollmentView } from './site-enrollment.service';
 
 type Package = MediaPhotoPackage & { album: MediaAlbum };
 type SitePackageStatus = 'OFFERED' | 'RELEASED';
 
-export type SiteEnrollmentView = {
-  status: 'NONE' | 'PENDING_REVIEW' | 'ACTIVE' | 'REJECTED';
-  rejectReason: string | null;
-  updatedAt: string | null;
-};
 export type SiteMeView = {
   state: SiteState;
   member: { firstName: string } | null;
@@ -99,6 +95,7 @@ export class SitePhotosService {
     private readonly audit: AuditService,
     private readonly storage: PrivateStorageService,
     private readonly zips: MediaPhotoZipService,
+    private readonly enrollments: SiteEnrollmentService,
   ) {}
 
   async me(who: SiteIdentity): Promise<SiteMeView> {
@@ -108,14 +105,15 @@ export class SitePhotosService {
     }
     const selfService = selfServiceOf(member.birthDate);
     const isMinor = selfService === 'MINOR';
-    const [term, albums] = await Promise.all([
+    const [enrollment, term, albums] = await Promise.all([
+      this.enrollments.view(tenant.id, member.id),
       this.memberSettings.currentTerm(tenant.id, 'PHOTO_SEARCH'),
       isMinor ? [] : this.albumsOf(tenant.id, member.id),
     ]);
     return {
       state,
       member: { firstName: firstNameOf(member) },
-      enrollment: { status: 'NONE', rejectReason: null, updatedAt: null },
+      enrollment,
       term,
       needsBirthDate: selfService === 'BIRTH_DATE_REQUIRED',
       isMinor,
