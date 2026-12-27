@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, mock, test } from 'node:test';
 import { BadRequestException, ConflictException, ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
 import {
+  adminUserRow,
   ANA,
   check,
   COORD,
@@ -14,7 +15,6 @@ import {
   MINISTRY,
   OTHER_TENANT,
   OUTSIDER,
-  parse,
   REQUEST_ID,
   seedAcceptScenario,
   setStatus,
@@ -23,9 +23,8 @@ import {
   world,
   type World,
 } from '../settings/testing';
-import { AcceptRequestDto, ListTasksQueryDto } from './media-requests.dto';
+import { AcceptRequestDto } from './media-requests.dto';
 import { MediaRequestsController } from './media-requests.controller';
-import { MediaTasksListController } from './media-tasks-list.controller';
 
 const ymd = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 const BOTH = { items: [
@@ -34,6 +33,9 @@ const BOTH = { items: [
 
 let w: World;
 const created = () => w.db.rows.mediaTask.filter((t) => t.requestId === REQUEST_ID);
+const BIA = 'b4444444-4444-4444-8444-444444444444';
+const seedBia = () => w.db.rows.adminUser.push(adminUserRow({ id: BIA, name: 'Bia de Teste', modules: ['MEDIA'] }));
+const emailOf = (id: string) => w.db.rows.adminUser.find((u) => u.id === id)!.email;
 beforeEach(() => {
   w = world();
   seedAcceptScenario(w);
@@ -61,7 +63,7 @@ test('depois do aceite, o link mostra o andamento de cada peça', async () => {
   assert.deepEqual((await w.tracking.getByToken(TENANT, TOKEN)).items.map((i) => i.task), [
     { number: 112, status: 'TODO', dueDate: '2026-12-23' }, { number: 113, status: 'TODO', dueDate: '2026-12-23' }]);
 });
-test('só uma peça marcada: a outra fica sem demanda; prazo e título vêm do pedido; nota vira mensagem da equipe', async () => {
+test('só uma peça marcada: a outra fica sem demanda; prazo e título vêm do pedido; nota vira mensagem da equipe; sem responsável não há aviso', async () => {
   const d = await w.accept.accept(COORD, REQUEST_ID, {
     items: [{ requestItemId: ITEM_B, create: true }, { requestItemId: ITEM_A, create: false }],
     note: 'Começamos amanhã.',
@@ -116,45 +118,10 @@ test('corpo: de 1 a 8 peças, sem repetir, prazo AAAA-MM-DD, nota até 2.000', a
   assert.ok(await messages(AcceptRequestDto, { items: [{ requestItemId: ITEM_A, create: true, tenantId: 'x' }] }));
   assert.equal(await messages(AcceptRequestDto, BOTH), null);
 });
-test('rotas: aceitar exige MEDIA_ADMIN EDIT; a lista de demandas, MEDIA VIEW', () => {
+test('rotas: aceitar exige MEDIA_ADMIN EDIT', () => {
   assert.throws(() => check(MediaRequestsController, 'accept', member({ MEDIA_ADMIN: 'VIEW' })), ForbiddenException);
   assert.throws(() => check(MediaRequestsController, 'accept', member({ MEDIA: 'EDIT' })), ForbiddenException);
   assert.equal(check(MediaRequestsController, 'accept', member({ MEDIA_ADMIN: 'EDIT' })), true);
-  assert.equal(check(MediaTasksListController, 'list', member({ MEDIA: 'VIEW' })), true);
-});
-test('GET /tasks: quem tem só MEDIA VIEW recebe apenas as dele, mesmo pedindo as de outra pessoa', async () => {
-  await w.accept.accept(COORD, REQUEST_ID, BOTH);
-  const viewer = member({ MEDIA: 'VIEW' }, TENANT.id, OUTSIDER);
-  assert.equal((await w.tasksList.list(viewer, { page: 1, limit: 20, assigneeId: ANA })).total, 0);
-  assert.equal((await w.tasksList.list(member({ MEDIA: 'EDIT' }), { page: 1, limit: 20 })).total, 3);
-  assert.throws(() => check(MediaTasksListController, 'list', member({ CHURCH: 'EDIT' })), ForbiddenException);
-});
-test('GET /tasks: quem vê só as dele recebe as dele; equipe filtra por responsável, situação, pedido e busca', async () => {
-  await w.accept.accept(COORD, REQUEST_ID, BOTH);
-  const ana = member({ MEDIA: 'VIEW' }, TENANT.id, ANA);
-  assert.deepEqual((await w.tasksList.list(ana, { page: 1, limit: 20 })).items.map((t) => t.number), [112, 113]);
-  const team = member({ MEDIA: 'EDIT' });
-  const all = await w.tasksList.list(team, { page: 1, limit: 20 });
-  assert.deepEqual(all.items.map((t) => t.number), [112, 113, 111]); // com prazo primeiro; sem prazo por último
-  assert.deepEqual(all.items[0], {
-    id: all.items[0].id, number: 112, title: 'Arte · Retiro', pieceTypeName: 'Arte para redes', status: 'TODO', urgent: true,
-    assignee: { id: ANA, name: 'Ana de Teste' }, dueDate: '2026-12-23', request: { id: REQUEST_ID, number: 37 },
-  });
-  assert.deepEqual([all.items[2].assignee, all.items[2].request, all.items[2].pieceTypeName], [null, null, null]);
-  const ids = async (q: object) => (await w.tasksList.list(team, { page: 1, limit: 20, ...q })).items.map((t) => t.number);
-  assert.deepEqual(await ids({ assigneeId: ANA }), [112, 113]);
-  assert.deepEqual(await ids({ status: ['IN_PROGRESS'] }), []);
-  assert.deepEqual(await ids({ requestId: REQUEST_ID, q: 'story' }), [113]);
-  assert.deepEqual(await ids({ q: '111' }), [111]);
-  assert.deepEqual(await ids({ limit: 1, page: 2 }), [113]);
-  const json = JSON.stringify(all);
-  for (const secret of ['storageKey', 'trackingToken', TENANT.id]) assert.ok(!json.includes(secret), secret);
-});
-test('GET /tasks: filtros da query chegam como lista e a busca não aceita lixo', async () => {
-  const q = await parse(ListTasksQueryDto, { status: 'TODO,IN_PROGRESS', page: '1' });
-  assert.deepEqual(q.status, ['TODO', 'IN_PROGRESS']);
-  assert.ok(await messages(ListTasksQueryDto, { status: 'NADA' }));
-  assert.ok(await messages(ListTasksQueryDto, { assigneeId: 'x' }));
 });
 
 test('contexto do aviso falha depois do commit: o aceite vale, as demandas existem e nada é lançado', async () => {
@@ -164,9 +131,42 @@ test('contexto do aviso falha depois do commit: o aceite vale, as demandas exist
     const d = await w.accept.accept(COORD, REQUEST_ID, BOTH);
     assert.equal(d.status, 'ACCEPTED');
     assert.equal(created().length, 2);
-    assert.equal(w.sent.length, 0);
+    assert.deepEqual(w.sent.map((m) => m.to), [emailOf(ANA)]); // só o do solicitante se perde
     assert.equal(warn.mock.callCount(), 1);
   } finally {
     warn.mock.restore();
+  }
+});
+
+test('aceite avisa cada responsável uma vez só, com todas as suas peças', async () => {
+  await w.accept.accept(COORD, REQUEST_ID, BOTH);
+  const [mail, ...more] = w.sent.filter((m) => m.to === emailOf(ANA));
+  assert.equal(more.length, 0);
+  assert.equal(mail.subject, '2 demandas atribuídas a você');
+  for (const part of ['#112', 'Arte · Retiro', '#113', 'Story · Retiro de teste', '23/12/2026']) {
+    assert.ok(mail.html.includes(part) && mail.text?.includes(part), part);
+  }
+  assert.match(mail.html, /\/midia\/demandas\?assigneeId=me/);
+});
+test('aceite com um responsável por peça: um aviso para cada, da sua demanda', async () => {
+  seedBia();
+  const [a, b] = BOTH.items;
+  await w.accept.accept(COORD, REQUEST_ID, { items: [a, { ...b, assigneeId: BIA }] });
+  const subjects = w.sent.filter((m) => m.to !== 'fulano@exemplo.org').map((m) => [m.to, m.subject]);
+  assert.deepEqual(subjects, [[emailOf(ANA), 'Demanda 112 atribuída a você'], [emailOf(BIA), 'Demanda 113 atribuída a você']]);
+});
+test('e-mail falhando não derruba o aceite, e um responsável não trava o outro', async () => {
+  const error = mock.method(Logger.prototype, 'error', () => undefined);
+  try {
+    const tried: string[] = [];
+    w = world({ mailer: { async send(m) { tried.push(m.to); throw new Error('caixa cheia'); } } });
+    seedAcceptScenario(w);
+    seedBia();
+    const [a, b] = BOTH.items;
+    const d = await w.accept.accept(COORD, REQUEST_ID, { items: [a, { ...b, assigneeId: BIA }] });
+    assert.deepEqual([d.status, created().length], ['ACCEPTED', 2]);
+    assert.deepEqual(tried.filter((to) => to !== 'fulano@exemplo.org'), [emailOf(ANA), emailOf(BIA)]);
+  } finally {
+    error.mock.restore();
   }
 });

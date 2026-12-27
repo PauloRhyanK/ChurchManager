@@ -1,5 +1,5 @@
 import { applyDecorators } from '@nestjs/common';
-import { MediaChannel, MediaRequestStatus, MediaTaskStatus } from '@prisma/client';
+import { MediaChannel, MediaRequestStatus } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -376,32 +376,4 @@ export class AcceptRequestDto {
 
   @OptionalText(2000)
   note?: string | null;
-}
-
-/**
- * Filtros de `GET /tasks`. `status` lê o valor cru da query, como em `ListRequestsQueryDto`
- * (lista separada por vírgula).
- */
-export class ListTasksQueryDto extends PageQueryDto {
-  @IsOptional()
-  @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => {
-    const raw = obj[key];
-    return typeof raw === 'string'
-      ? raw
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean)
-      : raw;
-  })
-  @IsArray({ message: '$property deve ser uma lista de situações' })
-  @IsEnum(MediaTaskStatus, { each: true, message: '$property deve ter só situações da lista' })
-  status?: MediaTaskStatus[];
-
-  @IsOptional()
-  @IsUUID('all', { message: '$property deve ser um id válido' })
-  assigneeId?: string;
-
-  @IsOptional()
-  @IsUUID('all', { message: '$property deve ser um id válido' })
-  requestId?: string;
 }

@@ -5,6 +5,7 @@ import { AuditService } from '../../audit/audit.service';
 import type { AuthUser } from '../../auth/auth-user';
 import { MediaTeamService } from '../settings/media-team.service';
 import { MediaTaskHistoryService } from '../tasks/media-task-history.service';
+import { TaskNotificationsService } from '../tasks/task-notifications.service';
 import type { AcceptRequestDto } from './media-requests.dto';
 import { MediaRequestNotifier } from './media-request-notifier';
 import { MediaRequestsService, type RequestDetailDto } from './media-requests.service';
@@ -27,6 +28,7 @@ export class MediaRequestAcceptService {
     private readonly team: MediaTeamService,
     private readonly history: MediaTaskHistoryService,
     private readonly notifier: MediaRequestNotifier,
+    private readonly taskNotifications: TaskNotificationsService,
   ) {}
 
   async accept(user: AuthUser, id: string, dto: AcceptRequestDto, now: Date = new Date()): Promise<RequestDetailDto> {
@@ -145,6 +147,7 @@ export class MediaRequestAcceptService {
     await this.requests.notifyAfterCommit(user, request, (ctx) =>
       this.notifier.accepted(ctx, tasks.map((t) => ({ title: t.title, dueDate: t.dueDate }))),
     );
+    await this.taskNotifications.assignedTogether(tenantId, tasks.map((t) => t.id));
     return this.requests.getDetail(user, request.id);
   }
 

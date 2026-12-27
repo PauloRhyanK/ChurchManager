@@ -18,8 +18,6 @@ import { MediaRequestAcceptService } from './requests/media-request-accept.servi
 import { MediaRequestNotifier } from './requests/media-request-notifier';
 import { MediaRequestsController } from './requests/media-requests.controller';
 import { MediaRequestsService } from './requests/media-requests.service';
-import { MediaTasksListController } from './requests/media-tasks-list.controller';
-import { MediaTasksListService } from './requests/media-tasks-list.service';
 import { PublicBriefingService } from './requests/public-briefing.service';
 import { PublicMediaRequestsController } from './requests/public-media-requests.controller';
 import { RequestAttachmentsCleanup } from './requests/request-attachments.cleanup';
@@ -31,6 +29,15 @@ import { MediaSettingsController } from './settings/media-settings.controller';
 import { MediaTeamService } from './settings/media-team.service';
 import { MediaWorkflowSettingsService } from './settings/media-workflow-settings.service';
 import { MediaTaskHistoryService } from './tasks/media-task-history.service';
+import { TaskActivityService } from './tasks/task-activity.service';
+import { TaskApprovalSummary } from './tasks/task-approval-summary';
+import { TaskChecklistService } from './tasks/task-checklist.service';
+import { TaskDueRoutine } from './tasks/task-due-routine';
+import { TaskMaterialsService } from './tasks/task-materials.service';
+import { TaskNotificationsService } from './tasks/task-notifications.service';
+import { TasksController } from './tasks/tasks.controller';
+import { TasksReadService } from './tasks/tasks-read.service';
+import { TasksService } from './tasks/tasks.service';
 import { MediaUploadService } from './upload/media-upload.service';
 import { MediaUploadsController } from './upload/media-uploads.controller';
 import { BatchTokenService } from './upload-links/batch-token.service';
@@ -65,7 +72,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
     MediaSettingsController,
     PublicMediaRequestsController,
     MediaRequestsController,
-    MediaTasksListController,
+    TasksController,
     UploadLinksController,
     PublicUploadLinksController,
     UploadBatchesController,
@@ -103,7 +110,14 @@ import { MediaWorkerService } from './worker/media-worker.service';
     RequestTrackingService,
     MediaTaskHistoryService,
     MediaRequestAcceptService,
-    MediaTasksListService,
+    TaskApprovalSummary,
+    TasksReadService,
+    TaskActivityService,
+    TasksService,
+    TaskChecklistService,
+    TaskMaterialsService,
+    TaskNotificationsService,
+    TaskDueRoutine,
     BatchTokenService,
     UploadLinksService,
     PublicUploadService,
