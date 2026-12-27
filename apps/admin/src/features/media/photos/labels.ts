@@ -5,6 +5,7 @@ import {
   Images,
   Loader2,
   Lock,
+  ScanSearch,
   Sparkles,
   UploadCloud,
 } from "lucide-react";
@@ -17,6 +18,7 @@ export const ALBUM_STATE: StatusMap<AlbumDisplayState> = {
   RECEIVING: { label: "Recebendo fotos", tone: "info", icon: UploadCloud },
   CURATION: { label: "Em curadoria", tone: "primary", icon: Sparkles },
   READY: { label: "Pronto", tone: "success", icon: CheckCircle2 },
+  RECOGNIZING: { label: "Reconhecendo", tone: "info", icon: ScanSearch },
   PUBLISHED: { label: "Publicado", tone: "success", icon: Images },
   OVERDUE: { label: "Prazo vencido", tone: "warning", icon: ClockAlert },
   CLOSING: { label: "Encerrando", tone: "info", icon: Loader2 },
@@ -34,6 +36,9 @@ export const EXCLUSIONS = Object.keys(EXCLUSION_LABEL) as AlbumExclusion[];
 
 /** "1 foto" / "412 fotos". */
 export const photoCount = (n: number) => `${n.toLocaleString("pt-BR")} ${n === 1 ? "foto" : "fotos"}`;
+
+/** "1 pessoa" / "3 pessoas". */
+export const peopleCount = (n: number) => `${n.toLocaleString("pt-BR")} ${n === 1 ? "pessoa" : "pessoas"}`;
 
 /** "Encerrar apaga 388 fotos do álbum. Os 24 destaques continuam no acervo. Não tem volta." */
 export function closeWarning({ photos, highlights }: Pick<AlbumCounts, "photos" | "highlights">): string {

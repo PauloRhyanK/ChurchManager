@@ -65,3 +65,22 @@ export function buildAlbumOverdueEmail(input: {
     ],
   });
 }
+
+/** Só quantidades: nenhum nome sai por e-mail. */
+export function buildRecognitionDoneEmail(input: {
+  to: string;
+  albumTitle: string;
+  albumUrl: string;
+  people: number;
+  pending: number;
+}): EmailMessage {
+  const found = input.people === 1 ? '1 pessoa encontrada' : `${input.people} pessoas encontradas`;
+  const waiting = input.pending === 0 ? 'Nada a conferir.' : input.pending === 1 ? '1 ligação a conferir.' : `${input.pending} ligações a conferir.`;
+  return message({
+    to: input.to,
+    subject: `Reconhecimento concluído · ${input.albumTitle}`,
+    heading: 'Reconhecimento concluído',
+    albumUrl: input.albumUrl,
+    lines: [`${input.albumTitle}: ${found}. ${waiting}`],
+  });
+}

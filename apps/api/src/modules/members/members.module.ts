@@ -82,6 +82,6 @@ import { SiteRegistrationsService } from './site/site-registrations.service';
     SiteRegistrationsService,
   ],
   // `TenantsModule` sai junto porque o `SiteIdentityGuard` é resolvido no módulo de quem o usa.
-  exports: [MembersService, MembersConsentsService, SiteIdentityService, SiteIdentityGuard, TenantsModule],
+  exports: [MembersService, MembersConsentsService, MembersSettingsService, SiteIdentityService, SiteIdentityGuard, TenantsModule],
 })
 export class MembersModule {}

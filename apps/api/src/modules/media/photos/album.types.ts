@@ -1,4 +1,4 @@
-import type { MediaAlbumExclusion, MediaAlbumPhoto, MediaAlbumStatus, Prisma } from '@prisma/client';
+import type { MediaAlbumExclusion, MediaAlbumPhoto, MediaAlbumStatus, MediaRecognitionStatus, Prisma } from '@prisma/client';
 import { MEDIA_ASSET_INCLUDE, type MediaAssetDto } from '../assets/media-asset.dto';
 
 export type AlbumAction = 'CLOSE_UPLOADS' | 'REOPEN_UPLOADS' | 'FINISH_CURATION' | 'REOPEN_CURATION' | 'CLOSE';
@@ -6,7 +6,7 @@ export type AlbumAction = 'CLOSE_UPLOADS' | 'REOPEN_UPLOADS' | 'FINISH_CURATION'
 export const ALBUM_PHOTO_ACTIONS = ['HIGHLIGHT', 'UNHIGHLIGHT', 'EXCLUDE', 'RESTORE', 'DELETE'] as const;
 export type AlbumPhotoAction = (typeof ALBUM_PHOTO_ACTIONS)[number];
 
-export const ALBUM_PHOTO_VIEWS = ['all', 'offered', 'excluded', 'highlights', 'processing', 'failed'] as const;
+export const ALBUM_PHOTO_VIEWS = ['all', 'offered', 'excluded', 'highlights', 'processing', 'failed', 'autoExcluded', 'withPeople'] as const;
 export type AlbumPhotoView = (typeof ALBUM_PHOTO_VIEWS)[number];
 
 export type AlbumDisplayState =
@@ -15,6 +15,7 @@ export type AlbumDisplayState =
   | 'RECEIVING'
   | 'CURATION'
   | 'READY'
+  | 'RECOGNIZING'
   | 'PUBLISHED'
   | 'OVERDUE'
   | 'CLOSING'
@@ -38,6 +39,7 @@ export type DisplayStateInput = {
   closesAt: Date | null;
   /** Fotos de álbum encerrado que o job ainda não apagou. */
   pendingDeletion: number;
+  recognitionStatus?: MediaRecognitionStatus | null;
 };
 
 /** O que `toPhotoDtos` e a exclusão exigem de cada foto. */
@@ -63,6 +65,8 @@ export interface MediaAlbumDto {
   closesAt: string | null;
   closedAt: string | null;
   closeStats: AlbumCloseStats | null;
+  /** `null` = o álbum nunca foi reconhecido. */
+  recognition: { status: MediaRecognitionStatus; people: number; pending: number } | null;
   createdBy: { id: string; name: string } | null;
   createdAt: string;
   permissions: { canUpload: boolean; canCurate: boolean; canClose: boolean };
@@ -73,6 +77,11 @@ export interface MediaAlbumPhotoDto {
   highlight: boolean;
   excluded: boolean;
   excludeReason: MediaAlbumExclusion | null;
+  /** Tirada da oferta pelo reconhecimento (criança em destaque). */
+  autoExcluded: boolean;
+  faces: number;
+  /** Pessoas confirmadas na foto. */
+  people: number;
   curatedBy: { id: string; name: string } | null;
   curatedAt: string | null;
   watermarkUrl: string | null;

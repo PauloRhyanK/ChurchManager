@@ -30,6 +30,7 @@ const routeLabels: Record<string, string> = {
   frequencia: "Frequência",
   nova: "Nova",
   recebidos: "Recebidos",
+  pessoas: "Pessoas",
   links: "Links de envio",
   versao: "Versão",
 };

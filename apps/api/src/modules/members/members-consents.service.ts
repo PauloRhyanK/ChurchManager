@@ -8,9 +8,19 @@ import { Actor, MODULE, PURPOSE_LABEL, SITE_ACTOR, assertAdultForFace, parseDate
 import { MembersTimelineService, type TimelineActor } from './members-timeline.service';
 import { MembersSettingsService } from './members-settings.service';
 
+/** Apaga o que outro módulo guarda por causa de um consentimento. Lançar impede a revogação. */
+export type ConsentRevokeHandler = (ctx: {
+  tenantId: string;
+  memberId: string;
+  consentId: string;
+  /** Sem `id` quando quem retira é a própria pessoa, pelo site. */
+  actor: TimelineActor;
+}) => Promise<void>;
+
 @Injectable()
 export class MembersConsentsService {
   private readonly logger = new Logger(MembersConsentsService.name);
+  private readonly revokeHandlers = new Map<MemberConsentPurpose, ConsentRevokeHandler[]>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -19,6 +29,11 @@ export class MembersConsentsService {
     private readonly timeline: MembersTimelineService,
     private readonly settings: MembersSettingsService,
   ) {}
+
+  /** Chamado antes de gravar toda revogação da finalidade, venha do painel ou do site. */
+  registerRevokeHandler(purpose: MemberConsentPurpose, handler: ConsentRevokeHandler): void {
+    this.revokeHandlers.set(purpose, [...(this.revokeHandlers.get(purpose) ?? []), handler]);
+  }
 
   private async assertMember(tenantId: string, id: string) {
     const m = await this.prisma.member.findFirst({ where: { id, tenantId }, select: { id: true, birthDate: true } });
@@ -180,6 +195,9 @@ export class MembersConsentsService {
       faceKeys = profile?.samples.map((s) => s.photoKey) ?? [];
       // Quem apaga dado biométrico precisa saber que apagou: falha de storage interrompe a revogação.
       for (const key of faceKeys) await this.storage.deletePrivateObject(key);
+    }
+    for (const handler of this.revokeHandlers.get(consent.purpose) ?? []) {
+      await handler({ tenantId, memberId, consentId, actor });
     }
 
     await this.prisma.$transaction(async (tx) => {

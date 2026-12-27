@@ -1,11 +1,13 @@
-import { ChevronLeft, ChevronRight, Droplets, Eye, ImageIcon, Star, Undo2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Droplets, Eye, ImageIcon, ScanFace, Star, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { IconButton } from "@/components/kit";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { FaceBoxes, PhotoPeopleBar, usePhotoPeople, type PhotoPeopleConfig } from "../faces/FaceBoxes";
 import { EXCLUSION_LABEL } from "../labels";
 import type { AlbumExclusion, AlbumPhoto } from "../types";
 import { keyOp, type CurationOp } from "./curation-state";
+import { isTyping } from "./is-typing";
 import { ReasonMenu } from "./ReasonMenu";
 
 export interface PhotoViewerProps {
@@ -19,15 +21,15 @@ export interface PhotoViewerProps {
   lastReason?: AlbumExclusion | null;
   /** Atalho `Z` e botão de desfazer. */
   onUndo?: () => void;
+  /** Rostos e pessoas (atalho `R`); sem isto, o visualizador não os mostra. */
+  people?: PhotoPeopleConfig;
 }
 
 const DARK_BUTTON = "text-white hover:bg-white/20 hover:text-white";
 
-const isTyping = (target: EventTarget | null) =>
-  target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
-
-/** Foto em tela cheia. Setas trocam de foto; `D` destaque, `X` fora da oferta, `Z` desfaz, `M` marca d'água. */
-export function PhotoViewer({ photos, index, onIndex, onClose, canCurate, onOp, lastReason = null, onUndo }: PhotoViewerProps) {
+/** Foto em tela cheia. Setas trocam de foto; `D` destaque, `X` fora da oferta, `Z` desfaz, `M` marca d'água, `R` rostos. */
+export function PhotoViewer({ photos, index, onIndex, onClose, canCurate, onOp, lastReason = null, onUndo, people }: PhotoViewerProps) {
+  const [showFaces, setShowFaces] = useState(false);
   const [marked, setMarked] = useState(false);
   const [askReason, setAskReason] = useState(false);
   const photo = photos[index];
@@ -53,6 +55,7 @@ export function PhotoViewer({ photos, index, onIndex, onClose, canCurate, onOp, 
     else if (key === "D" || key === "X") press(key);
     else if (key === "Z" && canCurate) onUndo?.();
     else if (key === "M") setMarked((m) => !m);
+    else if (key === "R" && people) setShowFaces((s) => !s);
     else return;
     e.preventDefault();
   };
@@ -84,7 +87,9 @@ export function PhotoViewer({ photos, index, onIndex, onClose, canCurate, onOp, 
           </DialogDescription>
         </div>
         <div className="relative min-h-0 flex-1">
-          {src ? (
+          {src && people && showFaces ? (
+            <PhotoWithFaces key={photo.id} photo={photo} src={src} people={people} />
+          ) : src ? (
             <img key={src} src={src} alt={photo.asset.title} className="h-full w-full object-contain" />
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-2 text-white/70">
@@ -144,6 +149,15 @@ export function PhotoViewer({ photos, index, onIndex, onClose, canCurate, onOp, 
             onClick={() => setMarked((m) => !m)}
             className={cn(DARK_BUTTON, marked && "bg-white/20")}
           />
+          {people && (
+            <IconButton
+              icon={ScanFace}
+              label={showFaces ? "Esconder rostos (R)" : "Ver rostos (R)"}
+              aria-pressed={showFaces}
+              onClick={() => setShowFaces((s) => !s)}
+              className={cn(DARK_BUTTON, showFaces && "bg-white/20")}
+            />
+          )}
           {photo.excluded && (
             <span className="ml-2 text-xs text-white/70">
               Fora da oferta{photo.excludeReason && `: ${EXCLUSION_LABEL[photo.excludeReason]}`}
@@ -158,5 +172,31 @@ export function PhotoViewer({ photos, index, onIndex, onClose, canCurate, onOp, 
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** A foto com as caixas por cima. O quadro tem a proporção da imagem: as caixas caem no lugar. */
+function PhotoWithFaces({ photo, src, people }: { photo: AlbumPhoto; src: string; people: PhotoPeopleConfig }) {
+  const data = usePhotoPeople(people, photo.id);
+  const [ratio, setRatio] = useState<number | null>(null);
+  const canTag = people.canTag && !photo.excluded;
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex min-h-0 flex-1 items-center justify-center [container-type:size]">
+        <div
+          className="relative"
+          style={ratio ? { width: `min(100cqw, ${ratio * 100}cqh)`, aspectRatio: String(ratio) } : { width: "100%", height: "100%" }}
+        >
+          <img
+            src={src}
+            alt={photo.asset.title}
+            className="h-full w-full object-contain"
+            onLoad={({ currentTarget: img }) => setRatio(img.naturalWidth / img.naturalHeight || 1)}
+          />
+          {ratio && <FaceBoxes data={data} canTag={canTag} />}
+        </div>
+      </div>
+      <PhotoPeopleBar data={data} canTag={canTag} />
+    </div>
   );
 }

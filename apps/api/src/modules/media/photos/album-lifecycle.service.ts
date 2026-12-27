@@ -10,6 +10,7 @@ import { AlbumNoticesService } from './album-notices.service';
 import { assertAlbumTransition, closeDeletablePhotosWhere } from './album-rules';
 import type { AlbumAction, AlbumCloseStats, MediaAlbumDto } from './album.types';
 import { albumAssetsWhere, AlbumsService, liveUploadsWhere } from './albums.service';
+import { AlbumRecognitionService } from './faces/album-recognition.service';
 import { ALBUM_TX, JOB_CLOSE_ALBUM } from './photos.constants';
 import { PhotoSettingsService } from './photo-settings.service';
 
@@ -25,6 +26,7 @@ export class AlbumLifecycleService {
     private readonly notices: AlbumNoticesService,
     private readonly jobs: MediaJobsService,
     private readonly audit: AuditService,
+    private readonly recognition: AlbumRecognitionService,
   ) {}
 
   async closeUploads(user: AuthUser, albumId: string): Promise<MediaAlbumDto> {
@@ -35,7 +37,7 @@ export class AlbumLifecycleService {
     return this.respond(user, await this.move(user, albumId, 'REOPEN_UPLOADS', { uploadsClosedAt: null }));
   }
 
-  /** Marca o prazo de guarda e avisa por e-mail. Falha de e-mail não desfaz a conclusão. */
+  /** Marca o prazo de guarda, começa o reconhecimento e avisa por e-mail. Falha nesses dois não desfaz a conclusão. */
   async finishCuration(user: AuthUser, albumId: string): Promise<MediaAlbumDto> {
     const { offerDays } = await this.settings.get(user.tenantId);
     const readyAt = new Date();
@@ -46,6 +48,7 @@ export class AlbumLifecycleService {
       });
       if (busy > 0) throw new ConflictException('Ainda há fotos enviando ou processando.');
     });
+    await this.recognition.startForAlbum(user.tenantId, albumId, { id: user.userId });
     const counts = (await this.albums.countsFor(album.tenantId, [album])).get(album.id)!;
     await this.notices.curationFinished(album, counts);
     return this.respond(user, album);
@@ -53,7 +56,9 @@ export class AlbumLifecycleService {
 
   /** `closeNoticeAt` fica: o aviso de prazo vencido é um por álbum. */
   async reopenCuration(user: AuthUser, albumId: string): Promise<MediaAlbumDto> {
-    return this.respond(user, await this.move(user, albumId, 'REOPEN_CURATION', { readyAt: null, closesAt: null }));
+    return this.respond(user, await this.move(user, albumId, 'REOPEN_CURATION', { readyAt: null, closesAt: null }, (tx) =>
+      this.recognition.assertNotRunning(user.tenantId, albumId, tx),
+    ));
   }
 
   /**

@@ -1,10 +1,14 @@
-import { useQueryClient } from "@tanstack/react-query";
-import { EyeOff, Images, Star, Tag, type LucideIcon } from "lucide-react";
+import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { Baby, EyeOff, Images, Star, Tag, Users, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
+import type { Paged } from "@/components/kit";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { toggleSelection, type SelectionState } from "../../library/library-rules";
-import { photoKeys, type Album, type AlbumExclusion, type AlbumPhotoView } from "../types";
+import { useMediaAccess } from "../../access";
+import { canTagIn } from "../faces/can-tag";
+import { photoKeys, type Album, type AlbumExclusion, type AlbumPhoto, type AlbumPhotoView } from "../types";
 import { inView, type CurationOp } from "./curation-state";
 import { PhotoGrid } from "./PhotoGrid";
 import { PhotoList } from "./PhotoList";
@@ -17,10 +21,10 @@ const NONE: SelectionState = { selected: [], anchor: null };
 /** Faltando estas fotos para o fim, o visualizador já pede a próxima página. */
 const NEAR_END = 10;
 
-type CurationView = Extract<AlbumPhotoView, "all" | "offered" | "excluded" | "highlights">;
+type CurationView = Extract<AlbumPhotoView, "all" | "offered" | "excluded" | "highlights" | "withPeople" | "autoExcluded">;
 
-/** Filtros da grade; cada um é também um contador do álbum. */
-function views({ counts }: Album): { value: CurationView; label: string; icon: LucideIcon; count: number }[] {
+/** Filtros da grade; quase todos são também um contador do álbum. */
+function views({ counts, recognition }: Album): { value: CurationView; label: string; icon: LucideIcon; count?: number }[] {
   return [
     { value: "all", label: "Todas", icon: Images, count: counts.photos },
     // Arquivo que ainda processa ou falhou não está na oferta; o excluído pode ser um deles, daí o piso.
@@ -32,6 +36,8 @@ function views({ counts }: Album): { value: CurationView; label: string; icon: L
     },
     { value: "excluded", label: "Fora da oferta", icon: EyeOff, count: counts.excluded },
     { value: "highlights", label: "Destaques", icon: Star, count: counts.highlights },
+    { value: "withPeople", label: "Com pessoas", icon: Users },
+    ...(recognition ? [{ value: "autoExcluded" as const, label: "Saíram sozinhas", icon: Baby }] : []),
   ];
 }
 
@@ -39,7 +45,10 @@ function views({ counts }: Album): { value: CurationView; label: string; icon: L
 export function CurationTab({ album, queue }: { album: Album; queue: CurationQueue }) {
   const qc = useQueryClient();
   const { canCurate } = album.permissions;
-  const [view, setView] = useState<CurationView>("all");
+  const { isPhotos, isAdmin } = useMediaAccess();
+  // O atalho da aba Pessoas já chega com o filtro.
+  const [searchParams] = useSearchParams();
+  const [view, setView] = useState<CurationView>(() => views(album).find((v) => v.value === searchParams.get("filtro"))?.value ?? "all");
   const { query, photos, apply, undo, remove, loadMore, canExtend } = useCuration(album.id, view, queue);
   const [selection, setSelection] = useState<SelectionState>(NONE);
   const [lastReason, setLastReason] = useState<AlbumExclusion | null>(null);
@@ -84,6 +93,17 @@ export function CurationTab({ album, queue }: { album: Album; queue: CurationQue
     }
   };
 
+  /** Só o selo da foto muda: buscar de novo tiraria do lugar a que está aberta. */
+  const peopleChanged = (photoId: string, people: number) => {
+    setKept((k) => new Set([...k, photoId]));
+    qc.setQueriesData<InfiniteData<Paged<AlbumPhoto>, number>>({ queryKey: photoKeys.photos(album.id) }, (data) =>
+      data?.pages
+        ? { ...data, pages: data.pages.map((page) => ({ ...page, items: page.items.map((p) => (p.id === photoId ? { ...p, people } : p)) })) }
+        : data,
+    );
+    void qc.invalidateQueries({ queryKey: photoKeys.photos(album.id), refetchType: "none" });
+  };
+
   const index = inViewer.findIndex((p) => p.id === openId);
   const showAt = (next: number) => {
     setOpenId(inViewer[next].id);
@@ -101,7 +121,7 @@ export function CurationTab({ album, queue }: { album: Album; queue: CurationQue
           <ToggleGroupItem key={value} value={value} variant="outline" size="sm" className="gap-2">
             <Icon className="h-4 w-4" aria-hidden="true" />
             {label}
-            <span className="tabular-nums text-muted-foreground">{count.toLocaleString("pt-BR")}</span>
+            {count !== undefined && <span className="tabular-nums text-muted-foreground">{count.toLocaleString("pt-BR")}</span>}
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
@@ -133,6 +153,7 @@ export function CurationTab({ album, queue }: { album: Album; queue: CurationQue
           canCurate={canCurate}
           lastReason={lastReason}
           onUndo={() => undo()}
+          people={{ albumId: album.id, canTag: (isPhotos || isAdmin) && canTagIn(album.status), onChanged: peopleChanged }}
           onOp={(op) => {
             setKept((k) => new Set([...k, ...op.ids]));
             run(op);

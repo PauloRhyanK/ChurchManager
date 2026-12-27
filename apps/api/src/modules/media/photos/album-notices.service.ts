@@ -4,7 +4,7 @@ import type { MediaAlbum } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { type EmailMessage, Mailer } from '../../mail/mailer';
 import { panelUrl } from '../upload-links/panel-url';
-import { buildAlbumOverdueEmail, buildCurationFinishedEmail } from './album-emails';
+import { buildAlbumOverdueEmail, buildCurationFinishedEmail, buildRecognitionDoneEmail } from './album-emails';
 import type { AlbumCounts } from './album.types';
 import { PhotoSettingsService } from './photo-settings.service';
 
@@ -39,6 +39,12 @@ export class AlbumNoticesService {
         excluded: counts.excluded,
         closesAt: album.closesAt!,
       }),
+    );
+  }
+
+  async recognitionDone(album: MediaAlbum, summary: { people: number; pending: number }): Promise<void> {
+    await this.deliver(album, 'reconhecimento concluído', async () => (to) =>
+      buildRecognitionDoneEmail({ to, albumTitle: album.title, albumUrl: this.albumUrl(album.id), people: summary.people, pending: summary.pending }),
     );
   }
 

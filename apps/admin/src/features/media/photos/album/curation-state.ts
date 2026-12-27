@@ -52,5 +52,7 @@ export function inView(photo: AlbumPhoto, view: AlbumPhotoView): boolean {
   if (view === "offered") return !photo.excluded;
   if (view === "excluded") return photo.excluded;
   if (view === "highlights") return photo.highlight;
+  if (view === "autoExcluded") return photo.autoExcluded && photo.excluded;
+  if (view === "withPeople") return photo.people > 0;
   return true;
 }
