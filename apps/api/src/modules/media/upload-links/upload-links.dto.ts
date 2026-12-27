@@ -1,7 +1,9 @@
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   ArrayUnique,
+  Equals,
   IsArray,
   IsBoolean,
   IsEmail,
@@ -12,12 +14,15 @@ import {
   IsString,
   IsUUID,
   Length,
+  Matches,
   Max,
   MaxLength,
   Min,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator';
 import { PageQueryDto } from '../../../common/pagination';
+import { UploadPartDto } from '../upload/dto/complete-upload.dto';
 import type { UploadLinkState } from './upload-links.rules';
 
 type RawInput = { obj: Record<string, unknown>; key: string };
@@ -123,4 +128,103 @@ export interface UploadLinkDto {
   counts: { batches: number; files: number; inReview: number };
   createdBy: { id: string; name: string } | null;
   createdAt: string;
+}
+
+// ---------- página pública (especificação, seção 4.2) ----------
+
+export class CreateBatchDto {
+  @Transform(trim)
+  @IsString({ message: 'Informe o seu nome.' })
+  @Length(2, 255, { message: 'O nome deve ter de 2 a 255 caracteres.' })
+  name!: string;
+
+  @IsOptional()
+  @Transform(trimToNull)
+  @IsString({ message: 'Contato inválido.' })
+  @MaxLength(255, { message: 'O contato deve ter até 255 caracteres.' })
+  contact?: string | null;
+
+  /** Só o `true` do JSON vale: a conversão implícita aceitaria qualquer texto. */
+  @Transform(raw, { toClassOnly: true })
+  @Equals(true, { message: 'É preciso aceitar o uso das imagens.' })
+  accepted!: boolean;
+
+  /** Campo-armadilha: fica escondido na página, só robô preenche. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  website?: string;
+}
+
+/** O `batchToken` vai sempre no corpo, nunca na URL. */
+export class BatchTokenDto {
+  @IsString({ message: 'Sessão de envio inválida.' })
+  @Length(1, 2000, { message: 'Sessão de envio inválida.' })
+  batchToken!: string;
+}
+
+export class OpenLinkUploadDto extends BatchTokenDto {
+  @IsString({ message: 'Informe o nome do arquivo.' })
+  @Length(1, 255, { message: 'O nome do arquivo deve ter de 1 a 255 caracteres.' })
+  fileName!: string;
+
+  @IsString({ message: 'Tipo de arquivo inválido.' })
+  @MaxLength(127, { message: 'Tipo de arquivo inválido.' })
+  @Matches(/^[\w.+-]+\/[\w.+-]+$/, { message: 'Tipo de arquivo inválido.' })
+  contentType!: string;
+
+  @IsInt({ message: 'Tamanho de arquivo inválido.' })
+  @Min(1, { message: 'O arquivo está vazio.' })
+  sizeBytes!: number;
+
+  @IsOptional()
+  @IsInt({ message: 'Largura inválida.' })
+  @Min(1, { message: 'Largura inválida.' })
+  @Max(100000, { message: 'Largura inválida.' })
+  width?: number | null;
+
+  @IsOptional()
+  @IsInt({ message: 'Altura inválida.' })
+  @Min(1, { message: 'Altura inválida.' })
+  @Max(100000, { message: 'Altura inválida.' })
+  height?: number | null;
+
+  @IsOptional()
+  @IsInt({ message: 'Duração inválida.' })
+  @Min(0, { message: 'Duração inválida.' })
+  @Max(1_000_000, { message: 'Duração inválida.' })
+  durationSeconds?: number | null;
+}
+
+export class LinkUploadPartsDto extends BatchTokenDto {
+  @IsArray({ message: 'Partes inválidas.' })
+  @ArrayMinSize(1, { message: 'Partes inválidas.' })
+  @ArrayMaxSize(50, { message: 'Peça no máximo 50 partes por vez.' })
+  @ArrayUnique({ message: 'Partes repetidas.' })
+  @IsInt({ each: true, message: 'Partes inválidas.' })
+  @Min(1, { each: true, message: 'Partes inválidas.' })
+  @Max(10000, { each: true, message: 'Partes inválidas.' })
+  numbers!: number[];
+}
+
+export class CompleteLinkUploadDto extends BatchTokenDto {
+  @IsOptional()
+  @IsArray({ message: 'Partes inválidas.' })
+  @ArrayMaxSize(10000, { message: 'Partes inválidas.' })
+  @ValidateNested({ each: true })
+  @Type(() => UploadPartDto)
+  parts?: UploadPartDto[];
+}
+
+/** `GET /upload-links/:token` da página pública. */
+export interface PublicUploadPageDto {
+  /** `logoUrl` sempre `null`: não existe logo de igreja no código (D8). */
+  church: { name: string; logoUrl: string | null };
+  title: string;
+  message: string | null;
+  consentText: string;
+  acceptVideo: boolean;
+  maxFiles: number;
+  limits: { imageBytes: number; videoBytes: number };
+  expiresAt: string | null;
 }
