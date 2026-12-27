@@ -84,6 +84,10 @@ lista = {"chave": ["a", "b"], "outra": 1}
 limpo, seg = f.separar_segredos(lista)
 conferir("lista de segredos guarda o lugar", limpo == {"chave": [None, None], "outra": 1} and f.juntar_segredos(limpo, seg) == lista, limpo)
 conferir("sem segredo, lista vazia", f.separar_segredos({"a": 1})[1] == [])
+numeros = {"obs": {"senha": 123456, "porta": 4455, "usar_senha": True}}
+limpo, seg = f.separar_segredos(numeros)
+conferir("senha só de dígitos também é segredo", limpo == {"obs": {"porta": 4455, "usar_senha": True}}
+         and f.juntar_segredos(limpo, seg) == numeros, limpo)
 conferir("texto do caminho", f.texto_do_caminho(["luz", "frente", "endereco"]) == "luz.frente.endereco")
 
 print()

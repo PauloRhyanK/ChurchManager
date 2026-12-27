@@ -152,6 +152,55 @@ Roteiro da conferência na igreja:
    `registro/`.
 5. O PC do som, enquanto estiver na versão antiga, fica fora deste roteiro.
 
+### Base valendo (passo B)
+
+No passo B a Base pode passar a ser a **fonte** de um documento: o programa lê e
+grava pela Base, e o arquivo antigo vira um espelho que a Ponte reescreve a cada
+mudança (é por ele que dá para voltar atrás sem perder nada). Cada documento tem a
+sua marca; enquanto ninguém liga, tudo continua no arquivo, como no passo A.
+
+No `maquina.yaml` de cada PC:
+
+```yaml
+base_valendo: [cores_salvas, luz_nomes]   # ou: todos
+base_arquivo: [luz_nomes]                 # volta ao arquivo; vence o base_valendo
+```
+
+As variáveis `PONTE_BASE_VALENDO` e `PONTE_BASE_ARQUIVO` (nomes separados por
+vírgula) passam por cima do `maquina.yaml`. `config` e `chegada` ficam sempre no
+arquivo. Num PC secundário, `config` e `ajustes` também: são os do posto dele.
+`/api/base/estado` mostra o modo de cada documento em `"modos"`.
+
+Ver e desfazer mudanças, no PC principal, com a Ponte aberta:
+
+```
+python verificar_base.py --historico 20     # as 20 últimas revisões, com autor
+python verificar_base.py --desfazer 57      # revisão nova que repõe o valor de antes da 57
+```
+
+#### Roteiro da igreja para o passo B
+
+Nada muda nas telas ao atualizar: todo documento continua no arquivo. Antes de ligar
+a Base como fonte, com todos os PCs já atualizados:
+
+1. Em cada PC: `python verificar_base.py`. No principal, o esperado é
+   `Base igual à configuração de hoje.`
+2. Parear **de novo** cada PC secundário, agora com o perfil **pc**: no principal, gerar
+   o código em Configurações › Aparelhos; no secundário,
+   `python parear_este_pc.py <código>`. Um PC pareado antes com outro perfil só recebe a
+   cópia, não grava. Depois, revogar o pareamento antigo dele.
+3. No principal: `python verificar_base.py --sem-par 7` mostra os comandos dos últimos
+   7 dias que chegaram sem identificação. Parear os aparelhos que aparecerem.
+
+**Ensaiar num PC** (fora do culto): `base_valendo: todos` no `maquina.yaml` do principal
+e, depois, no do secundário; reiniciar as duas Pontes. Salvar uma cor no secundário e
+ver no principal. **Voltar:** `base_arquivo: todos` e reiniciar; os arquivos já têm o
+último valor.
+
+Se um secundário gravou sozinho enquanto o principal estava fora, o que só ele tinha fica
+em `base/conflito/` naquele PC e aparece em `/api/base/estado` (`copia.conflito`). A Ponte
+não junta sozinha.
+
 ## Instalar num PC novo
 
 O jeito de um arquivo só: abrir `https://ponte.igrejaparaiso.com.br/instalar` no PC

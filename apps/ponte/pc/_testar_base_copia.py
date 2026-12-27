@@ -3,7 +3,7 @@
     python _testar_base_copia.py
 
 Duas Bases em pastas temporarias fazem o papel do principal e do secundario;
-`buscar` chama a Base do principal direto, sem rede. No fim, a rota
+`buscar(rev, id, marca)` chama a Base do principal direto, sem rede. No fim, a rota
 /api/base/desde do app em simulacao.
 """
 
@@ -40,7 +40,7 @@ principal.gravar("config", {"obs": {"porta": 4455}}, quem)
 principal.gravar("luzes_templo", {"credencial": "TUYA-XYZ"}, quem)
 daqui = Base(os.path.join(raiz, "s"))
 anotado = []
-c = cp.Copia(daqui, lambda rev, i: (principal.desde(rev, de_id=i), 200), registrar=lambda o, **k: anotado.append(o))
+c = cp.Copia(daqui, lambda rev, i, m: (principal.desde(rev, de_id=i), 200), registrar=lambda o, **k: anotado.append(o))
 conferir("primeira busca traz tudo", c.uma_vez() == principal.rev() and daqui.ler("config") == principal.ler("config"))
 conferir("segredo nao viaja", daqui.ler("luzes_templo") is None and "TUYA-XYZ" not in json.dumps(principal.desde(0)))
 principal.mudar("config", ["obs", "porta"], 4460, quem)
@@ -49,13 +49,13 @@ conferir("registro anota a copia", anotado.count("cópia da Base") == 2, anotado
 conferir("retrato da copia boa", c.retrato()["ok"] is True and c.retrato()["rev"] == principal.rev() and c.retrato()["erro"] is None, c.retrato())
 
 print("falhas")
-nao = cp.Copia(Base(os.path.join(raiz, "n")), lambda rev, i: ({"erro": "x", "nao_autorizado": True}, 403), registrar=lambda o, **k: anotado.append(o))
+nao = cp.Copia(Base(os.path.join(raiz, "n")), lambda rev, i, m: ({"erro": "x", "nao_autorizado": True}, 403), registrar=lambda o, **k: anotado.append(o))
 conferir("403 vira aviso de pareamento", nao.uma_vez() is None and "pareado" in nao.retrato()["erro"])
-desligada = cp.Copia(Base(os.path.join(raiz, "d")), lambda rev, i: ({"erro": "x"}, 404))
+desligada = cp.Copia(Base(os.path.join(raiz, "d")), lambda rev, i, m: ({"erro": "x"}, 404))
 conferir("404 diz que a Base do principal esta desligada", desligada.uma_vez() is None and "desligada" in desligada.retrato()["erro"])
 
 
-def caiu(rev, i):
+def caiu(rev, i, m):
     raise OSError("sem rede")
 
 
@@ -65,7 +65,7 @@ conferir("falha repetida sai uma vez por hora", anotado.count("cópia da Base fa
 
 print("principal recriado")
 novo = Base(os.path.join(raiz, "p2")); novo.gravar("config", {"obs": {"porta": 1}}, quem)
-c2 = cp.Copia(daqui, lambda rev, i: (novo.desde(rev, de_id=i), 200))
+c2 = cp.Copia(daqui, lambda rev, i, m: (novo.desde(rev, de_id=i), 200))
 conferir("principal recriado: a copia recomeca dele", c2.uma_vez() == 1 and daqui.id() == novo.id() and daqui.ler("config")["obs"]["porta"] == 1)
 conferir("a copia antiga fica guardada", len(glob.glob(os.path.join(raiz, "antes-da-base", "copia-*"))) == 1)
 

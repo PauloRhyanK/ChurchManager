@@ -123,6 +123,8 @@ if ($jaTinha) {
             Remove-Item (Join-Path $origem $dele) -Force -ErrorAction SilentlyContinue
         }
     }
+    # A Base do instalador e so para PC novo: este ja tem a sua (ou a busca no principal).
+    Remove-Item (Join-Path $origem "_do_instalador\base.json") -Force -ErrorAction SilentlyContinue
     Aviso "este PC ja tinha a ponte: atualizei o projeto e mantive a configuracao e o estado dele."
 }
 New-Item -ItemType Directory -Path $DESTINO -Force | Out-Null
