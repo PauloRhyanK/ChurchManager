@@ -33,6 +33,18 @@ export class MediaLinksService {
     return this.url(`/midia/demandas/${taskId}/versao/${deliverableId}`);
   }
 
+  panelTaskUrl(id: string): string {
+    return this.url(`/midia/demandas/${id}`);
+  }
+
+  panelTasksUrl(): string {
+    return this.url('/midia/demandas');
+  }
+
+  panelRulesUrl(): string {
+    return this.url('/midia/configuracoes?aba=regras');
+  }
+
   private url(path: string): string {
     const base = resolveAdminWebBaseUrl({
       adminWebBaseUrl: this.config.get<string>('ADMIN_WEB_BASE_URL'),

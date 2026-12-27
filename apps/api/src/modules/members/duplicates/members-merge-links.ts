@@ -100,3 +100,35 @@ export async function moveCellLinks(tx: Tx, tenantId: string, from: string, to: 
     await tx.cellConsolidation.updateMany({ where: { tenantId, [f]: from }, data: { [f]: to } });
   }
 }
+
+/**
+ * Cadastro do rosto da busca de fotos e ligações com as fotos dos álbuns. Uma pessoa tem um cadastro
+ * e uma ligação por foto: vale a da ficha que fica, salvo quando só a outra foi confirmada.
+ * Devolve as fotos de referência que sobraram, para quem chama apagar do storage.
+ */
+export async function movePhotoLinks(tx: Tx, tenantId: string, from: string, to: string): Promise<string[]> {
+  const mine = { where: { tenantId, memberId: from } };
+  const kept = { where: { tenantId, memberId: to } };
+  const data = { memberId: to };
+
+  // Antes das ligações: a busca em curso tranca esta linha, então o que ela gravou já aparece abaixo.
+  await tx.$executeRaw`SELECT 1 FROM media_face_enrollments WHERE member_id IN (${from}::uuid, ${to}::uuid) ORDER BY id FOR UPDATE`;
+  const matches = new Map((await tx.mediaPersonMatch.findMany(kept)).map((m) => [m.albumPhotoId, m]));
+  for (const m of await tx.mediaPersonMatch.findMany(mine)) {
+    const same = matches.get(m.albumPhotoId);
+    if (same && (same.status === 'CONFIRMED' || m.status !== 'CONFIRMED')) {
+      await tx.mediaPersonMatch.delete({ where: { id: m.id } });
+      continue;
+    }
+    if (same) await tx.mediaPersonMatch.delete({ where: { id: same.id } });
+    await tx.mediaPersonMatch.update({ where: { id: m.id }, data });
+  }
+
+  if ((await tx.mediaFaceEnrollment.count(kept)) === 0) {
+    await tx.mediaFaceEnrollment.updateMany({ ...mine, data });
+    return [];
+  }
+  const leftover = await tx.mediaFaceEnrollment.findMany({ ...mine, select: { photoKey: true } });
+  await tx.mediaFaceEnrollment.deleteMany(mine);
+  return leftover.map((e) => e.photoKey);
+}

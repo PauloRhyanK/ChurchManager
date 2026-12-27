@@ -7,7 +7,7 @@ import type { AddChecklistItemDto, UpdateChecklistItemDto } from './dto/task-wri
 import { auditPart, lockTask } from './task-write';
 import { type ChecklistItemDto, readChecklist, TasksReadService } from './tasks-read.service';
 
-const MAX_ITEMS = 30;
+export const MAX_ITEMS = 30;
 
 /** Checklist da demanda. Quem vê a demanda pode mexer; toda escrita devolve a lista como ficou. */
 @Injectable()

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { AlbumPhoto } from "../types";
-import { applyOp, keyOp, undoOps } from "./curation-state";
+import { applyOp, inView, keyOp, undoOps } from "./curation-state";
 
 const p = (id: string, over: Partial<AlbumPhoto> = {}) => ({ id, highlight: false, excluded: false, excludeReason: null, ...over }) as AlbumPhoto;
 
@@ -27,4 +27,10 @@ it("destaque e fora da oferta são independentes", () => {
   const photo = p("a", { highlight: true });
   expect(applyOp(photo, { action: "EXCLUDE", ids: ["a"], reason: "MINOR" })).toMatchObject({ highlight: true, excluded: true, excludeReason: "MINOR" });
   expect(applyOp(photo, { action: "UNHIGHLIGHT", ids: ["b"] })).toBe(photo);
+});
+it("com pessoas e saíram sozinhas: a que voltou para a oferta não conta mais como saída", () => {
+  expect(inView(p("a", { people: 1 }), "withPeople")).toBe(true);
+  expect(inView(p("a", { people: 0 }), "withPeople")).toBe(false);
+  expect(inView(p("a", { autoExcluded: true, excluded: true }), "autoExcluded")).toBe(true);
+  expect(inView(p("a", { autoExcluded: true, excluded: false }), "autoExcluded")).toBe(false);
 });

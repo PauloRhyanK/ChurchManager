@@ -52,6 +52,7 @@ const album = (over: Partial<Album> = {}): Album => ({
   closesAt: null,
   closedAt: null,
   closeStats: null,
+  recognition: null,
   createdBy: null,
   createdAt: "2026-12-20T12:00:00.000Z",
   permissions: { canUpload: false, canCurate: true, canClose: true },

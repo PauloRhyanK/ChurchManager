@@ -1,4 +1,5 @@
 import type { MediaAsset } from "../types";
+import type { RecognitionStatus } from "./faces/types";
 
 export type AlbumStatus = "OPEN" | "CURATION" | "READY" | "PUBLISHED" | "CLOSED";
 export type AlbumDisplayState =
@@ -7,13 +8,14 @@ export type AlbumDisplayState =
   | "RECEIVING"
   | "CURATION"
   | "READY"
+  | "RECOGNIZING"
   | "PUBLISHED"
   | "OVERDUE"
   | "CLOSING"
   | "CLOSED";
 export type AlbumExclusion = "QUALITY" | "DUPLICATE" | "MINOR" | "SENSITIVE" | "OTHER";
 export type AlbumPhotoAction = "HIGHLIGHT" | "UNHIGHLIGHT" | "EXCLUDE" | "RESTORE" | "DELETE";
-export type AlbumPhotoView = "all" | "offered" | "excluded" | "highlights" | "processing" | "failed";
+export type AlbumPhotoView = "all" | "offered" | "excluded" | "highlights" | "processing" | "failed" | "autoExcluded" | "withPeople";
 export type AlbumTransition = "close-uploads" | "reopen-uploads" | "finish-curation" | "reopen-curation";
 
 export interface AlbumCounts {
@@ -42,6 +44,8 @@ export interface Album {
   closesAt: string | null;
   closedAt: string | null;
   closeStats: { photos: number; highlights: number; excluded: number; deleted: number } | null;
+  /** Resumo; `null` = nunca foi reconhecido. */
+  recognition: { status: RecognitionStatus; people: number; pending: number } | null;
   createdBy: { id: string; name: string } | null;
   createdAt: string;
   permissions: { canUpload: boolean; canCurate: boolean; canClose: boolean };
@@ -53,6 +57,11 @@ export interface AlbumPhoto {
   /** Fora da oferta ao membro. */
   excluded: boolean;
   excludeReason: AlbumExclusion | null;
+  /** Tirada da oferta pelo reconhecimento (criança em destaque). */
+  autoExcluded: boolean;
+  faces: number;
+  /** Pessoas confirmadas na foto. */
+  people: number;
   curatedBy: { id: string; name: string } | null;
   curatedAt: string | null;
   /** URL assinada da prévia com marca d'água; `null` enquanto não há. */

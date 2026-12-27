@@ -36,6 +36,7 @@ vi.mock("@/features/sermons/pages/SermonSlidesPage", () => ({ default: () => <p>
 vi.mock("@/features/events/pages/RegistrationsPage", () => ({
   default: () => <p>Página de inscrições</p>,
 }));
+vi.mock("@/features/media/overview/MediaHomePage", () => ({ default: () => <p>Visão geral da mídia</p> }));
 vi.mock("@/components/layout/DashboardLayout", () => ({
   DashboardLayout: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
@@ -238,7 +239,7 @@ describe("AppRoutes — Mídia", () => {
   it("com só MEDIA_PHOTOS abre a visão geral, mas não os pedidos", async () => {
     perms.modules = { MEDIA_PHOTOS: "VIEW" };
     renderAt("/midia");
-    expect(await screen.findByText("Visão geral")).toBeInTheDocument();
+    expect(await screen.findByText("Visão geral da mídia")).toBeInTheDocument();
     act(() => void navigate("/midia/pedidos"));
     expect(await screen.findByText("Página inicial")).toBeInTheDocument();
   });

@@ -12,6 +12,7 @@ import {
   closeDeletablePhotosWhere,
   photoViewWhere,
 } from './album-rules';
+import type { DisplayStateInput } from './album.types';
 
 const NOW = new Date('2026-12-20T12:00:00Z');
 const DAY = new Date('2026-12-14T00:00:00Z');
@@ -32,6 +33,16 @@ test('displayState segue a tabela da seção 4.3', () => {
   );
   assert.equal(ds('READY', {}, { closesAt: new Date('2027-01-01T00:00:00Z') }), 'READY');
   assert.equal(ds('READY', {}, { closesAt: new Date('2026-12-19T00:00:00Z') }), 'OVERDUE');
+});
+
+test('álbum pronto com o reconhecimento rodando aparece como RECOGNIZING', () => {
+  const at = (recognitionStatus: DisplayStateInput['recognitionStatus'], status: DisplayStateInput['status'] = 'READY') =>
+    albumDisplayState(
+      { status, counts: { photos: 1, uploading: 0, processing: 0 }, closesAt: null, pendingDeletion: 0, recognitionStatus },
+      NOW,
+    );
+  assert.deepEqual([at('INDEXING'), at('MATCHING'), at('DONE'), at('FAILED'), at('PURGED'), at(null)], ['RECOGNIZING', 'RECOGNIZING', 'READY', 'READY', 'READY', 'READY']);
+  assert.equal(at('MATCHING', 'CLOSED'), 'CLOSED');
 });
 
 test('transições: só as da tabela; o resto é 409', () => {

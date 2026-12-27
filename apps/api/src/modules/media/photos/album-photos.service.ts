@@ -17,6 +17,8 @@ import { ALBUM_PHOTO_ORDER, CURATION_STATUSES, notAllowedIn, photoViewWhere } fr
 import { PHOTO_INCLUDE, type AlbumPhotoAction, type MediaAlbumPhotoDto, type PhotoWithAsset } from './album.types';
 import { AlbumsService } from './albums.service';
 import type { AlbumPhotosQueryDto, PhotosBatchDto } from './dto/photos.dto';
+import { FacePurgeService } from './faces/face-purge.service';
+import { PersonMatchesService } from './faces/person-matches.service';
 import { ALBUM_PHOTOS_PAGE_SIZE, ALBUM_TX, JOB_REWATERMARK } from './photos.constants';
 
 export type BatchContext = {
@@ -31,6 +33,7 @@ const NOT_FAILED = 'Só dá para tentar de novo uma foto que falhou.';
 /** Jobs postos na fila ao mesmo tempo em "refazer marca d'água". */
 const ENQUEUE_PARALLEL = 10;
 
+const ids = (photos: PhotoWithAsset[]) => photos.map((p) => p.id);
 const assetIds = (photos: PhotoWithAsset[]) => photos.map((p) => p.assetId);
 const names = (photos: PhotoWithAsset[]) => {
   const shown = photos.slice(0, 3).map((p) => p.asset.originalName);
@@ -50,6 +53,8 @@ export class AlbumPhotosService {
     private readonly jobs: MediaJobsService,
     private readonly audit: AuditService,
     private readonly uploads: MediaUploadService,
+    private readonly purge: FacePurgeService,
+    private readonly matches: PersonMatchesService,
   ) {}
 
   async list(user: AuthUser, albumId: string, q: AlbumPhotosQueryDto): Promise<Paged<MediaAlbumPhotoDto>> {
@@ -77,16 +82,21 @@ export class AlbumPhotosService {
   }
 
   async toPhotoDtos(photos: PhotoWithAsset[], user: AuthUser): Promise<MediaAlbumPhotoDto[]> {
-    const assets = await this.assets.toDtoMany(
-      photos.map((p) => p.asset),
-      user,
-    );
+    const [assets, counts] = await Promise.all([
+      this.assets.toDtoMany(
+        photos.map((p) => p.asset),
+        user,
+      ),
+      this.matches.photoCounts(user.tenantId, ids(photos)),
+    ]);
     return Promise.all(
       photos.map(async (p, i) => ({
         id: p.id,
         highlight: p.highlight,
         excluded: p.excluded,
         excludeReason: p.excludeReason,
+        autoExcluded: p.autoExcluded,
+        ...counts.get(p.id)!,
         curatedBy: p.curatedById ? { id: p.curatedById, name: p.curatedByName ?? '' } : null,
         curatedAt: p.curatedAt?.toISOString() ?? null,
         watermarkUrl: p.asset.watermarkKey
@@ -148,15 +158,15 @@ export class AlbumPhotosService {
     const { tenantId } = ctx.album;
     const changed = ctx.photos.filter((p) => p.highlight);
     return this.curate(ctx, changed, { highlight: false }, async (tx) => {
-      const ids = assetIds(changed);
-      const used = new Set(await findAssetsInUse(tx, tenantId, ids));
+      const changedAssets = assetIds(changed);
+      const used = new Set(await findAssetsInUse(tx, tenantId, changedAssets));
       if (used.size > 0) {
         const inUse = changed.filter((p) => used.has(p.assetId));
         throw new ConflictException(`Em uso numa demanda: ${names(inUse)}. Tire de lá antes.`);
       }
-      await tx.mediaAsset.updateMany({ where: { id: { in: ids }, tenantId }, data: { inLibrary: false, collectionId: null } });
+      await tx.mediaAsset.updateMany({ where: { id: { in: changedAssets }, tenantId }, data: { inLibrary: false, collectionId: null } });
       // A capa de uma coleção é vista por quem só tem o acervo.
-      await tx.mediaCollection.updateMany({ where: { tenantId, coverAssetId: { in: ids } }, data: { coverAssetId: null } });
+      await tx.mediaCollection.updateMany({ where: { tenantId, coverAssetId: { in: changedAssets } }, data: { coverAssetId: null } });
     });
   }
 
@@ -165,18 +175,29 @@ export class AlbumPhotosService {
     const { reason } = ctx.dto;
     if (!reason) throw new BadRequestException('Escolha o motivo.');
     const changed = ctx.photos.filter((p) => !p.excluded || p.excludeReason !== reason);
-    return this.curate(ctx, changed, { excluded: true, excludeReason: reason });
+    return this.curate(ctx, changed, { excluded: true, excludeReason: reason }, (tx) => this.forgetFaces(tx, ctx.album, changed));
   }
 
   async applyRestore(ctx: BatchContext): Promise<number> {
     const changed = ctx.photos.filter((p) => p.excluded);
-    return this.curate(ctx, changed, { excluded: false, excludeReason: null });
+    return this.curate(ctx, changed, { excluded: false, excludeReason: null }, async (tx) => {
+      // A equipe decidiu: o reconhecimento não tira de novo a que ele tinha tirado.
+      await tx.mediaAlbumPhoto.updateMany({
+        where: { id: { in: ids(changed) }, albumId: ctx.album.id, tenantId: ctx.album.tenantId, autoExcluded: true },
+        data: { autoExcluded: false, minorOverride: true },
+      });
+    });
   }
 
   /** Tira do álbum e do bucket. Se o storage falha no meio, o registro diz quantas saíram. */
   async applyDelete(ctx: BatchContext): Promise<number> {
     const { album } = ctx;
     if (ctx.photos.some((p) => p.highlight)) throw new ConflictException('Tire o destaque antes de apagar.');
+    await this.prisma.$transaction(async (tx) => {
+      const { status } = await lockAlbum(tx, album.tenantId, album.id);
+      if (!CURATION_STATUSES.DELETE.includes(status)) throw notAllowedIn(status);
+      await this.forgetFaces(tx, album, ctx.photos);
+    }, ALBUM_TX);
     const erased: string[] = [];
     try {
       await this.eraser.erase(ctx.photos, (p) => erased.push(p.id));
@@ -190,6 +211,12 @@ export class AlbumPhotosService {
       }
     }
     return erased.length;
+  }
+
+  /** Rostos e ligações somem agora; do índice do motor, pela fila. */
+  private async forgetFaces(tx: Prisma.TransactionClient, album: MediaAlbum, photos: PhotoWithAsset[]): Promise<void> {
+    const engineFaceIds = await this.purge.detachPhotos(tx, album.tenantId, album.id, ids(photos));
+    await this.purge.enqueueUnindex(album.tenantId, album.id, engineFaceIds, tx);
   }
 
   /** Foto que falhou volta à fila, com marca d'água. */
@@ -256,7 +283,7 @@ export class AlbumPhotosService {
       const { status } = await lockAlbum(tx, album.tenantId, album.id);
       if (!CURATION_STATUSES[dto.action].includes(status)) throw notAllowedIn(status);
       const { count } = await tx.mediaAlbumPhoto.updateMany({
-        where: { id: { in: changed.map((p) => p.id) }, albumId: album.id, tenantId: album.tenantId },
+        where: { id: { in: ids(changed) }, albumId: album.id, tenantId: album.tenantId },
         data: { ...data, curatedById: actor.id, curatedByName: actor.name, curatedAt: new Date() },
       });
       if (count !== changed.length) throw new NotFoundException(STALE_SELECTION);

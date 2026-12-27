@@ -26,3 +26,8 @@ it("a montagem da escala tem nome", () => {
   at("/escalas/montar");
   expect(screen.getByText("Montar escala")).toBeInTheDocument();
 });
+
+it("a página Pessoas das fotos do culto tem nome", () => {
+  at("/midia/fotos/pessoas");
+  expect(screen.getByText("Pessoas")).toBeInTheDocument();
+});

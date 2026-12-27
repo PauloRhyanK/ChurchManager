@@ -32,6 +32,7 @@ export const PURPOSE_LABEL: Record<string, string> = {
   IMAGE: 'Uso de imagem',
   BIOMETRICS: 'Dados faciais',
   COMMUNICATION: 'Comunicação',
+  PHOTO_SEARCH: 'Encontrar minhas fotos',
 };
 
 /** Erro de CPF repetido (índice único `[tenantId, cpf]`) em mensagem de tela. */

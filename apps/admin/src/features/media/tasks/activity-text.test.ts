@@ -25,6 +25,8 @@ it("uma frase para cada tipo desta etapa", () => {
     event({ kind: "REOPENED" }),
     event({ kind: "DUE_REMINDER", meta: { dueDate: "2026-12-23" } }),
     event({ kind: "OVERDUE_NOTICE", meta: { dueDate: "2026-12-23" } }),
+    event({ kind: "RULE_NOTIFIED", meta: { recipients: 2 } }),
+    event({ kind: "RULE_CHECKLIST_ADDED", meta: { items: ["Legenda"] } }),
   ].map((e) => activityText(e));
   expect(texts).toEqual([
     "Criou a demanda",
@@ -38,6 +40,8 @@ it("uma frase para cada tipo desta etapa", () => {
     "Reabriu a demanda",
     "Lembrete enviado: prazo em 23/12/2026",
     "Aviso de atraso enviado: prazo era 23/12/2026",
+    "Aviso enviado",
+    "Itens acrescentados ao checklist: Legenda",
   ]);
 });
 

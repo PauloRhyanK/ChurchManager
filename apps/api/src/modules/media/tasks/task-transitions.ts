@@ -14,7 +14,7 @@ export const BOARD_COLUMNS = [
 
 export type BoardColumn = (typeof BOARD_COLUMNS)[number];
 
-const LABELS: Record<MediaTaskStatus, string> = {
+export const TASK_STATUS_LABELS: Record<MediaTaskStatus, string> = {
   TODO: 'A fazer',
   IN_PROGRESS: 'Em produção',
   IN_APPROVAL: 'Em aprovação',
@@ -52,5 +52,5 @@ export function resolveMove(input: {
     if (!reason?.trim()) throw new BadRequestException('Este movimento é à força: informe o motivo.');
     return 'FORCED';
   }
-  throw new ConflictException(`Esta demanda não pode ir de «${LABELS[from]}» para «${LABELS[to]}».`);
+  throw new ConflictException(`Esta demanda não pode ir de «${TASK_STATUS_LABELS[from]}» para «${TASK_STATUS_LABELS[to]}».`);
 }

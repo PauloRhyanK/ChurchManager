@@ -48,3 +48,22 @@ test('arquivo do álbum que ficou sem foto (a API caiu ao concluir o envio) volt
   await routine.run(NOW);
   assert.deepEqual(db.photos().map((p) => p.assetId), ['a-p1', 'solto']);
 });
+
+test('encerramento parado antes de apagar rostos e ligações também volta, mesmo sem foto a apagar', async () => {
+  const seed = { albums: [{ status: 'CLOSED', closedAt: new Date('2026-12-20T10:00:00Z') }], photos: many(1, { highlight: true }) };
+  const requeued = [{ tenantId: TENANT, type: 'CLOSE_ALBUM', payload: { albumId: ALBUM } }];
+  const later = new Date('2027-02-01T00:00:00Z');
+  const leftovers: [string, Record<string, unknown>, number][] = [
+    ['mediaPersonMatch', { id: 'm', tenantId: TENANT, albumId: ALBUM, status: 'CONFIRMED' }, 1],
+    ['mediaFace', { id: 'f', tenantId: TENANT, albumId: ALBUM }, 1],
+    ['mediaAlbumRecognition', { id: 'r', tenantId: TENANT, albumId: ALBUM, collectionId: 'c', indexExpiresAt: later }, 1],
+    // Encerrado com o motor fora do alcance: a coleção já espera a rotina do prazo.
+    ['mediaAlbumRecognition', { id: 'r', tenantId: TENANT, albumId: ALBUM, collectionId: 'c', indexExpiresAt: NOW }, 0],
+  ];
+  for (const [table, row, times] of leftovers) {
+    const w = build(seed);
+    (w.db.rows as unknown as Record<string, unknown[]>)[table].push(row);
+    await w.routine.run(NOW);
+    assert.deepEqual(w.jobs.calls, times ? requeued : [], table);
+  }
+});

@@ -16,6 +16,11 @@ import { AlbumPhotoEraser } from './album-photo-eraser.service';
 import { AlbumPhotosService } from './album-photos.service';
 import { AlbumUploadsService } from './album-uploads.service';
 import { AlbumsService } from './albums.service';
+import { AlbumRecognitionService } from './faces/album-recognition.service';
+import { FaceEngineGate } from './faces/engine/face-engine.provider';
+import { FakeFaceEngine } from './faces/engine/fake-face-engine';
+import { FacePurgeService } from './faces/face-purge.service';
+import { PersonMatchesService } from './faces/person-matches.service';
 import { PhotoSettingsService } from './photo-settings.service';
 import { AlbumRoutine } from './worker/album-routine';
 import { CloseAlbumProcessor } from './worker/close-album.processor';
@@ -56,9 +61,18 @@ const TABLES = [
   'adminUser',
   'tenant',
   'auditLog',
+  'member',
+  'memberConsent',
+  'memberConsentTerm',
+  'memberTimelineEvent',
+  'mediaFaceEnrollment',
+  'mediaAlbumRecognition',
+  'mediaFace',
+  'mediaPersonMatch',
 ] as const;
-type Table = (typeof TABLES)[number];
-type Tables = Record<Table, Row[]>;
+export type Table = (typeof TABLES)[number];
+export type Tables = Record<Table, Row[]>;
+export const emptyTables = () => Object.fromEntries(TABLES.map((name) => [name, [] as Row[]])) as Tables;
 
 const eq = (a: unknown, b: unknown) =>
   a instanceof Date && b instanceof Date ? a.getTime() === b.getTime() : (a ?? null) === (b ?? null);
@@ -73,6 +87,24 @@ function related(t: Tables, table: Table, row: Row, field: string): [Table, Row 
       return ['mediaAlbumPhoto', t.mediaAlbumPhoto.find((p) => p.assetId === row.id) ?? null];
     case 'mediaAlbum.photos':
       return ['mediaAlbumPhoto', t.mediaAlbumPhoto.filter((p) => p.albumId === row.id)];
+    case 'mediaAlbumPhoto.faces':
+      return ['mediaFace', t.mediaFace.filter((f) => f.albumPhotoId === row.id)];
+    case 'mediaAlbumPhoto.personMatches':
+      return ['mediaPersonMatch', t.mediaPersonMatch.filter((m) => m.albumPhotoId === row.id)];
+    case 'mediaFace.albumPhoto':
+    case 'mediaPersonMatch.albumPhoto':
+      return ['mediaAlbumPhoto', t.mediaAlbumPhoto.find((p) => p.id === row.albumPhotoId) ?? null];
+    case 'mediaFace.matches':
+      return ['mediaPersonMatch', t.mediaPersonMatch.filter((m) => m.faceId === row.id)];
+    case 'mediaPersonMatch.face':
+      return ['mediaFace', t.mediaFace.find((f) => f.id === row.faceId) ?? null];
+    case 'mediaPersonMatch.member':
+    case 'mediaFaceEnrollment.member':
+      return ['member', t.member.find((m) => m.id === row.memberId) ?? null];
+    case 'member.mediaFaceEnrollment':
+      return ['mediaFaceEnrollment', t.mediaFaceEnrollment.find((e) => e.memberId === row.id) ?? null];
+    case 'mediaAlbumRecognition.album':
+      return ['mediaAlbum', t.mediaAlbum.find((a) => a.id === row.albumId) ?? null];
     case 'mediaCollection.assets':
       return ['mediaAsset', t.mediaAsset.filter((a) => a.collectionId === row.id)];
     case 'mediaCollection.children':
@@ -100,6 +132,8 @@ function matches(t: Tables, table: Table, row: Row, where: Row = {}): boolean {
       }
       return value !== null && matches(t, other, value, want);
     }
+    // Chave única composta, como `tenantId_purpose`.
+    if (key.includes('_')) return matches(t, table, row, want as Row);
     const got = row[key];
     if (!isFilter(want)) return eq(got, want);
     if ('path' in want) return eq((got as Row | null)?.[want.path[0]], want.equals);
@@ -108,10 +142,14 @@ function matches(t: Tables, table: Table, row: Row, where: Row = {}): boolean {
       switch (op) {
         case 'in':
           return (v as unknown[]).some((x) => eq(got, x));
+        case 'notIn':
+          return !(v as unknown[]).some((x) => eq(got, x));
         case 'not':
           return !eq(got, v);
         case 'lt':
           return got != null && got < (v as Date);
+        case 'gt':
+          return got != null && got > (v as Date);
         case 'lte':
           return got != null && got <= (v as Date);
         case 'gte':
@@ -125,6 +163,22 @@ function matches(t: Tables, table: Table, row: Row, where: Row = {}): boolean {
       }
     });
   });
+}
+
+/** A linha com as relações pedidas em `select`/`include`; o arquivo da foto vem sempre. */
+function expand(t: Tables, table: Table, row: Row, args: Row): Row {
+  const wanted = { ...(related(t, table, row, 'asset') ? { asset: true } : {}), ...args.include, ...args.select } as Row;
+  const result: Row = { ...row };
+  for (const [key, want] of Object.entries(wanted)) {
+    const rel = want ? related(t, table, row, key) : undefined;
+    if (!rel) continue;
+    const [other, value] = rel;
+    const nested = isFilter(want) ? want : {};
+    result[key] = Array.isArray(value)
+      ? value.filter((r) => matches(t, other, r, nested.where)).map((r) => expand(t, other, r, nested))
+      : value && expand(t, other, value, nested);
+  }
+  return result;
 }
 
 const DEFAULTS: Partial<Record<Table, () => Row>> = {
@@ -152,6 +206,9 @@ const DEFAULTS: Partial<Record<Table, () => Row>> = {
     curatedById: null,
     curatedByName: null,
     curatedAt: null,
+    facesIndexedAt: null,
+    autoExcluded: false,
+    minorOverride: false,
   }),
   mediaCollection: () => ({ parentId: null, refId: null, coverAssetId: null }),
   mediaPhotoSettings: () => ({
@@ -162,6 +219,42 @@ const DEFAULTS: Partial<Record<Table, () => Row>> = {
     notifyEmails: [],
   }),
   mediaJob: () => ({ status: 'QUEUED', payload: null, assetId: null }),
+  member: () => ({ fullName: 'Pessoa', socialName: null, birthDate: null, status: 'MEMBER', photoKey: null, archivedAt: null }),
+  memberConsent: () => ({ termVersion: '1', termText: 'termo', method: 'IN_PERSON', grantedAt: new Date(), revokedAt: null, revokedReason: null }),
+  mediaFaceEnrollment: () => ({ source: 'PANEL', status: 'ACTIVE', declaredBirthDate: null, capturedById: null, capturedByName: null }),
+  mediaAlbumRecognition: () => ({
+    engine: 'fake',
+    collectionId: null,
+    status: 'INDEXING',
+    ...Object.fromEntries(
+      ['photosTotal', 'photosIndexed', 'photosFailed', 'facesIndexed', 'minorsSkipped', 'membersTotal', 'membersSearched', 'engineCalls'].map(
+        (k) => [k, 0],
+      ),
+    ),
+    startedAt: new Date(),
+    finishedAt: null,
+    purgedAt: null,
+    purgeReason: null,
+    error: null,
+  }),
+  mediaFace: () => ({ engineFaceId: null, minor: false, confidence: 99, boxLeft: 0.1, boxTop: 0.1, boxWidth: 0.1, boxHeight: 0.1 }),
+  mediaPersonMatch: () => ({
+    faceId: null,
+    source: 'ENGINE',
+    status: 'PENDING',
+    similarity: null,
+    decidedById: null,
+    decidedByName: null,
+    decidedAt: null,
+    rejectedBy: null,
+  }),
+};
+
+/** Chaves únicas que os testes exercitam. */
+const UNIQUE: Partial<Record<Table, string[]>> = {
+  mediaFaceEnrollment: ['memberId'],
+  mediaAlbumRecognition: ['albumId'],
+  mediaPersonMatch: ['albumPhotoId', 'memberId'],
 };
 
 export function assetRow(over: Row): Row {
@@ -201,7 +294,7 @@ export function assetRow(over: Row): Row {
   };
 }
 
-function pushPhoto(t: Tables, seed: PhotoSeed, albumId: string, tenantId: string): void {
+export function pushPhoto(t: Tables, seed: PhotoSeed, albumId: string, tenantId: string): void {
   const { id, assetStatus = 'ACTIVE', highlight = false, asset, ...over } = seed;
   t.mediaAsset.push(
     assetRow({
@@ -255,10 +348,15 @@ export type Seed = {
   mailFails?: boolean;
   failDeleteOf?: string;
   userName?: string;
+  /** Liga o motor de rostos falso; sem isto, reconhecimento desligado. */
+  faceEngine?: boolean;
+  recognition?: Row;
+  faces?: Row[];
+  personMatches?: Row[];
 };
 
-export function build(seed: Seed = {}) {
-  const t = Object.fromEntries(TABLES.map((name) => [name, [] as Row[]])) as Tables;
+/** Prisma falso sobre as tabelas. `requireTimeout`: recusa transação sem `ALBUM_TX`. */
+export function memoryPrisma(t: Tables, { log = [], requireTimeout = true }: { log?: string[]; requireTimeout?: boolean } = {}) {
   const fill = (table: Table, row: Row): Row => ({
     id: randomUUID(),
     tenantId: TENANT,
@@ -267,34 +365,23 @@ export function build(seed: Seed = {}) {
     updatedAt: new Date(),
     ...row,
   });
-  t.tenant.push({ id: TENANT, name: 'Igreja Teste' });
-  t.adminUser.push({ id: USER_ID, name: seed.userName ?? 'Bia', email: 'fotos@exemplo.org' });
-  for (const a of seed.albums ?? (seed.album ? [seed.album] : [])) t.mediaAlbum.push(fill('mediaAlbum', { id: ALBUM, ...a }));
-  for (const s of seed.services ?? []) t.worshipService.push(fill('worshipService', s));
-  for (const e of seed.events ?? []) t.event.push(fill('event', { timeStart: null, ...e }));
-  for (const p of seed.photos ?? []) pushPhoto(t, p, ALBUM, TENANT);
-  for (const p of seed.otherAlbumPhotos ?? []) pushPhoto(t, p, OTHER_ALBUM, TENANT);
-  for (const p of seed.otherTenantPhotos ?? []) pushPhoto(t, p, ALBUM, OTHER_TENANT);
-  for (const a of seed.assets ?? []) t.mediaAsset.push(assetRow(a));
-  for (const id of seed.inUse ?? []) t.mediaTaskAsset.push({ tenantId: TENANT, taskId: 't1', assetId: `a-${id}` });
-  for (const j of seed.jobsInQueue ?? []) t.mediaJob.push(fill('mediaJob', j));
-  if (seed.settings) t.mediaPhotoSettings.push(fill('mediaPhotoSettings', seed.settings));
-
-  const log: string[] = [];
   let lastFindMany: Row = {};
 
   const delegate = (table: Table) => {
     const hit = (where?: Row) => t[table].filter((r) => matches(t, table, r, where));
-    const out = (row: Row | undefined): Row | null => {
-      if (!row) return null;
-      const asset = related(t, table, row, 'asset');
-      return asset ? { ...row, asset: asset[1] } : { ...row };
-    };
+    const out = (row: Row | undefined, args: Row = {}): Row | null => (row ? expand(t, table, row, args) : null);
     const drop = (rows: Row[]) => {
       t[table] = t[table].filter((r) => !rows.includes(r));
       if (table === 'mediaAsset') {
         const ids = rows.map((r) => r.id);
-        t.mediaAlbumPhoto = t.mediaAlbumPhoto.filter((p) => !ids.includes(p.assetId));
+        const photos = t.mediaAlbumPhoto.filter((p) => ids.includes(p.assetId)).map((p) => p.id);
+        t.mediaAlbumPhoto = t.mediaAlbumPhoto.filter((p) => !photos.includes(p.id));
+        t.mediaFace = t.mediaFace.filter((f) => !photos.includes(f.albumPhotoId));
+        t.mediaPersonMatch = t.mediaPersonMatch.filter((m) => !photos.includes(m.albumPhotoId));
+      }
+      if (table === 'mediaFace') {
+        const ids = rows.map((r) => r.id);
+        for (const m of t.mediaPersonMatch) if (ids.includes(m.faceId)) m.faceId = null;
       }
     };
     const insert = (data: Row): Row => {
@@ -305,22 +392,30 @@ export function build(seed: Seed = {}) {
       ) {
         throw new Prisma.PrismaClientKnownRequestError('unique', { code: 'P2002', clientVersion: 'teste' });
       }
+      const unique = UNIQUE[table];
+      if (unique && t[table].some((r) => unique.every((k) => r[k] === data[k]))) {
+        throw new Prisma.PrismaClientKnownRequestError('unique', { code: 'P2002', clientVersion: 'teste' });
+      }
       const row = fill(table, data);
       t[table].push(row);
       return row;
     };
     const change = (rows: Row[], data: Row) => {
       const clean = Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined));
-      for (const r of rows) Object.assign(r, clean);
+      for (const r of rows) {
+        for (const [k, v] of Object.entries(clean)) {
+          r[k] = isFilter(v) && 'increment' in v ? r[k] + v.increment : isFilter(v) && 'decrement' in v ? r[k] - v.decrement : v;
+        }
+      }
       if (table === 'mediaAsset' && rows.length) log.push('db.update');
     };
     return {
-      findFirst: async ({ where }: Row) => out(hit(where)[0]),
-      findUnique: async ({ where }: Row) => out(hit(where)[0]),
+      findFirst: async (args: Row) => out(hit(args.where)[0], args),
+      findUnique: async (args: Row) => out(hit(args.where)[0], args),
       findMany: async (args: Row = {}) => {
         if (table === 'mediaAlbumPhoto') lastFindMany = args;
         const rows = hit(args.where).slice(args.skip ?? 0);
-        return rows.slice(0, args.take ?? rows.length).map((r) => out(r));
+        return rows.slice(0, args.take ?? rows.length).map((r) => out(r, args));
       },
       count: async ({ where }: Row = {}) => hit(where).length,
       create: async ({ data }: Row) => ({ ...insert(data) }),
@@ -372,7 +467,7 @@ export function build(seed: Seed = {}) {
   prisma.$transaction = async (work: unknown, options?: Row) => {
     if (Array.isArray(work)) return Promise.all(work);
     // O disco da VPS trava por segundos: com o prazo padrão do Prisma a transação cai com P2028.
-    if (!options?.maxWait || !options?.timeout) throw new Error('Transação de álbum sem ALBUM_TX.');
+    if (requireTimeout && (!options?.maxWait || !options?.timeout)) throw new Error('Transação de álbum sem ALBUM_TX.');
     const before = structuredClone(t);
     try {
       return await (work as (tx: Row) => Promise<unknown>)(prisma);
@@ -381,6 +476,33 @@ export function build(seed: Seed = {}) {
       throw err;
     }
   };
+
+  return { prisma, fill, lastFindMany: () => lastFindMany };
+}
+
+export function build(seed: Seed = {}) {
+  const t = emptyTables();
+  const log: string[] = [];
+  const { prisma, fill, lastFindMany } = memoryPrisma(t, { log });
+  t.tenant.push({ id: TENANT, name: 'Igreja Teste' });
+  t.adminUser.push({ id: USER_ID, name: seed.userName ?? 'Bia', email: 'fotos@exemplo.org' });
+  for (const a of seed.albums ?? (seed.album ? [seed.album] : [])) t.mediaAlbum.push(fill('mediaAlbum', { id: ALBUM, ...a }));
+  for (const s of seed.services ?? []) t.worshipService.push(fill('worshipService', s));
+  for (const e of seed.events ?? []) t.event.push(fill('event', { timeStart: null, ...e }));
+  for (const p of seed.photos ?? []) pushPhoto(t, p, ALBUM, TENANT);
+  for (const p of seed.otherAlbumPhotos ?? []) pushPhoto(t, p, OTHER_ALBUM, TENANT);
+  for (const p of seed.otherTenantPhotos ?? []) pushPhoto(t, p, ALBUM, OTHER_TENANT);
+  for (const a of seed.assets ?? []) t.mediaAsset.push(assetRow(a));
+  for (const id of seed.inUse ?? []) t.mediaTaskAsset.push({ tenantId: TENANT, taskId: 't1', assetId: `a-${id}` });
+  for (const j of seed.jobsInQueue ?? []) t.mediaJob.push(fill('mediaJob', j));
+  if (seed.settings) t.mediaPhotoSettings.push(fill('mediaPhotoSettings', seed.settings));
+  if (seed.recognition) {
+    t.mediaAlbumRecognition.push(
+      fill('mediaAlbumRecognition', { albumId: ALBUM, collectionId: `cm-fake-${ALBUM}`, indexExpiresAt: new Date(Date.now() + 86_400_000), ...seed.recognition }),
+    );
+  }
+  for (const f of seed.faces ?? []) t.mediaFace.push(fill('mediaFace', { albumId: ALBUM, ...f }));
+  for (const m of seed.personMatches ?? []) t.mediaPersonMatch.push(fill('mediaPersonMatch', { albumId: ALBUM, ...m }));
 
   const storage = {
     deleted: [] as string[],
@@ -402,6 +524,7 @@ export function build(seed: Seed = {}) {
       jobs.calls.push(input);
       return { id: randomUUID() };
     },
+    enqueueMany: async (inputs: Row[]) => void jobs.calls.push(...inputs),
   };
 
   const audit = {
@@ -463,14 +586,19 @@ export function build(seed: Seed = {}) {
 
   const assets = make(MediaAssetsService, prisma, storage, jobs, audit);
   const settings = make(PhotoSettingsService, prisma, audit, storage);
-  const albums = make(AlbumsService, prisma, storage, audit, upload);
+  const notices = make(AlbumNoticesService, prisma, settings, mail, config);
+  const engine = new FakeFaceEngine();
+  const gate = new FaceEngineGate(seed.faceEngine ? engine : null, { engine: seed.faceEngine ? 'fake' : 'off', region: 'x', prefix: 'cm-fake' });
+  const purge = make(FacePurgeService, prisma, storage, gate, jobs, audit, null);
+  const recognition = make(AlbumRecognitionService, prisma, gate, jobs, storage, settings, notices, purge, audit);
+  const matches = make(PersonMatchesService, prisma, storage, audit);
+  const albums = make(AlbumsService, prisma, storage, audit, upload, recognition);
   const uploads = make(AlbumUploadsService, prisma, upload, albums);
   const eraser = make(AlbumPhotoEraser, prisma, storage);
   const albumCollections = make(AlbumCollectionService, prisma, collections);
-  const photos = make(AlbumPhotosService, prisma, albums, assets, albumCollections, eraser, storage, jobs, audit, upload);
-  const notices = make(AlbumNoticesService, prisma, settings, mail, config);
-  const lifecycle = make(AlbumLifecycleService, prisma, albums, settings, notices, jobs, audit);
-  const closer = make(CloseAlbumProcessor, prisma, eraser, jobs);
+  const photos = make(AlbumPhotosService, prisma, albums, assets, albumCollections, eraser, storage, jobs, audit, upload, purge, matches);
+  const lifecycle = make(AlbumLifecycleService, prisma, albums, settings, notices, jobs, audit, recognition);
+  const closer = make(CloseAlbumProcessor, prisma, eraser, jobs, purge);
   const routine = make(AlbumRoutine, prisma, notices, jobs);
 
   const byId = (table: Table, id: string) => t[table].find((r) => r.id === id) as Row;
@@ -488,11 +616,11 @@ export function build(seed: Seed = {}) {
     },
     audit: () => t.auditLog,
     get lastFindMany() {
-      return lastFindMany;
+      return lastFindMany();
     },
   };
 
-  return { db, prisma, storage, jobs, mail, upload, collections, log, settings, assets, albums, uploads, photos, lifecycle, closer, routine };
+  return { db, prisma, storage, jobs, mail, upload, collections, log, settings, assets, albums, uploads, photos, lifecycle, closer, routine, engine, recognition };
 }
 
 export const job = (over: Row): MediaJob => ({ id: 'j1', tenantId: TENANT, type: 'X', payload: null, assetId: null, ...over }) as MediaJob;

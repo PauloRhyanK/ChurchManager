@@ -5,6 +5,7 @@ import { MediaJobsService } from '../../worker/media-jobs.service';
 import { AlbumPhotoEraser } from '../album-photo-eraser.service';
 import { closeDeletablePhotosWhere } from '../album-rules';
 import { PHOTO_INCLUDE } from '../album.types';
+import { FacePurgeService } from '../faces/face-purge.service';
 import { CLOSE_ALBUM_BLOCK, CLOSE_ALBUM_WAIT_MS, JOB_CLOSE_ALBUM } from '../photos.constants';
 
 /** `again`: há mais a fazer já; `wait`: falta algo que ainda não terminou (nova rodada em 1 minuto). */
@@ -22,11 +23,15 @@ export class CloseAlbumProcessor {
     private readonly prisma: PrismaService,
     private readonly eraser: AlbumPhotoEraser,
     private readonly jobs: MediaJobsService,
+    private readonly purge: FacePurgeService,
   ) {}
 
   /** Na ordem. As etapas seguintes acrescentam os passos delas antes de `delete-photos`. */
   steps(): CloseAlbumStep[] {
-    return [{ name: 'delete-photos', run: (album) => this.deletePhotosBlock(album) }];
+    return [
+      { name: 'faces', run: (album) => this.purgeFaces(album) },
+      { name: 'delete-photos', run: (album) => this.deletePhotosBlock(album) },
+    ];
   }
 
   async handle(job: MediaJob): Promise<void> {
@@ -44,6 +49,12 @@ export class CloseAlbumProcessor {
       );
       return;
     }
+  }
+
+  /** Índice, rostos e ligações, inclusive as dos destaques que ficam no acervo. */
+  private async purgeFaces(album: MediaAlbum): Promise<CloseAlbumStepResult> {
+    await this.purge.purgeAlbum(album.tenantId, album.id, 'CLOSED');
+    return 'done';
   }
 
   /** Foto ainda processando fica para depois: apagada pela metade, o worker regravaria as variantes. */

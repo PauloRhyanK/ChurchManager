@@ -51,9 +51,24 @@ test('job de outra igreja com o id deste álbum não apaga nada', async () => {
 
 test('os passos rodam na ordem e um "again" adia os seguintes', async () => {
   const { closer, storage, jobs } = build({ album: { status: 'CLOSED' }, photos: [photo('p1')] });
-  assert.deepEqual(closer.steps().map((s) => s.name), ['delete-photos']);
+  assert.deepEqual(closer.steps().map((s) => s.name), ['faces', 'delete-photos']);
   const last = closer.steps();
   closer.steps = () => [{ name: 'antes', run: async () => 'again' }, ...last];
   await closer.handle(close);
   assert.deepEqual([storage.deleted.length, jobs.calls.length], [0, 1]);
+});
+
+test('encerrar apaga primeiro os rostos e as ligações, inclusive as do destaque que fica no acervo', async () => {
+  const { closer, engine, db } = build({
+    album: { status: 'CLOSED' },
+    photos: [photo('p1'), photo('p2', { highlight: true })],
+    faceEngine: true,
+    recognition: { status: 'DONE' },
+    faces: [{ albumPhotoId: 'p2', engineFaceId: 'x' }],
+    personMatches: [{ albumPhotoId: 'p2', memberId: 'm1', source: 'MANUAL', status: 'CONFIRMED' }],
+  });
+  await engine.createCollection(`cm-fake-${ALBUM}`);
+  await closer.handle(close);
+  assert.deepEqual([db.rows.mediaFace.length, db.rows.mediaPersonMatch.length, await engine.listCollections('cm-')], [0, 0, []]);
+  assert.deepEqual([db.photos().map((p) => p.id), db.rows.mediaAlbumRecognition[0].purgeReason], [['p2'], 'CLOSED']);
 });
