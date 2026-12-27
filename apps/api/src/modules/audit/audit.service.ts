@@ -48,6 +48,8 @@ export interface AuditListInput {
   entityId?: string;
   /** Trecho do nome de quem fez a alteração. */
   q?: string;
+  /** Só registros com este valor numa chave de `meta`. */
+  meta?: { key: string; equals: string };
   page?: number;
   limit?: number;
 }
@@ -139,6 +141,7 @@ export class AuditService {
       ...(input.module ? { module: input.module } : {}),
       ...(input.entityType ? { entityType: input.entityType } : {}),
       ...(input.entityId ? { entityId: input.entityId } : {}),
+      ...(input.meta ? { meta: { path: [input.meta.key], equals: input.meta.equals } } : {}),
       ...(input.q ? { actorName: { contains: input.q, mode: 'insensitive' } } : {}),
     };
     const [items, total] = await this.prisma.$transaction([

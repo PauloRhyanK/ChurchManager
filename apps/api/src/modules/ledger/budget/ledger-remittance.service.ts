@@ -106,7 +106,7 @@ export class LedgerRemittanceService {
           GROUP BY 1, 2`)
       : [];
     const generated = await this.prisma.ledgerEntry.findMany({
-      where: { tenantId, source: 'IMPORT', sourceRef: { startsWith: `remittance:${month}:` } },
+      where: { tenantId, source: 'IMPORT', sourceRef: { startsWith: `remittance:${month}:` }, status: { not: 'CANCELED' } },
       select: { id: true, sourceRef: true, status: true, amountCents: true, dueDate: true },
     });
 
@@ -172,6 +172,8 @@ export class LedgerRemittanceService {
     if (clash) throw new ConflictException('Já existe repasse gerado para este mês em outro recorte (total ou por filial).');
     const existing = row.generated;
     if (existing) return { entryId: existing.entryId, created: false };
+    // Gerado e cancelado antes: o cancelado fica no histórico e a referência volta a valer para o novo.
+    await this.entries.releaseCanceledRef(tenantId, 'IMPORT', this.ref(dto.month, branchId));
     const amount = row.balanceCents;
     if (amount <= 0) throw new BadRequestException('Não há saldo de repasse a pagar neste mês.');
     const [y, m] = dto.month.split('-').map(Number);

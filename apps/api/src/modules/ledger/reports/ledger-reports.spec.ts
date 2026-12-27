@@ -32,13 +32,16 @@ dbTest('prestação de contas fecha: saldo inicial + entradas − saídas = sald
   await l.income(5_000, '2026-10-06', { accountId: l.savings });
   await l.expense(8_000, '2026-10-10', { paid: { paidAt: '2026-10-10' } });
   await c.entries.transfer(t, u, { fromAccountId: l.savings, toAccountId: l.bank, amountCents: 5_000, date: '2026-10-20' });
+  const old = await l.account('Conta antiga', 'BANK', 7_000);
+  await l.income(3_000, '2026-10-07', { accountId: old.id });
   await c.accounts.setArchived(t, u, l.savings, true);
+  await c.accounts.setArchived(t, u, old.id, true);
   const r = await c.reports.accountability(t, oct as never);
-  assert.equal(r.resultCents, 17_000);
+  assert.equal(r.resultCents, 20_000);
   assert.equal(r.closingCents - r.openingCents, r.resultCents);
   const flow = await c.reports.cashFlow(t, { from: '2026-10-01', to: '2026-10-31' } as never);
-  assert.equal(flow.openingCents, 100_000);
-  assert.equal(flow.closingCents, 117_000);
+  assert.equal(flow.openingCents, 107_000);
+  assert.equal(flow.closingCents, 127_000);
 });
 
 dbTest('competência e caixa contam meses diferentes; cancelado e em aberto ficam fora do caixa', async () => {

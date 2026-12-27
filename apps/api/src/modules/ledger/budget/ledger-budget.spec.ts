@@ -67,16 +67,17 @@ dbTest('repasse não é gerado sem configuração nem sem saldo', async () => {
   await assert.rejects(c.remittance.putConfig(t, u, { percentBps: 1_000, categoryIds: [l.cat('expense.fees')] }), /receita/);
 });
 
-dbTest('orçamento: realizado vem do que foi pago no mês; grade só aceita dados da própria igreja', async () => {
+dbTest('orçamento: realizado é por competência, sem cancelados; grade só aceita dados da própria igreja', async () => {
   const { c, t, u, l } = await setup();
   const water = l.cat('expense.occupancy.water');
   const { id } = await c.budget.create(t, u, { year: 2026 });
   await c.budget.putGrid(t, u, id, { rows: [{ categoryId: water, months: Array(12).fill(10_000) }] });
   await l.expense(12_500, '2026-10-10', { paid: { paidAt: '2026-10-10' } });
-  await l.expense(9_999, '2026-10-20'); // em aberto não é realizado
-  const track = JSON.stringify(await c.budget.tracking(t, id));
-  assert.match(track, /12500/);
-  assert.doesNotMatch(track, /22499/);
+  await l.expense(9_999, '2026-10-20');
+  const gone = await l.expense(500, '2026-10-21');
+  await c.entries.cancel(t, u, gone.id, { reason: 'x' });
+  const row = (await c.budget.tracking(t, id)).rows.find((r) => r.categoryId === water)!;
+  assert.deepEqual([row.budget[9], row.actual[9], row.actual[8]], [10_000, 22_499, 0]);
 
   const other = await newChurch(c);
   const ol = await newLedger(c, other);

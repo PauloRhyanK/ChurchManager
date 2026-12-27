@@ -68,6 +68,25 @@ dbTest('estorno de mês fechado vira despesa hoje, sem mexer no mês fechado; e 
   assert.equal(await l.balance(l.gateway), 0);
 });
 
+dbTest('cobrança cancelada que volta a valer depois do fechamento do mês entra hoje, com a taxa', async () => {
+  const { c, t, u, l, payment, status } = await setup();
+  const id = await payment(10_000, 199, '2026-10-05');
+  await c.bridge.syncPayment(t, id);
+  await status(id, 'REFUNDED');
+  await c.bridge.syncPayment(t, id);
+  await c.closes.close(t, u, { accountId: l.gateway, year: 2026, month: 10 });
+  await status(id, 'CONFIRMED');
+  await c.bridge.syncPayment(t, id);
+  await c.bridge.syncPayment(t, id);
+  assert.equal(await l.balance(l.gateway), 9_801);
+  assert.equal(await c.accounts.balanceOf(t, l.gateway, new Date('2026-10-31')), 0);
+});
+
+dbTest('conta que não é de recebimento on-line não pode ser escolhida para a ponte', async () => {
+  const { c, t, u, l } = await setup();
+  await assert.rejects(c.ledgerSettings.put(t, u, { gatewayAccountId: l.bank }), /recebimento/);
+});
+
 dbTest('pagamento de mês já fechado entra hoje, com a data real na observação', async () => {
   const { c, t, u, l, payment, live } = await setup();
   await c.closes.close(t, u, { accountId: l.gateway, year: 2026, month: 10 });

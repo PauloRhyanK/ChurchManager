@@ -117,6 +117,13 @@ export class LedgerReportsService {
     return Prisma.join(conds, ' AND ');
   }
 
+  /** Valor do lançamento na base; com filtro de centro de custo, só a parte do rateio dele (proporcional ao pago). */
+  private amt(f: Filter): Prisma.Sql {
+    const { amt } = basisSql(f.basis);
+    if (!f.costCenterId) return Prisma.sql`${amt}`;
+    return Prisma.sql`ROUND((SELECT SUM(s.amount_cents) FROM ledger_entry_splits s WHERE s.entry_id = e.id AND s.cost_center_id = ${f.costCenterId}::uuid)::numeric * ${amt} / NULLIF(e.amount_cents, 0))`;
+  }
+
   private async categoryIndex(tenantId: string) {
     const tree = await this.categories.tree(tenantId, { includeArchived: true });
     const byId = new Map<string, CatRow>();
@@ -135,18 +142,18 @@ export class LedgerReportsService {
   private async sumsByCategory(tenantId: string, f: Filter, kind: LedgerCategoryKind) {
     const b = basisSql(f.basis);
     const rows = await this.prisma.$queryRaw<{ category_id: string | null; total: bigint | null; cnt: bigint }[]>(Prisma.sql`
-      SELECT e.category_id, SUM(${b.amt}) AS total, COUNT(*) AS cnt
+      SELECT e.category_id, SUM(${this.amt(f)}) AS total, COUNT(*) AS cnt
       FROM ledger_entries e
       WHERE ${this.where(tenantId, f, { kinds: [kind] })}
       GROUP BY e.category_id`);
     return rows.map((r) => ({ categoryId: r.category_id, total: num(r.total), count: num(r.cnt) }));
   }
 
+  /** Contas do recorte, inclusive arquivadas: o saldo delas faz parte do período (somem dos seletores, não dos relatórios). */
   private async selectedAccountIds(tenantId: string, f: Pick<Filter, 'accountId' | 'branchId'>) {
     const rows = await this.prisma.ledgerAccount.findMany({
       where: {
         tenantId,
-        archivedAt: null,
         ...(f.accountId ? { id: f.accountId } : {}),
         ...(f.branchId ? { branchId: f.branchId } : {}),
       },
@@ -183,7 +190,7 @@ export class LedgerReportsService {
 
     const [series, open, accountIds, balances, catIndex, expenseByCategory, costCenters, upcoming, budget] = await Promise.all([
       this.prisma.$queryRaw<{ month: string; kind: string; total: bigint | null }[]>(Prisma.sql`
-        SELECT to_char(e.paid_at, 'YYYY-MM') AS month, e.kind::text AS kind, SUM(e.paid_amount_cents) AS total
+        SELECT to_char(e.paid_at, 'YYYY-MM') AS month, e.kind::text AS kind, SUM(${this.amt(seriesFilter)}) AS total
         FROM ledger_entries e
         WHERE ${this.where(tenantId, seriesFilter)}
         GROUP BY 1, 2`),
@@ -277,7 +284,7 @@ export class LedgerReportsService {
   private async periodTotals(tenantId: string, f: Filter) {
     const b = basisSql(f.basis);
     const rows = await this.prisma.$queryRaw<{ kind: string; total: bigint | null }[]>(Prisma.sql`
-      SELECT e.kind::text AS kind, SUM(${b.amt}) AS total FROM ledger_entries e
+      SELECT e.kind::text AS kind, SUM(${this.amt(f)}) AS total FROM ledger_entries e
       WHERE ${this.where(tenantId, f)} GROUP BY e.kind`);
     return {
       income: num(rows.find((r) => r.kind === 'INCOME')?.total),
@@ -346,7 +353,7 @@ export class LedgerReportsService {
     const b = basisSql(f.basis);
     const [rows, idx] = await Promise.all([
       this.prisma.$queryRaw<{ category_id: string | null; kind: string; month: string; total: bigint | null }[]>(Prisma.sql`
-        SELECT e.category_id, e.kind::text AS kind, to_char(${b.date}, 'YYYY-MM') AS month, SUM(${b.amt}) AS total
+        SELECT e.category_id, e.kind::text AS kind, to_char(${b.date}, 'YYYY-MM') AS month, SUM(${this.amt(f)}) AS total
         FROM ledger_entries e WHERE ${this.where(tenantId, f)} GROUP BY 1, 2, 3`),
       this.categoryIndex(tenantId),
     ]);
@@ -434,11 +441,11 @@ export class LedgerReportsService {
     const accountIds = await this.selectedAccountIds(tenantId, f);
     const [realized, projected, transfersOut, transfersIn, opening] = await Promise.all([
       this.prisma.$queryRaw<{ month: string; kind: string; total: bigint | null }[]>(Prisma.sql`
-        SELECT to_char(e.paid_at, 'YYYY-MM') AS month, e.kind::text AS kind, SUM(e.paid_amount_cents) AS total
+        SELECT to_char(e.paid_at, 'YYYY-MM') AS month, e.kind::text AS kind, SUM(${this.amt(f)}) AS total
         FROM ledger_entries e WHERE ${where} GROUP BY 1, 2`),
       this.prisma.$queryRaw<{ month: string; kind: string; total: bigint | null }[]>(Prisma.sql`
         SELECT to_char(GREATEST(COALESCE(e.due_date, e.competence_date), ${todayStr}::date), 'YYYY-MM') AS month,
-               e.kind::text AS kind, SUM(e.amount_cents) AS total
+               e.kind::text AS kind, SUM(${this.amt({ ...f, basis: 'competence' })}) AS total
         FROM ledger_entries e
         WHERE e.tenant_id = ${tenantId}::uuid AND e.status = 'OPEN' AND e.kind IN ('INCOME','EXPENSE')
           AND GREATEST(COALESCE(e.due_date, e.competence_date), ${todayStr}::date) BETWEEN ${f.from}::date AND ${f.to}::date
@@ -584,7 +591,7 @@ export class LedgerReportsService {
     const kind: LedgerEntryKind = q.kind ?? 'EXPENSE';
     const b = basisSql(f.basis);
     const rows = await this.prisma.$queryRaw<{ contact_id: string | null; total: bigint | null; cnt: bigint; last: Date | null }[]>(Prisma.sql`
-      SELECT e.contact_id, SUM(${b.amt}) AS total, COUNT(*) AS cnt, MAX(${b.date}) AS last
+      SELECT e.contact_id, SUM(${this.amt(f)}) AS total, COUNT(*) AS cnt, MAX(${b.date}) AS last
       FROM ledger_entries e WHERE ${this.where(tenantId, f, { kinds: [kind] })}
       GROUP BY e.contact_id ORDER BY total DESC NULLS LAST LIMIT ${q.limit ?? 500}`);
     const contacts = await this.prisma.ledgerContact.findMany({
@@ -614,7 +621,7 @@ export class LedgerReportsService {
     const f = this.filter(q, this.yearDefault());
     const b = basisSql(f.basis);
     const rows = await this.prisma.$queryRaw<{ member_id: string; total: bigint | null; cnt: bigint; last: Date | null }[]>(Prisma.sql`
-      SELECT e.member_id, SUM(${b.amt}) AS total, COUNT(*) AS cnt, MAX(${b.date}) AS last
+      SELECT e.member_id, SUM(${this.amt(f)}) AS total, COUNT(*) AS cnt, MAX(${b.date}) AS last
       FROM ledger_entries e
       WHERE ${this.where(tenantId, f, { kinds: ['INCOME'] })} AND e.member_id IS NOT NULL
       GROUP BY e.member_id ORDER BY total DESC NULLS LAST LIMIT ${q.limit ?? 1000}`);
@@ -650,7 +657,7 @@ export class LedgerReportsService {
       this.prisma.ledgerAccount.findMany({
         where: { tenantId, id: { in: ids } },
         orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-        select: { id: true, name: true, kind: true },
+        select: { id: true, name: true, kind: true, archivedAt: true },
       }),
       this.accounts.balances(tenantId, dayBefore),
       this.accounts.balances(tenantId, parseDay(f.to)),
@@ -671,7 +678,9 @@ export class LedgerReportsService {
       }
       return [...map.values()].filter((r) => r.totalCents !== 0).sort((a, b) => b.totalCents - a.totalCents);
     };
-    const accounts = accountRows.map((a) => ({
+    // Conta arquivada e zerada no período não precisa aparecer.
+    const shown = accountRows.filter((a) => !a.archivedAt || opening.get(a.id) || closing.get(a.id));
+    const accounts = shown.map((a) => ({
       id: a.id,
       name: a.name,
       kind: a.kind,
@@ -702,10 +711,10 @@ export class LedgerReportsService {
     const rows = await this.prisma.$queryRaw<
       { id: string; description: string; amt: bigint; date: Date; category_id: string | null; contact: string | null }[]
     >(Prisma.sql`
-      SELECT e.id, e.description, ${b.amt} AS amt, ${b.date} AS date, e.category_id, c.name AS contact
+      SELECT e.id, e.description, ${this.amt(f)} AS amt, ${b.date} AS date, e.category_id, c.name AS contact
       FROM ledger_entries e LEFT JOIN ledger_contacts c ON c.id = e.contact_id
       WHERE ${this.where(tenantId, f, { kinds: ['EXPENSE'] })}
-      ORDER BY ${b.amt} DESC, e.id LIMIT 10`);
+      ORDER BY amt DESC, e.id LIMIT 10`);
     const idx = await this.categoryIndex(tenantId);
     return rows.map((r) => ({
       id: r.id,
