@@ -36,6 +36,7 @@ import { MediaUploadsController } from './upload/media-uploads.controller';
 import { BatchTokenService } from './upload-links/batch-token.service';
 import { PublicUploadLinksController } from './upload-links/public-upload-links.controller';
 import { PublicUploadService } from './upload-links/public-upload.service';
+import { UploadBatchesRoutine } from './upload-links/upload-batches.routine';
 import { UploadLinksController } from './upload-links/upload-links.controller';
 import { UploadLinksService } from './upload-links/upload-links.service';
 import { MediaCleanupRoutine } from './worker/media-cleanup.routine';
@@ -103,6 +104,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
     BatchTokenService,
     UploadLinksService,
     PublicUploadService,
+    UploadBatchesRoutine,
   ],
   exports: [
     MediaJobRegistry,

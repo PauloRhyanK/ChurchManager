@@ -113,7 +113,7 @@ export function make(opts: Opts = {}) {
   const batchTokens = new BatchTokenService(cryptoService);
   const deps = [prisma, tenants, uploads, batchTokens, mailer, config];
   const svc = new PublicUploadService(...(deps as unknown as ConstructorParameters<typeof PublicUploadService>));
-  return { svc, calls, assets, batches, token: batchTokens.issue({ batchId: 'b1', linkId: 'l1' }) };
+  return { svc, calls, assets, batches, uploads, token: batchTokens.issue({ batchId: 'b1', linkId: 'l1' }) };
 }
 
 const pipe = new ValidationPipe({

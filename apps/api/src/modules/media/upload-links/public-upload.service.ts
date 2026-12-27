@@ -5,15 +5,20 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  Logger,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import type { MediaAsset, MediaAssetStatus, MediaUploadBatch, MediaUploadLink } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { Mailer } from '../../mail/mailer';
 import { TenantsService } from '../../tenants/tenants.service';
 import { MediaUploadService } from '../upload/media-upload.service';
 import type { MediaUploadBegin, MediaUploadContext, MediaUploadParts } from '../upload/media-upload.types';
 import { BatchTokenService } from './batch-token.service';
+import { panelUrl } from './panel-url';
+import { buildUploadBatchNoticeEmail } from './upload-batch-notice.email';
 import type {
   BatchTokenDto,
   CompleteLinkUploadDto,
@@ -24,10 +29,12 @@ import type {
 } from './upload-links.dto';
 import {
   BATCH_MAX_BYTES,
+  IDLE_BATCH_MS,
   LINK_IMAGE_EXTS,
   LINK_IMAGE_MAX_BYTES,
   LINK_VIDEO_EXTS,
   LINK_VIDEO_MAX_BYTES,
+  RECEIVED_STATUSES,
   REVIEW_QUEUE_LIMIT,
   assertLinkAcceptsFile,
   uploadLinkState,
@@ -42,11 +49,15 @@ type Session = ChurchLink & { batch: MediaUploadBatch };
  */
 @Injectable()
 export class PublicUploadService {
+  private readonly logger = new Logger(PublicUploadService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenants: TenantsService,
     private readonly uploads: MediaUploadService,
     private readonly batchTokens: BatchTokenService,
+    private readonly mailer: Mailer,
+    private readonly config: ConfigService,
   ) {}
 
   async page(slug: string, token: string): Promise<PublicUploadPageDto> {
@@ -149,6 +160,112 @@ export class PublicUploadService {
       files: rows.map((a) => ({ assetId: a.id, status: a.status, processingError: a.processingError })),
       remaining: Math.max(0, link.maxFilesPerSender - rows.length),
     };
+  }
+
+  /** "Concluir envio". Repetir devolve o mesmo número; lote vazio, já apagado, devolve zero. */
+  async finish(slug: string, token: string, dto: BatchTokenDto): Promise<{ received: number }> {
+    const { tenant, link } = await this.openLink(slug, token);
+    const { batchId } = this.batchTokens.verify(dto.batchToken, link.id);
+    return this.closeBatch(tenant.id, batchId, 'sender');
+  }
+
+  /**
+   * Fecha o lote e avisa a equipe uma vez só. Nada de storage ou e-mail dentro de transação: cada
+   * passo pode ser repetido, e `finishedAt` e `notifiedAt` só são gravados por quem chega primeiro.
+   */
+  async closeBatch(tenantId: string, batchId: string, by: 'sender' | 'routine'): Promise<{ received: number }> {
+    const batch = await this.prisma.mediaUploadBatch.findFirst({
+      where: { id: batchId, tenantId },
+      include: { uploadLink: true, tenant: { select: { name: true } } },
+    });
+    if (!batch) return { received: 0 };
+    const files = this.batchAssets(tenantId, batchId);
+    if (by === 'sender') {
+      const open = await this.prisma.mediaAsset.findMany({ where: { ...files, status: 'UPLOADING' }, select: { id: true } });
+      const ctx = this.context({ tenant: { id: tenantId, name: batch.tenant.name }, link: batch.uploadLink, batch });
+      for (const { id } of open) await this.cancelOpen(ctx, id);
+    }
+    if ((await this.prisma.mediaAsset.count({ where: files })) === 0) {
+      await this.prisma.mediaUploadBatch.deleteMany({ where: { id: batchId, tenantId } });
+      return { received: 0 };
+    }
+    const now = new Date();
+    await this.prisma.mediaUploadBatch.updateMany({ where: { id: batchId, tenantId, finishedAt: null }, data: { finishedAt: now } });
+    const received = await this.prisma.mediaAsset.count({ where: { ...files, status: { in: RECEIVED_STATUSES } } });
+    if (received > 0) {
+      const { count } = await this.prisma.mediaUploadBatch.updateMany({
+        where: { id: batchId, tenantId, notifiedAt: null },
+        data: { notifiedAt: now },
+      });
+      if (count === 1) {
+        await this.notify(batchId, batch.uploadLink.notifyEmails, {
+          churchName: batch.tenant.name,
+          linkTitle: batch.uploadLink.title,
+          senderName: batch.senderName,
+          received,
+        });
+      }
+    }
+    return { received };
+  }
+
+  /**
+   * Lotes sem atividade há mais de 2 horas e sem arquivo em envio. O link não precisa estar ativo:
+   * lote de link revogado também fecha. Devolve quantos fechou.
+   */
+  async closeIdleBatches(now: Date = new Date()): Promise<number> {
+    const cutoff = new Date(now.getTime() - IDLE_BATCH_MS);
+    const open = await this.prisma.mediaUploadBatch.findMany({
+      where: { finishedAt: null, createdAt: { lt: cutoff } },
+      select: { id: true, tenantId: true },
+    });
+    if (open.length === 0) return 0;
+    const groups = await this.prisma.mediaAsset.groupBy({
+      by: ['uploadBatchId', 'status'],
+      where: { source: 'UPLOAD_LINK', uploadBatchId: { in: open.map((b) => b.id) } },
+      _max: { updatedAt: true },
+    });
+    const busy = new Set(
+      groups
+        .filter((g) => g.status === 'UPLOADING' || (g._max.updatedAt && g._max.updatedAt >= cutoff))
+        .map((g) => g.uploadBatchId),
+    );
+    let closed = 0;
+    for (const { id, tenantId } of open) {
+      if (busy.has(id)) continue;
+      try {
+        await this.closeBatch(tenantId, id, 'routine');
+        closed += 1;
+      } catch (err) {
+        this.logger.error(`Falha ao fechar o lote ${id}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    return closed;
+  }
+
+  /** O arquivo pode ter terminado ou sumido neste instante: nos dois casos não há mais o que cancelar. */
+  private async cancelOpen(ctx: MediaUploadContext, assetId: string): Promise<void> {
+    try {
+      await this.uploads.cancel(ctx, assetId);
+    } catch (err) {
+      if (!(err instanceof ConflictException) && !(err instanceof NotFoundException)) throw err;
+    }
+  }
+
+  /** Uma mensagem por endereço; falha vai para o log (sem o endereço) e não desfaz nada. */
+  private async notify(
+    batchId: string,
+    emails: string[],
+    notice: Omit<Parameters<typeof buildUploadBatchNoticeEmail>[0], 'to' | 'receivedUrl'>,
+  ): Promise<void> {
+    for (const to of emails) {
+      try {
+        const receivedUrl = panelUrl(this.config, '/midia/acervo/recebidos');
+        await this.mailer.send(buildUploadBatchNoticeEmail({ ...notice, to, receivedUrl }));
+      } catch (err) {
+        this.logger.warn(`Falha ao avisar o lote ${batchId}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
   }
 
   /** Igreja e link ativo; revogar vale na hora, também para quem está no meio do envio. */

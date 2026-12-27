@@ -55,6 +55,12 @@ export class PublicUploadLinksController {
     return this.publicUpload.status(slug, token, dto);
   }
 
+  @Post(':token/batches/finish')
+  @HttpCode(200)
+  finish(@Param('slug') slug: string, @Param('token') token: string, @Body() dto: BatchTokenDto) {
+    return this.publicUpload.finish(slug, token, dto);
+  }
+
   @Post(':token/uploads')
   @Throttle(FILE_CALLS)
   openUpload(@Param('slug') slug: string, @Param('token') token: string, @Body() dto: OpenLinkUploadDto) {
