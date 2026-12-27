@@ -14,6 +14,9 @@ export interface TimelineInput {
   meta?: Prisma.InputJsonValue;
 }
 
+/** Usuário do painel, ou só um nome quando quem age não tem usuário (o membro, pelo site). */
+export type TimelineActor = { id?: string; name?: string };
+
 @Injectable()
 export class MembersTimelineService {
   constructor(
@@ -22,9 +25,9 @@ export class MembersTimelineService {
   ) {}
 
   /** Grava um evento na linha do tempo, dentro da transação de quem chama. */
-  async add(tx: Prisma.TransactionClient, tenantId: string, memberId: string, actor: Actor | null, input: TimelineInput) {
-    let name: string | null = null;
-    if (actor?.id) {
+  async add(tx: Prisma.TransactionClient, tenantId: string, memberId: string, actor: TimelineActor | null, input: TimelineInput) {
+    let name: string | null = actor?.name ?? null;
+    if (!name && actor?.id) {
       const u = await tx.adminUser.findUnique({ where: { id: actor.id }, select: { name: true, email: true } });
       name = u?.name || u?.email || null;
     }

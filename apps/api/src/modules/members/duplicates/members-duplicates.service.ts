@@ -7,6 +7,7 @@ import { MembersService } from '../members.service';
 import { MembersTimelineService } from '../members-timeline.service';
 import { Actor, MODULE, STATUS_LABEL, dateOnlyToString } from '../members.shared';
 import { stripAccents } from '../import/import-rows';
+import { cancelPendingChanges } from '../site/site-rules';
 import { ListDuplicatesQueryDto, MergeDto } from './members-duplicates.dto';
 
 /** Campos que a tela de mesclagem deixa escolher, na ordem em que aparecem. */
@@ -163,7 +164,11 @@ export class MembersDuplicatesService {
       const fields: Record<string, string | boolean | null> = {};
       for (const f of MERGE_FIELDS) {
         const v = (m as Record<string, unknown>)[f];
-        fields[f] = v instanceof Date ? dateOnlyToString(v) : f === 'photoKey' ? (v ? 'Foto cadastrada' : null) : (v as string | boolean | null);
+        fields[f] =
+          v instanceof Date ? dateOnlyToString(v)
+          : f === 'photoKey' ? (v ? 'Foto cadastrada' : null)
+          : f === 'legacyUserId' ? (v ? 'Conta ligada' : null)
+          : (v as string | boolean | null);
       }
       return { id: m.id, fields, links: { relationships, ministries, timeline, consents, payers, registrations, entries } };
     };
@@ -206,6 +211,12 @@ export class MembersDuplicatesService {
       ]);
       if (!s || !o) throw new NotFoundException('Pessoa não encontrada.');
       if (s.archivedAt || o.archivedAt) throw new ConflictException('Uma das fichas já está arquivada.');
+      if (s.legacyUserId && o.legacyUserId && s.legacyUserId !== o.legacyUserId) {
+        throw new ConflictException({
+          code: 'TWO_SITE_ACCOUNTS',
+          message: 'As duas fichas têm contas do site diferentes. Desligue uma delas na aba Privacidade antes de juntar.',
+        });
+      }
       const sv = s as Record<string, unknown>;
       const ov = o as Record<string, unknown>;
       const data: Record<string, unknown> = {};
@@ -218,8 +229,10 @@ export class MembersDuplicatesService {
       // Libera os campos únicos da ficha que sai antes de gravar na que fica.
       await tx.member.update({
         where: { id: o.id },
-        data: { cpf: null, registrationNumber: null, legacyUserId: null, archivedAt: new Date() },
+        data: { cpf: null, registrationNumber: null, legacyUserId: null, siteLinkedAt: null, archivedAt: new Date() },
       });
+      if (data.legacyUserId) data.siteLinkedAt = o.siteLinkedAt;
+      await cancelPendingChanges(tx, tenantId, o.id);
       if (s.registrationNumber == null && o.registrationNumber != null) data.registrationNumber = o.registrationNumber;
       if (data.status && data.status !== s.status) data.statusChangedAt = new Date();
       if (Object.keys(data).length) await tx.member.update({ where: { id: s.id }, data: data as Prisma.MemberUncheckedUpdateInput });
