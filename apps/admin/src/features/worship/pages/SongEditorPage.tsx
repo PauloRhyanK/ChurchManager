@@ -180,7 +180,7 @@ export default function SongEditorPage() {
     (saved: Song, replaceRows: boolean) => {
       setSong(saved);
       if (replaceRows) {
-            undoStack.current = [];
+        undoStack.current = [];
         redoStack.current = [];
         rowsRef.current = saved.rows;
         setRows(saved.rows);
