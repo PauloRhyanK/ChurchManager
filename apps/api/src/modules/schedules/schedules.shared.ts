@@ -1,5 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { Prisma, ScalePeriod, ScalePeriodicity } from '@prisma/client';
+import { Prisma, ScalePeriod, ScalePeriodicity, ScaleVolunteeringStatus } from '@prisma/client';
 
 /** Fuso das igrejas (Brasil, sem horário de verão desde 2019). Datas de evento são guardadas em UTC. */
 export const SCALE_TZ = 'America/Sao_Paulo';
@@ -131,3 +131,20 @@ export const REASON_LABELS: Record<string, string> = {
   SAME_DAY: 'já escalado(a) em outro evento no dia',
   WEEKLY_LIMIT: 'passaria do limite de dias na semana',
 };
+
+/** Quem recusou não ocupa a vaga. */
+export const HOLDS_SLOT = { status: { not: ScaleVolunteeringStatus.DECLINED } } satisfies Prisma.ScaleVolunteeringWhereInput;
+
+/**
+ * Quem recusou e quer voltar só entra se ainda couber na vaga.
+ * Trava a vaga até o fim da transação, para dois não ocuparem o último lugar juntos.
+ */
+export async function assertSlotHasRoom(tx: Prisma.TransactionClient, slotId: string, message: string) {
+  await tx.$queryRaw`SELECT id FROM scale_slots WHERE id = ${slotId}::uuid FOR UPDATE`;
+  const slot = await tx.scaleSlot.findUniqueOrThrow({
+    where: { id: slotId },
+    select: { maxVolunteers: true, _count: { select: { volunteerings: { where: HOLDS_SLOT } } } },
+  });
+  if (slot._count.volunteerings >= slot.maxVolunteers) throw new BadRequestException(message);
+}
+export const SLOT_TAKEN = 'A vaga já foi preenchida por outra pessoa. Fale com o líder do seu ministério.';

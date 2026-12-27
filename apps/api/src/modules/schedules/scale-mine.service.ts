@@ -5,7 +5,7 @@ import { CreateBlockDto, DeclineDto } from './dto/schedules.dto';
 import { ScaleHistoryService } from './scale-history.service';
 import { ScaleSettingsService } from './scale-settings.service';
 import { ScaleVolunteersService } from './scale-volunteers.service';
-import { localParts, memberDisplayName, notFound, startOfLocalDay } from './schedules.shared';
+import { SLOT_TAKEN, assertSlotHasRoom, localParts, memberDisplayName, notFound, startOfLocalDay } from './schedules.shared';
 
 const S = ScaleVolunteeringStatus;
 
@@ -104,7 +104,10 @@ export class ScaleMineService {
     const member = await this.requireMember(tenantId, userId);
     const v = await this.ownVolunteering(tenantId, member.id, id);
     if (v.status !== S.PENDING && v.status !== S.DECLINED) throw new BadRequestException('Esta escala não está aguardando confirmação.');
-    await this.prisma.scaleVolunteering.update({ where: { id }, data: { status: S.CONFIRMED, respondedAt: new Date(), declineReason: null } });
+    await this.prisma.$transaction(async (tx) => {
+      if (v.status === S.DECLINED) await assertSlotHasRoom(tx, v.slotId, SLOT_TAKEN);
+      await tx.scaleVolunteering.update({ where: { id }, data: { status: S.CONFIRMED, respondedAt: new Date(), declineReason: null } });
+    });
     await this.history.add(tenantId, v.eventId, { id: userId }, 'CONFIRMED', `${memberDisplayName(member)} confirmou presença (${v.role.name}).`);
     return { ok: true };
   }

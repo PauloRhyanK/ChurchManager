@@ -38,6 +38,9 @@ const DOT: Record<string, string> = {
   primary: "bg-primary",
 };
 
+/** Quem recusou não ocupa a vaga. */
+const holding = (c: { volunteers: GridVolunteer[] }) => c.volunteers.filter((v) => v.status !== "DECLINED").length;
+
 const br = (d: string) => d.split("-").reverse().slice(0, 2).join("/");
 const weekday = (d: string) => WEEKDAYS_SHORT[new Date(`${d}T12:00:00`).getDay()];
 
@@ -146,7 +149,7 @@ export default function GridPage() {
             roleName: grid.data?.rows.find((r) => r.roleId === roleId)?.name ?? "",
             min: c.min,
             max: c.max,
-            filled: c.volunteers.length,
+            filled: holding(c),
           })),
         }
       : null;
@@ -252,7 +255,7 @@ export default function GridPage() {
                                   {cell.volunteers.map((v) => (
                                     <Chip key={v.id} v={v} canEdit={canEdit} onRemove={onRemove} />
                                   ))}
-                                  {canEdit && cell.volunteers.length < cell.max && (
+                                  {canEdit && holding(cell) < cell.max && (
                                     <IconButton
                                       icon={Plus}
                                       label={`Escalar em ${row.name}`}
@@ -261,9 +264,9 @@ export default function GridPage() {
                                       onClick={() => setPicker({ slotId: cell.slotId, title: `${row.name} · ${e.name} (${br(e.date)})` })}
                                     />
                                   )}
-                                  {cell.volunteers.length < cell.min && (
+                                  {holding(cell) < cell.min && (
                                     <span className="text-xs text-amber-700" title="Abaixo do mínimo">
-                                      faltam {cell.min - cell.volunteers.length}
+                                      faltam {cell.min - holding(cell)}
                                     </span>
                                   )}
                                 </div>

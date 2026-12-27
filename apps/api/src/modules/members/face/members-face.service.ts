@@ -18,7 +18,7 @@ import {
 import { MembersService } from '../members.service';
 import { MembersSettingsService } from '../members-settings.service';
 import { MembersTimelineService } from '../members-timeline.service';
-import { Actor, MODULE, parseDateOnly } from '../members.shared';
+import { Actor, MODULE, adultBirthLimit, assertAdultForFace, parseDateOnly } from '../members.shared';
 import { EnrollFaceDto, FaceConsentDto, IdentifyFaceDto, RecordFaceUseDto } from './members-face.dto';
 import { dot, meanVector, normalize } from './members-face.math';
 import { recordFaceUse } from './members-face.record';
@@ -27,7 +27,6 @@ export const FACE_FOLDER = 'members/face';
 export const CONSENT_DOC_FOLDER = 'members/consent';
 const MIN_SAMPLES = 3;
 const MAX_SAMPLES = 5;
-const MIN_AGE = 18;
 const CACHE_TTL_MS = 60_000;
 const DEFAULT_THRESHOLD = 0.6;
 
@@ -39,13 +38,6 @@ interface CachedProfile {
 interface CacheEntry {
   at: number;
   profiles: CachedProfile[];
-}
-
-function ageOn(birth: Date, now = new Date()): number {
-  let age = now.getUTCFullYear() - birth.getUTCFullYear();
-  const m = now.getUTCMonth() - birth.getUTCMonth();
-  if (m < 0 || (m === 0 && now.getUTCDate() < birth.getUTCDate())) age -= 1;
-  return age;
 }
 
 function parseJson(text: string | undefined, what: string): unknown {
@@ -83,12 +75,7 @@ export class MembersFaceService {
   private async assertAdult(tenantId: string, memberId: string) {
     const m = await this.prisma.member.findFirst({ where: { id: memberId, tenantId }, select: { id: true, birthDate: true } });
     if (!m) throw new NotFoundException('Pessoa não encontrada.');
-    if (!m.birthDate) {
-      throw new BadRequestException('Informe a data de nascimento na ficha: dados faciais só para maiores de 18 anos.');
-    }
-    if (ageOn(m.birthDate) < MIN_AGE) {
-      throw new BadRequestException('Dados faciais só podem ser cadastrados para maiores de 18 anos.');
-    }
+    assertAdultForFace(m.birthDate);
   }
 
   private async userName(id: string | null | undefined): Promise<string | null> {
@@ -274,7 +261,7 @@ export class MembersFaceService {
       where: { memberId },
       include: { samples: { orderBy: { createdAt: 'asc' } } },
     });
-    const adult = !!m.birthDate && ageOn(m.birthDate) >= MIN_AGE;
+    const adult = !!m.birthDate && m.birthDate <= adultBirthLimit();
     const base = { adult, hasBirthDate: !!m.birthDate, storageConfigured: this.storage.isConfigured() };
     if (!profile) return { ...base, enrolled: false as const };
     const samples = await Promise.all(
@@ -331,7 +318,7 @@ export class MembersFaceService {
     const hit = this.cache.get(tenantId);
     if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.profiles;
     const rows = await this.prisma.memberFaceProfile.findMany({
-      where: { tenantId, consent: { revokedAt: null } },
+      where: { tenantId, consent: { revokedAt: null }, member: { birthDate: { lte: adultBirthLimit() } } },
       select: { memberId: true, embeddingDim: true, embeddingEnc: true },
     });
     const profiles: CachedProfile[] = [];
@@ -355,10 +342,10 @@ export class MembersFaceService {
     const profiles = (await this.load(tenantId)).filter((p) => p.dim === query.length && (!only || only.has(p.memberId)));
     const scored = profiles.map((p) => ({ memberId: p.memberId, score: dot(query, p.vec) })).sort((a, b) => b.score - a.score).slice(0, 5);
 
-    // O cache dura até 60 s; confirma no banco que o perfil e o consentimento ainda valem.
+    // O cache dura até 60 s; confirma no banco que o perfil e o consentimento ainda valem e que a pessoa é maior de idade.
     const alive = scored.length
       ? await this.prisma.memberFaceProfile.findMany({
-          where: { tenantId, memberId: { in: scored.map((s) => s.memberId) }, consent: { revokedAt: null } },
+          where: { tenantId, memberId: { in: scored.map((s) => s.memberId) }, consent: { revokedAt: null }, member: { birthDate: { lte: adultBirthLimit() } } },
           select: { member: { select: { id: true, fullName: true, photoKey: true } } },
         })
       : [];

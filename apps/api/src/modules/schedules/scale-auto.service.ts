@@ -124,7 +124,8 @@ export class ScaleAutoService {
       const start = e.event.startsAt;
       if (start < first) {
         load.set(e.memberId, (load.get(e.memberId) ?? 0) + 1);
-        continue;
+        // Fora da janela só pesa no rodízio; dentro dela ainda conta para conflito, mesmo dia e limite da semana.
+        if (start < winStart) continue;
       }
       const list = busy.get(e.memberId) ?? [];
       list.push({ eventId: e.eventId, start, end: eventEnd(start, e.event.endsAt), date: localParts(start).date });

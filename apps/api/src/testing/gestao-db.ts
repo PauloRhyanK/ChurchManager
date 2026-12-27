@@ -129,7 +129,7 @@ function build() {
   const consents = new MembersConsentsService(prisma, audit, priv, timeline, memberSettings);
   const family = new MembersFamilyService(prisma, audit, timeline);
   const face = new MembersFaceService(prisma, audit, priv, crypto, timeline, memberSettings, members);
-  const duplicates = new MembersDuplicatesService(prisma, audit, members, timeline);
+  const duplicates = new MembersDuplicatesService(prisma, audit, members, timeline, storage as never);
 
   const scaleSettings = new ScaleSettingsService(prisma, audit);
   const history = new ScaleHistoryService(prisma);

@@ -3,10 +3,12 @@ import { Prisma } from '@prisma/client';
 import { pageArgs, toPaged } from '../../../common/pagination';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
+import { PrivateStorageService } from '../../storage/private-storage.service';
 import { MembersService } from '../members.service';
 import { MembersTimelineService } from '../members-timeline.service';
 import { Actor, MODULE, STATUS_LABEL, dateOnlyToString } from '../members.shared';
 import { stripAccents } from '../import/import-rows';
+import { moveCellLinks, moveScheduleLinks } from './members-merge-links';
 import { ListDuplicatesQueryDto, MergeDto } from './members-duplicates.dto';
 
 /** Campos que a tela de mesclagem deixa escolher, na ordem em que aparecem. */
@@ -53,6 +55,7 @@ export class MembersDuplicatesService {
     private readonly audit: AuditService,
     private readonly members: MembersService,
     private readonly timeline: MembersTimelineService,
+    private readonly storage: PrivateStorageService,
   ) {}
 
   /** Procura pares e grava os novos como pendentes. Pares já resolvidos não voltam. */
@@ -262,7 +265,12 @@ export class MembersDuplicatesService {
       await tx.memberTimelineEvent.updateMany({ where: { memberId: o.id }, data: { memberId: s.id } });
       await tx.memberConsent.updateMany({ where: { memberId: o.id }, data: { memberId: s.id } });
       const sFace = await tx.memberFaceProfile.findUnique({ where: { memberId: s.id }, select: { id: true } });
+      let facePhotos: string[] = [];
       if (!sFace) await tx.memberFaceProfile.updateMany({ where: { memberId: o.id }, data: { memberId: s.id } });
+      else {
+        facePhotos = (await tx.memberFaceSample.findMany({ where: { faceProfile: { memberId: o.id } }, select: { photoKey: true } })).map((x) => x.photoKey);
+        await tx.memberFaceProfile.deleteMany({ where: { memberId: o.id } });
+      }
       const sUser = await tx.adminUser.findFirst({ where: { memberId: s.id }, select: { id: true } });
       if (!sUser) await tx.adminUser.updateMany({ where: { memberId: o.id }, data: { memberId: s.id } });
       // Pagadores, inscrições e livro-caixa.
@@ -271,6 +279,8 @@ export class MembersDuplicatesService {
       await tx.ledgerEntry.updateMany({ where: { memberId: o.id }, data: { memberId: s.id } });
       await tx.$executeRaw`UPDATE ledger_contacts SET member_id = ${s.id}::uuid WHERE member_id = ${o.id}::uuid`;
       await tx.$executeRaw`UPDATE ledger_cash_count_lines SET member_id = ${s.id}::uuid WHERE member_id = ${o.id}::uuid`;
+      await moveScheduleLinks(tx, tenantId, o.id, s.id);
+      await moveCellLinks(tx, tenantId, o.id, s.id);
       // Outros pares que citavam a ficha que saiu perdem o sentido.
       await tx.memberDuplicateCandidate.deleteMany({
         where: { tenantId, id: { not: id }, status: 'PENDING', OR: [{ memberAId: o.id }, { memberBId: o.id }] },
@@ -292,7 +302,9 @@ export class MembersDuplicatesService {
         { tenantId, actor, module: MODULE, entityType: 'Member', entityId: o.id, action: 'ARCHIVE', meta: { mergedInto: s.id } },
         tx,
       );
-    });
+      // Por último: se uma foto do rosto não puder ser apagada, a mesclagem inteira volta atrás.
+      await Promise.all(facePhotos.map((key) => this.storage.deletePrivateObject(key)));
+    }, { timeout: 20_000 });
     return this.members.getDetail(tenantId, dto.survivorId, { canEdit: true });
   }
 }
