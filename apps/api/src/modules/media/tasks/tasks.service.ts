@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { MediaTask, MediaTaskStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { type AuditActor, AuditService } from '../../audit/audit.service';
+import { AuditService } from '../../audit/audit.service';
 import type { AuthUser } from '../../auth/auth-user';
 import { fmtDay, parseDay } from '../../ledger/core/ledger-dates';
 import { mediaAccess } from '../access/media-access';
@@ -13,6 +13,7 @@ import { MediaTaskHistoryService } from './media-task-history.service';
 import { type TaskPermissions, taskPermissions } from './task-access';
 import { POSITION_STEP, positionBetween, renumbered } from './task-position';
 import { resolveMove } from './task-transitions';
+import { auditTask } from './task-write';
 import { type TaskCardDto, type TaskDetailDto, TasksReadService } from './tasks-read.service';
 
 const EDIT_FORBIDDEN = 'Só a equipe de mídia cria e edita demandas.';
@@ -94,7 +95,7 @@ export class TasksService {
         });
       }
       await this.history.record(tx, { tenantId, taskId: task.id, kind: 'CREATED', toStatus: 'TODO', actor });
-      await this.recordAudit(tx, task, actor, 'CREATE', { after: task });
+      await auditTask(this.audit, tx, task, actor, 'CREATE', { after: task });
       return task.id;
     });
     return this.read.detail(user, id);
@@ -127,7 +128,7 @@ export class TasksService {
         const meta = { from: before.dueDate, to: after.dueDate };
         await this.history.record(tx, { tenantId, taskId: id, kind: 'DUE_CHANGED', meta, actor });
       }
-      await this.recordAudit(tx, task, actor, 'UPDATE', { before, after });
+      await auditTask(this.audit, tx, task, actor, 'UPDATE', { before, after });
     });
     return this.read.detail(user, id);
   }
@@ -250,7 +251,7 @@ export class TasksService {
       meta,
       actor,
     });
-    await this.recordAudit(tx, task, actor, action, { before: { status: task.status }, after: { status: to }, meta });
+    await auditTask(this.audit, tx, task, actor, action, { before: { status: task.status }, after: { status: to }, meta });
   }
 
   /** Posição no destino; sem espaço entre os vizinhos, renumera a coluna inteira. */
@@ -326,19 +327,6 @@ export class TasksService {
         throw new NotFoundException('Evento não encontrado.');
       }
     }
-  }
-
-  private recordAudit(
-    tx: Prisma.TransactionClient,
-    task: Pick<MediaTask, 'id' | 'tenantId'>,
-    actor: AuditActor | null,
-    action: string,
-    change: { before?: unknown; after?: unknown; meta?: unknown },
-  ): Promise<void> {
-    return this.audit.record(
-      { tenantId: task.tenantId, actor, module: 'media', entityType: 'MediaTask', entityId: task.id, action, ...change },
-      tx,
-    );
   }
 }
 

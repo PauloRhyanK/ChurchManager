@@ -9,6 +9,8 @@ import type { AuthUser } from '../../auth/auth-user';
 import { adminUserRow, matches, member, newRow, OTHER_TENANT, type Row, TENANT, world, type WorldOptions } from '../settings/testing';
 import type { TaskHistoryInput } from './media-task-history.service';
 import { TaskActivityService } from './task-activity.service';
+import { TaskChecklistService } from './task-checklist.service';
+import { TaskMaterialsService } from './task-materials.service';
 import { TaskApprovalSummary } from './task-approval-summary';
 import { TasksReadService } from './tasks-read.service';
 import { TasksService } from './tasks.service';
@@ -102,7 +104,9 @@ export function taskWorld(opts: WorldOptions = {}) {
 
   const summary = new TaskApprovalSummary();
   const read = new TasksReadService(w.prisma, w.assets, summary);
-  const activity = new TaskActivityService(w.prisma, read);
+  const activity = new TaskActivityService(w.prisma, read, w.auditService, w.requests);
+  const checklist = new TaskChecklistService(w.prisma, read, w.auditService);
+  const materials = new TaskMaterialsService(w.prisma, read, w.auditService);
   const tasks = new TasksService(w.prisma, w.auditService, read, w.requests, w.team, w.pieceTypes, w.history);
 
   let number = 0;
@@ -115,6 +119,8 @@ export function taskWorld(opts: WorldOptions = {}) {
     summary,
     read,
     activity,
+    checklist,
+    materials,
     tasks,
     /** Demanda gravada na igreja A; `over` vence. */
     task(id: string, over: Row = {}): Row {

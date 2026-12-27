@@ -1,9 +1,13 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { MediaTaskComment, MediaTaskEvent, MediaTaskStatus, Prisma } from '@prisma/client';
 import { type Paged, type PageQueryDto, pageArgs, toPaged } from '../../../common/pagination';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { AuditService } from '../../audit/audit.service';
 import type { AuthUser } from '../../auth/auth-user';
 import { mediaAccess } from '../access/media-access';
+import { MediaRequestsService } from '../requests/media-requests.service';
+import type { AddCommentDto } from './dto/task-write.dto';
+import { auditPart } from './task-write';
 import { TasksReadService } from './tasks-read.service';
 
 export type TaskActivityItemDto = {
@@ -25,6 +29,8 @@ export class TaskActivityService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly read: TasksReadService,
+    private readonly audit: AuditService,
+    private readonly requests: MediaRequestsService,
   ) {}
 
   /** Mais recente primeiro. Lê as primeiras `page * limit` linhas de cada lado, junta e corta a página. */
@@ -43,6 +49,34 @@ export class TaskActivityService {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
       .slice(skip, skip + take);
     return toPaged(items, commentTotal + eventTotal, q);
+  }
+
+  async addComment(user: AuthUser, taskId: string, dto: AddCommentDto): Promise<TaskActivityItemDto> {
+    const task = await this.read.findVisibleOrThrow(user, taskId);
+    const author = await this.requests.actorOf(user);
+    const comment = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.mediaTaskComment.create({
+        data: { tenantId: task.tenantId, taskId, authorId: author.id, authorName: author.name, body: dto.body },
+      });
+      await auditPart(this.audit, tx, task, user.userId, { part: 'comments', op: 'add', itemId: created.id });
+      return created;
+    });
+    return this.fromComment(user, comment);
+  }
+
+  async removeComment(user: AuthUser, taskId: string, commentId: string): Promise<void> {
+    const task = await this.read.findVisibleOrThrow(user, taskId);
+    const comment = await this.prisma.mediaTaskComment.findFirst({
+      where: { id: commentId, tenantId: task.tenantId, taskId },
+    });
+    if (!comment) throw new NotFoundException('Mensagem não encontrada.');
+    if (!this.fromComment(user, comment).canDelete) {
+      throw new ForbiddenException('Só quem escreveu ou a coordenação apaga a mensagem.');
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.mediaTaskComment.delete({ where: { id: commentId } });
+      await auditPart(this.audit, tx, task, user.userId, { part: 'comments', op: 'remove', itemId: commentId });
+    });
   }
 
   /** Apaga quem escreveu ou a coordenação. */

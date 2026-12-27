@@ -31,6 +31,8 @@ import { MediaWorkflowSettingsService } from './settings/media-workflow-settings
 import { MediaTaskHistoryService } from './tasks/media-task-history.service';
 import { TaskActivityService } from './tasks/task-activity.service';
 import { TaskApprovalSummary } from './tasks/task-approval-summary';
+import { TaskChecklistService } from './tasks/task-checklist.service';
+import { TaskMaterialsService } from './tasks/task-materials.service';
 import { TasksController } from './tasks/tasks.controller';
 import { TasksReadService } from './tasks/tasks-read.service';
 import { TasksService } from './tasks/tasks.service';
@@ -99,6 +101,8 @@ import { MediaWorkerService } from './worker/media-worker.service';
     TasksReadService,
     TaskActivityService,
     TasksService,
+    TaskChecklistService,
+    TaskMaterialsService,
   ],
   exports: [
     MediaJobRegistry,

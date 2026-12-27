@@ -2,15 +2,20 @@ import { applyDecorators } from '@nestjs/common';
 import { MediaChannel } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
   ArrayUnique,
   IsArray,
   IsEnum,
   IsIn,
+  IsInt,
   IsISO8601,
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   MaxLength,
+  Min,
   ValidateIf,
 } from 'class-validator';
 import { IsHttpUrl, RequiredText, StrictBoolean } from '../../../church/dto/field-decorators';
@@ -122,4 +127,44 @@ export class CancelTaskDto {
   @RequiredText()
   @maxChars(REASON_MAX)
   reason!: string;
+}
+
+/** Corpo de `POST /tasks/:id/checklist`. */
+export class AddChecklistItemDto {
+  @RequiredText()
+  @maxChars(255)
+  text!: string;
+}
+
+/** Corpo de `PATCH /tasks/:id/checklist/:itemId`: ausente não mexe. */
+export class UpdateChecklistItemDto {
+  @RequiredText({ partial: true })
+  @maxChars(255)
+  text?: string;
+
+  @ValidateIf((_, v) => v !== undefined)
+  @StrictBoolean()
+  done?: boolean;
+
+  @ValidateIf((_, v) => v !== undefined)
+  @IsInt({ message: '$property deve ser um número inteiro' })
+  @Min(0, { message: '$property deve ser no mínimo 0' })
+  @Max(1_000_000, { message: '$property deve ser no máximo 1000000' })
+  sortOrder?: number;
+}
+
+/** Corpo de `POST /tasks/:id/assets`. */
+export class AddTaskAssetsDto {
+  @IsArray({ message: '$property deve ser uma lista' })
+  @ArrayMinSize(1, { message: '$property deve ter ao menos 1 arquivo' })
+  @ArrayMaxSize(50, { message: '$property deve ter no máximo 50 arquivos' })
+  @IsUUID('all', { each: true, message: '$property deve ter só ids de arquivo' })
+  assetIds!: string[];
+}
+
+/** Corpo de `POST /tasks/:id/comments`. */
+export class AddCommentDto {
+  @RequiredText()
+  @maxChars(4000)
+  body!: string;
 }
