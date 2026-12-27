@@ -3,6 +3,7 @@ import { Clapperboard } from "lucide-react";
 import { ComingSoonPage } from "@/components/kit";
 import NotFound from "@/pages/NotFound";
 import { PermissionRoute } from "@/routes/PermissionRoute";
+import DeliverableViewerPage from "./approvals/DeliverableViewerPage";
 import AssetDetailPage from "./library/AssetDetailPage";
 import LibraryPage from "./library/LibraryPage";
 import MediaSettingsPage from "./settings/MediaSettingsPage";
@@ -45,6 +46,7 @@ export default function MediaRoutes() {
         <Route path="fotos" element={<AlbumsPage />} />
         <Route path="fotos/:id" element={<AlbumPage />} />
       </Route>
+      <Route path="demandas/:id/versao/:did" element={<DeliverableViewerPage />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
   );

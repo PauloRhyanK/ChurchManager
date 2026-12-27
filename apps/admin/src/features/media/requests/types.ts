@@ -92,7 +92,8 @@ export interface TrackingView {
   items: {
     pieceType: string;
     quantity: number;
-    task: { number: number; status: MediaTaskStatus; dueDate: string | null } | null;
+    /** `approvalUrl`: página do aprovador, quando é a vez de quem pediu. */
+    task: { number: number; status: MediaTaskStatus; dueDate: string | null; approvalUrl: string | null } | null;
   }[];
   messages: { author: MediaRequestMessageAuthor; authorName: string; body: string; createdAt: string }[];
 }

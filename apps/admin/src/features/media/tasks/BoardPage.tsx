@@ -16,6 +16,7 @@ import { keepPreviousData, useIsMutating, useMutation, useQuery, useQueryClient 
 import { isAxiosError } from "axios";
 import { useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/kit";
 import { Button } from "@/components/ui/button";
@@ -23,15 +24,16 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { getApiErrorMessage } from "@/lib/api";
 import { useMediaAccess } from "../access";
+import { approvalKeys, approvalsApi } from "../approvals/api";
 import { taskKeys, tasksApi, type PublishBody } from "./api";
 import { allowedTargets, BOARD_COLUMNS, canApplyServerBoard, dropAnchor, moveCardLocally, needsReasonUpFront } from "./board-state";
 import { BoardColumn } from "./BoardColumn";
 import { MEDIA_TASK_STATUS } from "./labels";
-import { useOpenTask } from "./paths";
+import { TASKS_PATH, useOpenTask } from "./paths";
 import { PublishDialog } from "./PublishDialog";
 import { ReasonDialog } from "./ReasonDialog";
 import { DraggedCard } from "./TaskCard";
-import { TasksShell, TasksToolbar } from "./TasksToolbar";
+import { FilterSwitch, TasksShell, TasksToolbar } from "./TasksToolbar";
 import type { MediaTaskStatus, TaskBoard, TaskCard } from "./types";
 import { useBoardFilters } from "./use-board-filters";
 
@@ -93,6 +95,15 @@ export default function BoardPage() {
     refetchOnReconnect: live,
   });
 
+  const pending = useQuery({
+    queryKey: approvalKeys.pending,
+    queryFn: approvalsApi.pending,
+    enabled: filters.toApprove,
+    refetchInterval: live ? REFRESH_MS : false,
+  });
+  const loading = board.isPending || (filters.toApprove && pending.isPending);
+  const failed = board.isError && !board.data ? board : filters.toApprove && pending.isError && !pending.data ? pending : null;
+
   /** Relê o quadro, se nada na tela estiver no meio do caminho. */
   function refresh(stillPending: number) {
     if (canApplyServerBoard({ dragging: dragging.current, pendingMoves: stillPending })) {
@@ -128,7 +139,18 @@ export default function BoardPage() {
     });
   }
 
-  const columns = board.data?.columns ?? [];
+  const columns = useMemo(() => {
+    const all = board.data?.columns ?? [];
+    if (!filters.toApprove) return all;
+    const mine = new Set(pending.data?.map((p) => p.task.id));
+    return all.map((column) => {
+      const cards = column.cards.filter((c) => mine.has(c.id));
+      return { ...column, cards, total: cards.length };
+    });
+  }, [board.data, filters.toApprove, pending.data]);
+  // Quem só aprova não tem o cartão no quadro (nem os que os outros filtros escondem): vai direto à versão.
+  const shown = new Set(columns.flatMap((c) => c.cards.map((card) => card.id)));
+  const offBoard = filters.toApprove && !loading ? (pending.data ?? []).filter((p) => !shown.has(p.task.id)) : [];
   const idsOf = (status: MediaTaskStatus) => columns.find((c) => c.status === status)?.cards.map((c) => c.id) ?? [];
 
   const sensors = useSensors(
@@ -167,13 +189,30 @@ export default function BoardPage() {
 
   return (
     <TasksShell view="board">
-      <TasksToolbar state={filters} />
-      {board.isError && !board.data ? (
+      <TasksToolbar state={filters}>
+        <FilterSwitch label="Para eu aprovar" checked={filters.toApprove} onChange={filters.setToApprove} />
+      </TasksToolbar>
+      {offBoard.length > 0 && (
+        <section aria-label="Também esperam a sua resposta" className="space-y-2 rounded-xl border bg-card p-3">
+          <h2 className="text-sm font-semibold">Também esperam a sua resposta</h2>
+          <ul className="space-y-1">
+            {offBoard.map((p) => (
+              <li key={p.stepId}>
+                <Link to={`${TASKS_PATH}/${p.task.id}/versao/${p.deliverableId}`} className="text-sm text-primary underline underline-offset-2">
+                  #{p.task.number} · {p.task.title} · v{p.version}
+                </Link>
+                {p.overdue && <span className="ml-2 text-xs text-destructive">Prazo vencido</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {failed ? (
         <EmptyState
           title="Não foi possível carregar o quadro"
-          description={getApiErrorMessage(board.error)}
+          description={getApiErrorMessage(failed.error)}
           action={
-            <Button size="sm" onClick={() => void board.refetch()}>
+            <Button size="sm" onClick={() => void failed.refetch()}>
               Tentar de novo
             </Button>
           }
@@ -194,8 +233,8 @@ export default function BoardPage() {
         >
           {/* `relative`: sem ele, os textos `sr-only` das colunas da direita alargam a página inteira. */}
           <div className="relative -mx-4 overflow-x-auto px-4 pb-3 md:mx-0 md:px-0">
-            <div className={GRID} aria-busy={board.isPending}>
-              {board.isPending
+            <div className={GRID} aria-busy={loading}>
+              {loading
                 ? BOARD_COLUMNS.map((status) => <Skeleton key={status} className="h-64 rounded-xl" />)
                 : columns.map((column) => (
                     <BoardColumn

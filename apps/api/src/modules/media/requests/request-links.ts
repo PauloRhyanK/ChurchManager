@@ -25,6 +25,14 @@ export class MediaLinksService {
     return this.url(`/midia/pedidos/${id}`);
   }
 
+  approvalUrl(slug: string, token: string): string {
+    return this.url(`/p/${slug}/aprovacao/${token}`);
+  }
+
+  panelVersionUrl(taskId: string, deliverableId: string): string {
+    return this.url(`/midia/demandas/${taskId}/versao/${deliverableId}`);
+  }
+
   private url(path: string): string {
     const base = resolveAdminWebBaseUrl({
       adminWebBaseUrl: this.config.get<string>('ADMIN_WEB_BASE_URL'),

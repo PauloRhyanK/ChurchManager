@@ -1,5 +1,5 @@
 import { useSortable } from "@dnd-kit/sortable";
-import { CheckSquare, ClipboardList, Flame, MessageSquare } from "lucide-react";
+import { AlertTriangle, BadgeCheck, CheckSquare, ClipboardList, Flame, MessageSquare } from "lucide-react";
 import type { ReactNode } from "react";
 import { PersonAvatar, StatusBadge } from "@/components/kit";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -49,6 +49,7 @@ function CardBody({ card, menu }: { card: Card; menu?: ReactNode }) {
       <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
         {card.urgent && <UrgentBadge />}
         <DueBadge dueDate={card.dueDate} dueState={card.dueState} />
+        {card.approval && <ApprovalMark approval={card.approval} />}
         {checklist.total > 0 && (
           <Counter icon={CheckSquare} label="Checklist" value={`${checklist.done}/${checklist.total}`} />
         )}
@@ -64,6 +65,26 @@ function CardBody({ card, menu }: { card: Card; menu?: ReactNode }) {
           </Tooltip>
         )}
       </div>
+    </>
+  );
+}
+
+/** Versão em aprovação e a etapa aberta; o alerta aparece quando já houve rodadas demais. */
+function ApprovalMark({ approval }: { approval: NonNullable<Card["approval"]> }) {
+  const { version, stepOrder, stepCount, roundsAlert } = approval;
+  return (
+    <>
+      <Counter icon={BadgeCheck} label="Aprovação" value={`v${version} · ${stepOrder} de ${stepCount}`} />
+      {roundsAlert && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span role="img" aria-label="Muitas rodadas" className="text-amber-600 dark:text-amber-400">
+              <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
+          </TooltipTrigger>
+          <TooltipContent>Muitas rodadas</TooltipContent>
+        </Tooltip>
+      )}
     </>
   );
 }

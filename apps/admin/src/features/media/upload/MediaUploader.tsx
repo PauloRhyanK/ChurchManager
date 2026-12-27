@@ -1,21 +1,12 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { ListX, RotateCcw, Upload, WifiOff, X } from "lucide-react";
-import { IconButton, StatusBadge, statusProps, type StatusMap } from "@/components/kit";
+import { IconButton, StatusBadge, statusProps } from "@/components/kit";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 import type { MediaUploadItem } from "./upload-client";
+import { UPLOAD_STATES } from "./upload-states";
 import { useMediaUpload, type UseMediaUploadOptions } from "./useMediaUpload";
-
-const UPLOAD_STATES: StatusMap<MediaUploadItem["state"]> = {
-  queued: { label: "Na fila", tone: "neutral" },
-  uploading: { label: "Enviando", tone: "info" },
-  paused: { label: "Pausado", tone: "warning" },
-  processing: { label: "Processando", tone: "info" },
-  done: { label: "Pronto", tone: "success" },
-  failed: { label: "Falhou", tone: "danger" },
-  canceled: { label: "Cancelado", tone: "neutral" },
-};
 
 const CANCELABLE: MediaUploadItem["state"][] = ["queued", "uploading", "paused", "failed"];
 
