@@ -41,7 +41,7 @@ test('corpos: campo desconhecido, faltando ou em formato errado responde 400', a
   assert.equal((await parse(UpdateContactDto, { phone: null })).phone, null);
   const { city: _city, ...missing } = address;
   void _city;
-  for (const b of [{ address: missing }, { address: {} }, { address: null }, { address: [] }, { address: 'x' }, { address: { ...address, zipCode: '1' } }, { address: { ...address, state: 'ESP' } }, { address: { ...address, extra: 1 } }, { phone: '1'.repeat(21) }, { email: 'a@exemplo.org' }])
+  for (const b of [{ address: missing }, { address: {} }, { address: null }, { address: [] }, { address: 'x' }, { address: { ...address, zipCode: '1' } }, { address: { ...address, state: 'ESP' } }, { address: { ...address, extra: 1 } }, { phone: '1'.repeat(21) }, { phone: 'abc' }, { address: { ...address, zipCode: 'abc' } }, { email: 'a@exemplo.org' }])
     await bad(UpdateContactDto, b);
 
   assert.equal((await parse(CreateChangeRequestDto, { field: 'socialName', value: null })).value, null);

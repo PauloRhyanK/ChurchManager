@@ -8,7 +8,7 @@ import { MembersTimelineService } from '../members-timeline.service';
 import { type SiteIdentity, stateError } from './site-identity';
 import { SiteNotifier } from './site-notifier';
 import {
-  autoLinkEnabled, CLEARED_DECLARATION, DAY_MS, hashCpf, isActiveMember, isAdult, isUniqueError, lockKey, minorError, normalizeEmail,
+  autoLinkEnabled, cameFromPayer, CLEARED_DECLARATION, DAY_MS, hashCpf, isActiveMember, isAdult, isUniqueError, lockKey, minorError, normalizeEmail,
   normalizeName, parseBirthDate, type SelfService, selfServiceOf,
 } from './site-rules';
 
@@ -63,7 +63,7 @@ export class SiteLinkService {
   }
 
   /**
-   * Liga na hora só com CPF, e-mail confirmado e nascimento iguais aos da ficha. Todo o resto responde
+   * Liga na hora só com CPF, e-mail confirmado e nascimento iguais aos da ficha, e se ela não nasceu de um pagador. Todo o resto responde
    * `PENDING`, com as mesmas consultas, para a resposta não revelar se o CPF existe.
    */
   async request(who: SiteIdentity, dto: { fullName: string; cpf: string; birthDate: string }): Promise<{ status: 'LINKED' | 'PENDING' }> {
@@ -98,7 +98,8 @@ export class SiteLinkService {
         });
         const matches =
           autoLinkEnabled() && !tooManyAttempts && !wasLinked && !!m && isActiveMember(m) && !m.legacyUserId &&
-          !!m.birthDate && m.birthDate.getTime() === birth.getTime() && normalizeEmail(m.email) === who.email;
+          !!m.birthDate && m.birthDate.getTime() === birth.getTime() && normalizeEmail(m.email) === who.email &&
+          !(await cameFromPayer(tx, tenantId, m.id));
         if (m && matches) {
           // Condições repetidas no banco: a ficha pode ter mudado entre a leitura e a gravação.
           const { count } = await tx.member.updateMany({

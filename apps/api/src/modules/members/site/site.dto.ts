@@ -11,7 +11,11 @@ import { OptionalText } from '../dto/dto-helpers';
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const upperOrNull = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toUpperCase() || null : value);
 const textOrNull = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() || null : value);
-const digitsOrNull = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.replace(/\D/g, '') || null : value);
+const digitsOrNull = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string' || !value.trim()) return typeof value === 'string' ? null : value;
+  // Texto sem nenhum dígito é erro, não pedido para apagar.
+  return value.replace(/\D/g, '') || value;
+};
 const emptyToUndefined = ({ value }: { value: unknown }) => (value === '' ? undefined : value);
 /** Aceita `null`, mas a chave precisa vir. */
 const NotNull = () => ValidateIf((_, value) => value !== null);
@@ -60,8 +64,7 @@ export class UpdateContactDto {
   /** `null` limpa; ausente não muda. */
   @ValidateIf((_, value) => value !== null && value !== undefined)
   @Transform(digitsOrNull)
-  @IsString()
-  @MaxLength(20)
+  @Matches(/^\d{1,20}$/, { message: 'Informe um telefone válido.' })
   phone?: string | null;
 
   /** Troca o endereço inteiro: as sete chaves precisam vir, com `null` no que estiver vazio. */

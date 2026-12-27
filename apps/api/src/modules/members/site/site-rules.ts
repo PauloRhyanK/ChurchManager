@@ -84,6 +84,27 @@ export const isUniqueError = (e: unknown): e is Prisma.PrismaClientKnownRequestE
 /** O que se apaga de um pedido de ligação quando ele é decidido ou cancelado. */
 export const CLEARED_DECLARATION = { accountEmail: null, declaredName: null, declaredCpf: null, declaredBirth: null };
 
+/**
+ * A ficha, ou outra juntada a ela, nasceu de um pagador? O contato dela foi digitado por quem pagou, que pode não
+ * ser a pessoa: não serve para ligar sozinho nem para conferir por telefone.
+ */
+export async function cameFromPayer(tx: Prisma.TransactionClient, tenantId: string, memberId: string): Promise<boolean> {
+  const merges = await tx.memberTimelineEvent.findMany({ where: { tenantId, memberId, kind: 'MERGED' }, select: { meta: true } });
+  const from = merges.map((e) => ((e.meta ?? {}) as Record<string, unknown>).mergedFrom).filter((x): x is string => typeof x === 'string');
+  const created = await tx.auditLog.findFirst({
+    where: {
+      tenantId,
+      entityType: 'FinancialPayerProfile',
+      AND: [
+        { meta: { path: ['createdFromPayer'], equals: true } },
+        { OR: [memberId, ...from].map((id) => ({ meta: { path: ['memberId'], equals: id } })) },
+      ],
+    },
+    select: { id: true },
+  });
+  return !!created;
+}
+
 /** Cancela as correções pendentes da ficha e apaga os valores pedidos. */
 export async function cancelPendingChanges(tx: Prisma.TransactionClient, tenantId: string, memberId: string, field?: string) {
   await tx.memberChangeRequest.updateMany({

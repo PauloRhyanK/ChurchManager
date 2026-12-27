@@ -118,6 +118,8 @@ export class SiteChangeRequestsService {
   async reject(tenantId: string, actor: Actor, id: string, dto: { message: string }) {
     const r = await this.find(tenantId, id);
     await this.prisma.$transaction(async (tx) => {
+      // Mesma ordem da aprovação (ficha, depois pedido), para as duas não se travarem.
+      await lockMember(tx, tenantId, r.memberId);
       const { count } = await tx.memberChangeRequest.updateMany({
         where: { id, tenantId, status: 'PENDING' },
         data: {

@@ -7,7 +7,7 @@ import { MembersService } from '../members.service';
 import { MembersTimelineService } from '../members-timeline.service';
 import { Actor, MODULE, STATUS_LABEL, dateOnlyToString } from '../members.shared';
 import { stripAccents } from '../import/import-rows';
-import { cancelPendingChanges } from '../site/site-rules';
+import { cancelPendingChanges, lockMember } from '../site/site-rules';
 import { ListDuplicatesQueryDto, MergeDto } from './members-duplicates.dto';
 
 /** Campos que a tela de mesclagem deixa escolher, na ordem em que aparecem. */
@@ -205,6 +205,8 @@ export class MembersDuplicatesService {
       if (!(MERGE_FIELDS as readonly string[]).includes(k)) throw new BadRequestException(`Campo desconhecido: ${k}.`);
     }
     await this.prisma.$transaction(async (tx) => {
+      // Sem a trava, uma conta do site ligada ou desligada durante a junção seria sobrescrita.
+      for (const id of [dto.survivorId, otherId].sort()) await lockMember(tx, tenantId, id);
       const [s, o] = await Promise.all([
         tx.member.findFirst({ where: { id: dto.survivorId, tenantId } }),
         tx.member.findFirst({ where: { id: otherId, tenantId } }),

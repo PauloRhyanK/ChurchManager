@@ -255,3 +255,12 @@ test('situação do ingresso: usado, cancelado e estornado não levam código', 
   assert.deepEqual(items.map((i) => i.status).sort(), ['CANCELLED', 'REFUNDED', 'USED', 'USED']);
   assert.ok(items.every((i) => i.ticketCode === null));
 });
+
+test('retirar com dois vigentes da mesma finalidade (fichas juntadas) retira os dois, e só daquela finalidade', async () => {
+  const s = setup();
+  const [a, b] = [consent(s, s.m.id, 'IMAGE'), consent(s, s.m.id, 'IMAGE')];
+  const keep = [consent(s, s.m.id, 'COMMUNICATION'), consent(s, s.other.id, 'IMAGE')];
+  await s.consents.revoke(await s.who(), a.id, null);
+  assert.ok(a.revokedAt && b.revokedAt);
+  assert.deepEqual(keep.map((c) => c.revokedAt), [null, null]);
+});

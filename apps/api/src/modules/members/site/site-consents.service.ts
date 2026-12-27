@@ -73,11 +73,18 @@ export class SiteConsentsService {
     if (!consent) throw new NotFoundException('Consentimento não encontrado.');
     if (!ruleOf(consent.purpose)?.revoke) throw notAllowed();
     if (consent.revokedAt) throw new ConflictException({ code: 'ALREADY_REVOKED', message: 'Este consentimento já foi retirado.' });
+    // Juntar fichas pode deixar dois vigentes da mesma finalidade: a pessoa pediu para retirar a finalidade.
+    const active = await this.prisma.memberConsent.findMany({
+      where: { tenantId: who.tenant.id, memberId: who.member.id, purpose: consent.purpose, revokedAt: null, id: { not: id } },
+      select: { id: true },
+    });
     try {
-      await this.consents.revokeWithoutUser(who.tenant.id, who.member.id, id, {
-        reason: reason ?? 'Retirado pela pessoa, no site',
-        actorName: SITE_ACTOR.name,
-      });
+      for (const consentId of [...active.map((c) => c.id), id]) {
+        await this.consents.revokeWithoutUser(who.tenant.id, who.member.id, consentId, {
+          reason: reason ?? 'Retirado pela pessoa, no site',
+          actorName: SITE_ACTOR.name,
+        });
+      }
     } catch (e) {
       // Falha ao apagar o dado facial: nada foi gravado, e a pessoa precisa saber disso.
       if (e instanceof HttpException && e.getStatus() < 500) throw e;

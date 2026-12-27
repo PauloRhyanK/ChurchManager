@@ -125,7 +125,7 @@ function Review({ id, onClose }: { id: string; onClose: () => void }) {
         <AlertTriangle className="mt-0.5 h-4 w-4 flex-none text-amber-600" aria-hidden="true" />
         <span>
           Não use o e-mail nem outro contato informado no pedido para conferir: foi quem pediu que escreveu.
-          {tooManyAttempts && " Este CPF teve muitas tentativas nas últimas 24 horas. Redobre o cuidado."}
+          {tooManyAttempts && " Este CPF teve muitas tentativas nos últimos 30 dias. Redobre o cuidado."}
         </span>
       </p>
 

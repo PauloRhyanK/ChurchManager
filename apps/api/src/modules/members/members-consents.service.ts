@@ -165,7 +165,7 @@ export class MembersConsentsService {
   ) {
     const consent = await this.prisma.memberConsent.findFirst({ where: { id: consentId, memberId, tenantId } });
     if (!consent) throw new NotFoundException('Consentimento não encontrado.');
-    if (consent.revokedAt) throw new ConflictException('Este consentimento já foi revogado.');
+    if (consent.revokedAt) throw new ConflictException({ code: 'ALREADY_REVOKED', message: 'Este consentimento já foi revogado.' });
 
     let faceKeys: string[] = [];
     let hadFace = false;

@@ -8,7 +8,7 @@ import { MembersTimelineService } from '../members-timeline.service';
 import type { ApproveLinkDto, ListSiteRequestsQueryDto } from './site.dto';
 import { SiteNotifier } from './site-notifier';
 import {
-  cancelPendingChanges, CLEARED_DECLARATION, emailFilter, isAdult, isUniqueError, lockKey, lockMember, normalizeEmail, normalizeName,
+  cameFromPayer, cancelPendingChanges, CLEARED_DECLARATION, emailFilter, isAdult, isUniqueError, lockKey, lockMember, normalizeEmail, normalizeName,
 } from './site-rules';
 
 export type CandidateReason = 'CPF' | 'EMAIL' | 'NAME_BIRTH' | 'CHOSEN';
@@ -273,25 +273,12 @@ export class SiteLinkRequestsService {
    */
   private async phoneCheckAllowed(db: Db, tenantId: string, m: Member): Promise<boolean> {
     if (!m.phone) return false;
-    const events = await db.memberTimelineEvent.findMany({
-      where: { tenantId, memberId: m.id, kind: { in: ['SITE_CONTACT', 'MERGED'] } },
-      select: { kind: true, meta: true },
+    const changes = await db.memberTimelineEvent.findMany({
+      where: { tenantId, memberId: m.id, kind: 'SITE_CONTACT' },
+      select: { meta: true },
     });
-    const meta = (x: Prisma.JsonValue) => (x ?? {}) as Record<string, unknown>;
-    if (events.some((e) => e.kind === 'SITE_CONTACT' && meta(e.meta).phone === true)) return false;
-    const ids = [m.id, ...events.map((e) => meta(e.meta).mergedFrom).filter((x): x is string => typeof x === 'string')];
-    const fromPayer = await db.auditLog.findFirst({
-      where: {
-        tenantId,
-        entityType: 'FinancialPayerProfile',
-        AND: [
-          { meta: { path: ['createdFromPayer'], equals: true } },
-          { OR: ids.map((id) => ({ meta: { path: ['memberId'], equals: id } })) },
-        ],
-      },
-      select: { id: true },
-    });
-    return !fromPayer;
+    if (changes.some((e) => ((e.meta ?? {}) as Record<string, unknown>).phone === true)) return false;
+    return !(await cameFromPayer(db, tenantId, m.id));
   }
 }
 

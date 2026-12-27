@@ -169,7 +169,7 @@ Muda na hora. Mande `phone`, `address` ou os dois; ausente não muda.
 }
 ```
 
-- `phone: null` apaga o telefone. Até 20 dígitos.
+- `phone: null` (ou `""`) apaga o telefone. Texto sem dígitos responde 400. Até 20 dígitos.
 - `address` troca o endereço inteiro: **as sete chaves são obrigatórias**, com `null` nas vazias. CEP com 8 dígitos e UF com 2 letras, quando não nulos. Máximos: rua 255; número 20; complemento, bairro e cidade 120.
 
 **200** com o perfil completo, igual ao do `GET`. **400** se nenhum dos dois vier.
@@ -243,7 +243,7 @@ Todos opcionais: ano atual, página 1, 20 por página (máximo 50).
 
 `months` tem sempre 12 itens, de 1 a 12. Ano sem contribuição: 200 com zeros.
 
-**O total pode ser menor que o da lista.** O informe segue a regra da tesouraria (dízimos, ofertas e cotas já identificados na ficha); a lista também traz missões, campanhas, doações e pagamentos on-line ligados à pessoa. Não some um com o outro nem diga que um está errado.
+**O total pode ser menor que o da lista.** O informe segue a regra da tesouraria (dízimos e ofertas já identificados na ficha); a lista também traz missões, campanhas, doações, cotas e pagamentos on-line ligados à pessoa. Não some um com o outro nem diga que um está errado.
 
 ## 6. `GET /me/registrations?period=upcoming&page=1&pageSize=20`
 
@@ -309,7 +309,7 @@ Sempre quatro itens, nesta ordem: `REGISTRATION`, `COMMUNICATION`, `IMAGE`, `BIO
 
 ### `POST /me/consents/:id/revoke`
 
-`id` é o `consentId`. Corpo `{}` ou `{ "reason": "…" }` (até 255). **200** `{ "id": "…", "revoked": true }`.
+`id` é o `consentId`. Retira a finalidade inteira. Corpo `{}` ou `{ "reason": "…" }` (até 255). **200** `{ "id": "…", "revoked": true }`.
 
 | Erro | O que fazer |
 |---|---|
@@ -325,7 +325,7 @@ Retirar o de dados faciais apaga o rosto cadastrado e não tem volta: confirme a
 | Onde | Variável | Efeito |
 |---|---|---|
 | API | `PUBLIC_PARTICIPANT_API_SECRET` | Já existe. Sem ela, estas rotas respondem 401 |
-| API | `MEMBER_AREA_AUTO_LINK` | `true` liga sozinho quando CPF, e-mail confirmado e nascimento são iguais aos da ficha. Ausente ou outro valor: todo pedido vira `PENDING`. O site não muda nada |
+| API | `MEMBER_AREA_AUTO_LINK` | `true` liga sozinho quando CPF, e-mail confirmado e nascimento são iguais aos da ficha (ficha criada a partir de um pagador sempre passa pela equipe). Ausente ou outro valor: todo pedido vira `PENDING`. O site não muda nada |
 | Site | `CHURCHMANAGER_PARTICIPANT_SECRET` | Já existe. O mesmo segredo, só no servidor |
 
 A igreja atende os pedidos no painel, em **Pessoas → Pedidos do site**.

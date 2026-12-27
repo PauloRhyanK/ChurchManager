@@ -225,3 +225,20 @@ test('falha no e-mail não desfaz a ligação', () =>
     assert.deepEqual(await s.ask(), { status: 'LINKED' });
     await flush();
   }));
+
+test('ficha nascida de um pagador não liga sozinha: o e-mail dela foi digitado por quem pagou', () =>
+  on(async () => {
+    for (const merged of [false, true]) {
+      const s = setup();
+      const m = addMember(s.f);
+      if (merged) {
+        s.f.add('memberTimelineEvent', { tenantId: TENANT.id, memberId: m.id, kind: 'MERGED', title: 'x', occurredAt: new Date(), meta: { mergedFrom: 'antiga' } });
+      }
+      s.f.add('auditLog', {
+        tenantId: TENANT.id, module: 'members', entityType: 'FinancialPayerProfile', entityId: 'p', action: 'UPDATE',
+        meta: { memberId: merged ? 'antiga' : m.id, createdFromPayer: true },
+      });
+      assert.deepEqual(await s.ask(), { status: 'PENDING' });
+      assert.equal(m.legacyUserId, null);
+    }
+  }));
