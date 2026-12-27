@@ -19,7 +19,7 @@ import threading
 import time
 
 import yaml
-from flask import Flask, Response, g, jsonify, redirect, request, send_from_directory
+from flask import Flask, Response, g, has_request_context, jsonify, redirect, request, send_from_directory
 
 from ponte import agenda as mod_agenda
 from ponte import apresentacao as mod_apresentacao
@@ -52,6 +52,7 @@ from ponte import adaptador_luz as mod_adaptador_luz
 from ponte import calibracao as mod_calibracao
 from ponte import linha_tempo as mod_linha_tempo
 from ponte import trajetos as mod_trajetos
+from ponte import doc_na_memoria as mod_doc_na_memoria
 from ponte import geometria_luz as mod_geometria_luz
 from ponte import luz_virtual as mod_luz_virtual
 from ponte import sistema as mod_sistema
@@ -112,6 +113,13 @@ try:
 except Exception as _erro_da_base:      # noqa: BLE001
     mod_base = mod_base_conferir = mod_base_copia = mod_base_importar = None
     print("[aviso] Base da igreja desligada: {}".format(_erro_da_base))
+# A porta (passo B) le e grava cada documento pelo arquivo ou pela Base. Sem
+# ela (pacote que nao abre), _ler_doc e _gravar_doc caem no arquivo de hoje.
+try:
+    from ponte.base import porta as mod_base_porta
+except Exception as _erro_da_porta:      # noqa: BLE001
+    mod_base_porta = None
+    print("[aviso] porta da Base desligada: {}".format(_erro_da_porta))
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
 
@@ -165,7 +173,90 @@ if DADOS != RAIZ:
     mod_mesa.CAMINHO_PATCH = os.path.join(DADOS, "patch.yaml")
 
 _config_base = {"valor": {}}
-_ajustes = mod_ajustes.Ajustes(DADOS)
+# Nasce sem Base (todo documento no arquivo); _ligar_base liga a Base depois
+# da partida. Os modulos recebem `_doc(nome)` e ja ficam prontos para os dois.
+_porta_base = (mod_base_porta.Porta(DADOS, caminhos={"config.yaml": CAMINHO_CONFIG},
+                               registrar=lambda o_que, **campos: _registro.anotar(o_que, **campos))
+          if mod_base_porta is not None else None)
+
+
+def _doc(nome):
+    """A alca do documento `nome` na porta, ou None sem a porta (o modulo usa
+    o arquivo de hoje)."""
+    return _porta_base.documento(nome) if _porta_base is not None else None
+
+
+def _pela_porta(nome, caminho):
+    """A porta cuida de `nome`: no modo base, sempre; no modo arquivo, so
+    quando `caminho` e o arquivo dela. Quem trocou a constante do caminho (um
+    teste com CAMINHO_MARCAS na pasta dele) continua com o arquivo que pediu."""
+    if _porta_base is None:
+        return False
+    if _porta_base.modo(nome) == "base":
+        return True
+    doc = mod_base_porta.catalogo.documento(nome)
+    return doc is not None and os.path.abspath(caminho) == os.path.abspath(os.path.join(DADOS, *doc.origem.split("/")))
+
+
+def _doc_em(nome, caminho):
+    """A alca de `nome` para um modulo que recebe `caminho`, ou None quando o
+    caminho nao e o arquivo da porta (o modulo fica no arquivo que pediu)."""
+    return _doc(nome) if _pela_porta(nome, caminho) else None
+
+
+def _ler_doc(nome, caminho, padrao=None):
+    """O documento `nome` pela porta; sem ela, o JSON ou YAML em `caminho`."""
+    if _pela_porta(nome, caminho):
+        return _porta_base.ler(nome, padrao)
+    try:
+        with open(caminho, "r", encoding="utf-8-sig") as arq:
+            lido = yaml.safe_load(arq) if caminho.endswith(".yaml") else json.load(arq)
+    except (OSError, ValueError, yaml.YAMLError):
+        return copy.deepcopy(padrao)
+    return copy.deepcopy(padrao) if lido is None else lido
+
+
+def _gravar_doc(nome, caminho, dados, quem=None):
+    """Grava o documento `nome` pela porta (revisao ou None); sem ela, no
+    arquivo `caminho`. Recusa ou falha: ErroDaBase ou OSError, e nada muda."""
+    if _pela_porta(nome, caminho):
+        return _porta_base.gravar(nome, dados, quem)
+    provisorio = caminho + ".novo"
+    with open(provisorio, "w", encoding="utf-8", newline="") as arq:
+        if caminho.endswith(".yaml"):
+            yaml.safe_dump(dados, arq, allow_unicode=True, sort_keys=False)
+        else:
+            json.dump(dados, arq, ensure_ascii=False)
+    os.replace(provisorio, caminho)
+    return None
+
+
+# Alicerce, passo B: as looks e o patch da mesa pela porta. O espelho sai com o
+# cabecalho de hoje; uma cena que muda na Base (copia do principal, desfazer)
+# entra nas looks em memoria como depois de salvar na mesa.
+def _recarregar_looks_da_mesa():
+    if "looks" not in _contexto:
+        return
+    looks = dict(_config.get("looks") or {})
+    try:
+        looks.update(mod_mesa.carregar_looks())
+    except mod_mesa.ErroMesa:
+        return
+    _contexto["looks"] = looks
+
+
+mod_mesa.usar_documentos(_doc("looks_salvas"), _doc("patch"))
+if _porta_base is not None:
+    _porta_base.escritor("looks_salvas", mod_mesa.escrever_looks)
+    _porta_base.escritor("patch", mod_mesa.escrever_patch)
+    _porta_base.ao_mudar("looks_salvas", lambda: _recarregar_looks_da_mesa())
+
+_ajustes = mod_ajustes.Ajustes(DADOS, _doc("ajustes"))
+if _porta_base is not None:
+    # Modo base: um desfazer ou o _ajustes.json editado a mao valem sem reiniciar.
+    _porta_base.ao_mudar("ajustes", lambda: _ajustes_de_fora())
+    # O cadastro de aparelhos desfeito ou vindo da copia tambem.
+    _porta_base.ao_mudar("aparelhos", lambda: _cadastro_de_fora())
 
 
 # So a `paleta` (onde ficam os canais de cor): segundo o config.exemplo, nenhum
@@ -207,7 +298,7 @@ def completar_grupos_de_luz(config, exemplo=None):
 
 
 # Cadastro de aparelhos (ponte/aparelhos.py): atual.json, rascunho e versoes.
-_aparelhos = mod_aparelhos.Repositorio(os.path.join(DADOS, "aparelhos"))
+_aparelhos = mod_aparelhos.Repositorio(os.path.join(DADOS, "aparelhos"), _doc("aparelhos"))
 
 
 def _aplicar_ativo(cad):
@@ -225,6 +316,23 @@ def _aplicar_ativo(cad):
             _registrar_trajetos()
         except Exception as erro:
             print("[aviso] cenas de movimento não remontadas depois de ativar o cadastro: {}".format(erro))
+
+
+def _cadastro_de_fora():
+    """A Base mudou o cadastro de aparelhos por outro caminho (desfazer, copia
+    do principal, Base do instalador): aplica como o Ativar. Aplicar de novo o
+    que ja vale nao mexe no motor. Sem cadastro valido (desfeito o primeiro),
+    os grupos do config.yaml so voltam ao reiniciar: aqui nada muda no ar."""
+    if not _config_base["valor"]:
+        return      # antes de a Ponte carregar o config, que ja le o cadastro
+    lido = _porta_base.ler("aparelhos")
+    if lido is None:
+        return      # esta igreja ainda nao tem cadastro
+    cadastro = mod_aparelhos.ativo_de(lido)
+    if cadastro is None:
+        print("[aviso] a Base ficou sem cadastro de aparelhos válido: vale ao reiniciar a Ponte")
+        return
+    _aplicar_ativo(cadastro)
 
 
 def _receber_cadastro(cad):
@@ -389,7 +497,7 @@ def montar_contexto(config):
     contexto["beam_motor"] = mod_beam.MotorBeam()
     contexto["beam_fio_antigo"] = mod_beam.MotorBeam()     # ver _beam_no_quadro
     contexto["beam"] = None if (config.get("seguidor") or {}).get("ativo") else mod_beam.Controle(
-        os.path.join(DADOS, "_beam.json"), contexto["beam_motor"])
+        os.path.join(DADOS, "_beam.json"), contexto["beam_motor"], documento=_doc("beam"))
     contexto["beam_da_cena"] = _beam_da_cena
     try:
         contexto["luzes"] = mod_luzes.montar(
@@ -1219,15 +1327,46 @@ CAMINHO_SEGUIR_LIGADO = os.path.join(DADOS, "_seguir.json")
 # A caixinha "Transição suave" do cartao da Luz. Vale depois de religar.
 CAMINHO_LUZ_SUAVE = os.path.join(DADOS, "_luz_suave.json")
 
+# Alicerce, passo B: os documentos que este arquivo grava direto (luzes, palco
+# e culto) leem e gravam pela porta (_ler_doc/_gravar_doc). Falha ao gravar
+# chega como OSError ou ErroDaBase, e nada muda. No modo arquivo o arquivo sai
+# igual ao de antes: quando o json.dump de antes nao era o da porta
+# (ensure_ascii=False, sem recuo), _escrever_como_antes o repete.
+_FALHA_AO_GRAVAR = (OSError, mod_base_porta.ErroDaBase) if mod_base_porta is not None else (OSError,)
+
+
+def _escrever_como_antes(nome, **opcoes):
+    """O arquivo do documento `nome` gravado com as `opcoes` do json.dump de
+    antes (no modo arquivo e no espelho)."""
+    def escrever(caminho, dados):
+        provisorio = caminho + ".tmp"
+        with open(provisorio, "w", encoding="utf-8") as arq:
+            json.dump(dados, arq, **opcoes)
+        os.replace(provisorio, caminho)
+    if _porta_base is not None:
+        _porta_base.escritor(nome, escrever)
+
 
 def _luz_suave_gravada():
-    try:
-        with open(CAMINHO_LUZ_SUAVE, encoding="utf-8") as arquivo:
-            return bool(json.load(arquivo).get("ligada"))
-    except (OSError, ValueError, AttributeError):
+    dados = _ler_doc("luz_suave", CAMINHO_LUZ_SUAVE)
+    if not isinstance(dados, dict):
         # Sem escolha gravada: SUAVE ligada de fabrica (06/12/2026). Trocar
         # de movimento sem esmaecer da um tranco visivel no palco.
         return True
+    return bool(dados.get("ligada"))
+
+
+def _luz_suave_de_fora():
+    """A Base mudou a Transicao suave por outro caminho: o motor fica sabendo."""
+    motor = _contexto.get("movimento")
+    if motor is not None:
+        motor.definir_suave(_luz_suave_gravada())
+
+
+if _porta_base is not None:
+    _porta_base.ao_mudar("luz_suave", _luz_suave_de_fora)
+_escrever_como_antes("marcas_louvor", ensure_ascii=False, indent=2)
+_escrever_como_antes("seguir_calibracao", ensure_ascii=False, indent=1)
 
 
 def _arquivo_movimentos():
@@ -1235,29 +1374,30 @@ def _arquivo_movimentos():
 
 
 def _movimentos_criados_gravados():
-    try:
-        with open(_arquivo_movimentos(), encoding="utf-8") as arq:
-            dados = json.load(arq)
-        return dados if isinstance(dados, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    dados = _ler_doc("movimentos_criados", _arquivo_movimentos())
+    return dados if isinstance(dados, dict) else {}
 
 
 def _gravar_movimentos_criados(dados):
-    temporario = _arquivo_movimentos() + ".tmp"
-    with open(temporario, "w", encoding="utf-8") as arq:
-        json.dump(dados, arq, ensure_ascii=False)
-    os.replace(temporario, _arquivo_movimentos())
+    _gravar_doc("movimentos_criados", _arquivo_movimentos(), dados)
+
+
+def _movimentos_criados_de_fora():
+    """A Base mudou os movimentos criados por outro caminho: o motor fica sabendo."""
+    motor = _contexto.get("movimento")
+    if motor is not None:
+        motor.definir_criados(_movimentos_criados_gravados())
+
+
+if _porta_base is not None:
+    _porta_base.ao_mudar("movimentos_criados", _movimentos_criados_de_fora)
 
 
 def _luz_suave_definir(ligar):
     motor = _contexto.get("movimento")
     if motor is None:
         raise RuntimeError("o movimento de luz não está disponível neste PC")
-    temporario = CAMINHO_LUZ_SUAVE + ".tmp"
-    with open(temporario, "w", encoding="utf-8") as arquivo:
-        json.dump({"ligada": bool(ligar)}, arquivo)
-    os.replace(temporario, CAMINHO_LUZ_SUAVE)
+    _gravar_doc("luz_suave", CAMINHO_LUZ_SUAVE, {"ligada": bool(ligar)})
     motor.definir_suave(ligar)
 
 
@@ -1280,7 +1420,7 @@ def louvor_audio(nome):
 
 
 def _ler_marcas():
-    """Le o arquivo de marcas, tolerando BOM e NUNCA falhando calado.
+    """Le as marcas (pela porta da Base), tolerando BOM e NUNCA falhando calado.
 
     "utf-8-sig" e de proposito, e custou uma hora: o PowerShell 5.1 escreve
     UTF-8 COM BOM por padrao, e `json.load` com "utf-8" rejeita o BOM. Como
@@ -1289,18 +1429,19 @@ def _ler_marcas():
     a ponte devolver "nenhuma marca" com as marcas intactas no disco. Perda
     de dado silenciosa, que e a pior especie.
 
-    "utf-8-sig" aceita os dois: com BOM e sem. E o aviso impresso e o que
-    transforma "sumiu" em "da para procurar".
+    "utf-8-sig" aceita os dois: com BOM e sem (a porta tambem le assim). E o
+    aviso impresso e o que transforma "sumiu" em "da para procurar".
     """
-    if not os.path.exists(CAMINHO_MARCAS):
-        return {}
-    try:
-        with open(CAMINHO_MARCAS, "r", encoding="utf-8-sig") as arquivo:
-            dados = json.load(arquivo)
-        return dados if isinstance(dados, dict) else {}
-    except Exception as erro:
-        print("  AVISO: nao consegui ler {}: {}".format(CAMINHO_MARCAS, erro))
-        return {}
+    dados = _ler_doc("marcas_louvor", CAMINHO_MARCAS)
+    if dados is None and os.path.exists(CAMINHO_MARCAS):
+        print("  AVISO: nao consegui ler {}: arquivo com erro de formatação".format(CAMINHO_MARCAS))
+    return dados if isinstance(dados, dict) else {}
+
+
+def _gravar_marcas(todas):
+    """Grava as marcas de todas as musicas. Fora de um pedido (um laco que
+    sincroniza sozinho) o autor na Base e a propria Ponte (_quem_da_gravacao)."""
+    _gravar_doc("marcas_louvor", CAMINHO_MARCAS, todas)
 
 
 @app.get("/api/louvor/marcas/<identificador>")
@@ -1347,9 +1488,8 @@ def louvor_marcas_gravar(identificador):
     todas = _ler_marcas()
     todas[str(identificador)] = limpas
     try:
-        with open(CAMINHO_MARCAS, "w", encoding="utf-8") as arquivo:
-            json.dump(todas, arquivo, ensure_ascii=False, indent=2)
-    except OSError as erro:
+        _gravar_marcas(todas)
+    except _FALHA_AO_GRAVAR as erro:
         return jsonify({"erro": "nao consegui gravar: {}".format(erro)}), 500
     return jsonify({"marcas": limpas})
 
@@ -1902,7 +2042,7 @@ def api_beam_acao(acao):
             return jsonify({"erro": "não sei fazer isso"}), 400
     except mod_beam.ErroBeam as erro:
         return jsonify({"erro": str(erro)}), 409
-    except OSError as erro:
+    except _FALHA_AO_GRAVAR as erro:
         return jsonify({"erro": "não deu para gravar: {}".format(erro)}), 500
     return jsonify(_beam_retrato())
 
@@ -1918,15 +2058,25 @@ _trajetos = {"cenas": None, "marcas": None}
 
 def _cenas_mov():
     if _trajetos["cenas"] is None:
-        _trajetos["cenas"] = mod_trajetos.Cenas(os.path.join(DADOS, "_trajetos.json"))
+        _trajetos["cenas"] = mod_trajetos.Cenas(os.path.join(DADOS, "_trajetos.json"), documento=_doc("trajetos"))
+        if _porta_base is not None:      # depois do objeto: ele recarrega antes
+            _porta_base.ao_mudar("trajetos", _trajetos_de_fora)
     return _trajetos["cenas"]
 
 
 def _marcas_palco():
     if _trajetos["marcas"] is None:
-        _trajetos["marcas"] = mod_trajetos.Marcas(os.path.join(DADOS, "_marcas_palco.json"))
+        _trajetos["marcas"] = mod_trajetos.Marcas(os.path.join(DADOS, "_marcas_palco.json"), documento=_doc("marcas_palco"))
         _trajetos["marcas"].geometria = mod_templo_fiel_rotas.geometria_para_movimentos(_fiel, _templo, _unidades_moveis)
+        if _porta_base is not None:
+            _porta_base.ao_mudar("marcas_palco", _trajetos_de_fora)
     return _trajetos["marcas"]
+
+
+def _trajetos_de_fora():
+    """A Base mudou as cenas de movimento ou as marcas do palco por outro
+    caminho. O objeto ja recarregou; o motor recebe os modos de novo."""
+    _registrar_trajetos()
 
 
 def _unidades_moveis(grupos=None):
@@ -2125,7 +2275,7 @@ def api_movimentos_acao(acao):
             return jsonify({"erro": "não sei fazer isso"}), 400
     except (mod_trajetos.ErroTrajeto, mod_movimento.ErroMovimento) as erro:
         return jsonify({"erro": str(erro)}), 400
-    except OSError as erro:
+    except _FALHA_AO_GRAVAR as erro:
         return jsonify({"erro": "não deu para gravar: {}".format(erro)}), 500
     return jsonify(_movimentos_retrato())
 
@@ -2209,7 +2359,7 @@ def api_marcas_palco_acao(acao):
             return jsonify({"erro": "não sei fazer isso"}), 400
     except (mod_calibracao.ErroCalibracao, mod_trajetos.ErroTrajeto) as erro:
         return jsonify({"erro": str(erro)}), 409
-    except OSError as erro:
+    except _FALHA_AO_GRAVAR as erro:
         return jsonify({"erro": "não deu para gravar: {}".format(erro)}), 500
     return api_marcas_palco()
 
@@ -3074,6 +3224,11 @@ def _carregar_maquina():
         base = dados.get("base", "ligada")
     _maquina["base"] = not (base is False or str(base).strip().lower() in
                             ("desligada", "desligado", "false", "nao", "não", "off", "0"))
+    # Passo B: `base_valendo` liga a Base como fonte de documentos neste PC,
+    # `base_arquivo` desliga (e vence). Lista de nomes ou "todos".
+    for chave, variavel in (("base_valendo", "PONTE_BASE_VALENDO"), ("base_arquivo", "PONTE_BASE_ARQUIVO")):
+        valor = os.environ[variavel] if variavel in os.environ else dados.get(chave)
+        _maquina[chave] = _lista_de_documentos(valor)
     _maquina.update({
         # `atualizar: nunca` no maquina.yaml: este PC nao se atualiza sozinho
         # nem mostra o aviso (e o PC de quem desenvolve o projeto).
@@ -3086,6 +3241,17 @@ def _carregar_maquina():
     if papel != "holyrics" and not _maquina["principal"]:
         print("[aviso] papel '{}' sem 'principal' no maquina.yaml: a pagina deste PC "
               "nao vai ter de onde ler o estado do culto".format(papel))
+
+
+def _lista_de_documentos(valor):
+    """("nome", ...) de um texto separado por virgula ou de uma lista YAML."""
+    if isinstance(valor, str):
+        itens = valor.split(",")
+    elif isinstance(valor, (list, tuple)):
+        itens = valor
+    else:
+        return ()
+    return tuple(sorted({str(i).strip() for i in itens if str(i).strip()}))
 
 
 def _pedir_ao_principal(metodo, caminho, corpo=None, timeout=4.0, cru=False, cabecalhos=None):
@@ -4069,14 +4235,14 @@ def _definir_luz_fixa(ligar):
 # cena escondida continua funcionando. Excluir de verdade so vale para cena salva
 # na mesa (looks_salvas.yaml) e movimento criado; as do config.yaml so escondem.
 CAMINHO_LUZ_OCULTAS = os.path.join(DADOS, "_luz_ocultas.json")
+_escrever_como_antes("luz_ocultas")      # json.dump(dados, arq): ensure_ascii de fabrica
 
 
 def _luz_ocultas():
     try:
-        with open(CAMINHO_LUZ_OCULTAS, "r", encoding="utf-8") as arq:
-            dados = json.load(arq) or {}
+        dados = _ler_doc("luz_ocultas", CAMINHO_LUZ_OCULTAS) or {}
         return {"cenas": [str(x) for x in dados.get("cenas") or []], "modos": [str(x) for x in dados.get("modos") or []]}
-    except (OSError, ValueError, AttributeError):
+    except AttributeError:
         return {"cenas": [], "modos": []}
 
 
@@ -4086,8 +4252,7 @@ def _definir_luz_oculta(qual, ident, esconder):
     if esconder:
         lista.append(ident)
     dados[qual] = lista
-    with open(CAMINHO_LUZ_OCULTAS, "w", encoding="utf-8") as arq:
-        json.dump(dados, arq)
+    _gravar_doc("luz_ocultas", CAMINHO_LUZ_OCULTAS, dados)
 
 
 # Cenas do teatro (19/12/2026): cena marcada "teatro" sai do painel do culto e
@@ -4098,17 +4263,15 @@ CAMINHO_LUZ_TEATRO = os.path.join(DADOS, "_luz_teatro.json")
 
 def _luz_teatro():
     try:
-        with open(CAMINHO_LUZ_TEATRO, "r", encoding="utf-8") as arq:
-            return set(str(x) for x in (json.load(arq) or {}).get("cenas") or [])
-    except (OSError, ValueError, AttributeError):
+        return set(str(x) for x in (_ler_doc("luz_teatro", CAMINHO_LUZ_TEATRO) or {}).get("cenas") or [])
+    except AttributeError:
         return set()
 
 
 def _definir_luz_teatro(idents, teatro):
     atuais = _luz_teatro()
     atuais = (atuais | set(idents)) if teatro else (atuais - set(idents))
-    with open(CAMINHO_LUZ_TEATRO, "w", encoding="utf-8") as arq:
-        json.dump({"cenas": sorted(atuais)}, arq, ensure_ascii=False)
+    _gravar_doc("luz_teatro", CAMINHO_LUZ_TEATRO, {"cenas": sorted(atuais)})
 
 
 def _cenas_luz_do_culto(usadas=()):
@@ -4126,11 +4289,10 @@ CAMINHO_LUZ_NOMES = os.path.join(DADOS, "_luz_nomes.json")
 
 def _luz_nomes_proprios():
     try:
-        with open(CAMINHO_LUZ_NOMES, "r", encoding="utf-8") as arq:
-            dados = json.load(arq) or {}
+        dados = _ler_doc("luz_nomes", CAMINHO_LUZ_NOMES) or {}
         return {"cenas": {str(k): str(v) for k, v in (dados.get("cenas") or {}).items()},
                 "modos": {str(k): str(v) for k, v in (dados.get("modos") or {}).items()}}
-    except (OSError, ValueError, AttributeError):
+    except AttributeError:
         return {"cenas": {}, "modos": {}}
 
 
@@ -4140,8 +4302,7 @@ def _renomear_luz(qual, ident, nome):
         dados[qual][ident] = nome
     else:
         dados[qual].pop(ident, None)       # nome vazio volta ao nome de fabrica
-    with open(CAMINHO_LUZ_NOMES, "w", encoding="utf-8") as arq:
-        json.dump(dados, arq, ensure_ascii=False)
+    _gravar_doc("luz_nomes", CAMINHO_LUZ_NOMES, dados)
 
 
 def _cenas_salvas_na_mesa():
@@ -4423,7 +4584,7 @@ def _acao_do_painel(dados, origem):
             ligar = bool(dados.get("ligar"))
             try:
                 _luz_suave_definir(ligar)
-            except (RuntimeError, OSError) as erro:
+            except (RuntimeError,) + _FALHA_AO_GRAVAR as erro:
                 return {"erro": str(erro)}, 400
             titulo = "Transição suave " + ("ligada" if ligar else "desligada")
             resultado = {"ok": True, "titulo": titulo,
@@ -5048,6 +5209,8 @@ def seguir_ponto():
         rastreador.calibracao.acrescentar(base, x, y, pan, tilt)
     except mod_rastreio.ErroRastreio as erro:
         return jsonify({"erro": str(erro)}), 400
+    except _FALHA_AO_GRAVAR as erro:
+        return jsonify({"erro": "não deu para gravar: {}".format(erro)}), 500
     rastreador.recalibrou()
     return jsonify({"ok": True, "ponto": {"x": round(x, 4), "y": round(y, 4)}})
 
@@ -5061,7 +5224,10 @@ def seguir_limpar():
         base = int((request.get_json(silent=True) or {}).get("endereco"))
     except (TypeError, ValueError):
         return jsonify({"erro": "endereco obrigatorio"}), 400
-    rastreador.calibracao.limpar(base)
+    try:
+        rastreador.calibracao.limpar(base)
+    except _FALHA_AO_GRAVAR as erro:
+        return jsonify({"erro": "não deu para gravar: {}".format(erro)}), 500
     rastreador.recalibrou()
     _reenviar_luz()
     return jsonify({"ok": True})
@@ -5120,11 +5286,10 @@ POSICOES_NA_TELA = 8
 
 def _nomes_da_camera():
     try:
-        with open(CAMINHO_CAMERA_NOMES, "r", encoding="utf-8") as arq:
-            bruto = json.load(arq) or {}
+        bruto = _ler_doc("camera_posicoes", CAMINHO_CAMERA_NOMES) or {}
         return {str(k): str(v)[:30] for k, v in bruto.items()
                 if str(k).isdigit() and 1 <= int(k) <= 128 and str(v).strip()}
-    except (OSError, ValueError, AttributeError):
+    except (ValueError, AttributeError):
         return {}
 
 
@@ -5158,8 +5323,10 @@ def camera_nome():
         nomes[str(numero)] = nome
     else:
         nomes.pop(str(numero), None)
-    with open(CAMINHO_CAMERA_NOMES, "w", encoding="utf-8") as arq:
-        json.dump(nomes, arq, ensure_ascii=False)
+    try:
+        _gravar_doc("camera_posicoes", CAMINHO_CAMERA_NOMES, nomes)
+    except _FALHA_AO_GRAVAR as erro:
+        return jsonify({"erro": "não deu para gravar: {}".format(erro)}), 500
     return jsonify({"ok": True, "nomes": nomes})
 
 
@@ -5833,8 +6000,12 @@ def _montar_seguir(cliente=None):
         cliente or (_contexto.get("obs") if SIMULAR else None)
         or ClienteOBS(*_args_obs(), timeout=2.0, tentativas=1),
         conf.get("fonte"), detector, _contexto.get("movimento"),
-        mod_rastreio.Calibracao(CAMINHO_SEGUIR), grupo.get("bases") or [],
+        mod_rastreio.Calibracao(CAMINHO_SEGUIR, documento=_doc_em("seguir_calibracao", CAMINHO_SEGUIR)), grupo.get("bases") or [],
         fps=conf.get("fps", 6), largura=conf.get("largura", 416))
+    if _doc_em("seguir_calibracao", CAMINHO_SEGUIR) is not None:
+        # Depois da calibracao (que recarrega antes): pontos mudados por outro
+        # caminho valem no Seguir sem religar.
+        mod_doc_na_memoria.inscrever(_doc("seguir_calibracao"), rastreador, "recalibrou")
     rastreador.comecar()
     _pecas["seguir"] = rastreador
     if getattr(rastreador.detector, "nome", "") == "hog":
@@ -6041,7 +6212,8 @@ def _vigiar_youtube():
 # =============================================================================
 CAMINHO_OPERADOR = os.path.join(DADOS, "_operador.json")
 _estado_do_culto = mod_operador.EstadoDoCulto(CAMINHO_OPERADOR)
-_avisos = mod_avisos.Avisos(os.path.join(DADOS, "_avisos.json"))
+_escrever_como_antes("avisos", ensure_ascii=False, indent=1)
+_avisos = mod_avisos.Avisos(os.path.join(DADOS, "_avisos.json"), documento=_doc("avisos"))
 _canal = {"valor": None}
 _tranca_canal = threading.Lock()
 
@@ -6050,7 +6222,9 @@ def _conf_operador():
     return _config.get("operador") or {}
 
 
-_acesso = mod_acesso.Acesso(os.path.join(DADOS, "_aparelhos.json"))
+# Pessoas e aparelhos pareados: o documento `pessoas` da Base (pela porta);
+# codigos, ultimo uso e intervencao ficam em este-pc/acesso.json.
+_acesso = mod_acesso.Acesso(os.path.join(DADOS, "_aparelhos.json"), documento=_doc("pessoas"))
 
 
 def _e_local():
@@ -6074,8 +6248,10 @@ def _barrar_operador(escrita):
     if escrita and request.headers.get("X-Ponte-Operador") != "1":
         return jsonify({"erro": "pedido sem a marca do painel do operador"}), 403
     if escrita and not local and not _acesso.pode_comandar(aparelho):
-        texto = ("este aparelho só acompanha" if aparelho["perfil"] == "acompanhar"
-                 else "a intervenção do supervisor não está liberada no PC da projeção")
+        texto = {"acompanhar": "este aparelho só acompanha",
+                 "pc": "este é outro PC da Ponte: ele grava pela Base, mas não comanda. Para comandar, "
+                       "pareie o navegador como operador"}.get(
+                     aparelho["perfil"], "a intervenção do supervisor não está liberada no PC da projeção")
         return jsonify({"erro": texto, "so_acompanha": True}), 403
     g.autor = "PC da projeção" if local else "{} ({})".format(aparelho["nome"], aparelho["perfil"])
     g.local = local
@@ -6083,12 +6259,13 @@ def _barrar_operador(escrita):
 
 
 def _pode_ao_vivo():
-    """PC da projecao ou aparelho pareado como operador (Celular, PC do som).
-    Supervisor e quem so acompanha nao mexem nas luzes de verdade."""
+    """PC da projecao ou aparelho pareado como operador, tecnico ou dono
+    (Celular, PC do som). Supervisor, quem so acompanha e outro PC da Ponte
+    nao mexem nas luzes de verdade."""
     if _e_local():
         return True
     aparelho = _acesso.quem(request.cookies.get(mod_acesso.COOKIE))
-    return bool(aparelho and aparelho["perfil"] == "operador")
+    return bool(aparelho and aparelho["perfil"] in mod_acesso.COMANDAM)
 
 
 def _barrar_nao_local():
@@ -6131,6 +6308,25 @@ def _quem_pediu():
         aparelho = pareado["nome"] if pareado else "sem identificação"
     papel = request.headers.get("X-Ponte-Papel") if maquina else _maquina["papel"]
     return {"pessoa": None, "aparelho": aparelho, "posto": _POSTO_DO_PAPEL.get(papel)}
+
+
+def _quem_da_gravacao():
+    """O autor de uma gravacao pela porta: quem fez o pedido em andamento, ou
+    a propria Ponte (um laco, a partida)."""
+    if has_request_context():
+        try:
+            return _quem_pediu()
+        except Exception:      # noqa: BLE001
+            pass
+    return {"pessoa": None, "aparelho": "a própria Ponte", "posto": _POSTO_DO_PAPEL.get(_maquina.get("papel"))}
+
+
+def _ligar_porta(principal, encaminhar=None):
+    if _porta_base is None:
+        return
+    _porta_base.ligar(_base, principal, valendo=_maquina.get("base_valendo") or (),
+                 arquivo=_maquina.get("base_arquivo") or (), encaminhar=encaminhar,
+                 quem_agora=_quem_da_gravacao)
 
 
 def _autor_recente():
@@ -6230,49 +6426,183 @@ def _conferir_base():
     return diferencas
 
 
-def _buscar_base(rev, id_da_base):
-    """A copia da Base no principal (so o que mudou depois de `rev`)."""
+def _buscar_base(rev, id_da_base, marca=None):
+    """A copia da Base no principal (so o que mudou depois de `rev`). `marca`
+    (a da revisao daqui) deixa o principal ver se esta copia divergiu."""
     import urllib.parse
     token = mod_base_copia.ler_token(DADOS)
     cabecalhos = {"Cookie": "{}={}".format(mod_acesso.COOKIE, token)} if token else None
-    caminho = "/api/base/desde?" + urllib.parse.urlencode({"rev": int(rev or 0), "id": id_da_base or ""})
+    consulta = {"rev": int(rev or 0), "id": id_da_base or ""}
+    if marca:
+        consulta["marca"] = marca
+    caminho = "/api/base/desde?" + urllib.parse.urlencode(consulta)
     return _pedir_ao_principal("GET", caminho, timeout=15.0, cabecalhos=cabecalhos)
 
 
+def _guardar_antes_do_instalador(destinos, exceto):
+    """Copia os arquivos que a Base do instalador vai trocar para
+    antes-da-base/instalador-<quando>/: num secundario, e numa nova tentativa
+    do principal (a pasta do dia de guardar_originais ja existia). A pasta,
+    ou None sem nada a copiar. Falha sobe: sem a copia, nada e trocado."""
+    import secrets
+    import shutil
+    pasta = os.path.join(DADOS, "antes-da-base", "instalador-" + time.strftime("%Y-%m-%d-%H%M%S"))
+    if os.path.exists(pasta):
+        pasta += "-" + secrets.token_hex(2)
+    copiados = []
+    for doc in mod_base.CATALOGO:
+        if doc.destino not in destinos or "*" in doc.origem or doc.nome in exceto:
+            continue
+        origem = os.path.join(DADOS, *doc.origem.split("/"))
+        if not os.path.isfile(origem):
+            continue
+        destino = os.path.join(pasta, *doc.origem.split("/"))
+        os.makedirs(os.path.dirname(destino), exist_ok=True)
+        shutil.copy2(origem, destino)
+        copiados.append(doc.origem)
+    if not copiados:
+        return None
+    _registro.anotar("arquivos guardados antes da Base do instalador", origem="base", pasta=pasta,
+                     arquivos=copiados)
+    return pasta
+
+
+def _receber_base_do_instalador():
+    """PC novo: o instalador da web deixa a Base da igreja em
+    _do_instalador/base.json (sem segredos, fora do principal). Com a Base
+    daqui ainda na revisao 0, ela vale: os arquivos de antes vao para
+    antes-da-base/ e dao lugar aos da igreja, menos o config.yaml e o
+    chegada.yaml (YAML escritos a mao, com comentarios: o cofre ja os
+    entrega). Depois o importador confere os arquivos, e o exemplo do pacote
+    nao volta a Base.
+
+    Num secundario com `pessoas` no modo arquivo, o _aparelhos.json fica: e a
+    lista deste PC, e uma copia da do principal nao veria as revogacoes de
+    depois.
+
+    Falha com o pacote legivel: anota, deixa o arquivo para a proxima partida
+    (mesma revisao: tenta de novo) e a excecao sobe, para o _ligar_base parar
+    antes do importador, que levaria o exemplo do pacote de volta a Base."""
+    caminho = os.path.join(DADOS, "_do_instalador", "base.json")
+    if _base is None or not os.path.isfile(caminho):
+        return
+    principal = _maquina["principal"] is None
+    try:
+        with open(caminho, "r", encoding="utf-8") as arq:
+            pacote = json.load(arq)
+        do_pacote = (str(pacote["id"]), int(pacote["rev"]))
+    except Exception as erro:      # noqa: BLE001
+        _registro.erro("Base do instalador não abre", erro, origem="base")
+        return
+    if _base.rev() != 0 and (_base.id(), _base.rev()) != do_pacote:
+        # Este PC ja tem a sua Base: a do instalador ficou para tras, e
+        # no principal leva os segredos. Sai daqui.
+        try:
+            os.remove(caminho)
+        except OSError:
+            pass
+        _registro.anotar("Base do instalador ignorada: este PC já tem a Base", origem="base",
+                         rev=_base.rev(), rev_do_instalador=do_pacote[1])
+        return
+    try:
+        if _porta_base is None:
+            raise RuntimeError("porta da Base desligada")
+        _base.aplicar_de_fora(pacote)
+        exceto = set(mod_base_porta.SO_ARQUIVO)
+        if not principal and _porta_base.modo("pessoas") != "base":
+            exceto.add("pessoas")
+        guardados = None
+        if principal:
+            importador = mod_base_importar.Importador(_base, DADOS, caminhos={"config.yaml": CAMINHO_CONFIG},
+                                                      registrar=_registro.anotar)
+            guardados = importador.guardar_originais()
+        if guardados is None:
+            _guardar_antes_do_instalador(("base", "segredos") if principal else ("base",), exceto)
+        feitos = _porta_base.materializar(sobrescrever=True, exceto=tuple(sorted(exceto)))
+        # Quem ja leu o exemplo ao subir le de novo (os modulos com ao_mudar).
+        _porta_base.avisar(feitos)
+        if principal:
+            importador.importar_tudo()
+    except Exception as erro:      # noqa: BLE001
+        _registro.erro("Base do instalador não aplicada", erro, origem="base")
+        print("  [aviso] Base do instalador não aplicada: {}".format(erro))
+        raise
+    _registro.anotar("Base recebida do instalador", origem="base", rev=_base.rev(), documentos=len(feitos))
+    print("  [base] Base da igreja recebida do instalador: revisão {}".format(_base.rev()))
+    try:
+        os.remove(caminho)
+    except OSError as erro:
+        _registro.anotar("arquivo da Base do instalador não apagado", nivel="aviso", origem="base",
+                         erro=type(erro).__name__)
+
+
+_ligando_a_base = {"valor": False}
+
+
+def _reler_da_base():
+    """Os objetos criados antes de a Base ligar (beam, avisos, preparadas,
+    ajustes...) leram o arquivo. Os documentos que valem pela Base sao lidos
+    de novo; quem ja tem o mesmo conteudo nao muda nada. Com tudo no modo
+    arquivo, nao faz nada."""
+    if _porta_base is not None:
+        _porta_base.avisar(sorted(nome for nome, modo in _porta_base.modos().items() if modo == "base"))
+
+
 def _ligar_base(lacos=True):
+    """Ver _ligar_base_deste_pc. Enquanto liga, o estudio de som nao reinicia:
+    na partida ele sobe depois, ja com o config certo."""
+    _ligando_a_base["valor"] = True
+    try:
+        _ligar_base_deste_pc(lacos)
+    finally:
+        _ligando_a_base["valor"] = False
+
+
+def _ligar_base_deste_pc(lacos):
     """Liga a Base deste PC. No principal: guarda os originais, importa os
     arquivos, confere com o config e passa a acompanha-los. Num secundario:
     busca a copia no principal. `lacos=False` (testes) nao liga as linhas
     de fundo."""
     global _base, _importador, _copia
     if mod_base is None or not _maquina.get("base", True):
+        _base = None
+        _ligar_porta(_maquina["principal"] is None)
         _registro.anotar("Base da igreja desligada neste PC", origem="base")
         return
     try:
         _base = mod_base.Base(os.path.join(DADOS, "base"),
                               avisar=lambda texto: _registro.anotar("aviso da Base", nivel="aviso",
                                                                     origem="base", detalhe=texto))
+        _ligar_porta(_maquina["principal"] is None)
+        _receber_base_do_instalador()
         if _maquina["principal"] is None:
             _importador = mod_base_importar.Importador(
                 _base, DADOS, caminhos={"config.yaml": CAMINHO_CONFIG},
-                autor_recente=_autor_recente, registrar=_registro.anotar)
+                autor_recente=_autor_recente, registrar=_registro.anotar, porta=_porta_base)
             _importador.guardar_originais()
             feito = _importador.importar_tudo()
             _registro.anotar("Base importada", origem="base", rev=_base.rev(),
                              documentos=len(feito.get("importados") or []),
                              falhas=sorted((feito.get("falhas") or {}).keys()))
+            _reler_da_base()
             _conferir_base()
             if lacos:
                 _importador.comecar()
             print("  [base] Base da igreja em paralelo: revisão {}".format(_base.rev()))
         else:
             _copia = mod_base_copia.Copia(_base, _buscar_base, registrar=_registro.anotar)
+            # Passo B: o que uma tela grava aqui no modo base vai ao principal.
+            _ligar_porta(False, encaminhar=mod_base_copia.Encaminhador(
+                _pedir_ao_principal, _copia, lambda: mod_base_copia.ler_token(DADOS)))
+            _reler_da_base()
             if lacos:
                 _copia.comecar()
             print("  [base] cópia da Base buscada no principal")
     except Exception as erro:      # noqa: BLE001
         _registro.erro("a Base da igreja não ligou", erro, origem="base")
         print("  [aviso] Base da igreja desligada: {}".format(erro))
+        if _base is None:
+            _ligar_porta(_maquina["principal"] is None)
 
 
 def _vigiar_equipamentos():
@@ -6311,7 +6641,8 @@ def api_base_estado():
     try:
         retrato = {"ligada": True, "id": _base.id(), "rev": _base.rev(), "documentos": sorted(_base.nomes()),
                    "falhas": ((_importador.retrato() or {}).get("falhas") if _importador else None) or {},
-                   "diferencas": _conferencia["diferencas"], "conferida_em": _conferencia["em"]}
+                   "diferencas": _conferencia["diferencas"], "conferida_em": _conferencia["em"],
+                   "modos": _porta_base.modos() if _porta_base is not None else {}}
         if _copia is not None:
             retrato["copia"] = _copia.retrato()
     except Exception as erro:      # noqa: BLE001
@@ -6322,7 +6653,9 @@ def api_base_estado():
 
 @app.get("/api/base/desde")
 def api_base_desde():
-    """O principal entrega aos secundarios o que mudou na Base. Sem segredos."""
+    """O principal entrega aos secundarios o que mudou na Base. Sem segredos.
+    Com `marca`, a copia que divergiu recebe tudo com "divergiu": true
+    (ponte/base/copia.py, pacote_desde)."""
     barrado = _barrar_base()
     if barrado:
         return barrado
@@ -6332,7 +6665,103 @@ def api_base_desde():
         rev = max(0, int(request.args.get("rev") or 0))
     except ValueError:
         return jsonify({"erro": "revisão inválida"}), 400
-    return jsonify(_base.desde(rev, com_segredos=False, de_id=request.args.get("id") or None))
+    return jsonify(mod_base_copia.pacote_desde(_base, rev, de_id=request.args.get("id") or None,
+                                               marca=request.args.get("marca") or None))
+
+
+@app.get("/api/base/historico")
+def api_base_historico():
+    """As ultimas `n` linhas do diario (1 a 500). Segredo nunca tem valor."""
+    barrado = _barrar_base()
+    if barrado:
+        return barrado
+    if _base is None:
+        return jsonify({"erro": "a Base está desligada neste PC"}), 404
+    try:
+        n = min(500, max(1, int(request.args.get("n") or 50)))
+    except ValueError:
+        return jsonify({"erro": "número de linhas inválido"}), 400
+    return jsonify({"rev": _base.rev(), "revisoes": _base.revisoes(desde=max(0, _base.rev() - n), limite=n)})
+
+
+@app.post("/api/base/desfazer")
+def api_base_desfazer():
+    """Desfaz uma revisao: uma revisao nova com o valor de antes. So no
+    principal e so do proprio PC (verificar_base.py --desfazer)."""
+    if not _e_local():
+        return jsonify({"erro": "desfazer só no próprio PC principal"}), 403
+    if _base is None or _maquina["principal"] is not None:
+        return jsonify({"erro": "desfazer só no PC principal, com a Base ligada"}), 409
+    corpo = request.get_json(silent=True) or {}
+    rev = corpo.get("rev")
+    if not isinstance(rev, int) or isinstance(rev, bool):
+        return jsonify({"erro": "diga qual revisão desfazer"}), 400
+    try:
+        nova = _base.desfazer(rev, _quem_pediu())
+    except mod_base.ErroDaBase as erro:
+        return jsonify({"erro": str(erro)}), 400
+    _registro.anotar("desfazer na Base", origem="base", rev=rev, nova=nova, quem=_quem_pediu())
+    return jsonify({"ok": True, "rev": nova})
+
+
+_tranca_de_gravar_de_fora = threading.Lock()
+
+
+def _texto_do_autor(valor):
+    """Um campo do autor que veio de outro PC: texto de ate 60 letras, ou None."""
+    if isinstance(valor, bool) or not isinstance(valor, (str, int, float)):
+        return None
+    return str(valor).strip()[:60] or None
+
+
+@app.post("/api/base/gravar")
+def api_base_gravar():
+    """Um PC secundario grava pela Base do principal (Encaminhador, em
+    ponte/base/copia.py). Ele manda so o que mudou, e as mudancas entram
+    sobre a versao atual daqui: duas pessoas salvando o mesmo documento em
+    PCs diferentes ficam as duas (uma lista e trocada inteira). So um
+    aparelho pareado com o perfil pc."""
+    if _base is None or _porta_base is None or _maquina["principal"] is not None:
+        return jsonify({"erro": "só o PC principal, com a Base ligada, grava pela Base"}), 409
+    aparelho = _acesso.quem(request.cookies.get(mod_acesso.COOKIE))
+    if aparelho is None or aparelho.get("perfil") != "pc":
+        return jsonify({"erro": "só um PC pareado como PC grava pela Base"}), 403
+    from ponte.base import catalogo as _catalogo
+    from ponte.base import formas as _formas
+    corpo = request.get_json(silent=True)
+    nome = corpo.get("documento") if isinstance(corpo, dict) else None
+    if not isinstance(nome, str) or _catalogo.documento(nome) is None:
+        return jsonify({"erro": "documento desconhecido"}), 400
+    if _porta_base.modo(nome) != "base":
+        return jsonify({"erro": "esse documento ainda vale pelo arquivo no PC principal"}), 409
+    if _catalogo.documento(nome).onde != "todos":
+        # Um secundario nunca tem esse documento no modo base: ele e do posto.
+        return jsonify({"erro": "esse documento só se grava no próprio PC principal"}), 409
+    try:
+        mudancas = _formas.de_json(corpo.get("mudancas"))
+        de_fora = _formas.de_json(corpo.get("quem"))
+    except (TypeError, ValueError):
+        return jsonify({"erro": "mudanças inválidas"}), 400
+    if not isinstance(mudancas, list) or not all(
+            isinstance(m, dict) and isinstance(m.get("caminho", []), list) for m in mudancas):
+        return jsonify({"erro": "mudanças inválidas"}), 400
+    de_fora = de_fora if isinstance(de_fora, dict) else {}
+    quem = {campo: _texto_do_autor(de_fora.get(campo)) for campo in ("pessoa", "aparelho", "posto")}
+    quem["via"] = aparelho["nome"]
+    with _tranca_de_gravar_de_fora:
+        try:
+            novo = _formas.aplicar(_porta_base.ler(nome), mudancas)
+        except (TypeError, ValueError, KeyError, IndexError):
+            return jsonify({"erro": "mudanças inválidas"}), 400
+        try:
+            rev = _porta_base.gravar(nome, novo, quem)
+        except mod_base.ErroDaBase as erro:
+            return jsonify({"erro": str(erro)}), 400
+    if rev is None:
+        rev = _base.rev()
+    _registro.anotar("gravação de outro PC", origem="base", documento=nome, rev=rev, via=aparelho["nome"],
+                     quem=quem, rev_da_copia=corpo.get("rev_da_copia"))
+    return jsonify({"ok": True, "rev": rev})
 
 
 def _barrar_calibracao():
@@ -6465,6 +6894,26 @@ def api_ponte_reabrir():
     return jsonify({"ok": True})
 
 
+def _refazer_config_com_ajustes(novos=None):
+    """O _config de novo com os ajustes (`novos`, ou os de agora): depois de
+    salvar na tela de Configuracoes e quando a Base muda os ajustes (um
+    desfazer, a edicao a mao levada pelo importador)."""
+    global _config
+    if novos is None and not _config_base["valor"]:
+        return      # aviso da Base antes de a Ponte carregar o config
+    som_antes = copy.deepcopy(_config.get("som") or {})
+    _config = mod_ajustes.aplicar(_config_base["valor"], _ajustes.atuais() if novos is None else novos)
+    _reindexar_cues()
+    if not _ligando_a_base["valor"]:
+        _som_reaplicar(som_antes)
+
+
+def _ajustes_de_fora():
+    """O _ajustes.json ou os ajustes da Base mudaram sem passar pela tela."""
+    _ajustes.recarregar()
+    _refazer_config_com_ajustes()
+
+
 @app.post("/api/configuracoes")
 def api_configuracoes_salvar():
     global _config
@@ -6484,11 +6933,11 @@ def api_configuracoes_salvar():
     if sensiveis and not dados.get("confirmado"):
         return jsonify({"erro": "estas mudanças mexem em acesso ou no acervo: confirme",
                         "confirmar": True, "sensiveis": sensiveis}), 409
-    som_antes = copy.deepcopy(_config.get("som") or {})
-    novos = _ajustes.salvar(limpos)
-    _config = mod_ajustes.aplicar(_config_base["valor"], novos)
-    _reindexar_cues()
-    _som_reaplicar(som_antes)
+    try:
+        novos = _ajustes.salvar(limpos)
+    except ValueError as erro:      # modo base: a Base recusou e nada foi gravado
+        return jsonify({"erro": str(erro)}), 400
+    _refazer_config_com_ajustes(novos)
     _anotar("Configurações salvas", True, ", ".join(sorted(limpos)) or "nada mudou", _autor() if hasattr(g, "autor") else "PC da projeção")
     return jsonify({"ok": True, "campos": mod_ajustes.descrever(_config_base["valor"], novos)})
 
@@ -6513,7 +6962,8 @@ def api_configuracoes_restaurar():
 
 _fiel = mod_templo_fiel.Fiel(os.path.join(DADOS, "templo", "fiel.json"))
 # O modelo sempre com a calibracao do salao por cima (ponte/templo_fiel_rotas.py).
-_templo = mod_templo_fiel_rotas.ComCalibracao(mod_templo.Repositorio(os.path.join(DADOS, "templo"), lambda: _config),
+_templo = mod_templo_fiel_rotas.ComCalibracao(mod_templo.Repositorio(os.path.join(DADOS, "templo"), lambda: _config,
+                                                                       _doc("templo")),
                                                _fiel, lambda: _unidades_moveis(), lambda: _apres_luzes_templo())
 
 
@@ -6572,11 +7022,7 @@ _COR_HEX = re.compile(r"^#[0-9a-f]{6}$")
 
 
 def _cores_salvas():
-    try:
-        with open(os.path.join(DADOS, "_cores_salvas.json"), encoding="utf-8") as arq:
-            lido = json.load(arq)
-    except (OSError, ValueError):
-        return []
+    lido = _ler_doc("cores_salvas", os.path.join(DADOS, "_cores_salvas.json"))
     return [{"hex": str(c["hex"]).lower(), "nome": str(c.get("nome") or "")[:24]}
             for c in (lido if isinstance(lido, list) else [])
             if isinstance(c, dict) and _COR_HEX.match(str(c.get("hex") or "").lower())][:24]
@@ -6602,12 +7048,9 @@ def api_templo_cores():
         cores.insert(max(0, min(len(cores), antes)), {"hex": hexa, "nome": nome})
     elif acao != "apagar":
         return jsonify({"erro": "não sei fazer isso"}), 400
-    caminho = os.path.join(DADOS, "_cores_salvas.json")
     try:
-        with open(caminho + ".tmp", "w", encoding="utf-8") as arq:
-            json.dump(cores, arq, ensure_ascii=False)
-        os.replace(caminho + ".tmp", caminho)
-    except OSError as erro:
+        _gravar_doc("cores_salvas", os.path.join(DADOS, "_cores_salvas.json"), cores)
+    except _FALHA_AO_GRAVAR as erro:
         return jsonify({"erro": "não deu para gravar: {}".format(erro)}), 500
     return jsonify({"ok": True, "cores_salvas": cores})
 
@@ -6808,7 +7251,7 @@ def _sessao_calibracao():
 
 
 def _medicoes():
-    return mod_calibracao.Medicoes(CAMINHO_MEDICOES)
+    return mod_calibracao.Medicoes(CAMINHO_MEDICOES, documento=_doc("templo_calibracao"))
 
 
 @app.get("/calibrar/palco")
@@ -6944,11 +7387,7 @@ ESTUDIO_REAL_MINUTOS = 30
 
 
 def _cenas_meta():
-    try:
-        with open(CAMINHO_CENAS_META, "r", encoding="utf-8") as arq:
-            return json.load(arq) or {}
-    except (OSError, ValueError):
-        return {}
+    return _ler_doc("cenas_meta", CAMINHO_CENAS_META) or {}
 
 
 def _quadro_no_ar():
@@ -7196,10 +7635,12 @@ def api_templo_estudio(oque):
         else:
             meta.pop(nome, None)
         try:
-            with open(CAMINHO_CENAS_META, "w", encoding="utf-8") as arq:
-                json.dump(meta, arq, ensure_ascii=False)
-        except OSError:
-            pass
+            _gravar_doc("cenas_meta", CAMINHO_CENAS_META, meta)
+        except _FALHA_AO_GRAVAR as erro:
+            # O meta que nao grava nao desfaz a cena salva na mesa. No modo
+            # base a tela fica sabendo: nada do meta foi gravado.
+            if _doc("cenas_meta") is not None and _doc("cenas_meta").modo() == "base":
+                return jsonify({"erro": "a cena foi salva, mas o movimento e o beam dela não: {}".format(erro)}), 500
         _anotar("Cena salva no estúdio: " + nome, True, ("sobrescrita" if existe else "nova") + (", movimento " + movimento if movimento else ""), _autor())
         return jsonify({"ok": True, "avisos": avisos})
     if oque == "calibrar":
@@ -7367,7 +7808,9 @@ def pagina_parear():
 def api_parear():
     dados = request.get_json(silent=True) or {}
     try:
-        token, aparelho = _acesso.parear(dados.get("codigo"), dados.get("nome"), request.remote_addr or "")
+        # `papel` vem do parear_este_pc.py: o posto de um aparelho com o perfil pc.
+        token, aparelho = _acesso.parear(dados.get("codigo"), dados.get("nome"), request.remote_addr or "",
+                                         posto=_POSTO_DO_PAPEL.get(str(dados.get("papel") or "")))
     except ValueError as erro:
         return jsonify({"erro": str(erro)}), 403
     _anotar("Aparelho pareado: " + aparelho["nome"], True, aparelho["perfil"], "acesso")
@@ -8691,6 +9134,7 @@ def _corrigir_canal():
 #  sempre de uma pessoa (mod_operador.passo_critico).
 # =============================================================================
 CAMINHO_HORA_CULTO = os.path.join(DADOS, "_hora_do_culto.json")
+_escrever_como_antes("hora_do_culto")      # json.dump(dados, arq): ensure_ascii de fabrica
 _automatico = {"feitos": set(), "cancelados": set(), "avisados": set(),
                "transmissao_dispensada": None, "live_dispensada": None}
 LIVE_ANTES_MIN = 20
@@ -8706,20 +9150,17 @@ def _chave_auto(cue_id):
 
 
 def _ler_hora_guardada():
-    try:
-        with open(CAMINHO_HORA_CULTO, "r", encoding="utf-8") as arq:
-            return json.load(arq) or {}
-    except (OSError, ValueError):
-        return {}
+    return _ler_doc("hora_do_culto", CAMINHO_HORA_CULTO) or {}
 
 
 def _guardar_hora_do_culto(hora):
     try:
-        os.makedirs(os.path.dirname(CAMINHO_HORA_CULTO), exist_ok=True)
-        with open(CAMINHO_HORA_CULTO, "w", encoding="utf-8") as arq:
-            json.dump({"dia": _hoje_str(), "hora": hora, "ultima": hora}, arq)
+        _gravar_doc("hora_do_culto", CAMINHO_HORA_CULTO, {"dia": _hoje_str(), "hora": hora, "ultima": hora})
     except OSError:
-        pass
+        # Como antes: no arquivo, a hora que nao grava nao impede o painel.
+        # No modo base a tela fica sabendo (ErroDaBase tambem sobe).
+        if _doc("hora_do_culto") is not None and _doc("hora_do_culto").modo() == "base":
+            raise
 
 
 def _hora_do_churchmanager_hoje():
@@ -9117,11 +9558,13 @@ def _acao_do_plano(tipo, dados):
         return {"ok": True, "titulo": vaga.get("rotulo") or vaga["id"], "detalhe": "escolhida" if ref else "vazia"}, 200
     if tipo == "plano_hora":
         hora = str(dados.get("hora") or "").strip()
-        try:
-            _plano.definir_hora(hora)
-        except ValueError:
+        if not mod_plano._HORA.match(hora):
             return {"erro": "a hora tem que ser assim: 18:00"}, 400
-        _guardar_hora_do_culto(hora)
+        try:      # a Base primeiro: recusada, o Plano do dia tambem nao muda
+            _guardar_hora_do_culto(hora)
+        except _FALHA_AO_GRAVAR as erro:
+            return {"erro": "não deu para gravar: {}".format(erro)}, 500
+        _plano.definir_hora(hora)
         return {"ok": True, "titulo": "Culto às " + hora, "detalhe": "os horários automáticos contam a partir daqui"}, 200
     if tipo == "plano_ordem":
         ordem_id = str(dados.get("ordem") or "")
@@ -10037,12 +10480,23 @@ def _parecidas_com_letra(mapa, acervo):
     return achadas[:8]
 
 
-_preparadas = mod_preparadas.Preparadas(os.path.join(DADOS, "_musicas_preparadas.json"))
+_preparadas = mod_preparadas.Preparadas(os.path.join(DADOS, "_musicas_preparadas.json"),
+                                        documento=_doc("musicas_preparadas"))
 
 
 def _guardar_preparada(mapa, texto, substitui=None, conf=None):
     slides, _ordem = mod_projecao.slides_unicos(mapa, conf or _conf_musicas())
     return _preparadas.guardar(mapa, slides, texto, substitui)
+
+
+def _tentar_guardar_preparada(mapa, texto, substitui, conf):
+    """"" se ficou em Preparadas; senao, o aviso para a tela. A musica ja foi
+    ao Holyrics (ou o texto esta na resposta): a recusa nao derruba o pedido."""
+    try:
+        _guardar_preparada(mapa, texto, substitui, conf)
+        return ""
+    except _FALHA_AO_GRAVAR as erro:
+        return "Não ficou em Preparadas: {}.".format(erro)
 
 
 def _letras_cm():
@@ -10209,7 +10663,10 @@ def conteudo_salvar():
     mapa, conf, _padrao = _padronizar(mapa)
     if modo == "guardar":
         # So prepara na Ponte (nada vai ao Holyrics agora).
-        item = _guardar_preparada(mapa, mod_projecao.texto_da_musica(mapa, conf), dados.get("holyrics_id"), conf)
+        try:
+            item = _guardar_preparada(mapa, mod_projecao.texto_da_musica(mapa, conf), dados.get("holyrics_id"), conf)
+        except _FALHA_AO_GRAVAR as erro:
+            return jsonify({"erro": "não deu para gravar: {}".format(erro)}), 500
         return jsonify({"ok": True, "preparada": item["id"], "titulo": item["titulo"]})
     if not dados.get("confirmado"):
         return jsonify({"erro": "confirme antes de gravar no acervo do Holyrics", "confirmar": True}), 409
@@ -10226,20 +10683,21 @@ def conteudo_salvar():
         else:
             feito = adaptador.criar_musica(mapa, texto, conf=conf)
     except mod_projecao.NaoSuportado as erro:
-        _guardar_preparada(mapa, texto, dados.get("holyrics_id") if modo == "atualizar" else None, conf)
+        faltou = _tentar_guardar_preparada(mapa, texto, dados.get("holyrics_id") if modo == "atualizar" else None, conf)
         _anotar("Música: " + mapa["titulo"], True, "preparada para colar no Holyrics", _autor())
         return jsonify({"ok": True, "assistido": True, "texto": texto, "titulo": mapa["titulo"],
                         "churchmanager": _espelhar_no_cm(mapa, dados.get("holyrics_id") if modo == "atualizar" else None, modo),
-                        "motivo": str(erro), "instrucao": erro.alternativa + " Ela também ficou em Conteúdo › Preparadas "
-                        "(pesquisa web do Holyrics ou arquivo de importação)."}), 200
+                        "motivo": str(erro), "instrucao": erro.alternativa + " " + (faltou or "Ela também ficou em Conteúdo › Preparadas "
+                        "(pesquisa web do Holyrics ou arquivo de importação).")}), 200
     except Exception as erro:
         return jsonify({"erro": "o Holyrics não gravou: " + str(erro)[:160]}), 502
     if feito["via"] == "editor":
-        _guardar_preparada(mapa, texto, None, conf)
+        faltou = _tentar_guardar_preparada(mapa, texto, None, conf)
         _anotar("Música aberta no editor do Holyrics: " + mapa["titulo"], True, "falta salvar no Holyrics", _autor())
         return jsonify({"ok": True, "assistido": False, "editor": True, "texto": texto, "titulo": mapa["titulo"],
                         "churchmanager": _espelhar_no_cm(mapa, dados.get("holyrics_id") if modo == "atualizar" else None, modo),
-                        "instrucao": "O Holyrics abriu o editor de música já preenchido. Confira e clique em Salvar lá."})
+                        "instrucao": ("O Holyrics abriu o editor de música já preenchido. Confira e clique em Salvar lá. "
+                                       + faltou).strip()})
     _anotar("Música gravada: " + mapa["titulo"], True, modo, _autor())
     return jsonify({"ok": True, "assistido": False, "holyrics_id": feito["id"], "titulo": mapa["titulo"],
                     "churchmanager": _espelhar_no_cm(mapa, feito.get("id"), modo)})
@@ -11148,7 +11606,11 @@ def _som_preencher():
             _anotar("Estúdio de som", True, "; ".join(notas), "som")
         return
     antes = copy.deepcopy(_config.get("som") or {})
-    novos = _ajustes.salvar(mudancas)
+    try:
+        novos = _ajustes.salvar(mudancas)
+    except _FALHA_AO_GRAVAR as erro:      # nada foi gravado: tenta de novo na proxima partida
+        _anotar("Estúdio de som", False, "não deu para gravar o que foi achado: {}".format(erro), "som")
+        return
     _config = mod_ajustes.aplicar(_config_base["valor"], novos)
     _anotar("Estúdio de som preenchido sozinho", True, "; ".join(notas), "som")
     print("  [som] preenchido sozinho: " + "; ".join(notas))
