@@ -856,18 +856,29 @@ class Repositorio:
     """atual.json (ativo), rascunho.json e versoes/ numa pasta propria.
 
     Tudo o que chega a `derivar` passou por `validar`: o ativo lido do disco
-    que falha vira None (a Ponte segue no v3 fixo), nunca excecao."""
+    que falha vira None (a Ponte segue no v3 fixo), nunca excecao.
+
+    Alicerce, passo B: com `documento` (a alca "aparelhos" da porta da Base)
+    no modo base, o atual.json vai pela Base e o arquivo vira espelho. O
+    rascunho e as versoes continuam arquivos deste PC."""
 
     VERSOES = 40
 
-    def __init__(self, pasta):
+    def __init__(self, pasta, documento=None):
         self._pasta = pasta
+        self._documento = documento
         self._tranca = threading.Lock()
 
     def _caminho(self, nome):
         return os.path.join(self._pasta, nome)
 
+    def _na_base(self, nome):
+        return nome == "atual.json" and self._documento is not None and self._documento.modo() == "base"
+
     def _ler(self, nome):
+        if self._na_base(nome):
+            dados = self._documento.ler(None)
+            return dados if isinstance(dados, dict) else None
         try:
             with open(self._caminho(nome), "r", encoding="utf-8") as arq:
                 dados = json.load(arq)
@@ -876,6 +887,13 @@ class Repositorio:
         return dados if isinstance(dados, dict) else None
 
     def _escrever(self, nome, dados):
+        if self._na_base(nome):
+            try:
+                self._documento.gravar(copy.deepcopy(dados))
+            except (ValueError, TypeError, OSError) as erro:
+                # ErroDaBase e um ValueError, com a mensagem em portugues.
+                raise ErroCadastro("Nada foi gravado: {}".format(erro))
+            return
         destino = self._caminho(nome)
         os.makedirs(os.path.dirname(destino), exist_ok=True)
         temp = destino + ".tmp"
@@ -928,12 +946,22 @@ class Repositorio:
             guardar = anterior if anterior is not None else semente()
             nome = "versoes/{}-v{}.json".format(datetime.datetime.now().strftime("%Y%m%d-%H%M%S"),
                                                 int(guardar.get("versao") or 0))
-            self._escrever(nome, guardar)
-            self._podar()
             novo = _limpo(rascunho)
             novo["versao"] = int((anterior or {}).get("versao") or 0) + 1
             novo["atualizado_em"] = datetime.datetime.now().isoformat(timespec="seconds")
-            self._escrever("atual.json", novo)
+            if self._na_base("atual.json"):
+                # A Base primeiro: recusada (ErroCadastro), nada muda, nem as
+                # versoes; aceita, a versao de antes e so um guardado a mais.
+                self._escrever("atual.json", novo)
+                try:
+                    self._escrever(nome, guardar)
+                    self._podar()
+                except OSError:
+                    pass
+            else:
+                self._escrever(nome, guardar)
+                self._podar()
+                self._escrever("atual.json", novo)
             try:
                 os.remove(self._caminho("rascunho.json"))
             except OSError:
@@ -964,9 +992,13 @@ class Repositorio:
         return self.salvar_rascunho(antigo)
 
     def guardar_copia(self, cad):
-        """Para o PC do som: valida e grava como ativo, sem criar versao."""
+        """Para o PC do som: valida e grava como ativo, sem criar versao. No
+        modo base a copia da Base e que traz o cadastro do principal: nada e
+        gravado aqui (gravar mandaria ao principal o que veio dele)."""
         if not isinstance(cad, dict) or cad.get("formato") != FORMATO or _problemas(cad):
             return False
+        if self._na_base("atual.json"):
+            return True
         with self._tranca:
             self._escrever("atual.json", _limpo(cad))
         return True

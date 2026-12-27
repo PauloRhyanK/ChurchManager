@@ -212,7 +212,30 @@ def _gravar_doc(nome, caminho, dados, quem=None):
     return None
 
 
-_ajustes = mod_ajustes.Ajustes(DADOS)
+# Alicerce, passo B: as looks e o patch da mesa pela porta. O espelho sai com o
+# cabecalho de hoje; uma cena que muda na Base (copia do principal, desfazer)
+# entra nas looks em memoria como depois de salvar na mesa.
+def _recarregar_looks_da_mesa():
+    if "looks" not in _contexto:
+        return
+    looks = dict(_config.get("looks") or {})
+    try:
+        looks.update(mod_mesa.carregar_looks())
+    except mod_mesa.ErroMesa:
+        return
+    _contexto["looks"] = looks
+
+
+mod_mesa.usar_documentos(_doc("looks_salvas"), _doc("patch"))
+if _porta_base is not None:
+    _porta_base.escritor("looks_salvas", mod_mesa.escrever_looks)
+    _porta_base.escritor("patch", mod_mesa.escrever_patch)
+    _porta_base.ao_mudar("looks_salvas", lambda: _recarregar_looks_da_mesa())
+
+_ajustes = mod_ajustes.Ajustes(DADOS, _doc("ajustes"))
+if _porta_base is not None:
+    # Modo base: um desfazer ou o _ajustes.json editado a mao valem sem reiniciar.
+    _porta_base.ao_mudar("ajustes", lambda: _refazer_config_com_ajustes())
 
 
 # So a `paleta` (onde ficam os canais de cor): segundo o config.exemplo, nenhum
@@ -254,7 +277,7 @@ def completar_grupos_de_luz(config, exemplo=None):
 
 
 # Cadastro de aparelhos (ponte/aparelhos.py): atual.json, rascunho e versoes.
-_aparelhos = mod_aparelhos.Repositorio(os.path.join(DADOS, "aparelhos"))
+_aparelhos = mod_aparelhos.Repositorio(os.path.join(DADOS, "aparelhos"), _doc("aparelhos"))
 
 
 def _aplicar_ativo(cad):
@@ -6658,6 +6681,19 @@ def api_ponte_reabrir():
     return jsonify({"ok": True})
 
 
+def _refazer_config_com_ajustes(novos=None):
+    """O _config de novo com os ajustes (`novos`, ou os de agora): depois de
+    salvar na tela de Configuracoes e quando a Base muda os ajustes (um
+    desfazer, a edicao a mao levada pelo importador)."""
+    global _config
+    if novos is None and not _config_base["valor"]:
+        return      # aviso da Base antes de a Ponte carregar o config
+    som_antes = copy.deepcopy(_config.get("som") or {})
+    _config = mod_ajustes.aplicar(_config_base["valor"], _ajustes.atuais() if novos is None else novos)
+    _reindexar_cues()
+    _som_reaplicar(som_antes)
+
+
 @app.post("/api/configuracoes")
 def api_configuracoes_salvar():
     global _config
@@ -6677,11 +6713,11 @@ def api_configuracoes_salvar():
     if sensiveis and not dados.get("confirmado"):
         return jsonify({"erro": "estas mudanças mexem em acesso ou no acervo: confirme",
                         "confirmar": True, "sensiveis": sensiveis}), 409
-    som_antes = copy.deepcopy(_config.get("som") or {})
-    novos = _ajustes.salvar(limpos)
-    _config = mod_ajustes.aplicar(_config_base["valor"], novos)
-    _reindexar_cues()
-    _som_reaplicar(som_antes)
+    try:
+        novos = _ajustes.salvar(limpos)
+    except ValueError as erro:      # modo base: a Base recusou e nada foi gravado
+        return jsonify({"erro": str(erro)}), 400
+    _refazer_config_com_ajustes(novos)
     _anotar("Configurações salvas", True, ", ".join(sorted(limpos)) or "nada mudou", _autor() if hasattr(g, "autor") else "PC da projeção")
     return jsonify({"ok": True, "campos": mod_ajustes.descrever(_config_base["valor"], novos)})
 
@@ -6706,7 +6742,8 @@ def api_configuracoes_restaurar():
 
 _fiel = mod_templo_fiel.Fiel(os.path.join(DADOS, "templo", "fiel.json"))
 # O modelo sempre com a calibracao do salao por cima (ponte/templo_fiel_rotas.py).
-_templo = mod_templo_fiel_rotas.ComCalibracao(mod_templo.Repositorio(os.path.join(DADOS, "templo"), lambda: _config),
+_templo = mod_templo_fiel_rotas.ComCalibracao(mod_templo.Repositorio(os.path.join(DADOS, "templo"), lambda: _config,
+                                                                       _doc("templo")),
                                                _fiel, lambda: _unidades_moveis(), lambda: _apres_luzes_templo())
 
 
@@ -7001,7 +7038,7 @@ def _sessao_calibracao():
 
 
 def _medicoes():
-    return mod_calibracao.Medicoes(CAMINHO_MEDICOES)
+    return mod_calibracao.Medicoes(CAMINHO_MEDICOES, documento=_doc("templo_calibracao"))
 
 
 @app.get("/calibrar/palco")
