@@ -28,7 +28,7 @@ import re
 import threading
 import uuid
 
-from . import linha_tempo
+from . import doc_na_memoria, linha_tempo
 
 # Onde ficam os X no chao do palco, no desenho (0-1). Iguais na tela.
 MARCAS = {"centro": (0.5, 0.5), "esquerda": (0.12, 0.88), "direita": (0.88, 0.88)}
@@ -111,22 +111,51 @@ def estimar(x, y):
 
 
 class Marcas:
-    """{unidade: {centro|esquerda|direita: {pan, tilt}}} em _marcas_palco.json."""
+    """{unidade: {centro|esquerda|direita: {pan, tilt}}} em _marcas_palco.json.
 
-    def __init__(self, caminho):
+    `documento`: a alca do documento "marcas_palco" na porta da Base (Alicerce,
+    passo B). Com ela, le e grava pela porta e recarrega quando a Base muda as
+    marcas por outro caminho; sem ela, o arquivo `caminho`."""
+
+    def __init__(self, caminho, documento=None):
         self._caminho = caminho
+        self._documento = documento
         self._tranca = threading.RLock()
         self.d = {}
+        self._visto = None
+        self._carregar(self._ler())
+        if documento is not None:
+            doc_na_memoria.inscrever(documento, self)
+
+    def _ler(self):
+        if self._documento is not None:
+            return self._documento.ler()
         try:
-            with open(caminho, encoding="utf-8") as arq:
-                lido = json.load(arq)
-            if isinstance(lido, dict):
-                self.d = {str(u): {k: {"pan": int(v["pan"]), "tilt": int(v["tilt"])} for k, v in m.items() if k in MARCAS}
-                          for u, m in lido.items() if isinstance(m, dict)}
-        except (OSError, ValueError, KeyError, TypeError):
+            with open(self._caminho, encoding="utf-8") as arq:
+                return json.load(arq)
+        except (OSError, ValueError):
+            return None
+
+    def _carregar(self, lido):
+        self._visto = doc_na_memoria.assinatura(lido)
+        try:
+            self.d = {str(u): {k: {"pan": int(v["pan"]), "tilt": int(v["tilt"])} for k, v in m.items() if k in MARCAS}
+                      for u, m in lido.items() if isinstance(m, dict)} if isinstance(lido, dict) else {}
+        except (ValueError, KeyError, TypeError):
             self.d = {}
 
+    def _de_fora(self):
+        with self._tranca:
+            lido = self._documento.ler()
+            if doc_na_memoria.assinatura(lido) != self._visto:
+                self._carregar(lido)
+
     def _gravar(self):
+        if self._documento is not None:
+            dados = copy.deepcopy(self.d)
+            self._visto = doc_na_memoria.assinatura(dados)
+            doc_na_memoria.gravar(self._documento, dados, lambda: self._carregar(self._documento.ler()))
+            return
         tmp = self._caminho + ".tmp"
         with open(tmp, "w", encoding="utf-8") as arq:
             json.dump(self.d, arq, ensure_ascii=False)
@@ -237,21 +266,47 @@ def normalizar(bruto, ids_unidades, ids_beam=()):
 
 
 class Cenas:
-    """As cenas de movimento deste PC, em _trajetos.json."""
+    """As cenas de movimento deste PC, em _trajetos.json.
 
-    def __init__(self, caminho):
+    `documento`: a alca do documento "trajetos" na porta da Base (Alicerce,
+    passo B), como em Marcas."""
+
+    def __init__(self, caminho, documento=None):
         self._caminho = caminho
+        self._documento = documento
         self._tranca = threading.RLock()
         self.lista = []
+        self._visto = None
+        self._carregar(self._ler())
+        if documento is not None:
+            doc_na_memoria.inscrever(documento, self)
+
+    def _ler(self):
+        if self._documento is not None:
+            return self._documento.ler()
         try:
-            with open(caminho, encoding="utf-8") as arq:
-                lido = json.load(arq)
-            if isinstance(lido, list):
-                self.lista = [c for c in lido if isinstance(c, dict) and re.match(r"^[0-9a-f]{8}$", str(c.get("id") or ""))]
+            with open(self._caminho, encoding="utf-8") as arq:
+                return json.load(arq)
         except (OSError, ValueError):
-            self.lista = []
+            return None
+
+    def _carregar(self, lido):
+        self._visto = doc_na_memoria.assinatura(lido)
+        self.lista = ([c for c in lido if isinstance(c, dict) and re.match(r"^[0-9a-f]{8}$", str(c.get("id") or ""))]
+                      if isinstance(lido, list) else [])
+
+    def _de_fora(self):
+        with self._tranca:
+            lido = self._documento.ler()
+            if doc_na_memoria.assinatura(lido) != self._visto:
+                self._carregar(lido)
 
     def _gravar(self):
+        if self._documento is not None:
+            dados = copy.deepcopy(self.lista)
+            self._visto = doc_na_memoria.assinatura(dados)
+            doc_na_memoria.gravar(self._documento, dados, lambda: self._carregar(self._documento.ler()))
+            return
         tmp = self._caminho + ".tmp"
         with open(tmp, "w", encoding="utf-8") as arq:
             json.dump(self.lista, arq, ensure_ascii=False)

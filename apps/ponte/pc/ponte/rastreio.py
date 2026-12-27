@@ -35,13 +35,14 @@ O OpenCV e opcional: sem ele a ponte inteira funciona igual, e a tela
 /seguir so diz como instalar (requirements-seguir.txt).
 """
 
+import copy
 import json
 import math
 import os
 import threading
 import time
 
-from . import mapa_luz
+from . import doc_na_memoria, mapa_luz
 
 
 class ErroRastreio(Exception):
@@ -373,24 +374,57 @@ class Alvo:
 class Calibracao:
     """Os pontos de cada cabeca, guardados em arquivo. {endereco: [pontos]}."""
 
-    def __init__(self, caminho):
+    def __init__(self, caminho, documento=None):
+        """`documento`: a alca do documento "seguir_calibracao" na porta da
+        Base (Alicerce, passo B). Com ela, le e grava pela porta e recarrega
+        quando a Base muda os pontos por outro caminho; sem ela, o arquivo."""
         self._caminho = caminho
-        self._tranca = threading.Lock()
+        self._documento = documento
+        # RLock: o aviso da propria gravacao chega durante ela, na mesma thread.
+        self._tranca = threading.RLock()
         self._pontos = {}
         self._fonte = None
+        self._visto = None
+        self._carregar(self._ler())
+        if documento is not None:
+            doc_na_memoria.inscrever(documento, self)
+
+    def _ler(self):
+        if self._documento is not None:
+            return self._documento.ler()
         try:
-            with open(caminho, encoding="utf-8") as arquivo:
-                tudo = mapa_luz.ler_medidas(caminho, json.load(arquivo))
-            self._pontos = {int(k): list(v) for k, v in (tudo.get("luzes") or {}).items()}
-            self._fonte = tudo.get("fonte") or None
-        except (OSError, ValueError, AttributeError):
-            self._pontos = {}
+            with open(self._caminho, encoding="utf-8") as arquivo:
+                return json.load(arquivo)
+        except (OSError, ValueError):
+            return None
+
+    def _carregar(self, lido):
+        self._visto = doc_na_memoria.assinatura(lido)
+        pontos, fonte = {}, None
+        try:
+            tudo = mapa_luz.ler_medidas(self._caminho, lido)
+            pontos = {int(k): list(v) for k, v in (tudo.get("luzes") or {}).items()}
+            fonte = tudo.get("fonte") or None
+        except (ValueError, AttributeError):
+            pontos = {}
+        self._pontos, self._fonte = pontos, fonte
+
+    def _de_fora(self):
+        with self._tranca:
+            lido = self._documento.ler()
+            if doc_na_memoria.assinatura(lido) != self._visto:
+                self._carregar(lido)
 
     def _gravar(self):
+        dados = mapa_luz.carimbar({"fonte": self._fonte, "luzes": {str(k): v for k, v in self._pontos.items()}})
+        if self._documento is not None:
+            dados = copy.deepcopy(dados)
+            self._visto = doc_na_memoria.assinatura(dados)
+            doc_na_memoria.gravar(self._documento, dados, lambda: self._carregar(self._documento.ler()))
+            return
         temporario = self._caminho + ".tmp"
         with open(temporario, "w", encoding="utf-8") as arquivo:
-            json.dump(mapa_luz.carimbar({"fonte": self._fonte, "luzes": {str(k): v for k, v in self._pontos.items()}}),
-                      arquivo, ensure_ascii=False, indent=1)
+            json.dump(dados, arquivo, ensure_ascii=False, indent=1)
         os.replace(temporario, self._caminho)
 
     def acrescentar(self, base, x, y, pan, tilt):

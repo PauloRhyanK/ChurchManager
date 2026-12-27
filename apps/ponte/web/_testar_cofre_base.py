@@ -101,8 +101,13 @@ codigo = re.search(r'PONTE_CODIGO=([^"]+)"', bat).group(1)
 for papel in ("holyrics", "transmissao", "som"):
     pacote = cliente.get("/api/instalar/pacote?papel=" + papel, headers={"X-Ponte-Codigo": codigo})
     nomes = zipfile.ZipFile(io.BytesIO(pacote.get_data())).namelist() if pacote.status_code == 200 else None
-    conferir("o pacote de " + papel + " nao leva a Base", nomes is not None and not any(n.endswith("base.json") for n in nomes),
-             pacote.status_code)
+    # Passo B: o instalador entrega a Base em _do_instalador/base.json; o
+    # base.json cru do cofre continua fora (_testar_instalador_base.py).
+    conferir("o pacote de " + papel + " nao leva o base.json cru", nomes is not None and not any(
+        n in ("ponte-do-culto/base.json", "ponte-do-culto/_do_cofre/base.json") for n in nomes), pacote.status_code)
+    if papel != "holyrics":
+        conferir("Base sem a lista de sensiveis nao vai ao " + papel,
+                 nomes is not None and "ponte-do-culto/_do_instalador/base.json" not in nomes)
 conferir("nada da Base no log", not any(SEGREDO in linha or "nao e json" in linha for linha in LOG), LOG)
 conferir("a Base ruim deixou aviso no log", any("base.json" in linha for linha in LOG), LOG)
 
