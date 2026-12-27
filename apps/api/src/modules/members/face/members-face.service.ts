@@ -15,11 +15,13 @@ import {
   PRIVATE_STORAGE_UNAVAILABLE_MESSAGE,
   PrivateStorageService,
 } from '../../storage/private-storage.service';
+import { MembersService } from '../members.service';
 import { MembersSettingsService } from '../members-settings.service';
 import { MembersTimelineService } from '../members-timeline.service';
 import { Actor, MODULE, parseDateOnly } from '../members.shared';
-import { EnrollFaceDto, FaceConsentDto, IdentifyFaceDto } from './members-face.dto';
+import { EnrollFaceDto, FaceConsentDto, IdentifyFaceDto, RecordFaceUseDto } from './members-face.dto';
 import { dot, meanVector, normalize } from './members-face.math';
+import { recordFaceUse } from './members-face.record';
 
 export const FACE_FOLDER = 'members/face';
 export const CONSENT_DOC_FOLDER = 'members/consent';
@@ -66,6 +68,7 @@ export class MembersFaceService {
     private readonly crypto: CryptoService,
     private readonly timeline: MembersTimelineService,
     private readonly settings: MembersSettingsService,
+    private readonly members: MembersService,
   ) {}
 
   private invalidate(tenantId: string) {
@@ -348,21 +351,28 @@ export class MembersFaceService {
     const started = Date.now();
     const threshold = dto.threshold ?? Number(process.env.FACE_MATCH_THRESHOLD ?? DEFAULT_THRESHOLD);
     const query = normalize(dto.embedding);
-    const profiles = (await this.load(tenantId)).filter((p) => p.dim === query.length);
+    const only = dto.candidateIds ? new Set(dto.candidateIds) : null;
+    const profiles = (await this.load(tenantId)).filter((p) => p.dim === query.length && (!only || only.has(p.memberId)));
     const scored = profiles.map((p) => ({ memberId: p.memberId, score: dot(query, p.vec) })).sort((a, b) => b.score - a.score).slice(0, 5);
 
     // O cache dura até 60 s; confirma no banco que o perfil e o consentimento ainda valem.
     const alive = scored.length
       ? await this.prisma.memberFaceProfile.findMany({
           where: { tenantId, memberId: { in: scored.map((s) => s.memberId) }, consent: { revokedAt: null } },
-          select: { member: { select: { id: true, fullName: true } } },
+          select: { member: { select: { id: true, fullName: true, photoKey: true } } },
         })
       : [];
     const names = new Map(alive.map((a) => [a.member.id, a.member.fullName]));
-    const candidates = scored
-      .filter((s) => names.has(s.memberId))
-      .slice(0, 3)
-      .map((s) => ({ memberId: s.memberId, fullName: names.get(s.memberId) as string, score: Math.round(s.score * 10000) / 10000 }));
+    const photoKeys = new Map(alive.map((a) => [a.member.id, a.member.photoKey]));
+    const top = scored.filter((s) => names.has(s.memberId)).slice(0, 3);
+    const candidates = await Promise.all(
+      top.map(async (s) => ({
+        memberId: s.memberId,
+        fullName: names.get(s.memberId) as string,
+        score: Math.round(s.score * 10000) / 10000,
+        photoUrl: await this.members.photoUrl(photoKeys.get(s.memberId)),
+      })),
+    );
     return {
       threshold,
       matched: candidates.length > 0 && candidates[0].score >= threshold,
@@ -370,5 +380,24 @@ export class MembersFaceService {
       profilesCompared: profiles.length,
       tookMs: Date.now() - started,
     };
+  }
+
+  /** Grava `FACE_MATCHED` na linha do tempo e na auditoria; sem imagem nem vetor. */
+  async recordUse(tenantId: string, actor: Actor, dto: RecordFaceUseDto) {
+    const m = await this.prisma.member.findFirst({ where: { id: dto.memberId, tenantId }, select: { id: true } });
+    if (!m) throw new NotFoundException('Pessoa não encontrada.');
+    await this.prisma.$transaction((tx) =>
+      recordFaceUse(tx, this.audit, {
+        tenantId,
+        memberId: dto.memberId,
+        actor,
+        context: dto.context,
+        contextId: dto.contextId,
+        contextLabel: dto.contextLabel,
+        score: dto.score,
+        confirmed: dto.confirmed,
+      }),
+    );
+    return { recorded: true };
   }
 }
