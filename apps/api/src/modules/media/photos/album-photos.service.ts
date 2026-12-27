@@ -17,7 +17,7 @@ import { ALBUM_PHOTO_ORDER, CURATION_STATUSES, notAllowedIn, photoViewWhere } fr
 import { PHOTO_INCLUDE, type AlbumPhotoAction, type MediaAlbumPhotoDto, type PhotoWithAsset } from './album.types';
 import { AlbumsService } from './albums.service';
 import type { AlbumPhotosQueryDto, PhotosBatchDto } from './dto/photos.dto';
-import { ALBUM_PHOTOS_PAGE_SIZE, JOB_REWATERMARK } from './photos.constants';
+import { ALBUM_PHOTOS_PAGE_SIZE, ALBUM_TX, JOB_REWATERMARK } from './photos.constants';
 
 export type BatchContext = {
   album: MediaAlbum;
@@ -212,7 +212,7 @@ export class AlbumPhotosService {
         { tenantId, type: MEDIA_JOB_PROCESS_ASSET, assetId: photo.assetId, payload: { watermark: true } },
         tx,
       );
-    });
+    }, ALBUM_TX);
     const fresh = await this.prisma.mediaAlbumPhoto.findFirst({ where: { id: photoId, albumId, tenantId }, include: PHOTO_INCLUDE });
     if (!fresh) throw new NotFoundException('Foto não encontrada.');
     return (await this.toPhotoDtos([fresh], user))[0];
@@ -263,7 +263,7 @@ export class AlbumPhotosService {
       await also?.(tx);
       const reason = dto.action === 'EXCLUDE' ? { reason: dto.reason } : {};
       await this.record(ctx, 'CURATE', { action: dto.action, ...reason, count }, tx);
-    });
+    }, ALBUM_TX);
     return changed.length;
   }
 

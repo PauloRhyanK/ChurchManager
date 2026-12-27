@@ -8,6 +8,7 @@ import { PrivateStorageService, privateKeyBelongsToTenant } from '../../storage/
 import { renderWatermark } from '../processing/image-variants';
 import type { MediaWatermarkOptions } from '../worker/media-watermark.registry';
 import type { PreviewWatermarkDto, PutPhotoSettingsDto } from './dto/photos.dto';
+import { ALBUM_TX } from './photos.constants';
 
 export type PhotoSettingsDto = {
   watermarkText: string | null;
@@ -72,7 +73,7 @@ export class PhotoSettingsService {
         tx,
       );
       return row;
-    });
+    }, ALBUM_TX);
     return toPhotoSettingsDto(after);
   }
 

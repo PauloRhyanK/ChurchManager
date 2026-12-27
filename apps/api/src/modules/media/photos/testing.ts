@@ -369,8 +369,10 @@ export function build(seed: Seed = {}) {
 
   const prisma: Row = Object.fromEntries(TABLES.map((name) => [name, delegate(name)]));
   prisma.$executeRaw = async () => 1;
-  prisma.$transaction = async (work: unknown) => {
+  prisma.$transaction = async (work: unknown, options?: Row) => {
     if (Array.isArray(work)) return Promise.all(work);
+    // O disco da VPS trava por segundos: com o prazo padrão do Prisma a transação cai com P2028.
+    if (!options?.maxWait || !options?.timeout) throw new Error('Transação de álbum sem ALBUM_TX.');
     const before = structuredClone(t);
     try {
       return await (work as (tx: Row) => Promise<unknown>)(prisma);

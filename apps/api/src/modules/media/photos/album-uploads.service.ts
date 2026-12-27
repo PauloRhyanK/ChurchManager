@@ -8,7 +8,7 @@ import { lockAlbum } from './album-lock';
 import { notAllowedIn } from './album-rules';
 import { albumAssetsWhere, AlbumsService, liveUploadsWhere } from './albums.service';
 import type { AlbumUploadDto } from './dto/photos.dto';
-import { ALBUM_MAX_PHOTOS, ALBUM_UPLOAD_EXTENSIONS, ALBUM_UPLOAD_MAX_BYTES } from './photos.constants';
+import { ALBUM_MAX_PHOTOS, ALBUM_TX, ALBUM_UPLOAD_EXTENSIONS, ALBUM_UPLOAD_MAX_BYTES } from './photos.constants';
 
 const duplicate = () => new ConflictException({ code: 'DUPLICATE', message: 'Já estava no álbum.' });
 
@@ -79,7 +79,7 @@ export class AlbumUploadsService {
         data: { worshipServiceId: locked.worshipServiceId, eventId: locked.eventId },
       });
       return locked;
-    });
+    }, ALBUM_TX);
     if (current.status !== 'OPEN') throw notAllowedIn(current.status);
     return { assetId: asset.id, status: asset.status };
   }

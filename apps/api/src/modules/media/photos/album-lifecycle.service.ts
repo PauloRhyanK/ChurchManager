@@ -10,7 +10,7 @@ import { AlbumNoticesService } from './album-notices.service';
 import { assertAlbumTransition, closeDeletablePhotosWhere } from './album-rules';
 import type { AlbumAction, AlbumCloseStats, MediaAlbumDto } from './album.types';
 import { albumAssetsWhere, AlbumsService, liveUploadsWhere } from './albums.service';
-import { JOB_CLOSE_ALBUM } from './photos.constants';
+import { ALBUM_TX, JOB_CLOSE_ALBUM } from './photos.constants';
 import { PhotoSettingsService } from './photo-settings.service';
 
 type AlbumData = Prisma.MediaAlbumUncheckedUpdateInput;
@@ -87,7 +87,7 @@ export class AlbumLifecycleService {
       );
       await this.jobs.enqueue({ tenantId, type: JOB_CLOSE_ALBUM, payload: { albumId } }, tx);
       return album;
-    });
+    }, ALBUM_TX);
   }
 
   private async move(
@@ -116,7 +116,7 @@ export class AlbumLifecycleService {
         tx,
       );
       return album;
-    });
+    }, ALBUM_TX);
   }
 
   private respond(user: AuthUser, album: MediaAlbum): Promise<MediaAlbumDto> {

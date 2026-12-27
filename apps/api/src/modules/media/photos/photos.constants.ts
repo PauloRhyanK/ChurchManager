@@ -10,6 +10,8 @@ export const ALBUM_UPLOAD_EXTENSIONS = ['jpg', 'png', 'webp'];
  */
 export const ALBUM_UPLOAD_LIVE_MS = 60 * 60 * 1000;
 export const ALBUM_BATCH_MAX = 200;
+/** Prazo das transações que trancam o álbum: com o padrão do Prisma, um disco lento as derruba (P2028). */
+export const ALBUM_TX = { maxWait: 10_000, timeout: 20_000 };
 
 export const ALBUMS_PAGE_SIZE = 24;
 export const ALBUM_PHOTOS_PAGE_SIZE = 100;

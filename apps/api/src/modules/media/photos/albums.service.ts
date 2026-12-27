@@ -22,11 +22,12 @@ import {
 import type { AlbumCloseStats, AlbumCounts, AlbumSourceDto, MediaAlbumDto } from './album.types';
 import type { AlbumSourcesQueryDto, CreateAlbumDto, ListAlbumsQueryDto, UpdateAlbumDto } from './dto/photos.dto';
 import {
+  ALBUMS_PAGE_SIZE,
   ALBUM_SOURCES_FUTURE_DAYS,
   ALBUM_SOURCES_MAX_DAYS,
   ALBUM_SOURCES_PAST_DAYS,
+  ALBUM_TX,
   ALBUM_UPLOAD_LIVE_MS,
-  ALBUMS_PAGE_SIZE,
 } from './photos.constants';
 
 export type AlbumTotals = AlbumCounts & { pendingDeletion: number };
@@ -145,7 +146,7 @@ export class AlbumsService {
           tx,
         );
         return row;
-      });
+      }, ALBUM_TX);
     } catch (err) {
       // Dois voluntários pediram ao mesmo tempo: quem perdeu recebe o álbum do outro.
       if (source.worshipServiceId && err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
@@ -193,7 +194,7 @@ export class AlbumsService {
         tx,
       );
       return after;
-    });
+    }, ALBUM_TX);
     return this.toDto(album, user, { photographers: true });
   }
 
@@ -227,7 +228,7 @@ export class AlbumsService {
         },
         tx,
       );
-    });
+    }, ALBUM_TX);
   }
 
   async loadOrThrow(tenantId: string, albumId: string): Promise<MediaAlbum> {

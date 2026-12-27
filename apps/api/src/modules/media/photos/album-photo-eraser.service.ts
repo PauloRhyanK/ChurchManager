@@ -3,6 +3,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { PrivateStorageService } from '../../storage/private-storage.service';
 import { lockAlbumRow } from './album-lock';
 import type { PhotoWithAsset } from './album.types';
+import { ALBUM_TX } from './photos.constants';
 
 /** Fotos apagadas ao mesmo tempo (até quatro objetos cada). */
 const PARALLEL = 4;
@@ -54,7 +55,7 @@ export class AlbumPhotoEraser {
         where,
         select: { id: true, storageKey: true, webKey: true, thumbKey: true, watermarkKey: true },
       });
-    });
+    }, ALBUM_TX);
     const byId = new Map(rows.map((r) => [r.id, r]));
     return photos.flatMap((photo) => {
       const row = byId.get(photo.assetId);
