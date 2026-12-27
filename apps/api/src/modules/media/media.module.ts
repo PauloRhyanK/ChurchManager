@@ -13,6 +13,20 @@ import { MediaCollectionsController } from './library/media-collections.controll
 import { MediaCollectionsService } from './library/media-collections.service';
 import { MediaTagsController } from './library/media-tags.controller';
 import { MediaTagsService } from './library/media-tags.service';
+import { AlbumCollectionService } from './photos/album-collection.service';
+import { AlbumLifecycleService } from './photos/album-lifecycle.service';
+import { AlbumNoticesService } from './photos/album-notices.service';
+import { AlbumPhotoEraser } from './photos/album-photo-eraser.service';
+import { AlbumPhotosService } from './photos/album-photos.service';
+import { AlbumUploadsService } from './photos/album-uploads.service';
+import { AlbumsController } from './photos/albums.controller';
+import { AlbumsService } from './photos/albums.service';
+import { PhotoSettingsController } from './photos/photo-settings.controller';
+import { PhotoSettingsService } from './photos/photo-settings.service';
+import { AlbumRoutine } from './photos/worker/album-routine';
+import { CloseAlbumProcessor } from './photos/worker/close-album.processor';
+import { PhotosWorkerRegistrar } from './photos/worker/photos-worker.registrar';
+import { RewatermarkProcessor } from './photos/worker/rewatermark.processor';
 import { ProcessAssetHandler } from './processing/process-asset.handler';
 import { MediaRequestAcceptService } from './requests/media-request-accept.service';
 import { MediaRequestNotifier } from './requests/media-request-notifier';
@@ -76,6 +90,8 @@ import { MediaWorkerService } from './worker/media-worker.service';
     UploadLinksController,
     PublicUploadLinksController,
     UploadBatchesController,
+    AlbumsController,
+    PhotoSettingsController,
 
     // Por último e sozinho: MediaAssetsController (dono de `assets/:id`). Antes dele,
     // uma rota fixa como `assets/facets` cairia no `:id` (o Express casa na ordem de registro).
@@ -123,6 +139,18 @@ import { MediaWorkerService } from './worker/media-worker.service';
     PublicUploadService,
     UploadBatchesRoutine,
     UploadBatchesService,
+    AlbumsService,
+    AlbumUploadsService,
+    AlbumCollectionService,
+    AlbumPhotoEraser,
+    AlbumPhotosService,
+    PhotoSettingsService,
+    AlbumNoticesService,
+    AlbumLifecycleService,
+    RewatermarkProcessor,
+    CloseAlbumProcessor,
+    AlbumRoutine,
+    PhotosWorkerRegistrar,
   ],
   exports: [
     MediaJobRegistry,

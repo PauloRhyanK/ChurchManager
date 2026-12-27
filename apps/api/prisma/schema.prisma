@@ -232,6 +232,9 @@ model Tenant {
   // ===== fim MÍDIA — DEMANDAS =====
 
   // ===== MÍDIA — FOTOS — dono: Mídia 6, 7 e 8 =====
+  mediaAlbums        MediaAlbum[]
+  mediaAlbumPhotos   MediaAlbumPhoto[]
+  mediaPhotoSettings MediaPhotoSettings?
   // ===== fim MÍDIA — FOTOS =====
 
   @@map("tenants")
@@ -3309,6 +3312,7 @@ model MediaAsset {
   taskAssets         MediaTaskAsset[]
   deliverableFiles   MediaDeliverableFile[]
   // ----- relações de volta: FOTOS (etapa 6) -----
+  albumPhoto MediaAlbumPhoto?
 
   @@index([tenantId, inLibrary, status])
   @@index([tenantId, kind])
@@ -3903,4 +3907,103 @@ model MediaAnnotation {
 // ===== fim MÍDIA — DEMANDAS =====
 
 // ===== MÍDIA — FOTOS — dono: Mídia 6, 7 e 8 =====
+enum MediaAlbumStatus {
+  OPEN
+  CURATION
+  READY
+  PUBLISHED
+  CLOSED
+}
+
+enum MediaAlbumExclusion {
+  QUALITY
+  DUPLICATE
+  MINOR
+  SENSITIVE
+  OTHER
+}
+
+model MediaAlbum {
+  id               String           @id @default(uuid()) @db.Uuid
+  tenantId         String           @map("tenant_id") @db.Uuid
+  title            String           @db.VarChar(160)
+  date             DateTime         @db.Date
+  /// Origem do álbum; UUID simples. No máximo um dos dois; os dois vazios = avulso.
+  worshipServiceId String?          @map("worship_service_id") @db.Uuid
+  eventId          String?          @map("event_id") @db.Uuid
+  status           MediaAlbumStatus @default(OPEN)
+  /// Coleção do acervo, criada no primeiro destaque. UUID simples.
+  collectionId     String?          @map("collection_id") @db.Uuid
+  coverPhotoId     String?          @map("cover_photo_id") @db.Uuid
+  uploadsClosedAt  DateTime?        @map("uploads_closed_at")
+  readyAt          DateTime?        @map("ready_at")
+  /// Data prevista para encerrar: readyAt + prazo de guarda.
+  closesAt         DateTime?        @map("closes_at")
+  closeNoticeAt    DateTime?        @map("close_notice_at")
+  publishedAt      DateTime?        @map("published_at")
+  closedAt         DateTime?        @map("closed_at")
+  /// Números guardados ao encerrar: { photos, highlights, excluded, deleted }.
+  /// A etapa 9 acrescenta people, matches e removalRequests.
+  closeStats       Json?            @map("close_stats")
+  createdById      String?          @map("created_by_id") @db.Uuid
+  createdByName    String?          @map("created_by_name") @db.VarChar(255)
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  tenant Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  photos MediaAlbumPhoto[]
+
+  /// Um álbum por culto. Vários nulos são aceitos (álbum de evento ou avulso).
+  @@unique([tenantId, worshipServiceId])
+  @@index([tenantId, date])
+  @@index([tenantId, status])
+  @@map("media_albums")
+}
+
+/// Uma foto do álbum. O arquivo é um MediaAsset (origem ALBUM, fora do acervo até virar destaque).
+model MediaAlbumPhoto {
+  id            String               @id @default(uuid()) @db.Uuid
+  tenantId      String               @map("tenant_id") @db.Uuid
+  albumId       String               @map("album_id") @db.Uuid
+  assetId       String               @unique @map("asset_id") @db.Uuid
+  /// Destaque: a foto entra no acervo.
+  highlight     Boolean              @default(false)
+  /// Fora da oferta ao membro (a oferta chega na etapa 8).
+  excluded      Boolean              @default(false)
+  excludeReason MediaAlbumExclusion? @map("exclude_reason")
+  curatedById   String?              @map("curated_by_id") @db.Uuid
+  curatedByName String?              @map("curated_by_name") @db.VarChar(255)
+  curatedAt     DateTime?            @map("curated_at")
+  createdAt     DateTime             @default(now()) @map("created_at")
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  album  MediaAlbum @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  asset  MediaAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([albumId, excluded])
+  @@index([albumId, highlight])
+  @@map("media_album_photos")
+}
+
+model MediaPhotoSettings {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String   @unique @map("tenant_id") @db.Uuid
+  /// Texto da marca d'água. Vazio = nome da igreja.
+  watermarkText    String?  @map("watermark_text") @db.VarChar(60)
+  /// Logo do acervo (PNG com fundo transparente). UUID simples.
+  watermarkAssetId String?  @map("watermark_asset_id") @db.Uuid
+  /// De 10 a 60 (%).
+  watermarkOpacity Int      @default(30) @map("watermark_opacity")
+  /// Dias de guarda do álbum depois da curadoria. Na etapa 8 vira a janela de oferta.
+  offerDays        Int      @default(60) @map("offer_days")
+  notifyEmails     String[] @map("notify_emails")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("media_photo_settings")
+}
+
 // ===== fim MÍDIA — FOTOS =====
