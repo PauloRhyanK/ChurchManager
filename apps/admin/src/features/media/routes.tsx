@@ -7,7 +7,7 @@ import AssetDetailPage from "./library/AssetDetailPage";
 import LibraryPage from "./library/LibraryPage";
 import MediaSettingsPage from "./settings/MediaSettingsPage";
 import RequestsPage from "./requests/RequestsPage";
-import TasksSimpleListPage from "./requests/TasksSimpleListPage";
+import TasksRoutes from "./tasks/routes";
 
 /**
  * Rotas internas de Mídia, relativas a "/midia". O `AppRoutes` monta este componente em
@@ -28,7 +28,7 @@ export default function MediaRoutes() {
       </Route>
       <Route path="acervo" element={<LibraryPage />} />
       <Route path="acervo/:id" element={<AssetDetailPage />} />
-      <Route path="demandas" element={<TasksSimpleListPage />} />
+      <Route path="demandas/*" element={<TasksRoutes />} />
       <Route element={<PermissionRoute module="MEDIA_PHOTOS" />}>
         <Route
           path="fotos"
