@@ -20,6 +20,7 @@ import {
   notAllowedIn,
 } from './album-rules';
 import type { AlbumCloseStats, AlbumCounts, AlbumSourceDto, MediaAlbumDto } from './album.types';
+import { AlbumRecognitionService } from './faces/album-recognition.service';
 import type { AlbumSourcesQueryDto, CreateAlbumDto, ListAlbumsQueryDto, UpdateAlbumDto } from './dto/photos.dto';
 import {
   ALBUMS_PAGE_SIZE,
@@ -53,6 +54,7 @@ export class AlbumsService {
     private readonly storage: PrivateStorageService,
     private readonly audit: AuditService,
     private readonly uploads: MediaUploadService,
+    private readonly recognition: AlbumRecognitionService,
   ) {}
 
   async list(user: AuthUser, q: ListAlbumsQueryDto): Promise<Paged<MediaAlbumDto>> {
@@ -295,11 +297,19 @@ export class AlbumsService {
   }
 
   private async toDtos(albums: MediaAlbum[], user: AuthUser): Promise<MediaAlbumDto[]> {
-    const [totals, covers] = await Promise.all([this.countsFor(user.tenantId, albums), this.covers(user.tenantId, albums)]);
+    const [totals, covers, recognitions] = await Promise.all([
+      this.countsFor(user.tenantId, albums),
+      this.covers(user.tenantId, albums),
+      this.recognition.summaries(
+        user.tenantId,
+        albums.map((a) => a.id),
+      ),
+    ]);
     const access = mediaAccess(user);
     const now = new Date();
     return albums.map((a) => {
       const { pendingDeletion, ...counts } = totals.get(a.id)!;
+      const recognition = recognitions.get(a.id) ?? null;
       return {
         id: a.id,
         title: a.title,
@@ -310,7 +320,10 @@ export class AlbumsService {
             ? { type: 'EVENT', id: a.eventId }
             : null,
         status: a.status,
-        displayState: albumDisplayState({ status: a.status, counts, closesAt: a.closesAt, pendingDeletion }, now),
+        displayState: albumDisplayState(
+          { status: a.status, counts, closesAt: a.closesAt, pendingDeletion, recognitionStatus: recognition?.status },
+          now,
+        ),
         coverUrl: covers.get(a.id) ?? null,
         counts,
         uploadsClosedAt: a.uploadsClosedAt?.toISOString() ?? null,
@@ -318,6 +331,7 @@ export class AlbumsService {
         closesAt: a.closesAt?.toISOString() ?? null,
         closedAt: a.closedAt?.toISOString() ?? null,
         closeStats: (a.closeStats as AlbumCloseStats | null) ?? null,
+        recognition,
         createdBy: a.createdById ? { id: a.createdById, name: a.createdByName ?? '' } : null,
         createdAt: a.createdAt.toISOString(),
         permissions: albumPermissions(access, a.status),

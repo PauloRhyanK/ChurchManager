@@ -32,6 +32,14 @@ export class MediaJobsService {
     });
   }
 
+  /** Vários de uma vez, sem arquivo. Com `tx`, nascem todos na transação de quem chama. */
+  async enqueueMany(inputs: { tenantId: string; type: string; payload?: unknown }[], tx?: Prisma.TransactionClient): Promise<void> {
+    if (inputs.length === 0) return;
+    await (tx ?? this.prisma).mediaJob.createMany({
+      data: inputs.map((i) => ({ tenantId: i.tenantId, type: i.type, payload: i.payload as Prisma.InputJsonValue })),
+    });
+  }
+
   async summary(
     tenantId: string,
   ): Promise<{ queued: number; running: number; failedLast24h: number; oldestQueuedAt: Date | null }> {

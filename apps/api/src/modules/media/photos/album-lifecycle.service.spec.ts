@@ -43,3 +43,20 @@ test('encerrar: CLOSED na hora, números guardados, job na fila; o segundo pedid
   await assert.rejects(() => lifecycle.close(TENANT, ALBUM, { id: USER_ID }), ConflictException);
   assert.equal(jobs.calls.length, 1);
 });
+
+test('concluir a curadoria começa o reconhecimento; enquanto ele roda, reabrir é 409', async () => {
+  const { lifecycle, jobs, db } = build({ album: { status: 'CURATION' }, photos: [photo('p1'), photo('p2', { excluded: true })], faceEngine: true });
+  const a = await lifecycle.finishCuration(USER, ALBUM);
+  assert.deepEqual([a.status, a.displayState, a.recognition], ['READY', 'RECOGNIZING', { status: 'INDEXING', people: 0, pending: 0 }]);
+  assert.deepEqual(jobs.calls.map((j) => [j.type, j.payload.albumPhotoId, j.assetId]), [['INDEX_PHOTO_FACES', 'p1', undefined]]);
+  await assert.rejects(() => lifecycle.reopenCuration(USER, ALBUM), ConflictException);
+  assert.equal(db.album().status, 'READY');
+  db.rows.mediaAlbumRecognition[0].status = 'DONE';
+  assert.equal((await lifecycle.reopenCuration(USER, ALBUM)).status, 'CURATION');
+});
+
+test('motor desligado: concluir a curadoria não começa nada', async () => {
+  const { lifecycle, jobs } = build({ album: { status: 'CURATION' }, photos: [photo('p1')] });
+  const a = await lifecycle.finishCuration(USER, ALBUM);
+  assert.deepEqual([a.displayState, a.recognition, jobs.calls.length], ['READY', null, 0]);
+});

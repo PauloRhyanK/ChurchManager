@@ -45,12 +45,13 @@ export function assertAlbumTransition(action: AlbumAction, status: MediaAlbumSta
 }
 
 export function albumDisplayState(input: DisplayStateInput, now: Date): AlbumDisplayState {
-  const { status, counts, closesAt, pendingDeletion } = input;
+  const { status, counts, closesAt, pendingDeletion, recognitionStatus } = input;
   switch (status) {
     case 'OPEN':
       if (counts.uploading + counts.processing > 0) return 'PROCESSING';
       return counts.photos === 0 ? 'WAITING_UPLOAD' : 'RECEIVING';
     case 'READY':
+      if (recognitionStatus === 'INDEXING' || recognitionStatus === 'MATCHING') return 'RECOGNIZING';
       return closesAt && closesAt <= now ? 'OVERDUE' : 'READY';
     case 'CLOSED':
       return pendingDeletion > 0 ? 'CLOSING' : 'CLOSED';
@@ -109,6 +110,10 @@ export function photoViewWhere(albumId: string, view: AlbumPhotoView): Prisma.Me
       return { albumId, asset: { status: 'PROCESSING' } };
     case 'failed':
       return { albumId, asset: { status: 'FAILED' } };
+    case 'autoExcluded':
+      return { albumId, autoExcluded: true };
+    case 'withPeople':
+      return { albumId, personMatches: { some: { status: 'CONFIRMED' } } };
   }
 }
 

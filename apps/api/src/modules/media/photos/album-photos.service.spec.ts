@@ -154,3 +154,48 @@ test('refazer marca d\'água: um job por foto ativa, sem repetir o que já está
   db.album().status = 'CLOSED';
   await assert.rejects(() => photos.rewatermark(USER, ALBUM), ConflictException);
 });
+
+test('tirar da oferta ou apagar: os rostos e as ligações da foto somem e os ids do motor vão para a fila', async () => {
+  for (const dto of [{ action: 'EXCLUDE', reason: 'SENSITIVE' }, { action: 'DELETE' }] as const) {
+    const { photos, db, jobs } = build({
+      album: { status: 'CURATION' },
+      photos: [photo('p1'), photo('p2')],
+      faceEngine: true,
+      recognition: { status: 'DONE' },
+      faces: [{ albumPhotoId: 'p1', engineFaceId: 'x1' }, { albumPhotoId: 'p2', engineFaceId: 'x2' }],
+      personMatches: [{ albumPhotoId: 'p1', memberId: 'm1', status: 'CONFIRMED' }],
+    });
+    await photos.batch(USER, ALBUM, { ids: ['p1'], ...dto });
+    assert.deepEqual(jobs.calls, [{ tenantId: TENANT, type: 'UNINDEX_PHOTOS', payload: { albumId: ALBUM, engineFaceIds: ['x1'] } }], dto.action);
+    assert.deepEqual([db.rows.mediaFace.map((f) => f.albumPhotoId), db.rows.mediaPersonMatch.length], [['p2'], 0]);
+  }
+});
+
+test('devolver à oferta a foto que saiu sozinha: o sistema não a tira de novo', async () => {
+  const { photos, db } = build({
+    album: { status: 'CURATION' },
+    photos: [photo('p1', { excluded: true }), photo('p2', { excluded: true })],
+  });
+  Object.assign(db.photo('p1'), { autoExcluded: true, excludeReason: 'MINOR' });
+  await photos.batch(USER, ALBUM, { ids: ['p1', 'p2'], action: 'RESTORE' });
+  assert.deepEqual(['p1', 'p2'].map((id) => [db.photo(id).excluded, db.photo(id).autoExcluded, db.photo(id).minorOverride]), [
+    [false, false, true],
+    [false, false, false],
+  ]);
+});
+
+test('a foto diz quantos rostos e pessoas tem; os filtros acham as que saíram sozinhas e as com pessoas', async () => {
+  const { photos, db } = build({
+    album: { status: 'CURATION' },
+    photos: [photo('p1'), photo('p2'), photo('p3', { excluded: true })],
+    faces: [{ albumPhotoId: 'p1' }, { albumPhotoId: 'p1' }],
+    personMatches: [
+      { albumPhotoId: 'p1', memberId: 'm1', status: 'CONFIRMED' },
+      { albumPhotoId: 'p2', memberId: 'm1', status: 'PENDING' },
+    ],
+  });
+  db.photo('p3').autoExcluded = true;
+  const list = async (view: 'all' | 'withPeople' | 'autoExcluded') => (await photos.list(USER, ALBUM, { view })).items;
+  assert.deepEqual((await list('all')).map((p) => [p.faces, p.people, p.autoExcluded]), [[2, 1, false], [0, 0, false], [0, 0, true]]);
+  assert.deepEqual([(await list('withPeople')).map((p) => p.id), (await list('autoExcluded')).map((p) => p.id)], [['p1'], ['p3']]);
+});

@@ -2,6 +2,7 @@ import { Logger, Module } from '@nestjs/common';
 import { CryptoService } from '../../common/crypto.service';
 import { AccessModule } from '../access/access.module';
 import { AuthModule } from '../auth/auth.module';
+import { MembersModule } from '../members/members.module';
 import { TenantsModule } from '../tenants/tenants.module';
 import { AnnotationsService } from './approvals/annotations.service';
 import { ApprovalAccessService } from './approvals/approval-access.service';
@@ -37,8 +38,16 @@ import { AlbumPhotosService } from './photos/album-photos.service';
 import { AlbumUploadsService } from './photos/album-uploads.service';
 import { AlbumsController } from './photos/albums.controller';
 import { AlbumsService } from './photos/albums.service';
+import { AlbumRecognitionController } from './photos/faces/album-recognition.controller';
+import { AlbumRecognitionService } from './photos/faces/album-recognition.service';
 import { FACE_ENGINE, type FaceEngine } from './photos/faces/engine/face-engine';
 import { buildFaceEngine, FaceEngineGate, readFaceEngineConfig } from './photos/faces/engine/face-engine.provider';
+import { FaceEnrollmentsController } from './photos/faces/face-enrollments.controller';
+import { FaceEnrollmentsService } from './photos/faces/face-enrollments.service';
+import { FaceJobs } from './photos/faces/face-jobs';
+import { FacePurgeService } from './photos/faces/face-purge.service';
+import { PersonMatchesController } from './photos/faces/person-matches.controller';
+import { PersonMatchesService } from './photos/faces/person-matches.service';
 import { PhotoSettingsController } from './photos/photo-settings.controller';
 import { PhotoSettingsService } from './photos/photo-settings.service';
 import { AlbumRoutine } from './photos/worker/album-routine';
@@ -93,7 +102,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
  * controllers e providers aqui e registra jobs e rotinas pelos registros do worker.
  */
 @Module({
-  imports: [AuthModule, AccessModule, TenantsModule],
+  imports: [AuthModule, AccessModule, TenantsModule, MembersModule],
   controllers: [
     // cada etapa acrescenta as suas linhas no fim deste bloco
     MediaUploadsController,
@@ -114,6 +123,9 @@ import { MediaWorkerService } from './worker/media-worker.service';
     TaskUploadsController,
     ApprovalStepsController,
     PublicApprovalsController,
+    FaceEnrollmentsController,
+    AlbumRecognitionController,
+    PersonMatchesController,
 
     // Por último e sozinho: MediaAssetsController (dono de `assets/:id`). Antes dele,
     // uma rota fixa como `assets/facets` cairia no `:id` (o Express casa na ordem de registro).
@@ -198,6 +210,11 @@ import { MediaWorkerService } from './worker/media-worker.service';
       useFactory: (engine: FaceEngine | null) => new FaceEngineGate(engine, readFaceEngineConfig(process.env)),
       inject: [FACE_ENGINE],
     },
+    FacePurgeService,
+    AlbumRecognitionService,
+    FaceEnrollmentsService,
+    PersonMatchesService,
+    FaceJobs,
   ],
   exports: [
     MediaJobRegistry,

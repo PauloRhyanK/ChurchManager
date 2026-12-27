@@ -35,3 +35,8 @@ export const JOB_INDEX_PHOTO_FACES = 'INDEX_PHOTO_FACES';
 export const JOB_MATCH_MEMBER_ALBUM = 'MATCH_MEMBER_ALBUM';
 export const JOB_UNINDEX_PHOTOS = 'UNINDEX_PHOTOS';
 export const JOB_PURGE_ALBUM_FACES = 'PURGE_ALBUM_FACES';
+
+/** Rodada sem nenhum avanço por este tempo e sem job na fila é dada como parada. */
+export const RECOGNITION_STALL_MS = 30 * 60 * 1000;
+export const FACES_ROUTINE_MINUTES = 30;
+export const FACES_ORPHANS_MINUTES = 24 * 60;

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { type Church, type Ctx, dbTest, newChurch, newMember, services } from '../../../testing/gestao-db';
 import { newLedger, newScale } from '../../../testing/gestao-fixtures';
 
@@ -118,4 +119,41 @@ dbTest('um par de outra igreja não pode ser visto, dispensado nem mesclado', as
   await assert.rejects(c.duplicates.detail(o.tenantId, cand.id), /não encontrado/);
   await assert.rejects(c.duplicates.dismiss(o.tenantId, { id: o.userId }, cand.id), /não encontrado/);
   await assert.rejects(c.duplicates.merge(o.tenantId, { id: o.userId }, cand.id, { survivorId: cand.memberAId }), /não encontrado/);
+});
+
+dbTest('mesclar leva o rosto da busca de fotos e as ligações; se as duas têm, a foto da que sai é apagada', async () => {
+  const c = services();
+  const ch = await newChurch(c);
+  const t = ch.tenantId;
+  const album = await c.prisma.mediaAlbum.create({ data: { tenantId: t, title: 'Álbum exemplo', date: new Date('2026-12-06') } });
+  const photo = async () => {
+    const asset = await c.prisma.mediaAsset.create({
+      data: { tenantId: t, title: 'foto', kind: 'PHOTO', source: 'ALBUM', originalName: 'foto.jpg', contentType: 'image/jpeg', sizeBytes: 1, storageKey: `x/${randomUUID()}`, status: 'ACTIVE' },
+    });
+    return (await c.prisma.mediaAlbumPhoto.create({ data: { tenantId: t, albumId: album.id, assetId: asset.id } })).id;
+  };
+  const [p1, p2] = [await photo(), await photo()];
+  const enroll = (memberId: string, photoKey: string) =>
+    c.prisma.mediaFaceEnrollment.create({ data: { tenantId: t, memberId, consentId: ch.userId, source: 'PANEL', status: 'ACTIVE', photoKey } });
+  const match = (memberId: string, albumPhotoId: string, status: 'PENDING' | 'CONFIRMED') =>
+    c.prisma.mediaPersonMatch.create({ data: { tenantId: t, albumId: album.id, albumPhotoId, memberId, source: 'ENGINE', status } });
+
+  const one = await pair(c, ch);
+  await enroll(one.gone, 'so-da-que-sai');
+  await match(one.stay, p1, 'PENDING');
+  await match(one.gone, p1, 'CONFIRMED');
+  await match(one.gone, p2, 'PENDING');
+  await one.merge();
+  assert.equal((await c.prisma.mediaFaceEnrollment.findUniqueOrThrow({ where: { memberId: one.stay } })).photoKey, 'so-da-que-sai');
+  const left = await c.prisma.mediaPersonMatch.findMany({ where: { tenantId: t }, select: { memberId: true, albumPhotoId: true, status: true } });
+  const byPhoto = new Map(left.map((m) => [m.albumPhotoId, [m.memberId, m.status]]));
+  assert.deepEqual([left.length, byPhoto.get(p1), byPhoto.get(p2)], [2, [one.stay, 'CONFIRMED'], [one.stay, 'PENDING']]);
+
+  const both = await pair(c, ch);
+  await enroll(both.stay, 'fica');
+  await enroll(both.gone, 'sai');
+  await both.merge();
+  const kept = await c.prisma.mediaFaceEnrollment.findMany({ where: { memberId: { in: [both.stay, both.gone] } } });
+  assert.deepEqual(kept.map((e) => [e.memberId, e.photoKey]), [[both.stay, 'fica']]);
+  assert.ok(c.storage.deleted.includes('sai') && !c.storage.deleted.includes('fica'));
 });
