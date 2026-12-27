@@ -709,12 +709,12 @@ conferir("arquivo do instalador apagado", not os.path.exists(os.path.join(app.DA
 - Modify: `apps/ponte/README.md` (roteiro da igreja para o passo B)
 - Test: suíte inteira e simulação com duas Pontes
 
-- [ ] **Step 1: Suíte inteira**
+- [x] **Step 1: Suíte inteira**
 
 Run: `cd apps/ponte/pc && python rodar_testes_offline.py` e `cd ../web && python _testar_cofre_base.py && python _testar_instalador_base.py`
 Expected: sem falha além das quatro já conhecidas na `qa` limpa (Global Constraints).
 
-- [ ] **Step 2: Duas Pontes na mesma máquina, com a Base valendo**
+- [x] **Step 2: Duas Pontes na mesma máquina, com a Base valendo**
 
 Subir as duas Pontes:
 - Principal: porta 8791, `PONTE_ESTADO=<pasta>/p`, `PONTE_BASE_VALENDO=todos`.
@@ -729,7 +729,7 @@ Depois, nesta ordem:
 6. Nenhum segredo em `<pasta>/s/base`: `grep -r S3GREDO`.
 7. Desligar as duas.
 
-- [ ] **Step 3: Roteiro da igreja no README**
+- [x] **Step 3: Roteiro da igreja no README**
 
 Três passos:
 1. `verificar_base.py` em cada PC.
@@ -756,6 +756,14 @@ Só começa quando as três coisas valem:
 - a entrega da Task 12 está em todos os PCs, menos um PC do som que ainda esteja na versão antiga;
 - `verificar_base.py` no principal mostrou "Base igual à configuração de hoje." depois de um culto;
 - os secundários estão pareados com o perfil `pc`.
+
+Pendências que a junção (Task 12) deixou para esta entrega:
+- **Partida com espelho atrasado.** Com a Ponte aberta, um espelho que não gravou é refeito e nunca volta à Base. Se ela fechar antes disso, a partida seguinte ainda lê o arquivo velho como edição à mão. Guardar a assinatura do último espelho em `este-pc/` resolve.
+- **Principal lento.** Se o principal gravou e a resposta passou de 10 s, a tela diz "nada foi gravado", e a cópia traz a gravação na volta seguinte.
+- **Aparelho pareado só num secundário** precisa ser pareado de novo no principal, porque a lista passa a vir da Base dele.
+- **Primeiro cadastro de aparelhos desfeito** (a igreja fica sem cadastro): os grupos do `config.yaml` só voltam ao reiniciar.
+- **PC novo:** os ajustes que pedem reinício (endereço do OBS, por exemplo) continuam pedindo depois da primeira partida.
+- **Conflito sem tela:** só aparece em `/api/base/estado` e no registro.
 
 **Files:**
 - Modify: `apps/ponte/pc/ponte/base/catalogo.py`, `apps/ponte/pc/_testar_base_catalogo.py`

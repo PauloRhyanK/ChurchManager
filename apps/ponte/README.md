@@ -178,6 +178,29 @@ python verificar_base.py --historico 20     # as 20 últimas revisões, com auto
 python verificar_base.py --desfazer 57      # revisão nova que repõe o valor de antes da 57
 ```
 
+#### Roteiro da igreja para o passo B
+
+Nada muda nas telas ao atualizar: todo documento continua no arquivo. Antes de ligar
+a Base como fonte, com todos os PCs já atualizados:
+
+1. Em cada PC: `python verificar_base.py`. No principal, o esperado é
+   `Base igual à configuração de hoje.`
+2. Parear **de novo** cada PC secundário, agora com o perfil **pc**: no principal, gerar
+   o código em Configurações › Aparelhos; no secundário,
+   `python parear_este_pc.py <código>`. Um PC pareado antes com outro perfil só recebe a
+   cópia, não grava. Depois, revogar o pareamento antigo dele.
+3. No principal: `python verificar_base.py --sem-par 7` mostra os comandos dos últimos
+   7 dias que chegaram sem identificação. Parear os aparelhos que aparecerem.
+
+**Ensaiar num PC** (fora do culto): `base_valendo: todos` no `maquina.yaml` do principal
+e, depois, no do secundário; reiniciar as duas Pontes. Salvar uma cor no secundário e
+ver no principal. **Voltar:** `base_arquivo: todos` e reiniciar; os arquivos já têm o
+último valor.
+
+Se um secundário gravou sozinho enquanto o principal estava fora, o que só ele tinha fica
+em `base/conflito/` naquele PC e aparece em `/api/base/estado` (`copia.conflito`). A Ponte
+não junta sozinha.
+
 ## Instalar num PC novo
 
 O jeito de um arquivo só: abrir `https://ponte.igrejaparaiso.com.br/instalar` no PC
