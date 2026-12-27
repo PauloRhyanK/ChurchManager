@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Resend } from 'resend';
+import { maskEmail } from '../../common/mask-email';
 import { EmailMessage, Mailer } from './mailer';
 
 /**
@@ -55,7 +56,7 @@ export class ResendMailer extends Mailer {
       if (error) {
         throw new Error(`${error.name}: ${error.message}`);
       }
-      this.logger.log(`E-mail enviado para ${message.to}: ${message.subject}`);
+      this.logger.log(`E-mail enviado para ${maskEmail(message.to) ?? '***'}: ${message.subject}`);
     } catch (error) {
       this.logger.error(`Falha ao enviar e-mail via Resend: ${error}`);
       throw new InternalServerErrorException(
