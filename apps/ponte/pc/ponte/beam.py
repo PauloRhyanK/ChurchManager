@@ -31,7 +31,7 @@ import threading
 import time
 import uuid
 
-from . import linha_tempo
+from . import doc_na_memoria, linha_tempo
 
 BASE = 209
 CANAIS = 20            # os 4 ultimos sao velocidades: 0 = rapido, quem dosa e este motor
@@ -530,8 +530,12 @@ def _forca_da_mira(forca):
 class Controle:
     """O que a pessoa quer do beam, e o que ela salvou. So no principal."""
 
-    def __init__(self, caminho, motor=None, relogio=time.monotonic):
+    def __init__(self, caminho, motor=None, relogio=time.monotonic, documento=None):
+        """`documento`: a alca do documento "beam" na porta da Base (Alicerce,
+        passo B). Com ela, le e grava pela porta e recarrega quando a Base
+        muda o beam por outro caminho; sem ela, o arquivo `caminho`."""
         self._caminho, self._motor, self._t = caminho, motor, relogio
+        self._documento = documento
         self._tranca = threading.RLock()
         self._mira_ate = 0.0
         self._mexido = -100.0
@@ -541,16 +545,35 @@ class Controle:
         self._troca = int(time.time()) % 1000000
         self.aberto = False
         self.efeito = None
-        self.d = {"ligado": False, "area": None, "lados": None, "posicoes": [], "efeitos": [],
-                  "cores": {}, "gobos": {}, "conferencia": {}, "estado": dict(PADRAO), "marcas_zonas": {}, "foco": {}}
+        self.d = {}
         self.zonas = None
+        self._visto = None
+        self._carregar(self._ler())
+        self._avisar()
+        if documento is not None:
+            doc_na_memoria.inscrever(documento, self)
+
+    def _ler(self):
+        """O que esta salvo: pela alca ou pelo arquivo. None sem nada."""
+        if self._documento is not None:
+            return self._documento.ler()
         try:
-            with open(caminho, encoding="utf-8") as arq:
-                lido = json.load(arq)
-            if isinstance(lido, dict):
-                self.d.update({k: v for k, v in lido.items() if k in self.d and isinstance(v, type(self.d[k])) or k in ("area", "lados")})
+            with open(self._caminho, encoding="utf-8") as arq:
+                return json.load(arq)
         except (OSError, ValueError):
-            pass
+            return None
+
+    def _carregar(self, lido, manter_estado=False):
+        """Monta o que foi salvo como na partida. `manter_estado`: a mudanca
+        veio de fora (desfazer, gravacao recusada): o feixe no ar fica onde esta."""
+        d = {"ligado": False, "area": None, "lados": None, "posicoes": [], "efeitos": [],
+             "cores": {}, "gobos": {}, "conferencia": {}, "estado": dict(PADRAO), "marcas_zonas": {}, "foco": {}}
+        if isinstance(lido, dict):
+            d.update({k: v for k, v in lido.items() if k in d and isinstance(v, type(d[k])) or k in ("area", "lados")})
+        if manter_estado and self.d.get("estado"):
+            d["estado"] = self.d["estado"]
+        self.d = d
+        self._visto = doc_na_memoria.assinatura(lido)
         self._ler_lados(self.d["lados"])
         try:
             self.zonas = montar_zonas(self.d["marcas_zonas"])
@@ -560,6 +583,22 @@ class Controle:
         self.d["efeitos"] = [dict(x, estado=normalizar(x.get("estado"))) for x in self.d["efeitos"]
                              if isinstance(x, dict) and x.get("id") and x.get("nome")]
         self.d["posicoes"] = [x for x in self.d["posicoes"] if isinstance(x, dict) and x.get("id") and x.get("nome") and _ponto(x)]
+
+    def _de_fora(self):
+        """A Base mudou o beam por outro caminho (desfazer, copia, edicao a
+        mao)."""
+        with self._tranca:
+            lido = self._documento.ler()
+            if doc_na_memoria.assinatura(lido) == self._visto:
+                return      # a propria gravacao voltando pela Base
+            self._valer(lido)
+
+    def _valer(self, lido):
+        """Vale o que foi salvo, como na partida, menos o feixe no ar, que
+        fica onde esta. O motor fica sabendo."""
+        self._carregar(lido, manter_estado=True)
+        if not self.d["ligado"]:
+            self.aberto, self._mira_ate, self.efeito = False, 0.0, None
         self._avisar()
 
     def _ler_lados(self, lados):
@@ -603,6 +642,12 @@ class Controle:
             self._motor.definir(self.para_o_fio())
 
     def _gravar(self):
+        if self._documento is not None:
+            dados = copy.deepcopy(self.d)
+            # Antes de gravar: o aviso da propria gravacao chega durante ela.
+            self._visto = doc_na_memoria.assinatura(dados)
+            doc_na_memoria.gravar(self._documento, dados, lambda: self._valer(self._documento.ler()))
+            return
         tmp = self._caminho + ".tmp"
         with open(tmp, "w", encoding="utf-8") as arq:
             json.dump(self.d, arq, ensure_ascii=False)
