@@ -6,6 +6,9 @@ import type { AuthUser } from '../auth/auth-user';
 import { MembersService } from '../members/members.service';
 import { PRIVATE_IMAGE_TYPES, PrivateStorageService } from '../storage/private-storage.service';
 import { CellsCommonService } from './cells-common.service';
+import { CellsConsolidationService } from './cells-consolidation.service';
+import { CellsOfferingService } from './cells-offering.service';
+import { CellsPlanningService } from './cells-planning.service';
 import { CellsScopeService } from './cells-scope.service';
 import { CellsService } from './cells.service';
 import { MEETING_PHOTO_FOLDER, MODULE, addDays, dayStr, todayBr, toDay } from './cells.shared';
@@ -21,6 +24,9 @@ export class CellsMeetingsService {
     private readonly cells: CellsService,
     private readonly members: MembersService,
     private readonly storage: PrivateStorageService,
+    private readonly consolidation: CellsConsolidationService,
+    private readonly offering: CellsOfferingService,
+    private readonly planning: CellsPlanningService,
   ) {}
 
   private range(q: RangeQueryDto, defaultDays: number) {
@@ -91,6 +97,7 @@ export class CellsMeetingsService {
       supervisorVisit: m.supervisorVisit,
       decisionsCount: m.decisionsCount,
       offeringCents: m.offeringCents,
+      ledgerEntryId: m.ledgerEntryId,
       photoUrl: await this.common.signedUrl(m.photoKey),
       present: m.attendances.filter((a) => a.present && !a.isVisitor).map((a) => ({ memberId: a.memberId, name: nameOf(a.memberId) })),
       visitors: m.attendances.filter((a) => a.isVisitor).map((a) => ({ memberId: a.memberId, name: nameOf(a.memberId) })),
@@ -133,7 +140,7 @@ export class CellsMeetingsService {
     });
     if (dup) throw new ConflictException('Já existe um lançamento para esta data.');
     const canceled = !!dto.canceled;
-    if (canceled) return { canceled, present: [] as string[], visitors: [] as string[], newVisitors: [] };
+    if (canceled) return { canceled, present: [] as string[], visitors: [] as string[], newVisitors: [], decided: [] as string[] };
     if (!dto.speakerMemberId) throw new BadRequestException('Informe quem ministrou a reunião.');
     if (!dto.lessonId && !dto.otherTopic) throw new BadRequestException('Escolha a lição da igreja ou informe o tema.');
     if (dto.lessonId) {
@@ -155,7 +162,11 @@ export class CellsMeetingsService {
     }
     const visitors = [...new Set(dto.visitorMemberIds ?? [])].filter((id) => !present.includes(id));
     await this.common.assertMembers(tenantId, [dto.speakerMemberId, ...visitors]);
-    return { canceled, present, visitors, newVisitors: dto.newVisitors ?? [] };
+    const decided = [...new Set(dto.decisionMemberIds ?? [])];
+    if (decided.some((id) => !present.includes(id) && !visitors.includes(id))) {
+      throw new BadRequestException('Quem fez a decisão por Cristo precisa estar entre os presentes ou visitantes.');
+    }
+    return { canceled, present, visitors, newVisitors: dto.newVisitors ?? [], decided };
   }
 
   private async createVisitors(user: AuthUser, list: Array<{ fullName: string; phone?: string | null }>) {
@@ -175,16 +186,32 @@ export class CellsMeetingsService {
     return ids;
   }
 
+  /** Quem decidiu: os marcados + os visitantes novos marcados. O total da reunião nunca fica abaixo disso. */
+  private decisions(dto: SaveMeetingDto, prep: { decided: string[]; newVisitors: Array<{ decided?: boolean }> }, newIds: string[]) {
+    const ids = [...new Set([...prep.decided, ...newIds.filter((_, i) => prep.newVisitors[i]?.decided)])];
+    return { ids, count: Math.max(dto.decisionsCount ?? 0, ids.length) };
+  }
+
+  private async afterSave(user: AuthUser, cellId: string, meetingId: string, creating: boolean) {
+    const { cell } = await this.scope.assertCell(user, cellId);
+    const m = await this.prisma.cellMeeting.findFirstOrThrow({ where: { id: meetingId, tenantId: user.tenantId } });
+    if (creating && cell.rolesRotate && !m.canceled) await this.planning.rotateRoles(user.tenantId, cellId, user.userId);
+    const ledger = await this.offering.sync(user, cell, m);
+    return ledger;
+  }
+
   async create(user: AuthUser, cellId: string, dto: SaveMeetingDto) {
     const tenantId = user.tenantId;
     const prep = await this.prepare(user, cellId, dto);
     const newIds = await this.createVisitors(user, prep.newVisitors);
     const visitorIds = [...prep.visitors, ...newIds];
+    const dec = this.decisions(dto, prep, newIds);
     const id = await this.prisma.$transaction(async (tx) => {
       const m = await tx.cellMeeting.create({
-        data: { ...this.fields(dto, prep.canceled), tenantId, cellId, date: toDay(dto.date), createdById: user.userId },
+        data: { ...this.fields({ ...dto, decisionsCount: dec.count }, prep.canceled), tenantId, cellId, date: toDay(dto.date), createdById: user.userId },
       });
       await this.writeAttendance(tx, tenantId, cellId, m.id, prep.present, visitorIds, prep.canceled);
+      if (!prep.canceled) await this.consolidation.fromMeeting(tx, tenantId, { id: m.id, cellId, date: dto.date }, dec.ids, user.userId);
       await this.audit.record(
         {
           tenantId,
@@ -199,7 +226,8 @@ export class CellsMeetingsService {
       );
       return m.id;
     });
-    return this.detail(user, cellId, id);
+    const ledger = await this.afterSave(user, cellId, id, true);
+    return { ...(await this.detail(user, cellId, id)), ledger };
   }
 
   async update(user: AuthUser, cellId: string, meetingId: string, dto: SaveMeetingDto) {
@@ -209,13 +237,15 @@ export class CellsMeetingsService {
     const prep = await this.prepare(user, cellId, dto, meetingId);
     const newIds = await this.createVisitors(user, prep.newVisitors);
     const visitorIds = [...prep.visitors, ...newIds];
+    const dec = this.decisions(dto, prep, newIds);
     await this.prisma.$transaction(async (tx) => {
       await tx.cellMeeting.update({
         where: { id: meetingId },
-        data: { ...this.fields(dto, prep.canceled), date: toDay(dto.date) },
+        data: { ...this.fields({ ...dto, decisionsCount: dec.count }, prep.canceled), date: toDay(dto.date) },
       });
       await tx.cellAttendance.deleteMany({ where: { meetingId } });
       await this.writeAttendance(tx, tenantId, cellId, meetingId, prep.present, visitorIds, prep.canceled);
+      if (!prep.canceled) await this.consolidation.fromMeeting(tx, tenantId, { id: meetingId, cellId, date: dto.date }, dec.ids, user.userId);
       await this.audit.record(
         {
           tenantId,
@@ -230,7 +260,8 @@ export class CellsMeetingsService {
         tx,
       );
     });
-    return this.detail(user, cellId, meetingId);
+    const ledger = await this.afterSave(user, cellId, meetingId, false);
+    return { ...(await this.detail(user, cellId, meetingId)), ledger };
   }
 
   private fields(dto: SaveMeetingDto, canceled: boolean) {
@@ -287,7 +318,10 @@ export class CellsMeetingsService {
     await this.scope.assertCell(user, cellId);
     const cur = await this.prisma.cellMeeting.findFirst({ where: { id: meetingId, cellId, tenantId } });
     if (!cur) throw new NotFoundException('Reunião não encontrada.');
+    // Período fechado no Financeiro: o 409 sobe e a reunião continua como está.
+    await this.offering.cancelForMeeting(user, cur);
     await this.prisma.$transaction(async (tx) => {
+      await this.consolidation.dropFromMeeting(tx, tenantId, meetingId);
       await tx.cellMeeting.delete({ where: { id: meetingId } });
       await this.audit.record(
         {

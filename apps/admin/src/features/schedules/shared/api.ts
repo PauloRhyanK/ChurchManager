@@ -76,7 +76,7 @@ export const schedulesApi = {
   saveMyAvailability: (items: { weekday: number; period: string }[]) => api.put(`${BASE}/mine/availability`, { items }).then((r) => r.data),
 
   settings: () => api.get<SettingsOverview>(`${BASE}/settings`).then((r) => r.data),
-  saveSettings: (body: Record<string, unknown>) => api.put(`${BASE}/settings`, body).then((r) => r.data),
+  saveSettings: (body: Record<string, unknown>) => api.put(`${BASE}/settings/church`, body).then((r) => r.data),
   saveMinistrySettings: (ministryId: string, body: Record<string, unknown>) =>
     api.put(`${BASE}/settings/ministries/${ministryId}`, body).then((r) => r.data),
 };

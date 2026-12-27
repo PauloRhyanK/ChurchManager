@@ -19,7 +19,7 @@ export class ScaleMineService {
     private readonly volunteers: ScaleVolunteersService,
   ) {}
 
-  private async memberOf(tenantId: string, userId: string) {
+  async memberOf(tenantId: string, userId: string) {
     const user = await this.prisma.adminUser.findFirst({ where: { id: userId, tenantId }, select: { memberId: true } });
     if (!user?.memberId) return null;
     return this.prisma.member.findFirst({
@@ -28,7 +28,7 @@ export class ScaleMineService {
     });
   }
 
-  private async requireMember(tenantId: string, userId: string) {
+  async requireMember(tenantId: string, userId: string) {
     const m = await this.memberOf(tenantId, userId);
     if (!m) throw new ForbiddenException('Seu usuário ainda não está ligado a uma ficha de pessoa.');
     return m;
@@ -74,6 +74,7 @@ export class ScaleMineService {
         instructions: v.role.instructions,
         canConfirm: v.status === S.PENDING || v.status === S.DECLINED,
         canDecline: v.status === S.PENDING || (v.status === S.CONFIRMED && settings.swapAllowed && daysLeft >= settings.swapDeadlineDays),
+        canSwap: (v.status === S.PENDING || v.status === S.CONFIRMED) && settings.swapAllowed && daysLeft >= settings.swapDeadlineDays,
         declineHint:
           v.status === S.CONFIRMED && !(settings.swapAllowed && daysLeft >= settings.swapDeadlineDays)
             ? 'O prazo para desistir já passou. Fale com o líder.'

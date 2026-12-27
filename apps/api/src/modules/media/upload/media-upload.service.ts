@@ -106,7 +106,9 @@ export class MediaUploadService {
     let uploadUrl: string | null = null;
     let uploadId: string | null = null;
     if (single) {
-      ({ key, url: uploadUrl } = await this.storage.createUploadUrl(target));
+      ({ key, url: uploadUrl } = await this.storage.createUploadUrl(
+        ctx.exactSize ? { ...target, contentLength: file.sizeBytes } : target,
+      ));
     } else {
       ({ key, uploadId } = await this.storage.createMultipartUpload(target));
     }

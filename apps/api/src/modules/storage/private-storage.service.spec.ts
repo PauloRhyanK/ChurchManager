@@ -79,6 +79,13 @@ test('createUploadUrl: chave do tenant e URL de PUT válida por 1 hora', async (
   assert.ok(u.pathname.endsWith(key));
 });
 
+test('createUploadUrl: com contentLength o tamanho entra na assinatura; sem ele, não', async () => {
+  const signed = async (input: typeof UP & { contentLength?: number }) =>
+    (new URL((await real().createUploadUrl(input)).url).searchParams.get('X-Amz-SignedHeaders') ?? '').split(';');
+  assert.ok((await signed({ ...UP, contentLength: 1024 })).includes('content-length'));
+  assert.ok(!(await signed(UP)).includes('content-length'));
+});
+
 test('headPrivateObject: tamanho, tipo e etag sem aspas; null quando o R2 responde 404', async () => {
   const ok = fake(async () => ({ ContentLength: 8421337, ContentType: 'image/jpeg', ETag: '"abc"' }));
   assert.deepEqual(await ok.service.headPrivateObject(KEY), { sizeBytes: 8421337, contentType: 'image/jpeg', etag: 'abc' });
@@ -123,6 +130,15 @@ test('getDownloadUrl: 5 minutos e Content-Disposition seguro', async () => {
   assert.ok(cd.includes("filename*=UTF-8''A%C3%A7%C3%A3o"));
   assert.ok(!/[\r\n]/.test(cd));
   assert.ok(!cd.slice('attachment; filename="'.length).split('"')[0].includes('\\'));
+});
+
+test('getDownloadUrl e getSignedUrl: response-content-type só quando o tipo é informado', async () => {
+  const s = real();
+  const ct = (u: string) => new URL(u).searchParams.get('response-content-type');
+  assert.equal(ct(await s.getDownloadUrl(KEY, 'a.jpg', 'image/jpeg')), 'image/jpeg');
+  assert.equal(ct(await s.getDownloadUrl(KEY, 'a.jpg')), null);
+  assert.equal(ct(await s.getSignedUrl(KEY, 3600, 'video/mp4')), 'video/mp4');
+  assert.equal(ct(await s.getSignedUrl(KEY)), null);
 });
 
 test('multipart: cria, assina parte, conclui e aborta com os comandos certos', async () => {

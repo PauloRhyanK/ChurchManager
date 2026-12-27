@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Eraser, Pencil, Plus, Send, X } from "lucide-react";
+import { Activity, AlertTriangle, Eraser, Pencil, Plus, Send, Users, Wand2, X } from "lucide-react";
 import { useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { ConfirmDialog, EmptyState, IconButton, PageShell } from "@/components/kit";
 import {
@@ -24,7 +24,9 @@ import { schedulesApi } from "../shared/api";
 import { SlotsSheet } from "../shared/SlotsSheet";
 import { SCHEDULES_KEY, VOLUNTEERING_STATUS, WEEKDAYS_SHORT } from "../shared/labels";
 import type { Candidate, EventMinistry, GridData, GridVolunteer, NotifyResult, Warning } from "../shared/types";
+import { AutoDialog } from "./AutoDialog";
 import { CandidateDialog } from "./CandidateDialog";
+import { TeamDialog } from "./TeamDialog";
 import { NotifyResultDialog } from "./NotifyResultDialog";
 
 const DOT: Record<string, string> = {
@@ -72,6 +74,7 @@ export default function GridPage() {
   const { can } = usePermissions();
   const canEdit = can("SCHEDULES", "EDIT");
   const qc = useQueryClient();
+  const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const ministryId = params.get("ministerio") ?? "";
   const eventIds = useMemo(() => (params.get("eventos") ?? "").split(",").filter(Boolean), [params]);
@@ -90,6 +93,8 @@ export default function GridPage() {
   const [slotsFor, setSlotsFor] = useState<{ event: GridData["events"][number] } | null>(null);
   const [askNotify, setAskNotify] = useState(false);
   const [askClear, setAskClear] = useState(false);
+  const [askAuto, setAskAuto] = useState(false);
+  const [askTeam, setAskTeam] = useState(false);
   const [result, setResult] = useState<NotifyResult | null>(null);
 
   const assign = async (slotId: string, c: Candidate, confirm: boolean, addRole: boolean) => {
@@ -157,6 +162,9 @@ export default function GridPage() {
         canEdit &&
         grid.data && (
           <>
+            <IconButton icon={Wand2} label="Gerar escala automática" variant="outline" onClick={() => setAskAuto(true)} />
+            <IconButton icon={Users} label="Escalar um time" variant="outline" onClick={() => setAskTeam(true)} />
+            <IconButton icon={Activity} label="Saúde da escala" variant="outline" onClick={() => nav(`/escalas/saude?ministerio=${ministryId}`)} />
             <IconButton icon={Eraser} label="Limpar escala (só quem não foi notificado)" variant="outline" disabled={notNotified === 0} onClick={() => setAskClear(true)} />
             <Button onClick={() => setAskNotify(true)} disabled={notNotified === 0}>
               <Send className="mr-1.5 h-4 w-4" aria-hidden="true" />
@@ -353,6 +361,14 @@ export default function GridPage() {
         }}
       />
       <NotifyResultDialog result={result} onClose={() => setResult(null)} />
+      <AutoDialog open={askAuto} onOpenChange={setAskAuto} ministryId={ministryId} eventIds={eventIds} onDone={refresh} />
+      <TeamDialog
+        open={askTeam}
+        onOpenChange={setAskTeam}
+        ministryId={ministryId}
+        events={(grid.data?.events ?? []).map((e) => ({ id: e.id, name: e.name, date: e.date, time: e.time, scheduleId: e.scheduleId }))}
+        onDone={refresh}
+      />
       {slotsFor && grid.data && (
         <SlotsSheet
           eventId={slotsFor.event.id}

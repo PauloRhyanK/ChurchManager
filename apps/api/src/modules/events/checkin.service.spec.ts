@@ -14,6 +14,7 @@ function service(prisma: unknown, ticketTypes: unknown = {}) {
   return new CheckinService(
     prisma as PrismaService,
     ticketTypes as EventTicketTypesService,
+    {} as never,
   );
 }
 

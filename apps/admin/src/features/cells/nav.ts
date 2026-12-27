@@ -10,6 +10,7 @@ export const cellsNav: ModuleNav = {
   children: [
     { title: "Células", url: "/celulas" },
     { title: "Minha célula", url: "/celulas/minha" },
+    { title: "Calendário", url: "/celulas/calendario" },
     { title: "Supervisão", url: "/celulas/supervisao" },
     { title: "Consolidação", url: "/celulas/consolidacao" },
     { title: "Relatórios", url: "/celulas/relatorios" },

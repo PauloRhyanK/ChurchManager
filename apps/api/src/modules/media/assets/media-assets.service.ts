@@ -6,6 +6,7 @@ import { isSuperRole, levelSatisfies } from '../../access/permissions';
 import { AuditService } from '../../audit/audit.service';
 import type { AuthUser } from '../../auth/auth-user';
 import { PrivateStorageService } from '../../storage/private-storage.service';
+import { mediaAccess } from '../access/media-access';
 import { MEDIA_MISSING_OBJECT_MESSAGE } from '../processing/process-asset.handler';
 import { MEDIA_JOB_PROCESS_ASSET } from '../upload/media-upload.types';
 import { MediaJobsService } from '../worker/media-jobs.service';
@@ -45,7 +46,9 @@ export class MediaAssetsService {
   ) {}
 
   async toDto(asset: MediaAssetRow, viewer: AuthUser | null): Promise<MediaAssetDto> {
-    const [thumb, web] = await Promise.all([this.signed(asset.thumbKey), this.signed(asset.webKey)]);
+    // Restrito só para a coordenação: a versão web nem chega a ser assinada.
+    const hideWeb = asset.usage === 'RESTRICTED' && !(viewer && mediaAccess(viewer).isAdmin);
+    const [thumb, web] = await Promise.all([this.signed(asset.thumbKey), hideWeb ? null : this.signed(asset.webKey)]);
     const tags = asset.tags
       .map((t) => ({ id: t.tag.id, name: t.tag.name }))
       .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
