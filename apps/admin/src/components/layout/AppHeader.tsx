@@ -26,7 +26,14 @@ const routeLabels: Record<string, string> = {
   novo: "Novo",
   editar: "Editar",
   "minha-conta": "Minha conta",
+  montar: "Montar escala",
+  frequencia: "Frequência",
+  nova: "Nova",
 };
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** Trechos do endereço que não têm página própria. */
+const NO_PAGE = new Set(["frequencia"]);
 
 function buildBreadcrumbs(pathname: string) {
   const segments = pathname.split("/").filter(Boolean);
@@ -35,8 +42,8 @@ function buildBreadcrumbs(pathname: string) {
   let path = "";
   for (const segment of segments) {
     path += `/${segment}`;
-    const label = NAV_LABELS[path] ?? routeLabels[segment] ?? segment;
-    crumbs.push({ label, href: path });
+    const label = NAV_LABELS[path] ?? routeLabels[segment] ?? (UUID.test(segment) ? "Detalhes" : segment);
+    crumbs.push({ label, href: NO_PAGE.has(segment) ? undefined : path });
   }
 
   return crumbs;
@@ -61,9 +68,11 @@ export function AppHeader() {
                 <BreadcrumbItem>
                   {isLast ? (
                     <BreadcrumbPage>{crumb.label}</BreadcrumbPage>
+                  ) : !crumb.href ? (
+                    <span>{crumb.label}</span>
                   ) : (
                     <BreadcrumbLink asChild>
-                      <Link to={crumb.href!}>{crumb.label}</Link>
+                      <Link to={crumb.href}>{crumb.label}</Link>
                     </BreadcrumbLink>
                   )}
                 </BreadcrumbItem>

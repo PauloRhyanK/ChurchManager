@@ -46,7 +46,9 @@ export default function MeetingFormPage() {
   const [canceled, setCanceled] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [speaker, setSpeaker] = useState<string | null>(null);
-  const [lessonMode, setLessonMode] = useState<"church" | "other">("church");
+  const [pickedMode, setLessonMode] = useState<"church" | "other" | null>(null);
+  // Igreja sem lições cadastradas: abre no tema livre, a única opção que dá para salvar.
+  const lessonMode = pickedMode ?? (options.data && !options.data.lessons.length ? "other" : "church");
   const [lessonId, setLessonId] = useState("");
   const [otherTopic, setOtherTopic] = useState("");
   const [god, setGod] = useState<number | null>(null);
@@ -83,7 +85,7 @@ export default function MeetingFormPage() {
       setCanceled(m.canceled);
       setCancelReason(m.cancelReason ?? "");
       setSpeaker(m.speaker?.memberId ?? null);
-      setLessonMode(m.lessonId || !m.otherTopic ? "church" : "other");
+      setLessonMode(m.lessonId ? "church" : m.otherTopic ? "other" : null);
       setLessonId(m.lessonId ?? "");
       setOtherTopic(m.otherTopic ?? "");
       setGod(m.godPresence);

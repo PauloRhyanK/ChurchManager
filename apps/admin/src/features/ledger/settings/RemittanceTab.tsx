@@ -24,6 +24,8 @@ export function RemittanceTab() {
   const [cats, setCats] = useState<string[]>([]);
   const [month, setMonth] = useState(thisMonth());
   const [accountId, setAccountId] = useState("");
+  // Sem escolha: a padrão ou a primeira. A tela mostra a mesma conta que será usada.
+  const payAccount = lookups?.accounts.find((a) => a.id === accountId) ?? lookups?.accounts.find((a) => a.isDefault) ?? lookups?.accounts[0];
   const [generating, setGenerating] = useState<RemittanceRow | null>(null);
 
   useEffect(() => {
@@ -99,7 +101,7 @@ export function RemittanceTab() {
         </Label>
         <Input id="rem-month" type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="w-44" />
         <div className="w-full sm:w-64">
-          <AccountSelect value={accountId || lookups?.accounts.find((a) => a.isDefault)?.id || ""} onChange={setAccountId} placeholder="Conta que paga o repasse" />
+          <AccountSelect value={payAccount?.id ?? ""} onChange={setAccountId} placeholder="Conta que paga o repasse" />
         </div>
       </div>
 
@@ -160,13 +162,12 @@ export function RemittanceTab() {
         open={!!generating}
         onOpenChange={(o) => !o && setGenerating(null)}
         title="Gerar lançamento a pagar?"
-        description={generating ? `Despesa de ${formatCents(generating.balanceCents)} em Convenção ou sede (${generating.branchName}), a pagar pela conta escolhida acima.` : undefined}
+        description={generating ? `Despesa de ${formatCents(generating.balanceCents)} em Convenção ou sede (${generating.branchName}), a pagar pela conta ${payAccount?.name ?? "—"}.` : undefined}
         confirmLabel="Gerar"
         onConfirm={async () => {
           if (!generating) return;
-          const acc = accountId || lookups?.accounts.find((a) => a.isDefault)?.id || lookups?.accounts[0]?.id;
-          if (!acc) throw new Error("Cadastre uma conta antes.");
-          const out = await budgetApi.generateRemittance({ month, accountId: acc, branchId: generating.branchId });
+          if (!payAccount) throw new Error("Cadastre uma conta antes.");
+          const out = await budgetApi.generateRemittance({ month, accountId: payAccount.id, branchId: generating.branchId });
           await invalidate();
           toast.success(out.created ? "Lançamento a pagar criado em A pagar e a receber." : "Esse repasse já tinha sido gerado.");
         }}

@@ -82,3 +82,17 @@ describe("MeetingFormPage: rosto", () => {
     expect(person("Beto")).toHaveAttribute("aria-pressed", "true");
   });
 });
+
+describe("MeetingFormPage: lição", () => {
+  it("sem lição cadastrada, abre direto no tema livre", async () => {
+    open();
+    expect(await screen.findByPlaceholderText("Tema da reunião")).toBeInTheDocument();
+  });
+
+  it("com lição cadastrada, abre na lista da igreja", async () => {
+    cells.options.mockResolvedValue({ lessons: [{ id: "l1", title: "Lição 1" }], branches: [], nodes: [], nodeTypes: [] });
+    open();
+    expect(await screen.findByText("Escolher a lição")).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("Tema da reunião")).toBeNull();
+  });
+});
