@@ -1,0 +1,125 @@
+import { ConflictException } from '@nestjs/common';
+import type { MediaAlbumStatus, Prisma } from '@prisma/client';
+import type { MediaAccess } from '../access/media-access';
+import type { AlbumAction, AlbumDisplayState, AlbumPhotoAction, AlbumPhotoView, DisplayStateInput } from './album.types';
+
+/** Tamanho da coluna `media_collections.name`. */
+const COLLECTION_NAME_MAX = 120;
+/** Tamanho da coluna `media_albums.title`. */
+export const ALBUM_TITLE_MAX = 160;
+
+/** Situações de onde cada ação sai e para onde vai (seção 4.3). `PUBLISHED` chega na etapa 8. */
+export const ALBUM_TRANSITIONS: Record<AlbumAction, { from: MediaAlbumStatus[]; to: MediaAlbumStatus }> = {
+  CLOSE_UPLOADS: { from: ['OPEN'], to: 'CURATION' },
+  REOPEN_UPLOADS: { from: ['CURATION'], to: 'OPEN' },
+  FINISH_CURATION: { from: ['CURATION'], to: 'READY' },
+  REOPEN_CURATION: { from: ['READY'], to: 'CURATION' },
+  CLOSE: { from: ['OPEN', 'CURATION', 'READY'], to: 'CLOSED' },
+};
+
+/** Em que situações do álbum cada ação da curadoria vale. */
+export const CURATION_STATUSES: Record<AlbumPhotoAction, MediaAlbumStatus[]> = {
+  HIGHLIGHT: ['OPEN', 'CURATION'],
+  UNHIGHLIGHT: ['OPEN', 'CURATION'],
+  EXCLUDE: ['OPEN', 'CURATION'],
+  RESTORE: ['OPEN', 'CURATION'],
+  DELETE: ['OPEN', 'CURATION'],
+};
+
+const STATUS_LABEL: Record<MediaAlbumStatus, string> = {
+  OPEN: 'recebendo fotos',
+  CURATION: 'em curadoria',
+  READY: 'pronto',
+  PUBLISHED: 'publicado',
+  CLOSED: 'encerrado',
+};
+
+export const notAllowedIn = (status: MediaAlbumStatus) =>
+  new ConflictException(`O álbum está ${STATUS_LABEL[status]} e não aceita esta ação. Recarregue a página.`);
+
+/** Devolve a situação de destino; fora da tabela, 409. */
+export function assertAlbumTransition(action: AlbumAction, status: MediaAlbumStatus): MediaAlbumStatus {
+  const { from, to } = ALBUM_TRANSITIONS[action];
+  if (!from.includes(status)) throw notAllowedIn(status);
+  return to;
+}
+
+export function albumDisplayState(input: DisplayStateInput, now: Date): AlbumDisplayState {
+  const { status, counts, closesAt, pendingDeletion } = input;
+  switch (status) {
+    case 'OPEN':
+      if (counts.uploading + counts.processing > 0) return 'PROCESSING';
+      return counts.photos === 0 ? 'WAITING_UPLOAD' : 'RECEIVING';
+    case 'READY':
+      return closesAt && closesAt <= now ? 'OVERDUE' : 'READY';
+    case 'CLOSED':
+      return pendingDeletion > 0 ? 'CLOSING' : 'CLOSED';
+    default:
+      return status;
+  }
+}
+
+/** `dd/MM` de uma coluna `@db.Date`. */
+function dayMonth(date: Date): string {
+  const [, m, d] = date.toISOString().slice(0, 10).split('-');
+  return `${d}/${m}`;
+}
+
+/** `19:00` → `19h`; `09:30` → `9h30`. */
+function spokenTime(time: string): string {
+  const [h, min] = time.split(':');
+  return `${Number(h)}h${min && min !== '00' ? min : ''}`;
+}
+
+/** "Culto de domingo · 14/12 · 19h". */
+export function albumTitleFromService(s: { name: string; date: Date; startTime: string }): string {
+  return `${s.name} · ${dayMonth(s.date)} · ${spokenTime(s.startTime)}`.slice(0, ALBUM_TITLE_MAX);
+}
+
+/** Nome da coleção do álbum no acervo: a data na frente, sem repeti-la no título. */
+export function albumCollectionName(album: { title: string; date: Date }): string {
+  const day = dayMonth(album.date);
+  return `${day} · ${album.title.replace(` · ${day}`, '')}`.slice(0, COLLECTION_NAME_MAX);
+}
+
+export function albumPermissions(
+  access: MediaAccess,
+  status: MediaAlbumStatus,
+): { canUpload: boolean; canCurate: boolean; canClose: boolean } {
+  const canWrite = access.isPhotos || access.isAdmin;
+  return {
+    canUpload: canWrite && status === 'OPEN',
+    canCurate: canWrite && CURATION_STATUSES.HIGHLIGHT.includes(status),
+    canClose: access.isAdmin && ALBUM_TRANSITIONS.CLOSE.from.includes(status),
+  };
+}
+
+/** Filtro de cada visão da lista. `offered` é a definição de "foto na oferta". */
+export function photoViewWhere(albumId: string, view: AlbumPhotoView): Prisma.MediaAlbumPhotoWhereInput {
+  switch (view) {
+    case 'all':
+      return { albumId };
+    case 'offered':
+      return { albumId, excluded: false, asset: { status: 'ACTIVE' } };
+    case 'excluded':
+      return { albumId, excluded: true };
+    case 'highlights':
+      return { albumId, highlight: true };
+    case 'processing':
+      return { albumId, asset: { status: 'PROCESSING' } };
+    case 'failed':
+      return { albumId, asset: { status: 'FAILED' } };
+  }
+}
+
+/** O que o encerramento apaga: tudo o que não é destaque. */
+export function closeDeletablePhotosWhere(albumId: string): Prisma.MediaAlbumPhotoWhereInput {
+  return { albumId, highlight: false };
+}
+
+/** Hora em que a foto foi tirada (sem data, no fim), nome do arquivo e, no empate, o id. */
+export const ALBUM_PHOTO_ORDER: Prisma.MediaAlbumPhotoOrderByWithRelationInput[] = [
+  { asset: { capturedAt: { sort: 'asc', nulls: 'last' } } },
+  { asset: { originalName: 'asc' } },
+  { id: 'asc' },
+];
