@@ -58,7 +58,7 @@ export function useCuration(albumId: string, view: AlbumPhotoView) {
       stale.current = true;
       const run = async () => {
         try {
-          await photosApi.batch(op.ids, op.action, op.reason);
+          await photosApi.batch(albumId, op.ids, op.action, op.reason);
           // As outras visões só buscam de novo quando forem abertas.
           void qc.invalidateQueries({ queryKey: key, refetchType: "none" });
           return true;
@@ -97,7 +97,7 @@ export function useCuration(albumId: string, view: AlbumPhotoView) {
     async (ids: string[]) => {
       await chain.current;
       try {
-        const { updated } = await photosApi.batch(ids, "DELETE");
+        const { updated } = await photosApi.batch(albumId, ids, "DELETE");
         toast.success(`${photoCount(updated)} ${updated === 1 ? "apagada" : "apagadas"}.`);
       } catch (err) {
         throw new Error(photosErrorMessage(err));

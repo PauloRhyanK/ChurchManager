@@ -18,6 +18,10 @@ const api = vi.hoisted(() => ({
   reprocess: vi.fn(),
 }));
 
+const queue = vi.hoisted(() => ({ items: [] as object[] }));
+vi.mock("../upload/useMediaUpload", () => ({
+  useMediaUpload: () => ({ ...queue, add: vi.fn(), cancel: vi.fn(), retry: vi.fn(), clearFinished: vi.fn(), online: true, busy: false }),
+}));
 vi.mock("./api", async (orig) => ({ ...(await orig<typeof import("./api")>()), photosApi: api }));
 vi.mock("@/components/layout/DashboardLayout", () => ({
   DashboardLayout: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -74,10 +78,11 @@ const key = (k: string) => act(() => void fireEvent.keyDown(window, { key: k }))
 
 beforeEach(() => {
   vi.clearAllMocks();
+  queue.items = [];
   perms.modules = { MEDIA_PHOTOS: "EDIT", MEDIA_ADMIN: "EDIT" };
   api.get.mockResolvedValue(album());
   api.photos.mockResolvedValue(pageOf([photo("p1"), photo("p2"), photo("p3")]));
-  api.batch.mockImplementation(async (ids: string[]) => ({ updated: ids.length }));
+  api.batch.mockImplementation(async (_album: string, ids: string[]) => ({ updated: ids.length }));
 });
 
 describe("encerrar", () => {
@@ -101,6 +106,25 @@ describe("encerrar", () => {
   });
 });
 
+describe("envio", () => {
+  it("arquivo que chegou e não pôde ser processado aparece uma vez só; o repetido não é falha", async () => {
+    const item = { sizeBytes: 1, state: "failed", progress: 100, thumbUrl: null };
+    queue.items = [
+      { ...item, localId: "l1", name: "ruim.jpg", assetId: "as-ruim", error: "Arquivo não é do tipo informado." },
+      { ...item, localId: "l2", name: "igual.jpg", assetId: null, error: "Já estava no álbum." },
+      { ...item, localId: "l3", name: "rede.jpg", assetId: "as-rede", error: "Não foi possível enviar o arquivo. Tente de novo." },
+    ];
+    api.get.mockResolvedValue(album({ status: "OPEN", displayState: "RECEIVING", counts: { ...album().counts, failed: 1 } }));
+    api.photos.mockResolvedValue(pageOf([photo("ruim", { asset: { ...photo("ruim").asset, status: "FAILED" } })]));
+    renderMediaRoutesAt("/fotos/a1");
+    expect(await screen.findByText("Falharam")).toBeInTheDocument();
+    expect(screen.getAllByText("ruim.jpg")).toHaveLength(1);
+    expect(screen.getByText("rede.jpg")).toBeInTheDocument();
+    expect(screen.queryByText("igual.jpg")).toBeNull();
+    expect(screen.getByText("1 foto já estava no álbum.")).toBeInTheDocument();
+  });
+});
+
 describe("curadoria", () => {
   it("apagar pede confirmação e manda só as marcadas", async () => {
     renderMediaRoutesAt("/fotos/a1?aba=curadoria");
@@ -111,7 +135,7 @@ describe("curadoria", () => {
     expect(dialog).toHaveTextContent("Apagar 2 fotos?");
     expect(api.batch).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Apagar" }));
-    await waitFor(() => expect(api.batch).toHaveBeenCalledWith(["p1", "p3"], "DELETE"));
+    await waitFor(() => expect(api.batch).toHaveBeenCalledWith("a1", ["p1", "p3"], "DELETE"));
   });
 
   it("visualizador: X pergunta o motivo, depois repete; Z desfaz só a última", async () => {
@@ -120,17 +144,17 @@ describe("curadoria", () => {
     await screen.findByText("1 de 3");
     key("x");
     fireEvent.click(await screen.findByRole("menuitem", { name: "Criança em destaque" }));
-    await waitFor(() => expect(api.batch).toHaveBeenLastCalledWith(["p1"], "EXCLUDE", "MINOR"));
+    await waitFor(() => expect(api.batch).toHaveBeenLastCalledWith("a1", ["p1"], "EXCLUDE", "MINOR"));
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     key("ArrowRight");
     await screen.findByText("2 de 3");
     key("x");
-    await waitFor(() => expect(api.batch).toHaveBeenLastCalledWith(["p2"], "EXCLUDE", "MINOR"));
+    await waitFor(() => expect(api.batch).toHaveBeenLastCalledWith("a1", ["p2"], "EXCLUDE", "MINOR"));
     key("z");
-    await waitFor(() => expect(api.batch).toHaveBeenLastCalledWith(["p2"], "RESTORE", undefined));
+    await waitFor(() => expect(api.batch).toHaveBeenLastCalledWith("a1", ["p2"], "RESTORE", undefined));
     key("z");
     key("d");
-    await waitFor(() => expect(api.batch).toHaveBeenLastCalledWith(["p2"], "HIGHLIGHT", undefined));
+    await waitFor(() => expect(api.batch).toHaveBeenLastCalledWith("a1", ["p2"], "HIGHLIGHT", undefined));
     expect(api.batch).toHaveBeenCalledTimes(4);
   });
 
@@ -142,7 +166,7 @@ describe("curadoria", () => {
       const offered = all.filter((p) => !out.has(p.id));
       return pageOf(offered.slice((page - 1) * 100, page * 100), offered.length, page);
     });
-    api.batch.mockImplementation(async (ids: string[]) => {
+    api.batch.mockImplementation(async (_album: string, ids: string[]) => {
       ids.forEach((id) => out.add(id));
       return { updated: ids.length };
     });

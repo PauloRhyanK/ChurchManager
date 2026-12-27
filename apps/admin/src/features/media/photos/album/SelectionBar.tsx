@@ -31,13 +31,13 @@ export function SelectionBar({ selection, onClear, onOp, onDelete }: SelectionBa
     <div
       role="toolbar"
       aria-label="Ações das fotos selecionadas"
-      className="sticky bottom-4 z-20 mx-auto flex w-fit max-w-full flex-wrap items-center gap-1 rounded-xl border bg-background/95 px-3 py-1.5 shadow-lg backdrop-blur"
+      className="sticky bottom-4 z-20 mx-auto flex w-fit max-w-full flex-wrap items-center rounded-xl border bg-background/95 px-2 py-1.5 shadow-lg sm:gap-1 sm:px-3 backdrop-blur"
     >
       <span className="px-1 text-sm font-medium tabular-nums" aria-live="polite">
         {count === 1 ? "1 selecionada" : `${count.toLocaleString("pt-BR")} selecionadas`}
         {over && <span className="font-normal text-muted-foreground"> · até {MAX_BATCH} por vez</span>}
       </span>
-      <span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
+      <span className="mx-1 hidden h-5 w-px bg-border sm:block" aria-hidden="true" />
       {allHighlights ? (
         <IconButton icon={StarOff} label="Tirar destaque" disabled={over} onClick={() => run("UNHIGHLIGHT")} />
       ) : (
@@ -57,7 +57,7 @@ export function SelectionBar({ selection, onClear, onOp, onDelete }: SelectionBa
         className="text-destructive hover:text-destructive"
         onClick={() => setConfirming(true)}
       />
-      <span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
+      <span className="mx-1 hidden h-5 w-px bg-border sm:block" aria-hidden="true" />
       <IconButton icon={X} label="Limpar seleção" onClick={onClear} />
       <ConfirmDialog
         open={confirming}

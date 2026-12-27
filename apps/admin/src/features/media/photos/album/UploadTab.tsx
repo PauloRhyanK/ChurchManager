@@ -23,12 +23,20 @@ const REFUSED_SHOWN = 5;
 /** Envio em lote, o que falhou e quem enviou. A fila vem da página, para continuar ao trocar de aba. */
 export function UploadTab({ album, upload }: { album: Album; upload: UseMediaUpload }) {
   const { canUpload } = album.permissions;
+  const { counts } = album;
+  const failedQuery = useQuery({
+    // O número na chave: quando muda, a lista busca de novo.
+    queryKey: [...photoKeys.photos(album.id), "failed", counts.failed],
+    queryFn: () => photosApi.photos(album.id, { view: "failed", limit: 100 }),
+    enabled: counts.failed > 0,
+  });
+  const failed = counts.failed > 0 ? (failedQuery.data?.items ?? []) : [];
   return (
     <div className="space-y-6">
       {canUpload && <DropArea upload={upload} />}
       <AlbumProgress album={album} upload={upload} />
-      <Queue upload={upload} />
-      {album.counts.failed > 0 && <FailedPhotos album={album} />}
+      <Queue upload={upload} received={new Set(failed.map((p) => p.asset.id))} />
+      {failed.length > 0 && <FailedPhotos album={album} items={failed} />}
       {!!album.photographers?.length && (
         <section className="space-y-2">
           <h2 className="text-sm font-semibold">Quem enviou</h2>
@@ -156,13 +164,17 @@ function AlbumProgress({ album, upload }: { album: Album; upload: UseMediaUpload
   );
 }
 
-/** Só o que pede atenção: o que está subindo agora, o que falhou e quantas eram repetidas. */
-function Queue({ upload }: { upload: UseMediaUpload }) {
+/**
+ * Só o que pede atenção: o que está subindo agora, o que falhou e quantas eram repetidas. `received`:
+ * arquivos que já estão na lista de falhas do álbum.
+ */
+function Queue({ upload, received }: { upload: UseMediaUpload; received: ReadonlySet<string> }) {
   const { items, online, retry, cancel, clearFinished } = upload;
   const duplicates = items.filter((i) => i.state === "failed" && i.error === DUPLICATE_MESSAGE);
   const active = items.filter((i) => i.state === "uploading" || i.state === "paused");
-  // O arquivo que chegou e não pôde ser processado aparece abaixo, na lista do álbum.
-  const failed = items.filter((i) => i.state === "failed" && i.error !== DUPLICATE_MESSAGE);
+  const failed = items.filter(
+    (i) => i.state === "failed" && i.error !== DUPLICATE_MESSAGE && !(i.assetId && received.has(i.assetId)),
+  );
   const queued = items.filter((i) => i.state === "queued");
 
   return (
@@ -225,25 +237,18 @@ function Queue({ upload }: { upload: UseMediaUpload }) {
 }
 
 /** Fotos que chegaram, mas não puderam ser processadas. */
-function FailedPhotos({ album }: { album: Album }) {
+function FailedPhotos({ album, items }: { album: Album; items: AlbumPhoto[] }) {
   const qc = useQueryClient();
   const [removing, setRemoving] = useState<AlbumPhoto | null>(null);
-  const failed = useQuery({
-    // O número na chave: quando muda, a lista busca de novo.
-    queryKey: [...photoKeys.photos(album.id), "failed", album.counts.failed],
-    queryFn: () => photosApi.photos(album.id, { view: "failed", limit: 100 }),
-  });
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: photoKeys.photos(album.id) });
     void qc.invalidateQueries({ queryKey: photoKeys.album(album.id) });
   };
   const reprocess = useMutation({
-    mutationFn: photosApi.reprocess,
+    mutationFn: (photoId: string) => photosApi.reprocess(album.id, photoId),
     onError: (err) => toast.error(photosErrorMessage(err)),
     onSettled: refresh,
   });
-  const items = failed.data?.items ?? [];
-  if (items.length === 0) return null;
   const { canCurate } = album.permissions;
 
   return (
@@ -284,7 +289,7 @@ function FailedPhotos({ album }: { album: Album }) {
         onConfirm={async () => {
           if (!removing) return;
           try {
-            await photosApi.batch([removing.id], "DELETE");
+            await photosApi.batch(album.id, [removing.id], "DELETE");
           } catch (err) {
             throw new Error(photosErrorMessage(err));
           } finally {

@@ -16,7 +16,6 @@ import type {
 } from "./types";
 
 const ALBUMS = `${MEDIA_BASE}/albums`;
-const PHOTOS = `${MEDIA_BASE}/photos`;
 const SETTINGS = `${MEDIA_BASE}/settings/photos`;
 
 /** Rota-base do `useMediaUpload` para um álbum (o transporte acrescenta `/uploads`). */
@@ -89,9 +88,14 @@ export const photosApi = {
     params: { view?: AlbumPhotoView; uploadedById?: string; page?: number; limit?: number },
   ): Promise<Paged<AlbumPhoto>> => (await api.get(`${ALBUMS}/${albumId}/photos`, { params })).data,
   /** Tudo ou nada, até 200 fotos. */
-  batch: async (ids: string[], action: AlbumPhotoAction, reason?: AlbumExclusion): Promise<{ updated: number }> =>
-    (await api.post(`${PHOTOS}/batch`, toBatchBody(ids, action, reason))).data,
-  reprocess: async (photoId: string): Promise<AlbumPhoto> => (await api.post(`${PHOTOS}/${photoId}/reprocess`)).data,
+  batch: async (
+    albumId: string,
+    ids: string[],
+    action: AlbumPhotoAction,
+    reason?: AlbumExclusion,
+  ): Promise<{ updated: number }> => (await api.post(`${ALBUMS}/${albumId}/photos/batch`, toBatchBody(ids, action, reason))).data,
+  reprocess: async (albumId: string, photoId: string): Promise<AlbumPhoto> =>
+    (await api.post(`${ALBUMS}/${albumId}/photos/${photoId}/reprocess`)).data,
   settings: async (): Promise<PhotoSettings> => (await api.get(SETTINGS)).data,
   saveSettings: async (s: PhotoSettings): Promise<PhotoSettings> => (await api.put(SETTINGS, toPhotoSettingsBody(s))).data,
   /** Imagem de exemplo com a marca do formulário, sem gravar. */

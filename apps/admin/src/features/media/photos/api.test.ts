@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { albumUploadBase, toBatchBody, toCreateAlbumBody, toPhotoSettingsBody } from "./api";
+import { describe, expect, it, vi } from "vitest";
+import { api } from "@/lib/api";
+import { albumUploadBase, photosApi, toBatchBody, toCreateAlbumBody, toPhotoSettingsBody } from "./api";
 import type { AlbumSource } from "./types";
 
 const culto: AlbumSource = { type: "WORSHIP_SERVICE", id: "c1", title: "Culto de domingo", date: "2026-12-14", startTime: "19:00", albumId: null };
@@ -18,5 +19,13 @@ describe("corpos de escrita montados campo a campo", () => {
   });
   it("a rota-base do envio é a do álbum (o transporte acrescenta /uploads)", () => {
     expect(albumUploadBase("a1")).toBe("/admin/tenants/me/media/albums/a1");
+  });
+  it("lote e reprocessar são rotas do álbum", async () => {
+    const post = vi.spyOn(api, "post").mockResolvedValue({ data: {} });
+    await photosApi.batch("a1", ["p1"], "DELETE");
+    await photosApi.reprocess("a1", "p1");
+    const base = "/admin/tenants/me/media/albums/a1/photos";
+    expect(post.mock.calls).toEqual([[`${base}/batch`, { ids: ["p1"], action: "DELETE" }], [`${base}/p1/reprocess`]]);
+    post.mockRestore();
   });
 });

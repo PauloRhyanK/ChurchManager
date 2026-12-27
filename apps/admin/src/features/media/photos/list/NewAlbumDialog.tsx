@@ -17,7 +17,14 @@ import { photoKeys, type AlbumSource } from "../types";
 export function NewAlbumDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[90dvh] flex-col">
+      <DialogContent
+        className="flex max-h-[90dvh] flex-col"
+        // O foco no título do álbum avulso abriria o teclado do celular por cima dos cultos.
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          (e.currentTarget as HTMLElement).focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Novo álbum</DialogTitle>
           <DialogDescription>Escolha o culto ou o evento das fotos.</DialogDescription>
