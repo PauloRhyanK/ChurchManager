@@ -188,7 +188,11 @@ export class PrivateStorageService {
    * URL assinada de leitura (GET). A assinatura é local: não confere se o objeto existe.
    * `expiresInSeconds` fica entre 1 e `MAX_SIGNED_URL_SECONDS` (1 h).
    */
-  async getSignedUrl(key: string, expiresInSeconds = DEFAULT_SIGNED_URL_SECONDS): Promise<string> {
+  async getSignedUrl(
+    key: string,
+    expiresInSeconds = DEFAULT_SIGNED_URL_SECONDS,
+    contentType?: string,
+  ): Promise<string> {
     const bucket = this.requireBucket();
     assertPrivateKey(key);
     const expiresIn = Math.min(
@@ -196,7 +200,11 @@ export class PrivateStorageService {
       Math.max(1, Math.trunc(Number.isFinite(expiresInSeconds) ? expiresInSeconds : DEFAULT_SIGNED_URL_SECONDS)),
     );
     try {
-      return await presign(this.client(), new GetObjectCommand({ Bucket: bucket, Key: key }), { expiresIn });
+      return await presign(
+        this.client(),
+        new GetObjectCommand({ Bucket: bucket, Key: key, ResponseContentType: contentType }),
+        { expiresIn },
+      );
     } catch (error) {
       this.logFailure('assinatura de URL', error);
       throw new InternalServerErrorException('Não foi possível gerar o link do arquivo.');
@@ -381,14 +389,19 @@ export class PrivateStorageService {
     }
   }
 
-  /** URL de leitura por 5 minutos que força o download com o nome `fileName`. */
-  async getDownloadUrl(key: string, fileName: string): Promise<string> {
+  /** URL de leitura por 5 minutos que força o download com o nome `fileName` (e o tipo, se informado). */
+  async getDownloadUrl(key: string, fileName: string, contentType?: string): Promise<string> {
     const bucket = this.requireBucket();
     assertPrivateKey(key);
     try {
       return await presign(
         this.client(),
-        new GetObjectCommand({ Bucket: bucket, Key: key, ResponseContentDisposition: contentDisposition(fileName) }),
+        new GetObjectCommand({
+          Bucket: bucket,
+          Key: key,
+          ResponseContentDisposition: contentDisposition(fileName),
+          ResponseContentType: contentType,
+        }),
         { expiresIn: DOWNLOAD_URL_SECONDS },
       );
     } catch (error) {
