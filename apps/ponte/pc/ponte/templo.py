@@ -339,19 +339,30 @@ def provisorio(config):
 
 
 class Repositorio:
-    """atual.json (ativo), rascunho.json e versoes/ numa pasta propria."""
+    """atual.json (ativo), rascunho.json e versoes/ numa pasta propria.
+
+    Alicerce, passo B: com `documento` (a alca "templo" da porta da Base) no
+    modo base, o atual.json vai pela Base e o arquivo vira espelho. O
+    rascunho e as versoes continuam arquivos deste PC."""
 
     VERSOES = 40
 
-    def __init__(self, pasta, config=None):
+    def __init__(self, pasta, config=None, documento=None):
         self._pasta = pasta
         self._config = config or (lambda: {})
+        self._documento = documento
         self._tranca = threading.Lock()
 
     def _caminho(self, nome):
         return os.path.join(self._pasta, nome)
 
+    def _na_base(self, nome):
+        return nome == "atual.json" and self._documento is not None and self._documento.modo() == "base"
+
     def _ler(self, nome):
+        if self._na_base(nome):
+            dados = self._documento.ler(None)
+            return self._no_mapa(dados) if isinstance(dados, dict) else None
         try:
             with open(self._caminho(nome), "r", encoding="utf-8") as arq:
                 return self._no_mapa(json.load(arq))
@@ -367,6 +378,13 @@ class Repositorio:
         return mapa_luz.adaptar_modelo(modelo)
 
     def _escrever(self, nome, dados):
+        if self._na_base(nome):
+            try:
+                self._documento.gravar(copy.deepcopy(dados))
+            except (ValueError, TypeError, OSError) as erro:
+                # ErroDaBase e um ValueError, com a mensagem em portugues.
+                raise ErroModelo("nada foi gravado: {}".format(erro))
+            return
         os.makedirs(self._pasta, exist_ok=True)
         temp = self._caminho(nome + ".tmp")
         with open(temp, "w", encoding="utf-8") as arq:
@@ -408,14 +426,27 @@ class Repositorio:
             if problemas:
                 raise ErroModelo("o rascunho tem problemas: " + "; ".join(problemas[:5]))
             anterior = self._ler("atual.json")
-            if anterior is not None:
-                os.makedirs(self._caminho("versoes"), exist_ok=True)
-                nome = "versoes/{}-v{}.json".format(datetime.datetime.now().strftime("%Y%m%d-%H%M%S"), anterior.get("versao", 0))
-                self._escrever(nome, anterior)
-                self._podar()
+
+            def guardar_anterior():
+                if anterior is not None:
+                    os.makedirs(self._caminho("versoes"), exist_ok=True)
+                    nome = "versoes/{}-v{}.json".format(datetime.datetime.now().strftime("%Y%m%d-%H%M%S"), anterior.get("versao", 0))
+                    self._escrever(nome, anterior)
+                    self._podar()
+
             rascunho["versao"] = int((anterior or {}).get("versao") or 0) + 1
             rascunho["atualizado_em"] = datetime.datetime.now().isoformat(timespec="seconds")
-            self._escrever("atual.json", rascunho)
+            if self._na_base("atual.json"):
+                # A Base primeiro: recusada (ErroModelo), nada muda, nem as
+                # versoes; aceita, a versao de antes e so um guardado a mais.
+                self._escrever("atual.json", rascunho)
+                try:
+                    guardar_anterior()
+                except OSError:
+                    pass
+            else:
+                guardar_anterior()
+                self._escrever("atual.json", rascunho)
             os.remove(self._caminho("rascunho.json"))
             return rascunho
 
