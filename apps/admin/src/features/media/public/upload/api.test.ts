@@ -49,11 +49,11 @@ it("o lote é criado campo a campo, com contato vazio como null", async () => {
 
 it("concluir ou recusar a sessão apaga também a lista de arquivos guardada", () => {
   saveBatchSession("tok", { batchToken: "x", name: "Paula", contact: "", startedAt: Date.now() });
-  saveBatchFiles("tok", { sent: ["a.jpg|10"], open: ["id1"] });
-  expect(loadBatchFiles("tok")).toEqual({ sent: ["a.jpg|10"], open: ["id1"] });
+  saveBatchFiles("tok", { sent: ["a.jpg|10"], open: ["id1"], pending: [] });
+  expect(loadBatchFiles("tok")).toEqual({ sent: ["a.jpg|10"], open: ["id1"], pending: [] });
   clearBatchSession("tok");
   expect(loadBatchSession("tok")).toBeNull();
-  expect(loadBatchFiles("tok")).toEqual({ sent: [], open: [] });
+  expect(loadBatchFiles("tok")).toEqual({ sent: [], open: [], pending: [] });
 });
 
 function transport() {
@@ -95,4 +95,19 @@ it("fila cheia mostra a frase da API na hora; o limite por IP segue como erro da
   expect([full.message, full instanceof AxiosError]).toEqual(["Estamos com muitos envios aguardando. Tente mais tarde.", false]);
   post.mockRejectedValueOnce(httpError(429, "ThrottlerException: Too Many Requests"));
   expect(await t.begin(BODY).catch((e) => e)).toBeInstanceOf(AxiosError);
+});
+
+it("arquivo concluído depois da última leitura da situação segue em processamento; se sumiu de verdade, falha", async () => {
+  const { batchStatus: read } = await import("./api");
+  post.mockResolvedValueOnce({ data: { files: [], remaining: 5 } });
+  let latest = await read("igreja-exemplo", "tok", "SEGREDO");
+  const hooks = { onClosed: vi.fn(), onEnded: vi.fn(), onOpened: vi.fn(), onFinished: vi.fn(), status: async () => latest };
+  const t = linkTransport("igreja-exemplo", "tok", "SEGREDO", hooks);
+  post.mockResolvedValueOnce({ data: { assetId: "a1", status: "PROCESSING" } });
+  await t.complete("a1");
+  expect((await t.status(["a1"])).map((r) => [r.id, r.status])).toEqual([["a1", "PROCESSING"]]);
+  await new Promise((r) => setTimeout(r, 5));
+  post.mockResolvedValueOnce({ data: { files: [], remaining: 5 } });
+  latest = await read("igreja-exemplo", "tok", "SEGREDO");
+  expect(await t.status(["a1"])).toEqual([]);
 });

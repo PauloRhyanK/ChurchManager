@@ -22,6 +22,8 @@ export interface BatchStatus {
   files: { assetId: string; status: MediaAssetStatus; processingError: string | null }[];
   /** Quantos arquivos ainda cabem neste envio. */
   remaining: number;
+  /** Instante (ms) em que a leitura foi pedida: a mesma resposta é usada por alguns segundos. */
+  readAt?: number;
 }
 
 /** Rota-base pública de um link; o token vai no caminho e o `batchToken` só no corpo. */
@@ -48,7 +50,9 @@ export async function createBatch(
 }
 
 export async function batchStatus(slug: string, token: string, batchToken: string): Promise<BatchStatus> {
-  return (await api.post(`${publicUploadBase(slug, token)}/batches/status`, { batchToken })).data;
+  const readAt = Date.now();
+  const { data } = await api.post(`${publicUploadBase(slug, token)}/batches/status`, { batchToken });
+  return { ...data, readAt };
 }
 
 export async function finishBatch(slug: string, token: string, batchToken: string): Promise<{ received: number }> {
@@ -76,6 +80,7 @@ export interface LinkTransportHooks {
 export function linkTransport(slug: string, token: string, batchToken: string, hooks: LinkTransportHooks): MediaUploadTransport {
   const base = publicUploadBase(slug, token);
   const inner = createTransport(base, { batchToken });
+  const completedAt = new Map<string, number>();
 
   async function guard<T>(run: () => Promise<T>, endsSession = (err: unknown) => apiStatus(err) === 403): Promise<T> {
     try {
@@ -100,15 +105,25 @@ export function linkTransport(slug: string, token: string, batchToken: string, h
       }, isSessionEnded),
     parts: (assetId, numbers) => guard(() => inner.parts(assetId, numbers)),
     // 409 aqui é só deste arquivo (ainda não chegou ao storage).
-    complete: (assetId, parts) => guard(() => inner.complete(assetId, parts)).then(() => hooks.onFinished(assetId)),
+    complete: async (assetId, parts) => {
+      await guard(() => inner.complete(assetId, parts));
+      completedAt.set(assetId, Date.now());
+      hooks.onFinished(assetId);
+    },
     poster: (assetId, blob) => inner.poster(assetId, blob),
     cancel: async (assetId) => {
       await api.post(`${base}/uploads/${encodeURIComponent(assetId)}/cancel`, { batchToken });
       hooks.onFinished(assetId);
     },
-    status: async (): Promise<MediaAssetStatusItem[]> => {
-      const { files } = await guard(hooks.status, isSessionEnded);
-      return files.map((f) => ({ id: f.assetId, status: f.status, thumbUrl: null, processingError: f.processingError }));
+    status: async (assetIds): Promise<MediaAssetStatusItem[]> => {
+      const { files, readAt = 0 } = await guard(hooks.status, isSessionEnded);
+      const listed = new Set(files.map((f) => f.assetId));
+      // Concluído depois desta leitura: ainda não consta, mas chegou. Fora da lista, a fila o daria como falha.
+      const recent = assetIds.filter((id) => !listed.has(id) && (completedAt.get(id) ?? -1) >= readAt);
+      return [
+        ...files.map((f) => ({ id: f.assetId, status: f.status, thumbUrl: null, processingError: f.processingError })),
+        ...recent.map((id) => ({ id, status: "PROCESSING" as const, thumbUrl: null, processingError: null })),
+      ];
     },
   };
 }
