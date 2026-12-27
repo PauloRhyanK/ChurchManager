@@ -102,6 +102,17 @@ export class EventOrdersService {
     orderId: string,
     tx: Prisma.TransactionClient,
   ): Promise<boolean> {
+    // Toma o pedido antes de emitir: o UPDATE condicional bloqueia a linha, e
+    // uma entrega simultânea espera o commit e não encontra mais nada a fazer.
+    // Se a emissão falhar, o rollback devolve o status anterior.
+    const claimed = await tx.eventOrder.updateMany({
+      where: { id: orderId, status: { not: 'CONFIRMED' } },
+      data: { status: 'CONFIRMED', confirmedAt: new Date() },
+    });
+    if (claimed.count === 0) {
+      return false;
+    }
+
     const order = await tx.eventOrder.findUnique({
       where: { id: orderId },
       include: {
@@ -109,7 +120,7 @@ export class EventOrdersService {
         payer: { select: { name: true } },
       },
     });
-    if (!order || order.status === 'CONFIRMED') {
+    if (!order) {
       return false;
     }
 
@@ -132,14 +143,6 @@ export class EventOrdersService {
     if (ticketsData.length > 0) {
       await tx.eventTicket.createMany({ data: ticketsData });
     }
-
-    await tx.eventOrder.update({
-      where: { id: order.id },
-      data: {
-        status: 'CONFIRMED',
-        confirmedAt: new Date(),
-      },
-    });
 
     return true;
   }
@@ -170,10 +173,16 @@ export class EventOrdersService {
     });
   }
 
+  /**
+   * Emite e entrega os bilhetes dos pedidos pagos. Falha de emissão é relançada
+   * (depois de tentar os demais) para o webhook responder erro e o Asaas
+   * reentregar; sem isso o pedido ficaria pago e sem bilhete.
+   */
   async afterTransactionsConfirmed(
     tenantId: string,
     eventOrderIds: string[],
   ): Promise<void> {
+    const failures: unknown[] = [];
     for (const orderId of eventOrderIds) {
       let fulfilled = false;
       try {
@@ -182,6 +191,7 @@ export class EventOrdersService {
         );
       } catch (err) {
         this.logger.error(`Falha ao emitir bilhetes do pedido ${orderId}`, err);
+        failures.push(err);
         continue;
       }
 
@@ -197,6 +207,9 @@ export class EventOrdersService {
           err,
         );
       }
+    }
+    if (failures.length > 0) {
+      throw failures[0];
     }
   }
 
