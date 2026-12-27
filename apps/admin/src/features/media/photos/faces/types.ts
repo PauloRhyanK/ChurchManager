@@ -28,6 +28,8 @@ export interface FaceEnrollment {
   referenceUrl: string | null;
   consent: { id: string; termVersion: string; method: string; grantedAt: string } | null;
   capturedBy: PersonRef | null;
+  reviewedBy?: PersonRef | null;
+  rejectReason?: string | null;
   createdAt: string;
   updatedAt: string;
 }

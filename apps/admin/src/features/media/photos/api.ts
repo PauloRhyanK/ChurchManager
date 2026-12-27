@@ -47,6 +47,8 @@ export function toPhotoSettingsBody(s: PhotoSettings): PhotoSettings {
     ...toWatermarkBody(s),
     offerDays: s.offerDays,
     notifyEmails: s.notifyEmails.map((e) => e.trim()).filter(Boolean),
+    contributionText: s.contributionText?.trim() || null,
+    lastDaysNotice: s.lastDaysNotice,
   };
 }
 

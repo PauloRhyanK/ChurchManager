@@ -14,8 +14,8 @@ describe("corpos de escrita montados campo a campo", () => {
   it("lote só leva motivo ao tirar da oferta; configurações não reenviam o que veio do servidor", () => {
     expect(toBatchBody(["p1"], "EXCLUDE", "MINOR")).toEqual({ ids: ["p1"], action: "EXCLUDE", reason: "MINOR" });
     expect(toBatchBody(["p1"], "HIGHLIGHT", "MINOR")).toEqual({ ids: ["p1"], action: "HIGHLIGHT" });
-    const lido = { id: "s1", tenantId: "t1", updatedAt: "…", watermarkText: "", watermarkAssetId: null, watermarkOpacity: 30, offerDays: 60, notifyEmails: [" a@exemplo.org ", ""] };
-    expect(toPhotoSettingsBody(lido)).toEqual({ watermarkText: null, watermarkAssetId: null, watermarkOpacity: 30, offerDays: 60, notifyEmails: ["a@exemplo.org"] });
+    const lido = { id: "s1", tenantId: "t1", updatedAt: "…", watermarkText: "", watermarkAssetId: null, watermarkOpacity: 30, offerDays: 60, notifyEmails: [" a@exemplo.org ", ""], contributionText: "  ", lastDaysNotice: 7 };
+    expect(toPhotoSettingsBody(lido)).toEqual({ watermarkText: null, watermarkAssetId: null, watermarkOpacity: 30, offerDays: 60, notifyEmails: ["a@exemplo.org"], contributionText: null, lastDaysNotice: 7 });
   });
   it("a rota-base do envio é a do álbum (o transporte acrescenta /uploads)", () => {
     expect(albumUploadBase("a1")).toBe("/admin/tenants/me/media/albums/a1");

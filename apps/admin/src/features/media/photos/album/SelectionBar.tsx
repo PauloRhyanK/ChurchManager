@@ -13,11 +13,13 @@ export interface SelectionBarProps {
   selection: AlbumPhoto[];
   onClear: () => void;
   onOp: (op: CurationOp) => void;
-  onDelete: (ids: string[]) => Promise<void>;
+  /** Sem ele, não há como apagar. */
+  onDelete?: (ids: string[]) => Promise<void>;
+  canHighlight: boolean;
 }
 
 /** Ações sobre as fotos marcadas, em ícones com dica. */
-export function SelectionBar({ selection, onClear, onOp, onDelete }: SelectionBarProps) {
+export function SelectionBar({ selection, onClear, onOp, onDelete, canHighlight }: SelectionBarProps) {
   const [confirming, setConfirming] = useState(false);
   const count = selection.length;
   if (count === 0) return null;
@@ -38,7 +40,7 @@ export function SelectionBar({ selection, onClear, onOp, onDelete }: SelectionBa
         {over && <span className="font-normal text-muted-foreground"> · até {MAX_BATCH} por vez</span>}
       </span>
       <span className="mx-1 hidden h-5 w-px bg-border sm:block" aria-hidden="true" />
-      {allHighlights ? (
+      {!canHighlight ? null : allHighlights ? (
         <IconButton icon={StarOff} label="Tirar destaque" disabled={over} onClick={() => run("UNHIGHLIGHT")} />
       ) : (
         <IconButton icon={Star} label="Destaque" disabled={over} onClick={() => run("HIGHLIGHT")} />
@@ -50,13 +52,15 @@ export function SelectionBar({ selection, onClear, onOp, onDelete }: SelectionBa
         disabled={over || !selection.some((p) => p.excluded)}
         onClick={() => run("RESTORE")}
       />
-      <IconButton
-        icon={Trash2}
-        label="Apagar"
-        disabled={over}
-        className="text-destructive hover:text-destructive"
-        onClick={() => setConfirming(true)}
-      />
+      {onDelete && (
+        <IconButton
+          icon={Trash2}
+          label="Apagar"
+          disabled={over}
+          className="text-destructive hover:text-destructive"
+          onClick={() => setConfirming(true)}
+        />
+      )}
       <span className="mx-1 hidden h-5 w-px bg-border sm:block" aria-hidden="true" />
       <IconButton icon={X} label="Limpar seleção" onClick={onClear} />
       <ConfirmDialog
@@ -66,7 +70,7 @@ export function SelectionBar({ selection, onClear, onOp, onDelete }: SelectionBa
         description="O original também é apagado. Não tem volta."
         confirmLabel="Apagar"
         destructive
-        onConfirm={() => onDelete(ids)}
+        onConfirm={() => onDelete?.(ids)}
       />
     </div>
   );

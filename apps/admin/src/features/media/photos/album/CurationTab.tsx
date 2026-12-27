@@ -1,5 +1,5 @@
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
-import { Baby, EyeOff, Images, Star, Tag, Users, type LucideIcon } from "lucide-react";
+import { Baby, EyeOff, Flag, Images, Star, Tag, Users, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -21,10 +21,10 @@ const NONE: SelectionState = { selected: [], anchor: null };
 /** Faltando estas fotos para o fim, o visualizador já pede a próxima página. */
 const NEAR_END = 10;
 
-type CurationView = Extract<AlbumPhotoView, "all" | "offered" | "excluded" | "highlights" | "withPeople" | "autoExcluded">;
+type CurationView = Extract<AlbumPhotoView, "all" | "offered" | "excluded" | "highlights" | "withPeople" | "autoExcluded" | "removalRequested">;
 
 /** Filtros da grade; quase todos são também um contador do álbum. */
-function views({ counts, recognition }: Album): { value: CurationView; label: string; icon: LucideIcon; count?: number }[] {
+function views({ counts, recognition, offer }: Album): { value: CurationView; label: string; icon: LucideIcon; count?: number }[] {
   return [
     { value: "all", label: "Todas", icon: Images, count: counts.photos },
     // Arquivo que ainda processa ou falhou não está na oferta; o excluído pode ser um deles, daí o piso.
@@ -38,13 +38,14 @@ function views({ counts, recognition }: Album): { value: CurationView; label: st
     { value: "highlights", label: "Destaques", icon: Star, count: counts.highlights },
     { value: "withPeople", label: "Com pessoas", icon: Users },
     ...(recognition ? [{ value: "autoExcluded" as const, label: "Saíram sozinhas", icon: Baby }] : []),
+    ...(offer ? [{ value: "removalRequested" as const, label: "Pedido de retirada", icon: Flag }] : []),
   ];
 }
 
-/** Escolher destaques, tirar da oferta e apagar. Sem `canCurate`, só leitura. */
+/** Escolher destaques, tirar da oferta e apagar. Sem `canExclude`, só leitura; publicado, já não há destaque a escolher. */
 export function CurationTab({ album, queue }: { album: Album; queue: CurationQueue }) {
   const qc = useQueryClient();
-  const { canCurate } = album.permissions;
+  const { canCurate, canExclude, canDeletePhotos } = album.permissions;
   const { isPhotos, isAdmin } = useMediaAccess();
   // O atalho da aba Pessoas já chega com o filtro.
   const [searchParams] = useSearchParams();
@@ -131,17 +132,22 @@ export function CurationTab({ album, queue }: { album: Album; queue: CurationQue
         emptyTitle={view === "all" ? "Nenhuma foto no álbum" : "Nenhuma foto neste filtro"}
         onLoadMore={() => void loadMore()}
       >
-        <PhotoGrid photos={visible} selected={selected} onOpen={setOpenId} onToggle={canCurate ? toggle : undefined} />
+        <PhotoGrid photos={visible} selected={selected} onOpen={setOpenId} onToggle={canExclude ? toggle : undefined} />
       </PhotoList>
-      {canCurate && (
+      {canExclude && (
         <SelectionBar
           selection={selectedPhotos}
+          canHighlight={canCurate}
           onClear={() => setSelection(NONE)}
           onOp={(op) => void runBatch(op)}
-          onDelete={async (ids) => {
-            await remove(ids);
-            setSelection(NONE);
-          }}
+          onDelete={
+            canDeletePhotos
+              ? async (ids) => {
+                  await remove(ids);
+                  setSelection(NONE);
+                }
+              : undefined
+          }
         />
       )}
       {index >= 0 && (
@@ -151,6 +157,7 @@ export function CurationTab({ album, queue }: { album: Album; queue: CurationQue
           onIndex={showAt}
           onClose={closeViewer}
           canCurate={canCurate}
+          canExclude={canExclude}
           lastReason={lastReason}
           onUndo={() => undo()}
           people={{ albumId: album.id, canTag: (isPhotos || isAdmin) && canTagIn(album.status), onChanged: peopleChanged }}
