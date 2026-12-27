@@ -201,6 +201,11 @@ export const MODELS = [
   // Task 8: checklist e histórico das demandas.
   'mediaTaskChecklistItem',
   'mediaTaskEvent',
+  // Aprovação (etapa 4): versões, etapas, comentários no ponto e a coleção da demanda.
+  'mediaDeliverable',
+  'mediaApprovalStep',
+  'mediaAnnotation',
+  'mediaCollection',
 ] as const;
 export type Model = (typeof MODELS)[number];
 
@@ -276,10 +281,44 @@ const DEFAULTS: Partial<Record<Model, () => Row>> = {
     ministryId: null,
     eventId: null,
     position: 0,
+    approvalRound: 0,
+    collectionId: null,
+    publishedAt: null,
+    canceledAt: null,
     createdById: null,
     createdByName: null,
   }),
   mediaTaskChecklistItem: () => ({ done: false, sortOrder: 0, doneById: null, doneAt: null }),
+  mediaDeliverable: () => ({
+    notes: null,
+    createdById: null,
+    createdByName: null,
+    sentForApprovalAt: null,
+    finalDecision: null,
+    decidedAt: null,
+    withdrawnAt: null,
+  }),
+  mediaDeliverableFile: () => ({ label: null, sortOrder: 0 }),
+  mediaApprovalStep: () => ({
+    approverUserId: null,
+    approverEmail: null,
+    approverPhone: null,
+    tokenHash: null,
+    tokenEnc: null,
+    status: 'WAITING',
+    decision: null,
+    decisionNote: null,
+    dueAt: null,
+    openedAt: null,
+    decidedAt: null,
+    decidedById: null,
+    decidedByName: null,
+    decidedOnBehalf: false,
+    skipReason: null,
+    remindedAt: null,
+  }),
+  mediaAnnotation: () => ({ stepId: null, authorId: null, posX: null, posY: null, timeSeconds: null, resolvedAt: null }),
+  mediaCollection: () => ({ parentId: null, refId: null, coverAssetId: null, sortOrder: 0, createdById: null }),
   mediaTaskEvent: () => ({ fromStatus: null, toStatus: null, meta: null, actorId: null, actorName: null }),
 };
 
@@ -292,6 +331,8 @@ const UNIQUE: Partial<Record<Model, string[][]>> = {
   mediaRequestAttachment: [['requestId', 'assetId']],
   // `requestItemId` (@unique, anulável) fica de fora: o banco falso trataria dois nulos como repetidos.
   mediaTask: [['tenantId', 'number']],
+  mediaDeliverable: [['taskId', 'version']],
+  mediaApprovalStep: [['deliverableId', 'stepOrder']],
 };
 
 type FieldInfo = {

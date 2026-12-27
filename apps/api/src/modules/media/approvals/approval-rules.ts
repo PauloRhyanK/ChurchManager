@@ -75,7 +75,7 @@ export function planSteps(input: {
   request: RequestContacts | null;
   /** Usuários ativos da igreja citados na cadeia. */
   activeUsers: Map<string, { name: string | null; email: string }>;
-  /** Contato corrigido no envio; vale só para a etapa do solicitante. */
+  /** Contato corrigido no envio; só na etapa do solicitante. Campo ausente vale o do pedido; `null` limpa. */
   override?: { name: string; phone?: string | null; email?: string | null };
 }): PlannedStep[] {
   const { request, activeUsers, override } = input;
@@ -96,8 +96,8 @@ export function planSteps(input: {
         ...none,
         approverType: 'REQUESTER',
         approverName: override?.name ?? (named || request.requesterName),
-        approverPhone: override?.phone ?? (named ? request.approverPhone : request.requesterPhone),
-        approverEmail: override?.email ?? (named ? request.approverEmail : request.requesterEmail),
+        approverPhone: override?.phone !== undefined ? override.phone : (named ? request.approverPhone : request.requesterPhone),
+        approverEmail: override?.email !== undefined ? override.email : (named ? request.approverEmail : request.requesterEmail),
       },
     ];
   });

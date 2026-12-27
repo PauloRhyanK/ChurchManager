@@ -3,6 +3,15 @@ import { CryptoService } from '../../common/crypto.service';
 import { AccessModule } from '../access/access.module';
 import { AuthModule } from '../auth/auth.module';
 import { TenantsModule } from '../tenants/tenants.module';
+import { ApprovalAccessService } from './approvals/approval-access.service';
+import { ApprovalLibraryService } from './approvals/approval-library.service';
+import { ApprovalLinksService } from './approvals/approval-links.service';
+import { ApprovalNotifierService } from './approvals/approval-notifier.service';
+import { AssetEraser } from './approvals/asset-eraser';
+import { DeliverableViewService } from './approvals/deliverable.view';
+import { DeliverablesController } from './approvals/deliverables.controller';
+import { DeliverablesService } from './approvals/deliverables.service';
+import { TaskUploadsController } from './approvals/task-uploads.controller';
 import { MediaAssetsController } from './assets/media-assets.controller';
 import { MediaAssetsService } from './assets/media-assets.service';
 import { LibraryActionsService } from './library/library-actions.service';
@@ -76,6 +85,8 @@ import { MediaWorkerService } from './worker/media-worker.service';
     UploadLinksController,
     PublicUploadLinksController,
     UploadBatchesController,
+    DeliverablesController,
+    TaskUploadsController,
 
     // Por último e sozinho: MediaAssetsController (dono de `assets/:id`). Antes dele,
     // uma rota fixa como `assets/facets` cairia no `:id` (o Express casa na ordem de registro).
@@ -123,6 +134,13 @@ import { MediaWorkerService } from './worker/media-worker.service';
     PublicUploadService,
     UploadBatchesRoutine,
     UploadBatchesService,
+    ApprovalAccessService,
+    AssetEraser,
+    DeliverableViewService,
+    DeliverablesService,
+    ApprovalLibraryService,
+    ApprovalLinksService,
+    ApprovalNotifierService,
   ],
   exports: [
     MediaJobRegistry,
