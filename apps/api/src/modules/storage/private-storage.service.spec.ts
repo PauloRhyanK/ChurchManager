@@ -79,6 +79,13 @@ test('createUploadUrl: chave do tenant e URL de PUT válida por 1 hora', async (
   assert.ok(u.pathname.endsWith(key));
 });
 
+test('createUploadUrl: com contentLength o tamanho entra na assinatura; sem ele, não', async () => {
+  const signed = async (input: typeof UP & { contentLength?: number }) =>
+    (new URL((await real().createUploadUrl(input)).url).searchParams.get('X-Amz-SignedHeaders') ?? '').split(';');
+  assert.ok((await signed({ ...UP, contentLength: 1024 })).includes('content-length'));
+  assert.ok(!(await signed(UP)).includes('content-length'));
+});
+
 test('headPrivateObject: tamanho, tipo e etag sem aspas; null quando o R2 responde 404', async () => {
   const ok = fake(async () => ({ ContentLength: 8421337, ContentType: 'image/jpeg', ETag: '"abc"' }));
   assert.deepEqual(await ok.service.headPrivateObject(KEY), { sizeBytes: 8421337, contentType: 'image/jpeg', etag: 'abc' });

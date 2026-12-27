@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, Outlet, useNavigate, type NavigateFunction } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "./AppRoutes";
 
 const ROUTER_FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true };
@@ -229,6 +229,12 @@ describe("AppRoutes — Palavras", () => {
 });
 
 describe("AppRoutes — Mídia", () => {
+  // As rotas de Mídia carregam sob demanda com telas de verdade: carregá-las antes evita que
+  // o primeiro teste gaste nisso o tempo de espera do findByText.
+  beforeAll(async () => {
+    await Promise.all([import("@/features/media/routes"), import("@/features/media/public-routes")]);
+  }, 30_000);
+
   it("com só MEDIA_PHOTOS abre a visão geral, mas não os pedidos", async () => {
     perms.modules = { MEDIA_PHOTOS: "VIEW" };
     renderAt("/midia");

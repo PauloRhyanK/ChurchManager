@@ -1,0 +1,12 @@
+import { Layers, Megaphone } from "lucide-react";
+import type { EntityTab } from "@/components/kit/EntityTabs";
+import { BriefingTab } from "./BriefingTab";
+import { PieceTypesTab } from "./PieceTypesTab";
+
+/** Abas de `/midia/configuracoes`. As etapas seguintes acrescentam uma linha cada. */
+export function mediaSettingsTabs(canEdit: boolean): EntityTab[] {
+  return [
+    { value: "tipos", label: "Tipos de peça", icon: Layers, content: <PieceTypesTab canEdit={canEdit} /> },
+    { value: "briefing", label: "Briefing", icon: Megaphone, content: <BriefingTab canEdit={canEdit} /> },
+  ];
+}
