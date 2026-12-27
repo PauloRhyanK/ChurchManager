@@ -15,26 +15,63 @@ O formato JSON e o caminho do menu NAO sao documentados oficialmente:
 conferir na igreja (docs/HOLYRICS-INTEGRACAO.md).
 """
 
+import copy
 import json
 import os
 import threading
 import time
 import uuid
 
+from . import doc_na_memoria
+
 LIMITE = 200
 
 
 class Preparadas:
-    def __init__(self, caminho):
+    def __init__(self, caminho, documento=None):
+        """`documento`: a alca do documento "musicas_preparadas" na porta da
+        Base (Alicerce, passo B). Com ela, le e grava pela porta e recarrega
+        quando a Base muda a fila por outro caminho; sem ela, o arquivo."""
         self._caminho = caminho
-        self._tranca = threading.Lock()
+        self._documento = documento
+        # RLock: o aviso da propria gravacao chega durante ela, na mesma thread.
+        self._tranca = threading.RLock()
+        self._visto = None
+        self._carregar(self._ler())
+        if documento is not None:
+            doc_na_memoria.inscrever(documento, self)
+
+    def _ler(self):
+        if self._documento is not None:
+            return self._documento.ler()
         try:
-            with open(caminho, "r", encoding="utf-8") as arq:
-                self._itens = [i for i in (json.load(arq) or []) if isinstance(i, dict)]
+            with open(self._caminho, "r", encoding="utf-8") as arq:
+                return json.load(arq)
         except (OSError, ValueError):
-            self._itens = []
+            return None
+
+    def _carregar(self, lido):
+        self._visto = doc_na_memoria.assinatura(lido)
+        self._itens = [i for i in (lido or []) if isinstance(i, dict)]
+
+    def _de_fora(self):
+        with self._tranca:
+            lido = self._documento.ler()
+            if doc_na_memoria.assinatura(lido) != self._visto:
+                self._carregar(lido)
 
     def _gravar(self):
+        if self._documento is not None:
+            dados = copy.deepcopy(self._itens)
+            self._visto = doc_na_memoria.assinatura(dados)
+            try:
+                doc_na_memoria.gravar(self._documento, dados, lambda: self._carregar(self._documento.ler()))
+            except OSError:
+                # Como antes: no arquivo, a fila que nao grava continua na
+                # memoria. No modo base a tela fica sabendo, e nada muda.
+                if self._documento.modo() == "base":
+                    raise
+            return
         temp = self._caminho + ".tmp"
         try:
             pasta = os.path.dirname(self._caminho)

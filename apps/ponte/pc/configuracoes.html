@@ -406,7 +406,7 @@ async function carregarAparelhos() {
   const j = await r.json();
   $('perfil').innerHTML = Object.entries(j.perfis).map(([k, v]) => '<option value="' + k + '">' + k + ' — ' + esc(v) + '</option>').join('');
   $('aparelhos').innerHTML = j.aparelhos.length ? '<ul class="lista">' + j.aparelhos.map(a => '<li class="item"><span class="nome">' + esc(a.nome) + '</span><span class="det">' + esc(a.perfil) +
-    ' · visto ' + new Date(a.visto * 1000).toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'}) + '</span><button class="bt peq perigo" data-revogar="' + a.id + '">Revogar</button></li>').join('') + '</ul>'
+    (a.visto ? ' · visto ' + new Date(a.visto * 1000).toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'}) : '') + '</span><button class="bt peq perigo" data-revogar="' + a.id + '">Revogar</button></li>').join('') + '</ul>'
     : '<p class="vazio-ctx">Nenhum aparelho pareado.</p>';
   $('interv-txt').textContent = j.intervencao_ate ? 'Liberada até ' + new Date(j.intervencao_ate * 1000).toLocaleTimeString('pt-BR', {timeStyle: 'short'}) + '.' : 'Não liberada: o supervisor só acompanha.';
 }

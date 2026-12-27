@@ -493,18 +493,30 @@ def vazio():
 
 class Medicoes:
     """O arquivo das medicoes (calibracao.json, ao lado do modelo do templo).
-    Pode ser retomado outro dia; exporta e importa em JSON."""
+    Pode ser retomado outro dia; exporta e importa em JSON.
 
-    def __init__(self, caminho, agora=time.time):
+    Alicerce, passo B: com `documento` (a alca "templo_calibracao" da porta da
+    Base) no modo base, as medicoes vao pela Base e o arquivo vira espelho."""
+
+    def __init__(self, caminho, agora=time.time, documento=None):
         self._caminho = caminho
         self._agora = agora
+        self._documento = documento
         self._tranca = threading.Lock()
+
+    def _na_base(self):
+        return self._documento is not None and self._documento.modo() == "base"
+
+    def _ler_bruto(self):
+        if self._na_base():
+            return self._documento.ler(None)
+        with open(self._caminho, "r", encoding="utf-8") as arq:
+            return json.load(arq)
 
     def ler(self):
         with self._tranca:
             try:
-                with open(self._caminho, "r", encoding="utf-8") as arq:
-                    dados = mapa_luz.ler_medidas(self._caminho, json.load(arq))
+                dados = mapa_luz.ler_medidas(self._caminho, self._ler_bruto())
             except (OSError, ValueError):
                 return vazio()
         base = vazio()
@@ -515,6 +527,14 @@ class Medicoes:
         return base
 
     def _gravar(self, dados):
+        if self._na_base():
+            try:
+                self._documento.gravar(mapa_luz.carimbar(dados))
+            except (ValueError, TypeError, OSError) as erro:
+                # ErroDaBase e um ValueError; ErroCalibracao nao, e passa
+                # inteira pelo `registrar` ate a tela.
+                raise ErroCalibracao("nada foi gravado: {}".format(erro))
+            return
         pasta = os.path.dirname(self._caminho)
         if pasta:
             os.makedirs(pasta, exist_ok=True)

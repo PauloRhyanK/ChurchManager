@@ -13,6 +13,11 @@ silencio, e sem ninguem notar ate precisar ler.
 
 Entao: arquivo escrito por humano fica escrito por humano; arquivo escrito
 por maquina fica separado e pode ser reescrito a vontade.
+
+Alicerce, passo B: com `usar_documentos`, os dois passam pela porta da Base
+(ponte/base/porta.py). No modo arquivo (o de hoje) nada muda; no modo base a
+Base e a fonte, e o arquivo vira espelho, escrito por `escrever_looks` e
+`escrever_patch` com o mesmo cabecalho.
 """
 
 import os
@@ -48,8 +53,45 @@ class ErroMesa(Exception):
     pass
 
 
+# Alicerce, passo B: a alca de cada arquivo na porta da Base, ou None (o
+# arquivo de hoje). O app.py entrega as duas em `usar_documentos`.
+_DOCUMENTOS = {"looks": None, "patch": None}
+
+
+def usar_documentos(looks=None, patch=None):
+    """Liga as looks e o patch as alcas da porta da Base (ponte/base/porta.py).
+    Com None, volta aos arquivos de hoje. A mesa nao guarda nada em memoria:
+    cada leitura pergunta a alca, que ja devolve o que a copia trouxe."""
+    _DOCUMENTOS["looks"] = looks
+    _DOCUMENTOS["patch"] = patch
+
+
+def _documento(caminho):
+    """A alca que vale para este arquivo agora, ou None (modo arquivo)."""
+    if caminho == CAMINHO_LOOKS:
+        alca = _DOCUMENTOS["looks"]
+    elif caminho == CAMINHO_PATCH:
+        alca = _DOCUMENTOS["patch"]
+    else:
+        alca = None
+    if alca is None or alca.modo() != "base":
+        return None
+    return alca
+
+
+def _interpretar(dados, chave):
+    if not isinstance(dados, dict):
+        dados = {}
+    valor = dados.get(chave)
+    atual = not mapa_luz.ativo() or dados.get("mapa_dmx") == mapa_luz.VERSAO
+    return (valor if isinstance(valor, dict) else {}), atual
+
+
 def _ler(caminho, chave):
     """(valor, esta no mapa DMX atual?). O arquivo antigo nao tem a marca."""
+    alca = _documento(caminho)
+    if alca is not None:
+        return _interpretar(alca.ler({}), chave)
     if not os.path.exists(caminho):
         return {}, True
     try:
@@ -57,29 +99,19 @@ def _ler(caminho, chave):
             dados = yaml.safe_load(arquivo) or {}
     except (OSError, yaml.YAMLError) as erro:
         raise ErroMesa("nao consegui ler {}: {}".format(os.path.basename(caminho), erro))
-    valor = dados.get(chave)
-    atual = not mapa_luz.ativo() or dados.get("mapa_dmx") == mapa_luz.VERSAO
-    return (valor if isinstance(valor, dict) else {}), atual
+    return _interpretar(dados, chave)
 
 
-def _gravar(caminho, chave, valor, cabecalho):
+def _escrever(caminho, dados, cabecalho):
     """Grava num arquivo temporario e so entao troca pelo definitivo.
 
     Sem isso, uma queda de energia no meio da escrita deixaria o arquivo pela
     metade — e um YAML pela metade impede a ponte de subir no domingo. Com a
     troca atomica, ou o arquivo novo esta inteiro, ou o antigo continua la.
+    Falha de disco: OSError.
     """
     pasta = os.path.dirname(caminho)
     temporario = None
-    dados = {chave: valor}
-    if mapa_luz.ativo():
-        dados["mapa_dmx"] = mapa_luz.VERSAO
-        if not _ler(caminho, chave)[1]:
-            # Primeira gravacao no mapa novo: o arquivo antigo fica guardado.
-            raiz, ext = os.path.splitext(caminho)
-            copia = raiz + ".antes-do-mapa-v3" + ext
-            if not os.path.exists(copia):
-                shutil.copyfile(caminho, copia)
     try:
         descritor, temporario = tempfile.mkstemp(dir=pasta, suffix=".tmp")
         with os.fdopen(descritor, "w", encoding="utf-8") as arquivo:
@@ -88,14 +120,49 @@ def _gravar(caminho, chave, valor, cabecalho):
                            default_flow_style=False, sort_keys=True)
         os.replace(temporario, caminho)
         temporario = None
-    except OSError as erro:
-        raise ErroMesa("nao consegui gravar {}: {}".format(os.path.basename(caminho), erro))
     finally:
         if temporario and os.path.exists(temporario):
             try:
                 os.remove(temporario)
             except OSError:
                 pass
+
+
+def escrever_looks(caminho, dados):
+    """O escritor do looks_salvas.yaml na porta da Base (modo arquivo e
+    espelho): o mesmo arquivo de hoje, com o cabecalho."""
+    _escrever(caminho, dados, CABECALHO_LOOKS)
+
+
+def escrever_patch(caminho, dados):
+    """O escritor do patch.yaml na porta da Base, com o cabecalho."""
+    _escrever(caminho, dados, CABECALHO_PATCH)
+
+
+def _gravar(caminho, chave, valor, cabecalho):
+    """Modo arquivo: o arquivo, como sempre. Modo base: a Base, que grava o
+    espelho; recusa da Base ou principal fora vira ErroMesa e nada muda."""
+    dados = {chave: valor}
+    if mapa_luz.ativo():
+        dados["mapa_dmx"] = mapa_luz.VERSAO
+        if not _ler(caminho, chave)[1] and os.path.exists(caminho):
+            # Primeira gravacao no mapa novo: o arquivo antigo fica guardado.
+            raiz, ext = os.path.splitext(caminho)
+            copia = raiz + ".antes-do-mapa-v3" + ext
+            if not os.path.exists(copia):
+                shutil.copyfile(caminho, copia)
+    alca = _documento(caminho)
+    if alca is not None:
+        try:
+            alca.gravar(dados)
+        except (ValueError, TypeError, OSError) as erro:
+            # ErroDaBase e um ValueError; a mensagem ja esta em portugues.
+            raise ErroMesa("nao consegui gravar {}: {}".format(os.path.basename(caminho), erro))
+        return
+    try:
+        _escrever(caminho, dados, cabecalho)
+    except OSError as erro:
+        raise ErroMesa("nao consegui gravar {}: {}".format(os.path.basename(caminho), erro))
 
 
 # -- looks -------------------------------------------------------------------
