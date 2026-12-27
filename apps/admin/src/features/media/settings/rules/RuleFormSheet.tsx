@@ -87,17 +87,17 @@ function Fields({ form, rule }: { form: UseFormReturn<RuleFormValues>; rule?: Ru
 
       <Part title="Quando">
         <FormRow control={control} name="trigger" label="Acontecimento">
-          {(f) => <Choice {...f} options={optionsOf(Object.keys(TRIGGER_LABELS) as RuleTrigger[], TRIGGER_LABELS)} onChange={(t) => changeTrigger(t as RuleTrigger)} />}
+          {(f) => <OptionSelect {...f} options={optionsOf(Object.keys(TRIGGER_LABELS) as RuleTrigger[], TRIGGER_LABELS)} onChange={(t) => changeTrigger(t as RuleTrigger)} />}
         </FormRow>
         {v.trigger === "TASK_MOVED" && (
           <FormRow control={control} name="toStatus" label="Coluna de chegada">
-            {(f) => <Choice {...f} options={columnOptions(MOVED_STATUSES)} />}
+            {(f) => <OptionSelect {...f} options={columnOptions(MOVED_STATUSES)} />}
           </FormRow>
         )}
         {v.trigger === "TASK_STALE" && (
           <div className="grid gap-4 sm:grid-cols-2">
             <FormRow control={control} name="staleStatus" label="Parada em">
-              {(f) => <Choice {...f} options={columnOptions(STALE_STATUSES)} />}
+              {(f) => <OptionSelect {...f} options={columnOptions(STALE_STATUSES)} />}
             </FormRow>
             <FormRow control={control} name="days" label="Há quantos dias">
               {(f) => <DaysInput {...f} min={2} max={60} />}
@@ -132,7 +132,7 @@ function Fields({ form, rule }: { form: UseFormReturn<RuleFormValues>; rule?: Ru
 
       <Part title="Então">
         <FormRow control={control} name="action" label="O que fazer">
-          {(f) => <Choice {...f} options={optionsOf<RuleAction>(actionsFor(v.trigger), ACTION_LABELS)} />}
+          {(f) => <OptionSelect {...f} options={optionsOf<RuleAction>(actionsFor(v.trigger), ACTION_LABELS)} />}
         </FormRow>
         {v.action === "ASSIGN" && (
           <>
@@ -233,30 +233,6 @@ function Part({ title, hint, children }: { title: string; hint?: string; childre
       </div>
       {children}
     </section>
-  );
-}
-
-interface ChoiceProps {
-  value: string;
-  onChange: (value: string) => void;
-  options: FilterOption[];
-}
-
-/** Escolha obrigatória: o `OptionSelect` sempre tem a opção vazia, que aqui não vale. */
-function Choice({ value, onChange, options, ...props }: ChoiceProps) {
-  return (
-    <select
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      {...props}
-    >
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
   );
 }
 

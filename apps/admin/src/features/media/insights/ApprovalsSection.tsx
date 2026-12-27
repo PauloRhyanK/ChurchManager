@@ -1,5 +1,6 @@
 import { BadgeCheck, CalendarCheck, Repeat, Timer } from "lucide-react";
 import { StatGrid } from "@/components/kit";
+import { EVEN_CARDS } from "../stat-cards";
 import { useInsights } from "./api";
 import { daysText, delta, numberText, rateText } from "./format";
 import { Bars, InsightsTable, Section, col } from "./parts";
@@ -18,6 +19,7 @@ export function ApprovalsSection({ params }: { params: InsightsParams }) {
       {(d) => (
         <>
           <StatGrid
+            className={EVEN_CARDS}
             items={[
               {
                 title: "Rodadas por demanda",
@@ -47,7 +49,7 @@ export function ApprovalsSection({ params }: { params: InsightsParams }) {
               },
             ]}
           />
-          <div className="grid items-start gap-6 xl:grid-cols-2">
+          <div className="grid grid-cols-1 items-start gap-6 2xl:grid-cols-2">
             <Bars
               title="Quantas rodadas cada demanda levou"
               series="Demandas"

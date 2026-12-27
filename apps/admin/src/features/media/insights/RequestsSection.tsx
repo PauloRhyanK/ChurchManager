@@ -3,6 +3,7 @@ import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { CHART_AXIS, CHART_GRID, CHART_SERIES, ChartCard, StatGrid } from "@/components/kit";
 import { ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { monthLabel } from "@/features/ledger/reports/api";
+import { EVEN_CARDS } from "../stat-cards";
 import { useInsights } from "./api";
 import { daysText, delta, rateText } from "./format";
 import { InsightsTable, Section, col } from "./parts";
@@ -25,6 +26,7 @@ export function RequestsSection({ params }: { params: InsightsParams }) {
         return (
           <>
             <StatGrid
+              className={EVEN_CARDS}
               items={[
                 {
                   title: "Recebidos",
@@ -69,7 +71,7 @@ export function RequestsSection({ params }: { params: InsightsParams }) {
               rowKey={(r) => r.month}
               chart={<MonthlyChart rows={months} withDelivered={Boolean(tasks)} />}
             />
-            <div className="grid items-start gap-6 xl:grid-cols-2">
+            <div className="grid grid-cols-1 items-start gap-6 2xl:grid-cols-2">
               <InsightsTable<RequestsInsights["byMinistry"][number]>
                 title="Por ministério"
                 file="pedidos-por-ministerio"
@@ -115,9 +117,9 @@ function MonthlyChart({ rows, withDelivered }: { rows: MonthRow[]; withDelivered
         <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: CHART_AXIS }} fontSize={12} />
         <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={32} fontSize={12} />
         <ChartTooltip cursor={{ fill: "hsl(var(--muted) / 0.5)" }} content={<ChartTooltipContent />} />
-        <ChartLegend content={<ChartLegendContent />} />
-        <Bar dataKey="received" fill={CHART_SERIES[0]} radius={[4, 4, 0, 0]} maxBarSize={40} />
-        {withDelivered && <Bar dataKey="delivered" fill={CHART_SERIES[1]} radius={[4, 4, 0, 0]} maxBarSize={40} />}
+        <ChartLegend itemSorter={null} content={<ChartLegendContent />} />
+        <Bar dataKey="received" fill={CHART_SERIES[0]} radius={[4, 4, 0, 0]} barSize={28} />
+        {withDelivered && <Bar dataKey="delivered" fill={CHART_SERIES[1]} radius={[4, 4, 0, 0]} barSize={28} />}
       </BarChart>
     </ChartCard>
   );

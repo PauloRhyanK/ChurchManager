@@ -1,6 +1,7 @@
 import { CalendarCheck, KanbanSquare, PackageCheck, Timer } from "lucide-react";
 import { StatGrid } from "@/components/kit";
 import { MEDIA_TASK_STATUS } from "../tasks/labels";
+import { EVEN_CARDS } from "../stat-cards";
 import { useInsights } from "./api";
 import { daysText, delta, rateText } from "./format";
 import { Bars, InsightsTable, Section, col } from "./parts";
@@ -13,6 +14,7 @@ export function TasksSection({ params }: { params: InsightsParams }) {
       {(d) => (
         <>
           <StatGrid
+            className={EVEN_CARDS}
             items={[
               {
                 title: "Entregues",
@@ -52,7 +54,7 @@ export function TasksSection({ params }: { params: InsightsParams }) {
             text={daysText}
             footer="Média de dias em cada coluna, nas demandas entregues no período."
           />
-          <div className="grid items-start gap-6 xl:grid-cols-2">
+          <div className="grid grid-cols-1 items-start gap-6 2xl:grid-cols-2">
             <InsightsTable<TasksInsights["byPieceType"][number]>
               title="Por tipo de peça"
               file="demandas-por-tipo"

@@ -14,13 +14,13 @@ interface OptionSelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>
   value: string;
   onChange: (value: string) => void;
   options: FilterOption[];
-  /** Texto da opção vazia. */
-  emptyLabel: string;
+  /** Texto da opção vazia. Sem ele, a escolha é obrigatória. */
+  emptyLabel?: string;
   /** Nome do valor atual, para quando ele não está mais nas opções. */
   currentLabel?: string;
 }
 
-/** Lista de escolha nativa, com a opção vazia. */
+/** Lista de escolha nativa, com a opção vazia quando há `emptyLabel`. */
 export const OptionSelect = forwardRef<HTMLSelectElement, OptionSelectProps>(
   ({ value, onChange, options, emptyLabel, currentLabel, className, ...props }, ref) => (
     <select
@@ -33,7 +33,7 @@ export const OptionSelect = forwardRef<HTMLSelectElement, OptionSelectProps>(
       )}
       {...props}
     >
-      <option value="">{emptyLabel}</option>
+      {emptyLabel !== undefined && <option value="">{emptyLabel}</option>}
       {/* Quem saiu da equipe, evento apagado: o valor gravado continua à vista. */}
       {value !== "" && !options.some((o) => o.value === value) && <option value={value}>{currentLabel ?? "Fora da lista"}</option>}
       {options.map((o) => (

@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { usePermissions } from "@/features/access/hooks/use-permissions";
 import { errorText } from "@/features/members/shared/helpers";
 import { formatDate } from "@/lib/format";
+import { EVEN_CARDS } from "../stat-cards";
 import { ALBUM_STATE, photoCount } from "../photos/labels";
 import { MEDIA_TASK_STATUS } from "../tasks/labels";
 import { TASKS_PATH } from "../tasks/paths";
@@ -91,7 +92,7 @@ export function OverviewTab() {
         )
       )}
 
-      <div className="grid items-start gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
         <div className="space-y-6 empty:hidden">
           {block("upcoming", "Próximas entregas", upcoming, () => (
             <TaskRows tasks={upcoming!} empty="Nenhuma entrega com prazo" showAssignee />
@@ -189,7 +190,7 @@ function Counters({ counters: c }: { counters: NonNullable<Overview["counters"]>
       href: overviewLinks.inbox,
     });
   }
-  return <StatGrid items={items} columns={items.length === 4 ? 4 : 3} />;
+  return <StatGrid className={EVEN_CARDS} items={items} columns={items.length === 4 ? 4 : 3} />;
 }
 
 type BlockLink = { to: string; label: string };

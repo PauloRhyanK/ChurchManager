@@ -94,7 +94,8 @@ export function Bars({ title, series, data, text, horizontal, footer }: BarsProp
   return (
     <ChartCard title={title} config={{ value: { label: series, color: CHART_SERIES[0] } }} empty={rows.every((r) => r.value === 0)} heightClassName="h-56" footer={footer}>
       <BarChart data={rows} layout={horizontal ? "vertical" : "horizontal"} margin={horizontal ? { right: 64 } : { top: 20 }} accessibilityLayer>
-        <CartesianGrid horizontal={!horizontal} vertical={horizontal} stroke={CHART_GRID} />
+        {/* Deitado, o eixo de valores não aparece: o número já está na ponta da barra. */}
+        {!horizontal && <CartesianGrid vertical={false} stroke={CHART_GRID} />}
         {horizontal ? <XAxis type="number" hide /> : <XAxis {...category} />}
         {horizontal ? <YAxis type="category" width={96} {...category} /> : <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={32} fontSize={12} />}
         <ChartTooltip cursor={cursor} content={<ChartTooltipContent />} />

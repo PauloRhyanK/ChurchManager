@@ -14,7 +14,8 @@ export class InsightsQueryDto {
 
   /** Traz também os números do período anterior, do mesmo tamanho. */
   @IsOptional()
-  @Transform(({ value }: { value: unknown }) => (value === 'true' ? true : value === 'false' ? false : value))
+  // Lê o valor cru: a conversão implícita da API já teria transformado a string 'false' em `true`.
+  @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => ({ true: true, false: false })[String(obj[key])] ?? obj[key])
   @IsBoolean({ message: '$property deve ser true ou false' })
   compare?: boolean;
 }
