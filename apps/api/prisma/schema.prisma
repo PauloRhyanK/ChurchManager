@@ -243,6 +243,9 @@ model Tenant {
   mediaFaces             MediaFace[]
   mediaPersonMatches     MediaPersonMatch[]
   mediaPhotoSettings     MediaPhotoSettings?
+  mediaPhotoPackages     MediaPhotoPackage[]
+  mediaPhotoPackageItems MediaPhotoPackageItem[]
+  mediaPhotoOrders       MediaPhotoOrder[]
   // ===== fim MÍDIA — FOTOS =====
 
   @@map("tenants")
@@ -1608,6 +1611,7 @@ model Member {
 
   mediaFaceEnrollment MediaFaceEnrollment?
   mediaPersonMatches  MediaPersonMatch[]
+  mediaPhotoPackages  MediaPhotoPackage[]
 
   @@unique([tenantId, cpf])
   @@unique([tenantId, registrationNumber])
@@ -2458,6 +2462,8 @@ model LedgerSettings {
   eventsCategoryId       String?  @map("events_category_id") @db.Uuid
   titheCategoryId        String?  @map("tithe_category_id") @db.Uuid
   offeringCategoryId     String?  @map("offering_category_id") @db.Uuid
+  /// Contribuição pelas fotos do culto. Nulo = Doações.
+  mediaPhotosCategoryId  String?  @map("media_photos_category_id") @db.Uuid
   /// Repasse da filial para a sede, em centésimos de por cento (1000 = 10%). Financeiro 6.
   remittancePercentBps   Int?     @map("remittance_percent_bps")
   /// Categorias de receita que formam a base do repasse. Vazio = dízimos e ofertas (categorias padrão acima).
@@ -4097,6 +4103,8 @@ model MediaAlbum {
   closeNoticeAt    DateTime?        @map("close_notice_at")
   publishedAt      DateTime?        @map("published_at")
   closedAt         DateTime?        @map("closed_at")
+  /// Sem custo: os pacotes nascem liberados.
+  freeRelease      Boolean          @default(false) @map("free_release")
   /// Números guardados ao encerrar: { photos, highlights, excluded, deleted }.
   /// A etapa 9 acrescenta people, matches e removalRequests.
   closeStats       Json?            @map("close_stats")
@@ -4108,6 +4116,7 @@ model MediaAlbum {
   tenant      Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   photos      MediaAlbumPhoto[]
   recognition MediaAlbumRecognition?
+  packages    MediaPhotoPackage[]
 
   /// Um álbum por culto. Vários nulos são aceitos (álbum de evento ou avulso).
   @@unique([tenantId, worshipServiceId])
@@ -4118,31 +4127,36 @@ model MediaAlbum {
 
 /// Uma foto do álbum. O arquivo é um MediaAsset (origem ALBUM, fora do acervo até virar destaque).
 model MediaAlbumPhoto {
-  id             String               @id @default(uuid()) @db.Uuid
-  tenantId       String               @map("tenant_id") @db.Uuid
-  albumId        String               @map("album_id") @db.Uuid
-  assetId        String               @unique @map("asset_id") @db.Uuid
+  id                   String               @id @default(uuid()) @db.Uuid
+  tenantId             String               @map("tenant_id") @db.Uuid
+  albumId              String               @map("album_id") @db.Uuid
+  assetId              String               @unique @map("asset_id") @db.Uuid
   /// Destaque: a foto entra no acervo.
-  highlight      Boolean              @default(false)
+  highlight            Boolean              @default(false)
   /// Fora da oferta ao membro (a oferta chega na etapa 8).
-  excluded       Boolean              @default(false)
-  excludeReason  MediaAlbumExclusion? @map("exclude_reason")
-  curatedById    String?              @map("curated_by_id") @db.Uuid
-  curatedByName  String?              @map("curated_by_name") @db.VarChar(255)
-  curatedAt      DateTime?            @map("curated_at")
+  excluded             Boolean              @default(false)
+  excludeReason        MediaAlbumExclusion? @map("exclude_reason")
+  curatedById          String?              @map("curated_by_id") @db.Uuid
+  curatedByName        String?              @map("curated_by_name") @db.VarChar(255)
+  curatedAt            DateTime?            @map("curated_at")
   /// Preenchido só enquanto os rostos da foto estão no índice do motor.
-  facesIndexedAt DateTime?            @map("faces_indexed_at")
+  facesIndexedAt       DateTime?            @map("faces_indexed_at")
   /// Saiu da oferta sozinha, por criança em primeiro plano.
-  autoExcluded   Boolean              @default(false) @map("auto_excluded")
+  autoExcluded         Boolean              @default(false) @map("auto_excluded")
   /// Uma pessoa devolveu a foto à oferta; o sistema não tira de novo.
-  minorOverride  Boolean              @default(false) @map("minor_override")
-  createdAt      DateTime             @default(now()) @map("created_at")
+  minorOverride        Boolean              @default(false) @map("minor_override")
+  /// Pedido de retirada feito pelo site por quem aparece na foto (`removalRequestedById` é a ficha).
+  removalRequestedAt   DateTime?            @map("removal_requested_at")
+  removalRequestedById String?              @map("removal_requested_by_id") @db.Uuid
+  removalNote          String?              @map("removal_note") @db.VarChar(255)
+  createdAt            DateTime             @default(now()) @map("created_at")
 
-  tenant        Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  album         MediaAlbum         @relation(fields: [albumId], references: [id], onDelete: Cascade)
-  asset         MediaAsset         @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  tenant        Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  album         MediaAlbum              @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  asset         MediaAsset              @relation(fields: [assetId], references: [id], onDelete: Cascade)
   faces         MediaFace[]
   personMatches MediaPersonMatch[]
+  packageItems  MediaPhotoPackageItem[]
 
   @@index([tenantId])
   @@index([albumId, excluded])
@@ -4162,6 +4176,10 @@ model MediaPhotoSettings {
   /// Dias de guarda do álbum depois da curadoria. Na etapa 8 vira a janela de oferta.
   offerDays        Int      @default(60) @map("offer_days")
   notifyEmails     String[] @map("notify_emails")
+  /// Para onde vai o valor da contribuição, mostrado ao membro. Vazio = texto padrão.
+  contributionText String?  @map("contribution_text") @db.VarChar(120)
+  /// Dias antes de encerrar em que sai o aviso de últimos dias.
+  lastDaysNotice   Int      @default(7) @map("last_days_notice")
   createdAt        DateTime @default(now()) @map("created_at")
   updatedAt        DateTime @updatedAt @map("updated_at")
 
@@ -4323,6 +4341,112 @@ model MediaPersonMatch {
   @@index([memberId, status])
   @@index([faceId])
   @@map("media_person_matches")
+}
+
+enum MediaPhotoPackageStatus {
+  OFFERED
+  RELEASED
+  EXPIRED
+}
+
+enum MediaPhotoReleaseReason {
+  PAID
+  FREE_ALBUM
+  COURTESY
+}
+
+enum MediaPhotoOrderStatus {
+  PENDING
+  CONFIRMED
+  EXPIRED
+  CANCELED
+}
+
+/// As fotos de uma pessoa num álbum.
+model MediaPhotoPackage {
+  id               String                   @id @default(uuid()) @db.Uuid
+  tenantId         String                   @map("tenant_id") @db.Uuid
+  albumId          String                   @map("album_id") @db.Uuid
+  memberId         String                   @map("member_id") @db.Uuid
+  status           MediaPhotoPackageStatus  @default(OFFERED)
+  releaseReason    MediaPhotoReleaseReason? @map("release_reason")
+  releasedAt       DateTime?                @map("released_at")
+  /// Só na cortesia.
+  releasedById     String?                  @map("released_by_id") @db.Uuid
+  releasedByName   String?                  @map("released_by_name") @db.VarChar(255)
+  releaseNote      String?                  @map("release_note") @db.VarChar(255)
+  noticeSentAt     DateTime?                @map("notice_sent_at")
+  lastDaysNoticeAt DateTime?                @map("last_days_notice_at")
+  firstViewedAt    DateTime?                @map("first_viewed_at")
+  /// releasedAt + 12 meses.
+  downloadUntil    DateTime?                @map("download_until")
+  zipKey           String?                  @map("zip_key") @db.VarChar(512)
+  zipBuiltAt       DateTime?                @map("zip_built_at")
+  downloads        Int                      @default(0)
+  lastDownloadAt   DateTime?                @map("last_download_at")
+  createdAt        DateTime                 @default(now()) @map("created_at")
+  updatedAt        DateTime                 @updatedAt @map("updated_at")
+
+  tenant Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  album  MediaAlbum              @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  member Member                  @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  items  MediaPhotoPackageItem[]
+  orders MediaPhotoOrder[]
+
+  @@unique([albumId, memberId])
+  @@index([tenantId, status])
+  @@index([memberId])
+  @@map("media_photo_packages")
+}
+
+/// Foto entregue num pacote liberado. Pacote oferecido não tem itens: o conteúdo é calculado.
+model MediaPhotoPackageItem {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  packageId    String   @map("package_id") @db.Uuid
+  albumPhotoId String   @map("album_photo_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  package    MediaPhotoPackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  albumPhoto MediaAlbumPhoto   @relation(fields: [albumPhotoId], references: [id], onDelete: Cascade)
+
+  @@unique([packageId, albumPhotoId])
+  @@index([tenantId])
+  @@index([albumPhotoId])
+  @@map("media_photo_package_items")
+}
+
+/// Pedido de contribuição por um pacote. O dinheiro fica registrado em FinancialTransaction.
+model MediaPhotoOrder {
+  id             String                @id @default(uuid()) @db.Uuid
+  tenantId       String                @map("tenant_id") @db.Uuid
+  packageId      String                @map("package_id") @db.Uuid
+  amountCents    Int                   @map("amount_cents")
+  status         MediaPhotoOrderStatus @default(PENDING)
+  idempotencyKey String                @map("idempotency_key") @db.VarChar(128)
+  /// FinancialPayerProfile e FinancialTransaction. UUIDs simples.
+  payerProfileId String?               @map("payer_profile_id") @db.Uuid
+  transactionId  String?               @map("transaction_id") @db.Uuid
+  asaasPaymentId String?               @map("asaas_payment_id") @db.VarChar(64)
+  /// Código "copia e cola", para mostrar de novo enquanto o pedido espera.
+  pixPayload     String?               @map("pix_payload") @db.Text
+  pixExpiresAt   DateTime?             @map("pix_expires_at")
+  invoiceUrl     String?               @map("invoice_url") @db.VarChar(512)
+  confirmedAt    DateTime?             @map("confirmed_at")
+  canceledAt     DateTime?             @map("canceled_at")
+  /// Pago quando o pacote já estava liberado por outro pedido.
+  duplicate      Boolean               @default(false)
+  createdAt      DateTime              @default(now()) @map("created_at")
+  updatedAt      DateTime              @updatedAt @map("updated_at")
+
+  tenant  Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  package MediaPhotoPackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, idempotencyKey])
+  @@index([asaasPaymentId])
+  @@index([packageId, status])
+  @@map("media_photo_orders")
 }
 
 // ===== fim MÍDIA — FOTOS =====
