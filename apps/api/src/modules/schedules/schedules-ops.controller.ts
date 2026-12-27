@@ -138,10 +138,11 @@ export class SchedulesOpsController {
   checkinList(@CurrentUser() u: AuthUser, @Query() q: CheckinListQueryDto) {
     return this.checkin.list(u.tenantId, q.eventId, q.ministryId);
   }
-  /** Ponto de extensão do reconhecimento facial: identificada a pessoa, o painel chama aqui. */
+  /** Presença pelo reconhecimento facial; grava o uso (`FACE_MATCHED`) uma vez. */
   @Post('checkin/by-member') @EDIT()
   checkinByMember(@CurrentUser() u: AuthUser, @Body() dto: CheckinByMemberDto) {
-    return this.checkin.byMember(u.tenantId, u.userId, dto.eventId, dto.memberId);
+    const face = dto.score === undefined ? undefined : { score: dto.score, confirmed: dto.confirmed ?? false };
+    return this.checkin.byMember(u.tenantId, u.userId, dto.eventId, dto.memberId, face);
   }
   @Post('checkin/:id') @EDIT()
   checkinMark(@CurrentUser() u: AuthUser, @Param('id', uuid()) id: string, @Body() dto: CheckinActionDto) {

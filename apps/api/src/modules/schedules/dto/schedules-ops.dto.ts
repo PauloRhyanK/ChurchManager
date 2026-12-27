@@ -5,11 +5,14 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsNumber,
   IsOptional,
   IsString,
   IsUUID,
   Matches,
+  Max,
   MaxLength,
+  Min,
   MinLength,
   ValidateNested,
 } from 'class-validator';
@@ -91,6 +94,10 @@ export class CheckinActionDto {
 export class CheckinByMemberDto {
   @IsUUID() eventId!: string;
   @IsUUID() memberId!: string;
+  /** Similaridade do rosto reconhecido. Ausente quando a pessoa foi escolhida pelo nome: não é uso facial. */
+  @IsOptional() @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(-1) @Max(1) score?: number;
+  /** true quando o reconhecimento precisou de um toque de confirmação. */
+  @IsOptional() @IsBoolean() confirmed?: boolean;
 }
 
 // ---------- Relatórios ----------

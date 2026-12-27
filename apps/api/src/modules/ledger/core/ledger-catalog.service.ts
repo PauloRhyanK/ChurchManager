@@ -66,7 +66,21 @@ export class LedgerCatalogService {
     return c;
   }
 
+  /** Vínculos opcionais precisam ser desta igreja: o banco não tem chave estrangeira para eles. */
+  private async assertLinks(
+    tenantId: string,
+    l: { memberId?: string | null; branchId?: string | null; ministryId?: string | null; eventId?: string | null; cellId?: string | null },
+  ) {
+    const own = (id: string) => ({ where: { id, tenantId }, select: { id: true } });
+    if (l.memberId && !(await this.prisma.member.findFirst(own(l.memberId)))) throw new BadRequestException('Pessoa não encontrada.');
+    if (l.branchId && !(await this.prisma.churchBranch.findFirst(own(l.branchId)))) throw new BadRequestException('Filial não encontrada.');
+    if (l.ministryId && !(await this.prisma.ministry.findFirst(own(l.ministryId)))) throw new BadRequestException('Ministério não encontrado.');
+    if (l.eventId && !(await this.prisma.event.findFirst(own(l.eventId)))) throw new BadRequestException('Evento não encontrado.');
+    if (l.cellId && !(await this.prisma.cell.findFirst(own(l.cellId)))) throw new BadRequestException('Célula não encontrada.');
+  }
+
   async createCostCenter(tenantId: string, actorId: string, dto: CreateCostCenterDto) {
+    await this.assertLinks(tenantId, dto);
     const row = await this.prisma.$transaction(async (tx) => {
       const created = await tx.ledgerCostCenter.create({
         data: {
@@ -91,6 +105,7 @@ export class LedgerCatalogService {
 
   async updateCostCenter(tenantId: string, actorId: string, id: string, dto: UpdateCostCenterDto) {
     const before = await this.getCostCenter(tenantId, id);
+    await this.assertLinks(tenantId, dto);
     const row = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.ledgerCostCenter.update({
         where: { id },
@@ -169,6 +184,7 @@ export class LedgerCatalogService {
   async createContact(tenantId: string, actorId: string, dto: CreateContactDto) {
     const isCompany = dto.isCompany ?? true;
     this.checkDocument(isCompany, dto.document);
+    await this.assertLinks(tenantId, { memberId: dto.memberId });
     const row = await this.prisma.$transaction(async (tx) => {
       const created = await tx.ledgerContact.create({
         data: {
@@ -195,6 +211,7 @@ export class LedgerCatalogService {
   async updateContact(tenantId: string, actorId: string, id: string, dto: UpdateContactDto) {
     const before = await this.getContact(tenantId, id);
     this.checkDocument(dto.isCompany ?? before.isCompany, dto.document !== undefined ? dto.document : before.document);
+    await this.assertLinks(tenantId, { memberId: dto.memberId });
     const row = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.ledgerContact.update({
         where: { id },

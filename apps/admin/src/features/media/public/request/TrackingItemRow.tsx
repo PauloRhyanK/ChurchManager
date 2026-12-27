@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import { StatusBadge, statusProps } from "@/components/kit";
 import { formatDate } from "@/lib/format";
 import { MEDIA_TASK_STATUS } from "../../requests/labels";
@@ -16,7 +17,16 @@ export function TrackingItemRow({ item, requestStatus }: { item: TrackingView["i
         {item.task?.dueDate && <p className="text-xs text-muted-foreground">Previsto para {formatDate(item.task.dueDate)}</p>}
       </div>
       {item.task ? (
-        <StatusBadge {...statusProps(MEDIA_TASK_STATUS, item.task.status)} />
+        <div className="flex flex-none flex-col items-end gap-1.5">
+          <StatusBadge {...statusProps(MEDIA_TASK_STATUS, item.task.status)} />
+          {item.task.approvalUrl ? (
+            <Button asChild size="sm">
+              <a href={item.task.approvalUrl}>Aprovar</a>
+            </Button>
+          ) : (
+            item.task.status === "IN_APPROVAL" && <span className="text-xs text-muted-foreground">Aguardando aprovação</span>
+          )}
+        </div>
       ) : (
         <span className="text-sm text-muted-foreground">{waiting ? "Aguardando a equipe" : "Não entrou na produção"}</span>
       )}

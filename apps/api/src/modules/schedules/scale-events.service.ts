@@ -13,7 +13,9 @@ import {
 } from './dto/schedules.dto';
 import { ScaleHistoryService } from './scale-history.service';
 import {
+  HOLDS_SLOT,
   endOfLocalDay,
+  eventEnd,
   localParts,
   localToDate,
   notFound,
@@ -186,6 +188,9 @@ export class ScaleEventsService {
       if (found !== ministryIds.length) throw new BadRequestException('Algum ministério não foi encontrado.');
     }
     if (!templates.size) templates = new Map();
+    if (dto.branchId && !(await this.prisma.churchBranch.count({ where: { id: dto.branchId, tenantId } }))) {
+      throw new BadRequestException('Filial não encontrada.');
+    }
 
     const dates = dto.periodicity ? occurrenceDates(date, dto.periodicity, dto.repeatUntil!) : [date];
     const worships =
@@ -275,17 +280,24 @@ export class ScaleEventsService {
         const endTime =
           dto.endTime === undefined ? (ev.endsAt ? localParts(ev.endsAt).time : null) : dto.endTime;
         if (endTime && endTime <= time) throw new BadRequestException('A hora final deve ser depois da inicial.');
+        const startsAt = localToDate(date, time);
+        const endsAt = endTime ? localToDate(date, endTime) : null;
         await tx.scaleEvent.update({
           where: { id: ev.id },
           data: {
             ...(dto.name !== undefined && { name: dto.name }),
             ...(dto.description !== undefined && { description: dto.description }),
             ...(dto.location !== undefined && { location: dto.location }),
-            startsAt: localToDate(date, time),
-            endsAt: endTime ? localToDate(date, endTime) : null,
+            startsAt,
+            endsAt,
             ...(ev.id === base.id && dto.worshipServiceId !== undefined && { worshipServiceId: dto.worshipServiceId }),
             ...(ev.id === base.id && dto.eventId !== undefined && { eventId: dto.eventId }),
           },
+        });
+        // Os links de confirmação já enviados valem até um dia depois do fim, também na data nova.
+        await tx.scaleVolunteeringToken.updateMany({
+          where: { tenantId, volunteering: { eventId: ev.id } },
+          data: { expiresAt: new Date(eventEnd(startsAt, endsAt).getTime() + 24 * 3600 * 1000) },
         });
         await this.history.add(tenantId, ev.id, { id: actorId }, 'EVENT_UPDATED', 'Dados do evento alterados.', tx);
       }
@@ -360,8 +372,9 @@ export class ScaleEventsService {
         for (let idx = 0; idx < dto.items.length; idx++) {
           const it = dto.items[idx];
           const cur = existing.find((e) => e.roleId === it.roleId);
-          if (cur && cur._count.volunteerings > it.maxVolunteers) {
-            throw new BadRequestException(`A função "${cur.role.name}" já tem ${cur._count.volunteerings} voluntário(s); o máximo não pode ser menor.`);
+          const holding = cur ? await tx.scaleVolunteering.count({ where: { slotId: cur.id, ...HOLDS_SLOT } }) : 0;
+          if (cur && holding > it.maxVolunteers) {
+            throw new BadRequestException(`A função "${cur.role.name}" já tem ${holding} voluntário(s); o máximo não pode ser menor.`);
           }
           await tx.scaleSlot.upsert({
             where: { scheduleId_roleId: { scheduleId: schedule.id, roleId: it.roleId } },
@@ -390,9 +403,10 @@ export class ScaleEventsService {
         let filled = 0;
         let notNotified = 0;
         const slots = s.slots.map((sl) => {
-          filled += sl.volunteerings.length;
+          const holding = sl.volunteerings.filter((v) => v.status !== ScaleVolunteeringStatus.DECLINED).length;
+          filled += holding;
           notNotified += sl.volunteerings.filter((v) => v.status === ScaleVolunteeringStatus.NOT_NOTIFIED).length;
-          return { slotId: sl.id, roleId: sl.roleId, roleName: sl.role.name, min: sl.minVolunteers, max: sl.maxVolunteers, filled: sl.volunteerings.length };
+          return { slotId: sl.id, roleId: sl.roleId, roleName: sl.role.name, min: sl.minVolunteers, max: sl.maxVolunteers, filled: holding };
         });
         total += filled;
         draft += notNotified;

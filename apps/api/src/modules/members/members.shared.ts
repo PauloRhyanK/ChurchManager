@@ -7,6 +7,9 @@ export const PHOTO_FOLDER = 'members/photos';
 
 export type Actor = { id: string };
 
+/** Autor registrado quando é a própria pessoa quem age, pela conta do site. */
+export const SITE_ACTOR = { name: 'Membro, pelo site' };
+
 export const STATUS_LABEL: Record<string, string> = {
   VISITOR: 'Visitante',
   ATTENDEE: 'Congregado',
@@ -41,6 +44,23 @@ export function rethrowUnique(error: unknown): never {
     throw new ConflictException('Já existe um registro igual.');
   }
   throw error;
+}
+
+const FACE_MIN_AGE = 18;
+
+/** Nascidos até esta data já têm 18 anos: só deles se guarda ou compara dado facial. */
+export function adultBirthLimit(now = new Date()): Date {
+  return new Date(Date.UTC(now.getUTCFullYear() - FACE_MIN_AGE, now.getUTCMonth(), now.getUTCDate()));
+}
+
+/** Sem data de nascimento, bloqueia. */
+export function assertAdultForFace(birthDate: Date | null) {
+  if (!birthDate) {
+    throw new BadRequestException('Informe a data de nascimento na ficha: dados faciais só para maiores de 18 anos.');
+  }
+  if (birthDate > adultBirthLimit()) {
+    throw new BadRequestException('Dados faciais só podem ser cadastrados para maiores de 18 anos.');
+  }
 }
 
 export function parseDateOnly(value: string | null | undefined): Date | null | undefined {

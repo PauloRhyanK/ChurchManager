@@ -5,7 +5,7 @@ import { PublicRespondDto } from './dto/schedules-ops.dto';
 import { ScaleHistoryService } from './scale-history.service';
 import { ScaleSettingsService } from './scale-settings.service';
 import { hashScaleToken } from './scale-tokens.service';
-import { localParts, memberDisplayName } from './schedules.shared';
+import { SLOT_TAKEN, assertSlotHasRoom, localParts, memberDisplayName } from './schedules.shared';
 
 const S = ScaleVolunteeringStatus;
 const INVALID = 'Link inválido ou expirado. Peça um novo ao líder do seu ministério.';
@@ -80,7 +80,10 @@ export class ScalePublicService {
     const now = new Date();
     if (dto.action === 'CONFIRM') {
       if (!r.canConfirm) throw new BadRequestException('Esta escala não está aguardando confirmação.');
-      await this.prisma.scaleVolunteering.update({ where: { id: v.id }, data: { status: S.CONFIRMED, respondedAt: now, declineReason: null } });
+      await this.prisma.$transaction(async (tx) => {
+        if (v.status === S.DECLINED) await assertSlotHasRoom(tx, v.slotId, SLOT_TAKEN);
+        await tx.scaleVolunteering.update({ where: { id: v.id }, data: { status: S.CONFIRMED, respondedAt: now, declineReason: null } });
+      });
       await this.history.add(v.tenantId, v.eventId, { name: `${name} (link)` }, 'CONFIRMED', `${name} confirmou presença pelo link (${v.role.name}).`);
     } else {
       if (!r.canDecline) throw new BadRequestException(r.hint ?? 'Não é possível recusar esta escala.');

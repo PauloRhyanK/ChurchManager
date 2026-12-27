@@ -100,6 +100,9 @@ export const membersApi = {
 
   setUserLink: async (id: string, adminUserId: string | null) => (await api.put(`${BASE}/${id}/user-link`, { adminUserId })).data,
 
+  /** Corta o acesso da conta do site à ficha. */
+  unlinkSiteAccount: async (id: string, reason: string) => (await api.delete(`${BASE}/${id}/site-account`, { data: { reason } })).data,
+
   options: async (): Promise<MemberOptions> => (await api.get(`${BASE}/settings/options`)).data,
   titles: async (): Promise<{ items: MemberTitle[] }> => (await api.get(`${BASE}/settings/titles`)).data,
   createTitle: async (body: { name: string }) => (await api.post(`${BASE}/settings/titles`, body)).data,

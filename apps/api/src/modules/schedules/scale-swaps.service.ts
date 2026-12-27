@@ -13,6 +13,7 @@ import { localParts, memberDisplayName, notFound } from './schedules.shared';
 
 const S = ScaleVolunteeringStatus;
 const W = ScaleSwapStatus;
+const CLOSED = 'Este pedido de troca não está mais aberto.';
 
 type SwapRow = Prisma.ScaleSwapRequestGetPayload<{
   include: { volunteering: { include: { event: true; role: { select: { name: true } }; schedule: { select: { ministryId: true } } } } };
@@ -87,6 +88,12 @@ export class ScaleSwapsService {
     const n = await this.names(tenantId, [sw.requestedByMemberId, replacementId]);
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
+      // Só o primeiro a fechar o pedido leva a vaga; quem chega junto recebe a mensagem de encerrado.
+      const won = await tx.scaleSwapRequest.updateMany({
+        where: { id: sw.id, status: W.OPEN, replacementMemberId: sw.replacementMemberId },
+        data: { status: W.ACCEPTED, replacementMemberId: replacementId, resolvedAt: now },
+      });
+      if (!won.count) throw new BadRequestException(CLOSED);
       await tx.scaleVolunteeringToken.deleteMany({ where: { volunteeringId: v.id } });
       await tx.scaleVolunteering.update({
         where: { id: v.id },
@@ -102,7 +109,6 @@ export class ScaleSwapsService {
           checkoutAt: null,
         },
       });
-      await tx.scaleSwapRequest.update({ where: { id: sw.id }, data: { status: W.ACCEPTED, replacementMemberId: replacementId, resolvedAt: now } });
       await this.history.add(
         tenantId,
         v.eventId,
@@ -221,7 +227,7 @@ export class ScaleSwapsService {
     const me = await this.mine.requireMember(tenantId, userId);
     await this.expire(tenantId);
     const sw = await this.load(tenantId, id);
-    if (sw.status !== W.OPEN || sw.replacementMemberId) throw new BadRequestException('Este pedido de troca não está mais aberto.');
+    if (sw.status !== W.OPEN || sw.replacementMemberId) throw new BadRequestException(CLOSED);
     if (sw.requestedByMemberId === me.id) throw new BadRequestException('Você não pode aceitar a própria troca.');
     if (sw.suggestedMemberId && sw.suggestedMemberId !== me.id) throw new BadRequestException('Este pedido foi sugerido a outra pessoa.');
     const { available } = await this.grid.candidates(tenantId, sw.volunteering.slotId, {});
@@ -230,7 +236,8 @@ export class ScaleSwapsService {
     }
     const settings = await this.settings.resolve(tenantId, sw.volunteering.schedule.ministryId);
     if (settings.swapRequiresApproval) {
-      await this.prisma.scaleSwapRequest.update({ where: { id }, data: { replacementMemberId: me.id } });
+      const won = await this.prisma.scaleSwapRequest.updateMany({ where: { id, status: W.OPEN, replacementMemberId: null }, data: { replacementMemberId: me.id } });
+      if (!won.count) throw new BadRequestException(CLOSED);
       await this.history.add(tenantId, sw.volunteering.eventId, { id: userId }, 'SWAP_ACCEPTED', `${memberDisplayName(me)} aceitou assumir a vaga (${sw.volunteering.role.name}); aguarda aprovação do líder.`);
       await this.mail(await this.leaderEmails(tenantId, sw.volunteering.schedule.ministryId), 'Troca aguardando sua aprovação', `${memberDisplayName(me)} aceitou assumir ${this.describe(sw)}.`);
       return { ok: true, status: 'WAITING_APPROVAL' as const };

@@ -12,7 +12,7 @@ export const mediaNav: ModuleNav = {
     { title: "Pedidos", url: "/midia/pedidos", modules: ["MEDIA_ADMIN"] },
     { title: "Demandas", url: "/midia/demandas" },
     { title: "Acervo", url: "/midia/acervo" },
-    { title: "Fotos do culto", url: "/midia/fotos", modules: ["MEDIA_PHOTOS"] },
+    { title: "Fotos do culto", url: "/midia/fotos", modules: ["MEDIA_PHOTOS", "MEDIA_ADMIN"] },
     { title: "Configurações", url: "/midia/configuracoes", modules: ["MEDIA_ADMIN"] },
   ],
 };

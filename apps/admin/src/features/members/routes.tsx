@@ -10,6 +10,7 @@ import MembersSettingsPage from "./settings/MembersSettingsPage";
 import CardsPage from "./cards/CardsPage";
 import FaceTestPage from "./face/FaceTestPage";
 import FacePresencePage from "./face/FacePresencePage";
+import SiteRequestsPage from "./site-requests/SiteRequestsPage";
 import MemberProfilePage from "./profile/MemberProfilePage";
 
 /**
@@ -24,6 +25,7 @@ export default function MembersRoutes() {
       <Route path="aniversariantes" element={<BirthdaysPage />} />
       <Route path="importar" element={<ImportMembersPage />} />
       <Route path="duplicados" element={<DuplicatesPage />} />
+      <Route path="pedidos-do-site" element={<SiteRequestsPage />} />
       <Route path="carteirinhas" element={<CardsPage />} />
       <Route path="relatorios" element={<MembersReportsPage />} />
       <Route path="configuracoes" element={<MembersSettingsPage />} />

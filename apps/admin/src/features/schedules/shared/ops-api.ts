@@ -57,7 +57,14 @@ export const opsApi = {
   checkinList: (eventId: string) =>
     api.get<{ event: { id: string; name: string; date: string; time: string }; items: CheckinRow[] }>(`${BASE}/checkin`, { params: { eventId } }).then((r) => r.data),
   checkinMark: (id: string, action: "in" | "out" | "undo") => api.post(`${BASE}/checkin/${id}`, { action }).then((r) => r.data),
-  checkinByMember: (eventId: string, memberId: string) => api.post(`${BASE}/checkin/by-member`, { eventId, memberId }).then((r) => r.data),
+  /** `face` só quando o rosto foi mesmo reconhecido: a API registra o uso uma única vez. */
+  checkinByMember: (eventId: string, memberId: string, face?: { score: number; confirmed: boolean }) =>
+    api
+      .post<{ ok: true; count: number; alreadyPresent: boolean }>(
+        `${BASE}/checkin/by-member`,
+        face ? { eventId, memberId, score: face.score, confirmed: face.confirmed } : { eventId, memberId },
+      )
+      .then((r) => r.data),
 
   reportVolunteers: (params: { from: string; to: string; ministryId?: string }) =>
     api.get<{ items: VolunteerReportRow[] }>(`${BASE}/reports/volunteers`, { params: clean(params) }).then((r) => r.data.items),

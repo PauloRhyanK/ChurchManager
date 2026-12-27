@@ -144,6 +144,8 @@ model Tenant {
   memberImportJobs          MemberImportJob[]
   memberDuplicateCandidates MemberDuplicateCandidate[]
   memberLinkSuggestions     MemberLinkSuggestion[]
+  memberSiteLinkRequests    MemberSiteLinkRequest[]
+  memberChangeRequests      MemberChangeRequest[]
   // ===== fim MEMBROS =====
 
   // ===== LEDGER — dono: fluxos do Financeiro (livro-caixa) =====
@@ -232,6 +234,9 @@ model Tenant {
   // ===== fim MÍDIA — DEMANDAS =====
 
   // ===== MÍDIA — FOTOS — dono: Mídia 6, 7 e 8 =====
+  mediaAlbums        MediaAlbum[]
+  mediaAlbumPhotos   MediaAlbumPhoto[]
+  mediaPhotoSettings MediaPhotoSettings?
   // ===== fim MÍDIA — FOTOS =====
 
   @@map("tenants")
@@ -1568,8 +1573,10 @@ model Member {
   howFoundChurch        String?              @map("how_found_church") @db.VarChar(255)
   /// Observações restritas: só quem tem MEMBERS nível EDIT lê.
   adminNotes            String?              @map("admin_notes") @db.Text
-  /// ID do usuário no Supabase legado do site; sem FK.
+  /// Conta do site ligada à ficha (id do usuário no login do site); sem FK. Única por igreja: índice parcial na migration.
   legacyUserId          String?              @map("legacy_user_id") @db.Uuid
+  /// Quando a conta do site foi ligada.
+  siteLinkedAt          DateTime?            @map("site_linked_at")
   archivedAt            DateTime?            @map("archived_at")
   createdById           String?              @map("created_by_id") @db.Uuid
   createdAt             DateTime             @default(now()) @map("created_at")
@@ -1589,6 +1596,7 @@ model Member {
   payerProfiles   FinancialPayerProfile[]
   registrations   EventRegistration[]
   linkSuggestions MemberLinkSuggestion[]
+  changeRequests  MemberChangeRequest[]
 
   @@unique([tenantId, cpf])
   @@unique([tenantId, registrationNumber])
@@ -1871,6 +1879,71 @@ model MemberConsentTerm {
   @@unique([tenantId, purpose])
   @@index([tenantId])
   @@map("member_consent_terms")
+}
+
+enum MemberSiteRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELED
+}
+
+/// Pedido de ligação entre uma conta do site e uma ficha. Os dados declarados são apagados na decisão.
+/// Um pendente por conta: índice único parcial na migration.
+model MemberSiteLinkRequest {
+  id              String                  @id @default(uuid()) @db.Uuid
+  tenantId        String                  @map("tenant_id") @db.Uuid
+  siteUserId      String                  @map("site_user_id") @db.Uuid
+  accountEmail    String?                 @map("account_email") @db.VarChar(255)
+  declaredName    String?                 @map("declared_name") @db.VarChar(255)
+  declaredCpf     String?                 @map("declared_cpf") @db.Char(11)
+  declaredBirth   DateTime?               @map("declared_birth") @db.Date
+  /// HMAC do CPF: conta pedidos por CPF sem guardar o número depois da decisão.
+  cpfHash         String                  @map("cpf_hash") @db.Char(64)
+  tooManyAttempts Boolean                 @default(false) @map("too_many_attempts")
+  status          MemberSiteRequestStatus @default(PENDING)
+  /// Ligada sem passar pela equipe.
+  automatic       Boolean                 @default(false)
+  /// UUID simples, sem relação: a ficha pode ser juntada ou apagada depois.
+  memberId        String?                 @map("member_id") @db.Uuid
+  /// IN_PERSON | PHONE | DOCUMENT
+  verifiedBy      String?                 @map("verified_by") @db.VarChar(16)
+  decisionNote    String?                 @map("decision_note") @db.VarChar(255)
+  decidedById     String?                 @map("decided_by_id") @db.Uuid
+  decidedAt       DateTime?               @map("decided_at")
+  createdAt       DateTime                @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status, createdAt])
+  @@index([tenantId, siteUserId, createdAt])
+  @@index([tenantId, cpfHash, createdAt])
+  @@map("member_site_link_requests")
+}
+
+/// Pedido de correção de um campo da ficha. Os valores são apagados na decisão.
+/// Um pendente por ficha e campo: índice único parcial na migration.
+model MemberChangeRequest {
+  id             String                  @id @default(uuid()) @db.Uuid
+  tenantId       String                  @map("tenant_id") @db.Uuid
+  memberId       String                  @map("member_id") @db.Uuid
+  /// fullName | socialName | email | birthDate | cpf
+  field          String                  @db.VarChar(32)
+  previousValue  String?                 @map("previous_value") @db.VarChar(255)
+  requestedValue String?                 @map("requested_value") @db.VarChar(255)
+  status         MemberSiteRequestStatus @default(PENDING)
+  /// Lida pela pessoa quando o pedido é recusado.
+  message        String?                 @db.VarChar(255)
+  decidedById    String?                 @map("decided_by_id") @db.Uuid
+  decidedAt      DateTime?               @map("decided_at")
+  createdAt      DateTime                @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status, createdAt])
+  @@index([memberId])
+  @@map("member_change_requests")
 }
 
 // ===== fim MEMBROS =====
@@ -3309,6 +3382,7 @@ model MediaAsset {
   taskAssets         MediaTaskAsset[]
   deliverableFiles   MediaDeliverableFile[]
   // ----- relações de volta: FOTOS (etapa 6) -----
+  albumPhoto MediaAlbumPhoto?
 
   @@index([tenantId, inLibrary, status])
   @@index([tenantId, kind])
@@ -3903,4 +3977,103 @@ model MediaAnnotation {
 // ===== fim MÍDIA — DEMANDAS =====
 
 // ===== MÍDIA — FOTOS — dono: Mídia 6, 7 e 8 =====
+enum MediaAlbumStatus {
+  OPEN
+  CURATION
+  READY
+  PUBLISHED
+  CLOSED
+}
+
+enum MediaAlbumExclusion {
+  QUALITY
+  DUPLICATE
+  MINOR
+  SENSITIVE
+  OTHER
+}
+
+model MediaAlbum {
+  id               String           @id @default(uuid()) @db.Uuid
+  tenantId         String           @map("tenant_id") @db.Uuid
+  title            String           @db.VarChar(160)
+  date             DateTime         @db.Date
+  /// Origem do álbum; UUID simples. No máximo um dos dois; os dois vazios = avulso.
+  worshipServiceId String?          @map("worship_service_id") @db.Uuid
+  eventId          String?          @map("event_id") @db.Uuid
+  status           MediaAlbumStatus @default(OPEN)
+  /// Coleção do acervo, criada no primeiro destaque. UUID simples.
+  collectionId     String?          @map("collection_id") @db.Uuid
+  coverPhotoId     String?          @map("cover_photo_id") @db.Uuid
+  uploadsClosedAt  DateTime?        @map("uploads_closed_at")
+  readyAt          DateTime?        @map("ready_at")
+  /// Data prevista para encerrar: readyAt + prazo de guarda.
+  closesAt         DateTime?        @map("closes_at")
+  closeNoticeAt    DateTime?        @map("close_notice_at")
+  publishedAt      DateTime?        @map("published_at")
+  closedAt         DateTime?        @map("closed_at")
+  /// Números guardados ao encerrar: { photos, highlights, excluded, deleted }.
+  /// A etapa 9 acrescenta people, matches e removalRequests.
+  closeStats       Json?            @map("close_stats")
+  createdById      String?          @map("created_by_id") @db.Uuid
+  createdByName    String?          @map("created_by_name") @db.VarChar(255)
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  tenant Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  photos MediaAlbumPhoto[]
+
+  /// Um álbum por culto. Vários nulos são aceitos (álbum de evento ou avulso).
+  @@unique([tenantId, worshipServiceId])
+  @@index([tenantId, date])
+  @@index([tenantId, status])
+  @@map("media_albums")
+}
+
+/// Uma foto do álbum. O arquivo é um MediaAsset (origem ALBUM, fora do acervo até virar destaque).
+model MediaAlbumPhoto {
+  id            String               @id @default(uuid()) @db.Uuid
+  tenantId      String               @map("tenant_id") @db.Uuid
+  albumId       String               @map("album_id") @db.Uuid
+  assetId       String               @unique @map("asset_id") @db.Uuid
+  /// Destaque: a foto entra no acervo.
+  highlight     Boolean              @default(false)
+  /// Fora da oferta ao membro (a oferta chega na etapa 8).
+  excluded      Boolean              @default(false)
+  excludeReason MediaAlbumExclusion? @map("exclude_reason")
+  curatedById   String?              @map("curated_by_id") @db.Uuid
+  curatedByName String?              @map("curated_by_name") @db.VarChar(255)
+  curatedAt     DateTime?            @map("curated_at")
+  createdAt     DateTime             @default(now()) @map("created_at")
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  album  MediaAlbum @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  asset  MediaAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([albumId, excluded])
+  @@index([albumId, highlight])
+  @@map("media_album_photos")
+}
+
+model MediaPhotoSettings {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String   @unique @map("tenant_id") @db.Uuid
+  /// Texto da marca d'água. Vazio = nome da igreja.
+  watermarkText    String?  @map("watermark_text") @db.VarChar(60)
+  /// Logo do acervo (PNG com fundo transparente). UUID simples.
+  watermarkAssetId String?  @map("watermark_asset_id") @db.Uuid
+  /// De 10 a 60 (%).
+  watermarkOpacity Int      @default(30) @map("watermark_opacity")
+  /// Dias de guarda do álbum depois da curadoria. Na etapa 8 vira a janela de oferta.
+  offerDays        Int      @default(60) @map("offer_days")
+  notifyEmails     String[] @map("notify_emails")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("media_photo_settings")
+}
+
 // ===== fim MÍDIA — FOTOS =====

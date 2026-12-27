@@ -22,9 +22,9 @@ export class ListLinksQueryDto extends PageQueryDto {
 }
 
 export class AcceptBatchDto {
-  /** Aceita só as pendentes deste tipo (CPF ou usuário legado). Nunca e-mail + nome. */
-  @IsIn(['CPF', 'LEGACY_USER'])
-  matchBy!: 'CPF' | 'LEGACY_USER';
+  /** Em lote só por CPF. Conta do site e e-mail + nome são aceitos um a um. */
+  @IsIn(['CPF'])
+  matchBy!: 'CPF';
 
   @IsOptional()
   @IsIn(['PAYER_PROFILE', 'EVENT_REGISTRATION'])

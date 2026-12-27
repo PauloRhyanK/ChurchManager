@@ -4,8 +4,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { PrivateStorageService } from '../storage/private-storage.service';
 import { CreateConsentDto } from './dto/member.dto';
-import { Actor, MODULE, PURPOSE_LABEL, parseDateOnly } from './members.shared';
-import { MembersTimelineService } from './members-timeline.service';
+import { Actor, MODULE, PURPOSE_LABEL, SITE_ACTOR, assertAdultForFace, parseDateOnly } from './members.shared';
+import { MembersTimelineService, type TimelineActor } from './members-timeline.service';
 import { MembersSettingsService } from './members-settings.service';
 
 @Injectable()
@@ -21,8 +21,9 @@ export class MembersConsentsService {
   ) {}
 
   private async assertMember(tenantId: string, id: string) {
-    const m = await this.prisma.member.findFirst({ where: { id, tenantId }, select: { id: true } });
+    const m = await this.prisma.member.findFirst({ where: { id, tenantId }, select: { id: true, birthDate: true } });
     if (!m) throw new NotFoundException('Pessoa não encontrada.');
+    return m;
   }
 
   async list(tenantId: string, memberId: string) {
@@ -46,7 +47,8 @@ export class MembersConsentsService {
   }
 
   async grant(tenantId: string, actor: Actor, memberId: string, dto: CreateConsentDto) {
-    await this.assertMember(tenantId, memberId);
+    const member = await this.assertMember(tenantId, memberId);
+    if (dto.purpose === MemberConsentPurpose.BIOMETRICS) assertAdultForFace(member.birthDate);
     const active = await this.prisma.memberConsent.findFirst({
       where: { tenantId, memberId, purpose: dto.purpose, revokedAt: null },
     });
@@ -88,10 +90,84 @@ export class MembersConsentsService {
     return { id };
   }
 
+  /** Aceite dado pela própria pessoa, pelo site. Vale só para a versão do termo que ela leu. */
+  async grantByMember(
+    tenantId: string,
+    memberId: string,
+    input: { purpose: MemberConsentPurpose; termVersion: string },
+  ): Promise<{ id: string }> {
+    await this.assertMember(tenantId, memberId);
+    const term = await this.settings.currentTerm(tenantId, input.purpose);
+    if (term.version !== input.termVersion) {
+      throw new ConflictException({ code: 'TERM_CHANGED', message: 'O termo mudou. Leia de novo antes de aceitar.' });
+    }
+    return this.prisma.$transaction(async (tx) => {
+      // Dois cliques ao mesmo tempo não podem gravar dois consentimentos vigentes.
+      await tx.$queryRaw`SELECT id FROM members WHERE id = ${memberId}::uuid AND tenant_id = ${tenantId}::uuid FOR UPDATE`;
+      const active = await tx.memberConsent.findFirst({
+        where: { tenantId, memberId, purpose: input.purpose, revokedAt: null },
+        select: { id: true },
+      });
+      if (active) {
+        throw new ConflictException({ code: 'ALREADY_GRANTED', message: 'Já existe um consentimento vigente para esta finalidade.' });
+      }
+      const c = await tx.memberConsent.create({
+        data: {
+          tenantId,
+          memberId,
+          purpose: input.purpose,
+          termVersion: term.version,
+          termText: term.text,
+          method: 'SELF_SERVICE',
+          grantedAt: new Date(),
+          collectedById: null,
+          collectedBy: SITE_ACTOR.name,
+        },
+      });
+      await this.timeline.add(tx, tenantId, memberId, SITE_ACTOR, {
+        kind: 'CONSENT_GRANTED',
+        title: `Consentimento registrado: ${PURPOSE_LABEL[input.purpose]}`,
+      });
+      await this.audit.record(
+        {
+          tenantId,
+          actor: SITE_ACTOR,
+          module: MODULE,
+          entityType: 'MemberConsent',
+          entityId: c.id,
+          action: 'CREATE',
+          meta: { memberId, purpose: input.purpose, method: 'SELF_SERVICE' },
+        },
+        tx,
+      );
+      return { id: c.id };
+    });
+  }
+
+  /** Retirada feita por quem não tem usuário no painel (a própria pessoa). Mesmo caminho de `revoke`. */
+  async revokeWithoutUser(
+    tenantId: string,
+    memberId: string,
+    consentId: string,
+    input: { reason: string; actorName: string },
+  ): Promise<void> {
+    await this.revokeAs(tenantId, { name: input.actorName }, memberId, consentId, input.reason);
+  }
+
   async revoke(tenantId: string, actor: Actor, memberId: string, consentId: string, reason: string | null | undefined) {
+    return this.revokeAs(tenantId, actor, memberId, consentId, reason);
+  }
+
+  private async revokeAs(
+    tenantId: string,
+    actor: TimelineActor,
+    memberId: string,
+    consentId: string,
+    reason: string | null | undefined,
+  ) {
     const consent = await this.prisma.memberConsent.findFirst({ where: { id: consentId, memberId, tenantId } });
     if (!consent) throw new NotFoundException('Consentimento não encontrado.');
-    if (consent.revokedAt) throw new ConflictException('Este consentimento já foi revogado.');
+    if (consent.revokedAt) throw new ConflictException({ code: 'ALREADY_REVOKED', message: 'Este consentimento já foi revogado.' });
 
     let faceKeys: string[] = [];
     let hadFace = false;

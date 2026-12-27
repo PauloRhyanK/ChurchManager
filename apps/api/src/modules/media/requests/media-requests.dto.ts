@@ -36,7 +36,7 @@ const maxChars = (max: number, each = false) =>
 const trimmed = (value: unknown) => (typeof value === 'string' ? value.trim() : value);
 
 /** Texto opcional: aparado; vazio vira `null`. */
-function OptionalText(max: number) {
+export function OptionalText(max: number) {
   return applyDecorators(
     IsOptional(),
     Transform(({ value }: { value: unknown }) => {
@@ -49,7 +49,7 @@ function OptionalText(max: number) {
 }
 
 /** Telefone com DDD: máscara e +55 saem; ficam 10 ou 11 dígitos. Vazio vira `null` (só nos opcionais passa). */
-function Phone(optional: boolean) {
+export function Phone(optional: boolean) {
   return applyDecorators(
     ...(optional ? [IsOptional()] : []),
     Transform(({ value }: { value: unknown }) => {
@@ -63,7 +63,7 @@ function Phone(optional: boolean) {
 }
 
 /** E-mail opcional, aparado e em minúsculas; vazio vira `null`. */
-function OptionalEmail() {
+export function OptionalEmail() {
   return applyDecorators(
     IsOptional(),
     Transform(({ value }: { value: unknown }) => {

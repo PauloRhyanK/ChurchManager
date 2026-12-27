@@ -89,9 +89,11 @@ export class AsaasLedgerBridgeService {
   /** Ponto de chamada do webhook: depois do commit, sem nunca rejeitar. */
   syncPayment(tenantId: string, paymentId: string): Promise<BridgeResult> {
     const key = `${tenantId}:${paymentId}`;
-    const running = this.inFlight.get(key);
-    if (running) return running;
-    const p = this.run(tenantId, paymentId).finally(() => this.inFlight.delete(key));
+    // Em fila, nunca descartada: a execução em andamento pode ter lido o estado antes desta notícia (ex.: estorno logo após a confirmação).
+    const previous = this.inFlight.get(key);
+    const p: Promise<BridgeResult> = (previous ? previous.then(() => this.run(tenantId, paymentId)) : this.run(tenantId, paymentId)).finally(() => {
+      if (this.inFlight.get(key) === p) this.inFlight.delete(key);
+    });
     this.inFlight.set(key, p);
     return p;
   }
@@ -193,7 +195,18 @@ export class AsaasLedgerBridgeService {
     if (main && main.status === 'CANCELED' && main.cancelReason?.startsWith(CANCEL_PREFIX)) {
       mainRestored = await this.restore(tenantId, main.id, main.paidAt);
       restored = mainRestored || restored;
-      if (fee && fee.status === 'CANCELED' && fee.cancelReason?.startsWith(CANCEL_PREFIX)) await this.restore(tenantId, fee.id, fee.paidAt);
+      const feeReverted = fee?.status === 'CANCELED' && !!fee.cancelReason?.startsWith(CANCEL_PREFIX);
+      if (mainRestored) {
+        if (fee && feeReverted) await this.restore(tenantId, fee.id, fee.paidAt);
+      } else {
+        // O mês do cancelado fechou: ele fica como está e o dinheiro entra de novo, na data de hoje.
+        await this.entries.releaseCanceledRef(tenantId, source, paymentId);
+        main = null;
+        if (feeReverted) {
+          await this.entries.releaseCanceledRef(tenantId, source, `${paymentId}:fee`);
+          fee = null;
+        }
+      }
     }
     const cfg = await this.settings.get(tenantId);
     const payload = await this.paymentPayload(tenantId, paymentId, rows);
@@ -343,6 +356,8 @@ export class AsaasLedgerBridgeService {
     const cat = (await this.categories.findBySystemKey(tenantId, 'expense.other'))?.id ?? (await this.categories.findBySystemKey(tenantId, 'expense.fees'))?.id;
     if (!cat) throw new Error('Categoria de despesa não encontrada para lançar o estorno.');
     const splits = await this.prisma.ledgerEntrySplit.findMany({ where: { entryId: main.id }, select: { costCenterId: true, amountCents: true } });
+    // Um estorno anterior desfeito (cobrança voltou a valer) não impede o novo.
+    await this.entries.releaseCanceledRef(tenantId, source, `${paymentId}:refund`);
     await this.entries.createSystemEntry(tenantId, {
       kind: 'EXPENSE',
       source,

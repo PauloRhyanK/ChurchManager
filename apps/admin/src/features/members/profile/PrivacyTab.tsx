@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, Link2, MessageCircle, ScanFace, ShieldCheck, ShieldOff, UserCog } from "lucide-react";
+import { Camera, Globe, Link2, MessageCircle, ScanFace, ShieldCheck, ShieldOff, UserCog } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -34,6 +34,7 @@ const ICON: Record<ConsentPurpose, typeof Camera> = {
 
 const grantSchema = z.object({ method: z.string().min(1, "Escolha como foi coletado."), grantedAt: z.string() });
 const revokeSchema = z.object({ reason: z.string() });
+const siteSchema = z.object({ reason: z.string().trim().min(2, "Informe o motivo.").max(255, "Use até 255 caracteres.") });
 const linkSchema = z.object({ adminUserId: z.string() });
 
 export function PrivacyTab({ member, canEdit }: { member: MemberDetail; canEdit: boolean }) {
@@ -42,6 +43,7 @@ export function PrivacyTab({ member, canEdit }: { member: MemberDetail; canEdit:
   const [granting, setGranting] = useState<ConsentPurpose | null>(null);
   const [revoking, setRevoking] = useState<ConsentRecord | null>(null);
   const [linking, setLinking] = useState(false);
+  const [closingSite, setClosingSite] = useState(false);
   const refresh = () => qc.invalidateQueries({ queryKey: memberKeys.all });
 
   const consents = useQuery({ queryKey: memberKeys.consents(member.id), queryFn: () => membersApi.consents(member.id) });
@@ -153,6 +155,47 @@ export function PrivacyTab({ member, canEdit }: { member: MemberDetail; canEdit:
           {!canLink && canEdit && <p className="mt-1 text-xs text-muted-foreground">Ligar exige também a permissão de editar usuários.</p>}
         </CardContent>
       </Card>
+
+      <Card>
+        <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Globe className="h-4 w-4 text-muted-foreground" aria-hidden="true" /> Conta do site
+          </CardTitle>
+          {canEdit && member.siteAccount.linked && (
+            <Button size="sm" variant="outline" className="text-destructive" onClick={() => setClosingSite(true)}>
+              Desligar
+            </Button>
+          )}
+        </CardHeader>
+        <CardContent className="text-sm">
+          {member.siteAccount.linked ? (
+            <>Ligada{member.siteAccount.linkedAt ? ` desde ${formatDate(member.siteAccount.linkedAt)}` : ""}. A pessoa vê os próprios dados na área do membro.</>
+          ) : (
+            <span className="text-muted-foreground">Nenhuma conta do site ligada a esta ficha.</span>
+          )}
+        </CardContent>
+      </Card>
+
+      <SideSheetForm<z.infer<typeof siteSchema>, z.infer<typeof siteSchema>>
+        open={closingSite}
+        onOpenChange={setClosingSite}
+        title="Desligar conta do site"
+        description="A conta perde o acesso aos dados desta ficha na hora, e as correções pendentes são canceladas. Para voltar, a pessoa pede de novo no site e a equipe aprova."
+        schema={siteSchema}
+        defaultValues={{ reason: "" }}
+        submitLabel="Desligar"
+        onSubmit={(v) => membersApi.unlinkSiteAccount(member.id, v.reason)}
+        onSuccess={() => {
+          void refresh();
+          toast.success("Conta do site desligada.");
+        }}
+      >
+        {(form) => (
+          <FormRow control={form.control} name="reason" label="Motivo" description="Fica no histórico da ficha. Só a equipe vê.">
+            {(f) => <Input maxLength={255} {...f} />}
+          </FormRow>
+        )}
+      </SideSheetForm>
 
       <SideSheetForm<z.infer<typeof grantSchema>, z.infer<typeof grantSchema>>
         open={granting !== null}

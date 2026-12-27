@@ -22,9 +22,9 @@ const SUBJECTS: Record<TaskEmailKind, (n: number) => string> = {
   COMMENT: (n) => `Nova mensagem na demanda ${n}`,
 };
 
-const P = 'font-size: 15px; line-height: 1.6; margin: 0 0 16px;';
+export const P = 'font-size: 15px; line-height: 1.6; margin: 0 0 16px;';
 const NOTE = 'font-size: 13px; line-height: 1.6; color: #6b7280; margin: 0;';
-const QUOTE = `${P} padding: 12px 16px; background: #f3f4f6; border-radius: 8px;`;
+export const QUOTE = `${P} padding: 12px 16px; background: #f3f4f6; border-radius: 8px;`;
 
 const dueText = (ymd: string | null) => (ymd ? `Prazo: ${ymd.split('-').reverse().join('/')}` : 'Sem prazo definido');
 
@@ -65,11 +65,12 @@ export function buildAssignedTasksEmail(input: Pick<TaskEmailInput, 'to' | 'chur
 
 type LayoutInput = { to: string; subject: string; churchName: string; url: string; button: string; html: string; text: string[] };
 
-function layout({ to, subject, churchName, url, button, html: body, text: lines }: LayoutInput): EmailMessage {
+/** Corpo comum dos e-mails da equipe. `html` já vem escapado; assunto, endereço e igreja são escapados aqui. */
+export function layout({ to, subject, churchName, url, button, html: body, text: lines }: LayoutInput): EmailMessage {
   const urlHtml = escapeHtml(url);
   const html = `
   <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 32px 24px; color: #111827;">
-    <h1 style="font-size: 20px; margin: 0 0 16px;">${subject}</h1>${body}
+    <h1 style="font-size: 20px; margin: 0 0 16px;">${escapeHtml(subject)}</h1>${body}
     <p style="text-align: center; margin: 8px 0 24px;">
       <a href="${urlHtml}" style="display: inline-block; background: #4f46e5; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-size: 15px; font-weight: 600;">${button}</a>
     </p>

@@ -151,7 +151,7 @@ function LinksTab({ canEdit }: { canEdit: boolean }) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        Liga pessoas aos pagadores e inscritos que já existem. CPF e usuário do site podem ser aceitos em lote; e-mail com nome, só um a um.
+        Liga pessoas aos pagadores e inscritos que já existem. Por CPF dá para aceitar em lote; por usuário do site ou e-mail com nome, só um a um.
       </p>
       {canEdit && (
         <div className="flex flex-wrap gap-2">
@@ -161,9 +161,6 @@ function LinksTab({ canEdit }: { canEdit: boolean }) {
           </Button>
           <Button variant="outline" className="gap-2" disabled={!p?.CPF || batch.isPending} onClick={() => batch.mutate({ matchBy: "CPF" })}>
             <Check className="h-4 w-4" aria-hidden="true" /> Aceitar todos por CPF ({p?.CPF ?? 0})
-          </Button>
-          <Button variant="outline" className="gap-2" disabled={!p?.LEGACY_USER || batch.isPending} onClick={() => batch.mutate({ matchBy: "LEGACY_USER" })}>
-            <Check className="h-4 w-4" aria-hidden="true" /> Aceitar todos por usuário do site ({p?.LEGACY_USER ?? 0})
           </Button>
           <Button variant="outline" className="gap-2" disabled={!summary.data?.orphanPayers || create.isPending} onClick={() => create.mutate()}>
             <UserPlus className="h-4 w-4" aria-hidden="true" /> Criar fichas de pagadores sem membro ({summary.data?.orphanPayers ?? 0})

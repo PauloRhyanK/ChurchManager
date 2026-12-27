@@ -9,7 +9,9 @@ import { ScaleHealthService } from './scale-health.service';
 import { ResolvedScaleSettings, ScaleSettingsService } from './scale-settings.service';
 import { ScaleTokensService } from './scale-tokens.service';
 import {
+  HOLDS_SLOT,
   WARNING_LABELS,
+  assertSlotHasRoom,
   eventEnd,
   localParts,
   memberDisplayName,
@@ -130,7 +132,7 @@ export class ScaleGridService {
   private async slotCtx(tenantId: string, slotId: string): Promise<SlotCtx> {
     const slot = await this.prisma.scaleSlot.findFirst({
       where: { id: slotId, tenantId },
-      include: { role: true, schedule: { include: { event: true } }, _count: { select: { volunteerings: true } } },
+      include: { role: true, schedule: { include: { event: true } }, _count: { select: { volunteerings: { where: HOLDS_SLOT } } } },
     });
     if (!slot) notFound('Vaga');
     return slot;
@@ -237,6 +239,7 @@ export class ScaleGridService {
     }
     const codes = ev.warnings.filter((c) => c === 'BLOCKED' || c === 'UNAVAILABLE' || c === 'CONFLICT' || c === 'SAME_DAY');
     const created = await this.prisma.$transaction(async (tx) => {
+      await assertSlotHasRoom(tx, slot.id, 'Esta vaga já está completa.');
       if (dto.addRole && ev.warnings.includes('NO_ROLE')) {
         await tx.scaleVolunteerRole.upsert({
           where: { memberId_roleId: { memberId: member.id, roleId: slot.roleId } },

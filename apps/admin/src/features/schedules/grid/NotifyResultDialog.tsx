@@ -16,6 +16,7 @@ export function NotifyResultDialog({ result, onClose }: { result: NotifyResult |
       toast.error("Não foi possível copiar.");
     }
   };
+  const failed = result?.members.filter((m) => m.hasEmail && !m.emailed).length ?? 0;
   return (
     <Dialog open={!!result} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-md">
@@ -23,7 +24,11 @@ export function NotifyResultDialog({ result, onClose }: { result: NotifyResult |
           <DialogTitle>
             {result?.notified} escala(s) {result?.autoConfirmed ? "confirmada(s)" : "enviada(s)"}
           </DialogTitle>
-          <DialogDescription>Quem tem e-mail já foi avisado. Para os demais, chame pelo WhatsApp ou copie o link.</DialogDescription>
+          <DialogDescription>
+            {failed
+              ? `O e-mail falhou para ${failed} ${failed === 1 ? "pessoa" : "pessoas"}. Chame quem não recebeu pelo WhatsApp ou copie o link.`
+              : "Quem tem e-mail já foi avisado. Para os demais, chame pelo WhatsApp ou copie o link."}
+          </DialogDescription>
         </DialogHeader>
         <ul className="divide-y rounded-md border">
           {result?.members.map((m) => {
@@ -33,9 +38,12 @@ export function NotifyResultDialog({ result, onClose }: { result: NotifyResult |
                 {m.emailed ? (
                   <MailCheck className="h-4 w-4 shrink-0 text-emerald-600" aria-label="E-mail enviado" />
                 ) : (
-                  <MailX className="h-4 w-4 shrink-0 text-amber-600" aria-label={m.hasEmail ? "Falha no e-mail" : "Sem e-mail"} />
+                  <MailX className="h-4 w-4 shrink-0 text-amber-600" aria-hidden={m.hasEmail} aria-label={m.hasEmail ? undefined : "Sem e-mail"} />
                 )}
-                <span className="min-w-0 flex-1 truncate text-sm">{m.name}</span>
+                <span className="min-w-0 flex-1 truncate text-sm">
+                  {m.name}
+                  {m.hasEmail && !m.emailed && <span className="block text-xs text-amber-600">Falha no e-mail</span>}
+                </span>
                 {digits.length >= 10 && (
                   <IconButton
                     icon={MessageCircle}

@@ -128,7 +128,9 @@ describe("acompanhamento do pedido", () => {
       view({
         status: "ACCEPTED",
         items: [
-          { pieceType: "Arte para redes", quantity: 1, task: { number: 112, status: "IN_PROGRESS", dueDate: "2026-12-23" } },
+          { pieceType: "Arte para redes", quantity: 1, task: { number: 112, status: "IN_PROGRESS", dueDate: "2026-12-23", approvalUrl: null } },
+          { pieceType: "Banner", quantity: 1, task: { number: 113, status: "IN_APPROVAL", dueDate: null, approvalUrl: "https://painel.exemplo.org/p/igreja-teste/aprovacao/t" } },
+          { pieceType: "Cartaz", quantity: 1, task: { number: 114, status: "IN_APPROVAL", dueDate: null, approvalUrl: null } },
           { pieceType: "Story", quantity: 1, task: null },
         ],
       }),
@@ -136,6 +138,8 @@ describe("acompanhamento do pedido", () => {
     const { unmount } = renderAt("/igreja-teste/pedido/tok");
     expect(await screen.findByText("Em produção")).toBeInTheDocument();
     expect(screen.getByText("Não entrou na produção")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Aprovar" })).toHaveAttribute("href", "https://painel.exemplo.org/p/igreja-teste/aprovacao/t");
+    expect(screen.getAllByText("Aguardando aprovação")).toHaveLength(1);
     expect(document.head.querySelector('meta[name="robots"]')?.getAttribute("content")).toContain("noindex");
     expect(document.head.querySelector('meta[name="referrer"]')?.getAttribute("content")).toBe("no-referrer");
     unmount();

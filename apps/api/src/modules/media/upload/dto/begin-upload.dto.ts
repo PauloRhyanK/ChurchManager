@@ -2,8 +2,8 @@ import { MediaAssetKind } from '@prisma/client';
 import { IsEnum, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min } from 'class-validator';
 import { GB } from '../media-file-types';
 
-/** Corpo de `POST uploads`. O formato sai da extensão de `fileName`; `contentType` só assina o `PUT`. */
-export class BeginUploadDto {
+/** O que todo envio informa do arquivo. O formato sai da extensão de `fileName`; `contentType` só assina o `PUT`. */
+export class UploadFileDto {
   @IsString()
   @Length(1, 255)
   fileName!: string;
@@ -17,14 +17,6 @@ export class BeginUploadDto {
   @Min(1)
   @Max(5 * GB)
   sizeBytes!: number;
-
-  @IsOptional()
-  @IsEnum(MediaAssetKind)
-  kind?: MediaAssetKind;
-
-  @IsOptional()
-  @IsUUID()
-  collectionId?: string | null;
 
   @IsOptional()
   @IsInt()
@@ -42,4 +34,15 @@ export class BeginUploadDto {
   @IsInt()
   @Min(0)
   durationSeconds?: number | null;
+}
+
+/** Corpo de `POST uploads`. */
+export class BeginUploadDto extends UploadFileDto {
+  @IsOptional()
+  @IsEnum(MediaAssetKind)
+  kind?: MediaAssetKind;
+
+  @IsOptional()
+  @IsUUID()
+  collectionId?: string | null;
 }

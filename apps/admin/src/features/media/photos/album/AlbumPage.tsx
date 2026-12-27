@@ -1,0 +1,95 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Images, Sparkles, UploadCloud } from "lucide-react";
+import { useEffect } from "react";
+import { useParams } from "react-router-dom";
+import { EmptyState, EntityTabs, PageShell, type EntityTab } from "@/components/kit";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { formatDate } from "@/lib/format";
+import { mediaApi } from "../../api";
+import { retryUnlessClientError } from "../../library/api";
+import { useMediaUpload, type UseMediaUpload } from "../../upload/useMediaUpload";
+import { albumUploadBase, photosApi, photosErrorMessage } from "../api";
+import { photoKeys, type Album } from "../types";
+import { AlbumHeader } from "./AlbumHeader";
+import { ClosedView } from "./ClosedView";
+import { CurationTab } from "./CurationTab";
+import { LeaveGuard } from "./LeaveGuard";
+import { UploadTab } from "./UploadTab";
+import { useCurationQueue, type CurationQueue } from "./use-curation-queue";
+
+const POLL_MS = 3000;
+const BACK = { to: "/midia/fotos", label: "Fotos do culto" };
+/** A situação dos arquivos é a da Mídia inteira, não a do álbum. */
+const UPLOAD_OPTIONS = { transport: { status: mediaApi.assetStatus } };
+
+/** Abas do álbum; as etapas seguintes acrescentam uma linha cada. */
+function albumTabs(album: Album, upload: UseMediaUpload, curation: CurationQueue): EntityTab[] {
+  return [
+    { value: "envio", label: "Envio", icon: UploadCloud, content: <UploadTab album={album} upload={upload} /> },
+    { value: "curadoria", label: "Curadoria", icon: Sparkles, content: <CurationTab album={album} queue={curation} /> },
+  ];
+}
+
+/** `/midia/fotos/:id`. A `key` recomeça a fila de envio ao trocar de álbum. */
+export default function AlbumPage() {
+  const { id = "" } = useParams();
+  return <AlbumContent key={id} id={id} />;
+}
+
+function AlbumContent({ id }: { id: string }) {
+  const qc = useQueryClient();
+  // A fila mora aqui: trocar de aba desmonta o conteúdo dela e não pode parar o envio.
+  const upload = useMediaUpload(albumUploadBase(id), UPLOAD_OPTIONS);
+  const { busy } = upload;
+  const curation = useCurationQueue(id);
+  const query = useQuery({
+    queryKey: photoKeys.album(id),
+    queryFn: () => photosApi.get(id),
+    // Fechado o envio, a situação já não diz "Processando", mas ainda pode haver foto na fila.
+    refetchInterval: ({ state: { data } }) =>
+      busy || data?.displayState === "PROCESSING" || data?.displayState === "CLOSING" || (data?.counts.processing ?? 0) > 0
+        ? POLL_MS
+        : false,
+    retry: retryUnlessClientError,
+  });
+
+  useEffect(() => {
+    // Fim do lote: os números do álbum mudaram.
+    if (busy) return () => void qc.invalidateQueries({ queryKey: photoKeys.album(id) });
+  }, [busy, id, qc]);
+
+  const album = query.data;
+  if (!album) {
+    return (
+      <PageShell title="Álbum" icon={Images} back={BACK}>
+        {query.isError ? (
+          <EmptyState
+            title={photosErrorMessage(query.error)}
+            action={
+              <Button variant="outline" onClick={() => void query.refetch()}>
+                Tentar de novo
+              </Button>
+            }
+          />
+        ) : (
+          <Skeleton className="h-64 rounded-xl" />
+        )}
+      </PageShell>
+    );
+  }
+
+  const deadline = album.status === "READY" && album.closesAt ? ` · guardado até ${formatDate(album.closesAt)}` : "";
+  return (
+    <PageShell
+      title={album.title}
+      description={`${formatDate(album.date)}${deadline}`}
+      icon={Images}
+      back={BACK}
+      actions={<AlbumHeader album={album} uploading={busy} curation={curation} />}
+    >
+      <LeaveGuard uploading={busy} saving={curation.pending} />
+      {album.status === "CLOSED" ? <ClosedView album={album} /> : <EntityTabs tabs={albumTabs(album, upload, curation)} />}
+    </PageShell>
+  );
+}

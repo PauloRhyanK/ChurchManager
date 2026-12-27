@@ -20,10 +20,12 @@ const api = vi.hoisted(() => ({
   publish: vi.fn(),
   update: vi.fn(),
 }));
+const approvals = vi.hoisted(() => ({ list: vi.fn(), pending: vi.fn() }));
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 
 vi.mock("sonner", () => ({ toast }));
 vi.mock("./api", async (orig) => ({ ...(await orig<typeof import("./api")>()), tasksApi: api }));
+vi.mock("../approvals/api", async (orig) => ({ ...(await orig<typeof import("../approvals/api")>()), approvalsApi: approvals }));
 vi.mock("./use-task-options", () => ({
   useTaskOptions: () => ({ team: [{ value: "u1", label: "Ciclano de Teste" }], ministries: null, events: null, pieceTypes: null }),
 }));
@@ -255,6 +257,7 @@ describe("cartão aberto", () => {
   };
   beforeEach(() => {
     api.get.mockResolvedValue(DETAIL);
+    approvals.list.mockResolvedValue([]);
     api.activity.mockResolvedValue({ items: [], page: 1, limit: 20, total: 0 });
     api.calendar.mockResolvedValue([{ ...CARD, publishDate: null }]);
   });
@@ -322,4 +325,33 @@ describe("cartão aberto", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(api.update).not.toHaveBeenCalled();
   });
+});
+
+it('"Para eu aprovar" mostra só os cartões que esperam a resposta de quem está logado; o cartão mostra versão e etapa', async () => {
+  const approval = { version: 2, stepOrder: 1, stepCount: 2, roundsAlert: true };
+  const cards: TaskCard[] = [
+    { ...CARD, id: "t-1", title: "Espera por mim", status: "IN_APPROVAL", approval },
+    { ...CARD, id: "t-2", title: "Espera por outra pessoa", status: "IN_APPROVAL" },
+  ];
+  api.board.mockResolvedValue({
+    columns: BOARD_COLUMNS.map((status) => {
+      const own = status === "IN_APPROVAL" ? cards : [];
+      return { status, total: own.length, cards: own };
+    }),
+  });
+  approvals.pending.mockResolvedValue([
+    { stepId: "s-1", deliverableId: "d-1", task: { id: "t-1", number: 7, title: "Espera por mim" }, version: 2, dueAt: null, overdue: false },
+    { stepId: "s-2", deliverableId: "d-2", task: { id: "t-9", number: 9, title: "Fora do meu quadro" }, version: 3, dueAt: null, overdue: false },
+  ]);
+  renderMediaRoutesAt("/demandas");
+  expect(await screen.findByText("Espera por outra pessoa")).toBeInTheDocument();
+  expect(screen.getByText("v2 · 1 de 2")).toBeInTheDocument();
+  expect(screen.getByLabelText("Muitas rodadas")).toBeInTheDocument();
+  expect(approvals.pending).not.toHaveBeenCalled();
+  await click(screen.getByRole("switch", { name: "Para eu aprovar" }));
+  await waitFor(() => expect(screen.queryByText("Espera por outra pessoa")).not.toBeInTheDocument());
+  expect(await screen.findByText("Espera por mim")).toBeInTheDocument();
+  // Quem só aprova não tem o cartão no quadro: chega à versão por aqui.
+  expect(screen.getByRole("link", { name: /Fora do meu quadro/ })).toHaveAttribute("href", "/midia/demandas/t-9/versao/d-2");
+  expect(screen.queryByRole("link", { name: /Espera por mim/ })).not.toBeInTheDocument();
 });

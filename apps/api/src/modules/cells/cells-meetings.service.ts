@@ -147,7 +147,8 @@ export class CellsMeetingsService {
       const l = await this.prisma.cellLesson.findFirst({ where: { id: dto.lessonId, tenantId }, select: { id: true } });
       if (!l) throw new BadRequestException('Lição não encontrada.');
     }
-    const roster = new Set(await this.cells.rosterIds(tenantId, cellId));
+    // Quem participa hoje ou participava na data da reunião.
+    const roster = new Set([...(await this.cells.rosterIds(tenantId, cellId)), ...(await this.cells.rosterIds(tenantId, cellId, dto.date))]);
     const present = [...new Set(dto.presentMemberIds ?? [])];
     // Quem aparece como presente precisa estar na célula (participante atual ou líder), ou volta como visitante.
     const outsiders = present.filter((id) => !roster.has(id));
@@ -210,7 +211,7 @@ export class CellsMeetingsService {
       const m = await tx.cellMeeting.create({
         data: { ...this.fields({ ...dto, decisionsCount: dec.count }, prep.canceled), tenantId, cellId, date: toDay(dto.date), createdById: user.userId },
       });
-      await this.writeAttendance(tx, tenantId, cellId, m.id, prep.present, visitorIds, prep.canceled);
+      await this.writeAttendance(tx, tenantId, cellId, m.id, dto.date, prep.present, visitorIds, prep.canceled);
       if (!prep.canceled) await this.consolidation.fromMeeting(tx, tenantId, { id: m.id, cellId, date: dto.date }, dec.ids, user.userId);
       await this.audit.record(
         {
@@ -244,8 +245,9 @@ export class CellsMeetingsService {
         data: { ...this.fields({ ...dto, decisionsCount: dec.count }, prep.canceled), date: toDay(dto.date) },
       });
       await tx.cellAttendance.deleteMany({ where: { meetingId } });
-      await this.writeAttendance(tx, tenantId, cellId, meetingId, prep.present, visitorIds, prep.canceled);
-      if (!prep.canceled) await this.consolidation.fromMeeting(tx, tenantId, { id: meetingId, cellId, date: dto.date }, dec.ids, user.userId);
+      await this.writeAttendance(tx, tenantId, cellId, meetingId, dto.date, prep.present, visitorIds, prep.canceled);
+      if (prep.canceled) await this.consolidation.dropFromMeeting(tx, tenantId, meetingId);
+      else await this.consolidation.fromMeeting(tx, tenantId, { id: meetingId, cellId, date: dto.date }, dec.ids, user.userId);
       await this.audit.record(
         {
           tenantId,
@@ -293,18 +295,19 @@ export class CellsMeetingsService {
     };
   }
 
-  /** Grava uma linha por pessoa da célula (presente ou ausente) e uma por visitante. */
+  /** Grava uma linha por pessoa que estava na célula naquele dia (presente ou ausente) e uma por visitante. */
   private async writeAttendance(
     tx: Prisma.TransactionClient,
     tenantId: string,
     cellId: string,
     meetingId: string,
+    date: string,
     present: string[],
     visitors: string[],
     canceled: boolean,
   ) {
     if (canceled) return;
-    const roster = await this.cells.rosterIds(tenantId, cellId);
+    const roster = await this.cells.rosterIds(tenantId, cellId, date);
     const everyone = [...new Set([...roster, ...present])];
     const rows = [
       ...everyone.map((memberId) => ({ tenantId, meetingId, memberId, present: present.includes(memberId), isVisitor: false })),

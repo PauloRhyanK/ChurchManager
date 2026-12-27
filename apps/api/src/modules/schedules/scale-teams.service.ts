@@ -3,7 +3,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { SaveTeamDto } from './dto/schedules-ops.dto';
 import { ScaleGridService } from './scale-grid.service';
-import { memberDisplayName, notFound } from './schedules.shared';
+import { HOLDS_SLOT, memberDisplayName, notFound } from './schedules.shared';
 
 /** Times: grupos fixos de voluntários (com função) aplicáveis de uma vez num evento. */
 @Injectable()
@@ -108,7 +108,7 @@ export class ScaleTeamsService {
     if (!team) notFound('Time');
     const schedule = await this.prisma.scaleEventSchedule.findFirst({
       where: { tenantId, eventId, ministryId: team.ministryId },
-      include: { slots: { orderBy: { sortOrder: 'asc' }, include: { _count: { select: { volunteerings: true } } } } },
+      include: { slots: { orderBy: { sortOrder: 'asc' }, include: { _count: { select: { volunteerings: { where: HOLDS_SLOT } } } } } },
     });
     if (!schedule) throw new BadRequestException('Este evento não tem escala do ministério do time. Inclua o ministério no evento antes.');
     const myRoles = await this.prisma.scaleVolunteerRole.findMany({
