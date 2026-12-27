@@ -231,6 +231,8 @@ model Tenant {
   mediaDeliverableFiles   MediaDeliverableFile[]
   mediaApprovalSteps      MediaApprovalStep[]
   mediaAnnotations        MediaAnnotation[]
+  mediaRules              MediaRule[]
+  mediaRuleRuns           MediaRuleRun[]
   // ===== fim MÍDIA — DEMANDAS =====
 
   // ===== MÍDIA — FOTOS — dono: Mídia 6, 7 e 8 =====
@@ -3972,6 +3974,80 @@ model MediaAnnotation {
   @@index([tenantId])
   @@index([deliverableFileId])
   @@map("media_annotations")
+}
+
+enum MediaRuleTrigger {
+  TASK_CREATED
+  TASK_MOVED
+  TASK_STALE
+  PUBLISH_DATE
+}
+
+enum MediaRuleAction {
+  ASSIGN
+  ADD_CHECKLIST
+  NOTIFY
+}
+
+enum MediaRuleRunOutcome {
+  APPLIED
+  SKIPPED
+  FAILED
+}
+
+/// Regra do quadro: um gatilho, filtros opcionais e uma ação.
+model MediaRule {
+  id             String           @id @default(uuid()) @db.Uuid
+  tenantId       String           @map("tenant_id") @db.Uuid
+  name           String           @db.VarChar(120)
+  trigger        MediaRuleTrigger
+  /// TASK_MOVED: { toStatus }. TASK_STALE: { status, days }. PUBLISH_DATE: { daysBefore }.
+  /// TASK_CREATED: {}.
+  triggerParams  Json             @default("{}") @map("trigger_params")
+  /// Filtros, todos opcionais: { pieceTypeIds?, channels?, ministryIds?, urgentOnly? }.
+  conditions     Json             @default("{}")
+  action         MediaRuleAction
+  /// ASSIGN: { userId, overwrite }. ADD_CHECKLIST: { items }.
+  /// NOTIFY: { to, emails?, message? }.
+  actionParams   Json             @map("action_params")
+  active         Boolean          @default(true)
+  /// Ordem de aplicação quando duas regras servem para a mesma demanda.
+  sortOrder      Int              @default(0) @map("sort_order")
+  /// Preenchido quando o sistema desliga a regra sozinho (seção 5.9).
+  disabledReason String?          @map("disabled_reason") @db.VarChar(255)
+  createdById    String?          @map("created_by_id") @db.Uuid
+  createdByName  String?          @map("created_by_name") @db.VarChar(255)
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+
+  tenant Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  runs   MediaRuleRun[]
+
+  @@index([tenantId, active, trigger])
+  @@map("media_rules")
+}
+
+/// Uma execução de regra sobre uma demanda. Serve de histórico e impede a repetição.
+model MediaRuleRun {
+  id        String              @id @default(uuid()) @db.Uuid
+  tenantId  String              @map("tenant_id") @db.Uuid
+  ruleId    String              @map("rule_id") @db.Uuid
+  /// MediaTask. UUID simples.
+  taskId    String              @map("task_id") @db.Uuid
+  /// "event:<id do MediaTaskEvent>", "stale:<taskId>:<data de entrada na coluna>"
+  /// ou "publish:<taskId>:<data de publicação>".
+  dedupeKey String              @map("dedupe_key") @db.VarChar(120)
+  outcome   MediaRuleRunOutcome
+  detail    String?             @db.VarChar(255)
+  createdAt DateTime            @default(now()) @map("created_at")
+
+  tenant Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  rule   MediaRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+
+  @@unique([ruleId, dedupeKey])
+  @@index([tenantId, createdAt])
+  @@index([taskId])
+  @@map("media_rule_runs")
 }
 
 // ===== fim MÍDIA — DEMANDAS =====
