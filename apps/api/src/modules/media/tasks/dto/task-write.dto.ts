@@ -1,12 +1,25 @@
 import { applyDecorators } from '@nestjs/common';
 import { MediaChannel } from '@prisma/client';
 import { Transform } from 'class-transformer';
-import { ArrayUnique, IsArray, IsEnum, IsOptional, IsString, IsUUID, MaxLength, ValidateIf } from 'class-validator';
-import { RequiredText, StrictBoolean } from '../../../church/dto/field-decorators';
+import {
+  ArrayUnique,
+  IsArray,
+  IsEnum,
+  IsIn,
+  IsISO8601,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  ValidateIf,
+} from 'class-validator';
+import { IsHttpUrl, RequiredText, StrictBoolean } from '../../../church/dto/field-decorators';
 import { IsDay } from '../../../ledger/core/dto/day.validator';
+import { BOARD_COLUMNS, type BoardColumn } from '../task-transitions';
 
 /** Teto técnico da descrição: a coluna é `Text`. */
 const DESCRIPTION_MAX = 10_000;
+const REASON_MAX = 255;
 
 const maxChars = (max: number) => MaxLength(max, { message: `$property deve ter no máximo ${max} caracteres` });
 
@@ -76,4 +89,37 @@ export class UpdateTaskDto extends TaskFieldsDto {
   @RequiredText({ partial: true })
   @maxChars(160)
   title?: string;
+}
+
+/** Corpo de `POST /tasks/:id/move`. */
+export class MoveTaskDto {
+  @IsIn(BOARD_COLUMNS, { message: '$property deve ser uma coluna do quadro' })
+  toStatus!: BoardColumn;
+
+  /** O cartão que fica logo acima; `null` = topo da coluna. */
+  @ValidateIf((_, v) => v !== null)
+  @IsUUID('all', { message: '$property deve ser o id de uma demanda ou nulo' })
+  afterTaskId!: string | null;
+
+  /** Obrigatório só no movimento à força (o serviço confere). */
+  @OptionalText(REASON_MAX)
+  reason?: string | null;
+}
+
+/** Corpo de `POST /tasks/:id/publish`. Sem data, vale agora. */
+export class PublishTaskDto {
+  @IsOptional()
+  @IsISO8601({ strict: true }, { message: '$property deve ser uma data válida' })
+  publishedAt?: string | null;
+
+  @OptionalText(500)
+  @IsHttpUrl()
+  publishedUrl?: string | null;
+}
+
+/** Corpo de `POST /tasks/:id/cancel`. */
+export class CancelTaskDto {
+  @RequiredText()
+  @maxChars(REASON_MAX)
+  reason!: string;
 }

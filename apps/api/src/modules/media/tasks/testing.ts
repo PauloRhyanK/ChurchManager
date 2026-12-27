@@ -7,6 +7,7 @@
 import { AdminUserStatus } from '@prisma/client';
 import type { AuthUser } from '../../auth/auth-user';
 import { adminUserRow, matches, member, newRow, OTHER_TENANT, type Row, TENANT, world, type WorldOptions } from '../settings/testing';
+import type { TaskHistoryInput } from './media-task-history.service';
 import { TaskActivityService } from './task-activity.service';
 import { TaskApprovalSummary } from './task-approval-summary';
 import { TasksReadService } from './tasks-read.service';
@@ -90,6 +91,15 @@ export function taskWorld(opts: WorldOptions = {}) {
     user({ ...u1, userId: SUSPENDED }, 'Rui', { status: AdminUserStatus.SUSPENDED }),
   );
 
+  /** Cada chamada de `MediaTaskHistoryService.record` que gravou. */
+  const recorded: Required<TaskHistoryInput>[] = [];
+  const { record } = w.history;
+  w.history.record = async (tx, input) => {
+    const saved = await record.call(w.history, tx, input);
+    recorded.push({ fromStatus: null, toStatus: null, meta: null, ...input } as Required<TaskHistoryInput>);
+    return saved;
+  };
+
   const summary = new TaskApprovalSummary();
   const read = new TasksReadService(w.prisma, w.assets, summary);
   const activity = new TaskActivityService(w.prisma, read);
@@ -101,6 +111,7 @@ export function taskWorld(opts: WorldOptions = {}) {
     rows,
     comments,
     seen,
+    recorded,
     summary,
     read,
     activity,

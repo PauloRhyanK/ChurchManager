@@ -8,7 +8,7 @@ import { CurrentUser } from '../../auth/current-user.decorator';
 import { MediaAccessGuard } from '../access/media-access.guard';
 import { RequireMediaAccess } from '../access/require-media-access.decorator';
 import { BoardQueryDto, CalendarQueryDto, ListTasksQueryDto } from './dto/task-query.dto';
-import { CreateTaskDto, UpdateTaskDto } from './dto/task-write.dto';
+import { CancelTaskDto, CreateTaskDto, MoveTaskDto, PublishTaskDto, UpdateTaskDto } from './dto/task-write.dto';
 import { TaskActivityService } from './task-activity.service';
 import { TasksReadService } from './tasks-read.service';
 import { TasksService } from './tasks.service';
@@ -57,6 +57,26 @@ export class TasksController {
   @Patch(':id')
   update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateTaskDto) {
     return this.tasks.update(user, id, dto);
+  }
+
+  @Post(':id/move')
+  move(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: MoveTaskDto) {
+    return this.tasks.move(user, id, dto);
+  }
+
+  @Post(':id/publish')
+  publish(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: PublishTaskDto) {
+    return this.tasks.publish(user, id, dto);
+  }
+
+  @Post(':id/cancel')
+  cancel(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CancelTaskDto) {
+    return this.tasks.cancel(user, id, dto);
+  }
+
+  @Post(':id/reopen')
+  reopen(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.tasks.reopen(user, id);
   }
 
   @Get(':id/activity')
