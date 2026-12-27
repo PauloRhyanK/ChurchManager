@@ -4,7 +4,7 @@ import type { MediaAccess } from '../access/media-access';
 import type { AlbumAction, AlbumDisplayState, AlbumPhotoAction, AlbumPhotoView, DisplayStateInput } from './album.types';
 
 /** Tamanho da coluna `media_collections.name`. */
-const COLLECTION_NAME_MAX = 120;
+export const COLLECTION_NAME_MAX = 120;
 /** Tamanho da coluna `media_albums.title`. */
 export const ALBUM_TITLE_MAX = 160;
 
