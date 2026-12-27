@@ -625,21 +625,48 @@ def aplicar(config, ajustes):
 
 
 class Ajustes:
+    """Os ajustes da tela de Configuracoes, por cima do config.yaml.
+
+    Alicerce, passo B: com `documento` (a alca "ajustes" da porta da Base) no
+    modo base, `atuais()` le e `salvar`/`restaurar` gravam pela Base, com o
+    autor do pedido; o _ajustes.json vira espelho. No modo arquivo, ou sem
+    documento, tudo e como antes. `versoes()` e `restaurar()` usam sempre a
+    pasta ajustes_versoes/ deste PC."""
+
     VERSOES = 30
 
-    def __init__(self, pasta):
+    def __init__(self, pasta, documento=None):
         self._pasta = pasta
         self._arquivo = os.path.join(pasta, "_ajustes.json")
-        self._tranca = threading.Lock()
+        self._documento = documento
+        # RLock: gravar pela Base avisa quem acompanha (o app refaz o _config
+        # chamando atuais()) ainda dentro de salvar.
+        self._tranca = threading.RLock()
         self._dados = {}
+        self.recarregar()
+
+    def recarregar(self):
+        """Le de novo o _ajustes.json: na partida, e quando ele foi trocado por
+        fora (a Base que veio no instalador). Sem isso, o proximo salvar
+        gravaria por cima dele o que estava na memoria. Arquivo que nao abre
+        nao muda nada."""
         try:
             with open(self._arquivo, "r", encoding="utf-8") as arq:
                 lido = json.load(arq) or {}
-            self._dados = {k: v for k, v in lido.items() if k in CAMPOS}
-        except (OSError, ValueError):
-            pass
+            novos = {k: v for k, v in lido.items() if k in CAMPOS}
+        except (OSError, ValueError, AttributeError):
+            return
+        with self._tranca:
+            self._dados = novos
+
+    def _na_base(self):
+        return self._documento is not None and self._documento.modo() == "base"
 
     def atuais(self):
+        if self._na_base():
+            lido = self._documento.ler(None)
+            if isinstance(lido, dict):
+                return {k: v for k, v in lido.items() if k in CAMPOS}
         with self._tranca:
             return copy.deepcopy(self._dados)
 
@@ -659,12 +686,12 @@ class Ajustes:
                 erros[caminho] = str(erro) or "valor inválido"
         return limpos, erros
 
-    def _guardar_versao(self):
+    def _guardar_versao(self, dados=None):
         pasta = os.path.join(self._pasta, "ajustes_versoes")
         os.makedirs(pasta, exist_ok=True)
         nome = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f") + ".json"
         with open(os.path.join(pasta, nome), "w", encoding="utf-8") as arq:
-            json.dump(self._dados, arq, ensure_ascii=False)
+            json.dump(self._dados if dados is None else dados, arq, ensure_ascii=False)
         velhas = sorted(os.listdir(pasta))
         for velha in velhas[:-self.VERSOES]:
             try:
@@ -673,6 +700,15 @@ class Ajustes:
                 pass
 
     def salvar(self, limpos):
+        if self._na_base():
+            with self._tranca:
+                novos = self.atuais()
+                for caminho, valor in limpos.items():
+                    if valor is None:
+                        novos.pop(caminho, None)
+                    else:
+                        novos[caminho] = valor
+                return self._gravar_na_base(novos)
         with self._tranca:
             self._guardar_versao()
             for caminho, valor in limpos.items():
@@ -682,6 +718,19 @@ class Ajustes:
                     self._dados[caminho] = valor
             self._escrever()
             return copy.deepcopy(self._dados)
+
+    def _gravar_na_base(self, novos):
+        """Modo base: a Base primeiro (recusa ou principal fora: ErroDaBase, e
+        nada muda, nem a pasta de versoes); depois a versao de antes."""
+        with self._tranca:
+            antes = self.atuais()
+            self._documento.gravar(copy.deepcopy(novos))
+            self._dados = copy.deepcopy(novos)
+            try:
+                self._guardar_versao(antes)
+            except OSError:
+                pass      # a Base ja guardou a mudanca e o historico dela
+            return copy.deepcopy(novos)
 
     def _escrever(self):
         os.makedirs(self._pasta, exist_ok=True)
@@ -703,6 +752,8 @@ class Ajustes:
         caminho = os.path.join(self._pasta, "ajustes_versoes", versao + ".json")
         with open(caminho, "r", encoding="utf-8") as arq:
             antigo = {k: v for k, v in (json.load(arq) or {}).items() if k in CAMPOS}
+        if self._na_base():
+            return self._gravar_na_base(antigo)
         with self._tranca:
             self._guardar_versao()
             self._dados = antigo

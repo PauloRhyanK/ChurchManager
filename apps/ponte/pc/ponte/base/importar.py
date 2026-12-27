@@ -43,6 +43,7 @@ import time
 import yaml
 
 from ponte.base import A_MAO, IMPORTACAO, catalogo, formas
+from ponte.base.loja import MudouNaBase
 
 DESTINOS_IMPORTADOS = ("base", "segredos")
 SUFIXO_SEGREDOS = "_segredos"
@@ -62,7 +63,8 @@ class _Ruim(Exception):
 
 
 class Importador:
-    def __init__(self, base, raiz, caminhos=None, autor_recente=None, registrar=None, pausa=5.0):
+    def __init__(self, base, raiz, caminhos=None, autor_recente=None, registrar=None, pausa=5.0,
+                 porta=None):
         self._base = base
         self._raiz = raiz
         self._caminhos = dict(caminhos or {})
@@ -70,6 +72,9 @@ class Importador:
         # menos de 10 s, ou None. Publico: o app.py e os testes trocam.
         self.autor_recente = autor_recente
         self._registrar = registrar
+        # A porta da Base (passo B). Um documento no modo base tem o arquivo
+        # como espelho: so uma edicao a mao entra, nunca um espelho velho.
+        self._porta = porta
         self.pausa = pausa
         self._tranca = threading.Lock()
         self._assinaturas = {}     # nome do documento de origem -> sha256 (ou marca de erro)
@@ -116,6 +121,11 @@ class Importador:
                     continue
                 for nome, caminho in achados:
                     vistos.add(nome)
+                    se_rev = None
+                    if self._porta is not None and self._porta.modo(nome) == "base":
+                        se_rev = self._porta.espelho_em_dia(nome)
+                        if se_rev is None:
+                            continue    # espelho atrasado: a porta ja anotou; tenta na proxima volta
                     try:
                         conteudo = _ler_bytes(caminho)
                     except FileNotFoundError:
@@ -129,7 +139,9 @@ class Importador:
                     if not forcar and self._assinaturas.get(nome) == assinatura:
                         continue
                     try:
-                        gravados = self._gravar(doc, nome, conteudo, quem)
+                        gravados = self._gravar(doc, nome, conteudo, quem, se_rev)
+                    except MudouNaBase:
+                        continue    # uma tela gravou depois desta leitura: vale a dela
                     except _Ruim as ruim:
                         self._falhou(nome, ruim, falhas, assinatura=assinatura)
                         continue
@@ -158,29 +170,11 @@ class Importador:
             self._em = time.time()
         return importados, falhas, mudados
 
-    def _gravar(self, doc, nome, conteudo, quem):
+    def _gravar(self, doc, nome, conteudo, quem, se_rev=None):
         """[(documento, rev nova ou None)]. Levanta _Ruim se o arquivo nao
         interpreta; outra excecao vem da Base."""
         dados = _interpretar(doc.formato, conteudo)
-        if doc.destino == "segredos":
-            return [(nome, self._gravar_um(nome, dados, quem, sensivel=True))]
-        limpo, segredos = formas.separar_segredos(dados)
-        gravados = []
-        do_segredo = nome + SUFIXO_SEGREDOS
-        # Os segredos primeiro: se a gravacao do limpo falhar depois, o segredo
-        # novo ja esta guardado e nada se perde. Lista vazia so e gravada se o
-        # documento ja existia (o ultimo segredo foi apagado do arquivo).
-        if segredos or self._base.ler(do_segredo) is not None:
-            gravados.append((do_segredo, self._gravar_um(do_segredo, segredos, quem, sensivel=True)))
-        gravados.append((nome, self._gravar_um(nome, limpo, quem)))
-        return gravados
-
-    def _gravar_um(self, documento, dados, quem, sensivel=False):
-        if sensivel and documento not in self._base.sensiveis():
-            self._base.declarar_sensivel(documento)
-        antes = self._base.rev()
-        rev = self._base.gravar(documento, dados, quem())
-        return rev if rev > antes else None
+        return gravar_com_segredos(self._base, doc, nome, dados, quem(), se_rev)
 
     def _quem_agora(self):
         try:
@@ -303,3 +297,37 @@ def _interpretar(formato, conteudo):
     if dados is None:
         raise _Ruim("arquivo vazio", "vazio")
     return dados
+
+
+def gravar_com_segredos(base, doc, nome, dados, quem, se_rev=None):
+    """Grava `dados` (ja na forma JSON) no documento `nome`, com os segredos a
+    parte, e devolve [(documento, rev nova ou None)]. E o caminho unico de
+    gravacao de um documento do catalogo: o importador e a porta usam este.
+
+    Documento de destino `segredos` vai inteiro para segredos.json. Os outros:
+    `formas.separar_segredos`; o limpo vira `nome`, os segredos `nome_segredos`.
+    Os segredos primeiro: se a gravacao do limpo falhar depois, o segredo novo
+    ja esta guardado e nada se perde. Lista vazia so e gravada se o documento
+    de segredos ja existia (o ultimo segredo foi apagado).
+
+    `se_rev` ({documento: revisao}): so grava se nenhum deles mudou desde
+    entao; senao MudouNaBase."""
+    se_rev = se_rev or {}
+    if doc.destino == "segredos":
+        return [(nome, _gravar_um(base, nome, dados, quem, sensivel=True))]
+    limpo, segredos = formas.separar_segredos(dados)
+    gravados = []
+    do_segredo = nome + SUFIXO_SEGREDOS
+    if segredos or base.ler(do_segredo) is not None:
+        gravados.append((do_segredo, _gravar_um(base, do_segredo, segredos, quem, sensivel=True,
+                                                se_rev=se_rev.get(do_segredo))))
+    gravados.append((nome, _gravar_um(base, nome, limpo, quem, se_rev=se_rev.get(nome))))
+    return gravados
+
+
+def _gravar_um(base, documento, dados, quem, sensivel=False, se_rev=None):
+    if sensivel and documento not in base.sensiveis():
+        base.declarar_sensivel(documento)
+    antes = base.rev()
+    rev = base.gravar(documento, dados, quem) if se_rev is None else base.gravar(documento, dados, quem, se_rev=se_rev)
+    return rev if rev > antes else None

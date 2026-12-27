@@ -8,6 +8,8 @@
       revisoes/AAAA-MM.jsonl     o diario: uma linha por revisao
       revisoes/antes/<rev>-<documento>.json  o documento inteiro de antes, quando
                                              a mudanca nao cabe numa linha
+      conflito/AAAA-MM-DD-HHMMSS/  mudancas que so esta copia tinha quando o
+                                   principal voltou (guardar_conflito)
 
 Cada gravacao soma um a revisao e escreve uma linha no diario com quem pediu.
 O diario nunca guarda valor de segredo: em documento sensivel ficam so os
@@ -52,10 +54,15 @@ MAX_MUDANCAS = 200                     # acima disto a linha leva "inteiro": tru
 MAX_LINHA = 64 * 1024                  # bytes de uma linha do diario
 MESES_DE_DIARIO = 12
 LIMITE_DO_PACOTE = 500                 # linhas do diario num pacote de `desde`
+PASTA_DE_CONFLITO = "conflito"
 
 
 class ErroDaBase(ValueError):
     """A Base recusou o pedido ou nao conseguiu gravar. Nada foi gravado."""
+
+
+class MudouNaBase(ErroDaBase):
+    """O documento mudou entre a leitura e a gravacao (`gravar(se_rev=)`)."""
 
 
 class _Lote:
@@ -142,6 +149,7 @@ class Base:
         self._agora = agora
         self._avisar_fora = avisar
         self._avisados = set()
+        self._ouvintes = []            # ao_mudar: f(nomes, rev), chamadas fora da tranca
         self._diario = None            # cache das linhas do diario, em ordem de revisao
         self._tranca = threading.Lock()
         with self._tranca:
@@ -176,11 +184,31 @@ class Base:
         with self._tranca:
             return tuple(self._indice["sensiveis"])
 
+    def revisao_de(self, *documentos):
+        """{nome: a ultima revisao que mudou aquele documento, ou 0}."""
+        with self._tranca:
+            return {nome: self._indice["documentos"].get(nome, 0) for nome in documentos}
+
     def ler(self, documento):
         """Uma copia do documento, ou None se ele nao existe."""
         with self._tranca:
             self._conferir_nome(documento)
             return self._ler(documento)
+
+    def marca(self, rev=None):
+        """A marca (formas.marca_da_linha) da linha do diario da revisao `rev`
+        (padrao: a atual), ou None se o diario nao tem essa linha."""
+        with self._tranca:
+            if rev is None:
+                rev = self._indice["rev"]
+            linha = self._linha_da_revisao(rev)
+            return formas.marca_da_linha(linha) if linha is not None else None
+
+    def _linha_da_revisao(self, rev):
+        if not isinstance(rev, int) or isinstance(rev, bool) or rev <= 0:
+            return None
+        # De tras para frente: quase sempre se pergunta pela revisao atual.
+        return next((linha for linha in reversed(self._linhas()) if linha["rev"] == rev), None)
 
     def revisoes(self, desde=0, limite=500):
         """As linhas do diario depois da revisao `desde`, as `limite` mais
@@ -194,65 +222,106 @@ class Base:
     # ------------------------------------------------------------------
     # Gravar
     # ------------------------------------------------------------------
-    def gravar(self, documento, dados, quem):
+    def gravar(self, documento, dados, quem, se_rev=None):
         """Valida, grava e devolve a revisao. Sem diferenca, nao grava nada e
-        devolve a revisao atual. Recusa ou falha de disco: ErroDaBase."""
+        devolve a revisao atual. Recusa ou falha de disco: ErroDaBase.
+
+        `se_rev`: so grava se a ultima revisao deste documento ainda e essa
+        (0: ele ainda nao existe); senao MudouNaBase. E como o importador nao
+        poe um arquivo lido antes por cima de uma gravacao mais nova."""
         with self._tranca:
-            return self._gravar(documento, dados, quem)
+            if se_rev is not None and self._indice["documentos"].get(documento, 0) != se_rev:
+                raise MudouNaBase("o documento '{}' mudou na Base nesse meio-tempo".format(documento))
+            antes = self._indice["rev"]
+            rev = self._gravar(documento, dados, quem)
+        self._emitir([documento], antes, rev)
+        return rev
 
     def mudar(self, documento, caminho, valor, quem):
         """`gravar` de um valor so. Cria os dicionarios que faltam no caminho."""
         with self._tranca:
-            self._conferir_nome(documento)
-            caminho = list(caminho or [])
-            if not caminho:
-                return self._gravar(documento, valor, quem)
-            atual = self._ler(documento)
-            novo = copy.deepcopy(atual) if atual is not None else {}
-            if not isinstance(novo, dict):
-                raise ErroDaBase("o documento '{}' é {}, não dicionário".format(documento, _tipo(novo)))
-            alvo = novo
-            for chave in caminho[:-1]:
-                alvo = self._descer(alvo, chave, documento, caminho)
-            self._por(alvo, caminho[-1], copy.deepcopy(valor), documento, caminho)
-            return self._gravar(documento, novo, quem)
+            antes = self._indice["rev"]
+            rev = self._mudar(documento, caminho, valor, quem)
+        self._emitir([documento], antes, rev)
+        return rev
+
+    def _mudar(self, documento, caminho, valor, quem):
+        self._conferir_nome(documento)
+        caminho = list(caminho or [])
+        if not caminho:
+            return self._gravar(documento, valor, quem)
+        atual = self._ler(documento)
+        novo = copy.deepcopy(atual) if atual is not None else {}
+        if not isinstance(novo, dict):
+            raise ErroDaBase("o documento '{}' é {}, não dicionário".format(documento, _tipo(novo)))
+        alvo = novo
+        for chave in caminho[:-1]:
+            alvo = self._descer(alvo, chave, documento, caminho)
+        self._por(alvo, caminho[-1], copy.deepcopy(valor), documento, caminho)
+        return self._gravar(documento, novo, quem)
 
     def desfazer(self, rev, quem):
         """Revisao nova que repoe o que a revisao `rev` mudou."""
         with self._tranca:
+            antes = self._indice["rev"]
+            nome, nova = self._desfazer(rev, quem)
+        self._emitir([nome], antes, nova)
+        return nova
+
+    def ao_mudar(self, fn):
+        """`fn(nomes, rev)` depois de cada gravacao que mudou a revisao (gravar,
+        mudar, desfazer, aplicar_de_fora), fora da tranca. Excecao de `fn` vira
+        aviso e nao desfaz nada."""
+        self._ouvintes.append(fn)
+
+    def _emitir(self, nomes, antes, depois, sempre=False):
+        if depois == antes and not sempre:
+            return
+        self.avisar_mudanca(nomes, depois)
+
+    def avisar_mudanca(self, nomes, depois):
+        """Chama quem se inscreveu em `ao_mudar` (ver `adiar` em
+        aplicar_de_fora)."""
+        for fn in list(self._ouvintes):
             try:
-                rev = int(rev)
-            except (TypeError, ValueError):
-                raise ErroDaBase("revisão inválida: {!r}".format(rev))
-            linha = next((l for l in self._linhas() if l["rev"] == rev), None)
-            if linha is None:
-                raise ErroDaBase("a revisão {} não está no diário".format(rev))
-            nome = linha.get("documento")
-            self._conferir_nome(nome)
-            if nome in self._indice["sensiveis"]:
-                raise ErroDaBase("o documento '{}' é de segredos: o diário não guarda os valores, "
-                                 "então não dá para desfazer".format(nome))
-            atual = self._ler(nome)
-            if linha.get("inteiro"):
-                caminho = self._caminho_antes(rev, nome)
-                try:
-                    novo = formas.de_json(_carregar(caminho))
-                except (OSError, ValueError, TypeError):
-                    raise ErroDaBase("a versão de antes da revisão {} não está mais guardada".format(rev))
-            else:
-                try:
-                    mudancas = formas.de_json(linha.get("mudancas") or [])
-                except (ValueError, TypeError):
-                    raise ErroDaBase("a linha da revisão {} no diário está estragada".format(rev))
-                if any(not isinstance(m, dict) or ("antes" not in m and "depois" not in m) for m in mudancas):
-                    raise ErroDaBase("a revisão {} mexeu num segredo, e o diário não guarda o valor: "
-                                     "não dá para desfazer".format(rev))
-                novo = formas.aplicar(atual, formas.inverter(mudancas))
+                fn(list(nomes), depois)
+            except Exception as erro:      # noqa: BLE001
+                self._avisar("quem acompanha a Base falhou ({})".format(type(erro).__name__))
+
+    def _desfazer(self, rev, quem):
+        try:
+            rev = int(rev)
+        except (TypeError, ValueError):
+            raise ErroDaBase("revisão inválida: {!r}".format(rev))
+        linha = next((l for l in self._linhas() if l["rev"] == rev), None)
+        if linha is None:
+            raise ErroDaBase("a revisão {} não está no diário".format(rev))
+        nome = linha.get("documento")
+        self._conferir_nome(nome)
+        if nome in self._indice["sensiveis"]:
+            raise ErroDaBase("o documento '{}' é de segredos: o diário não guarda os valores, "
+                             "então não dá para desfazer".format(nome))
+        atual = self._ler(nome)
+        if linha.get("inteiro"):
+            caminho = self._caminho_antes(rev, nome)
+            try:
+                novo = formas.de_json(_carregar(caminho))
+            except (OSError, ValueError, TypeError):
+                raise ErroDaBase("a versão de antes da revisão {} não está mais guardada".format(rev))
+        else:
+            try:
+                mudancas = formas.de_json(linha.get("mudancas") or [])
+            except (ValueError, TypeError):
+                raise ErroDaBase("a linha da revisão {} no diário está estragada".format(rev))
+            if any(not isinstance(m, dict) or ("antes" not in m and "depois" not in m) for m in mudancas):
+                raise ErroDaBase("a revisão {} mexeu num segredo, e o diário não guarda o valor: "
+                                 "não dá para desfazer".format(rev))
+            novo = formas.aplicar(atual, formas.inverter(mudancas))
+        if novo is None:
+            novo = _vazio_como(atual)
             if novo is None:
-                novo = _vazio_como(atual)
-                if novo is None:
-                    raise ErroDaBase("não dá para desfazer a revisão {}".format(rev))
-            return self._gravar(nome, novo, quem, desfaz=rev)
+                raise ErroDaBase("não dá para desfazer a revisão {}".format(rev))
+        return nome, self._gravar(nome, novo, quem, desfaz=rev)
 
     def declarar_sensivel(self, documento):
         """Daqui em diante o documento mora em segredos.json e o diario guarda
@@ -298,58 +367,132 @@ class Base:
             return {"id": self._indice["id"], "rev": self._indice["rev"], "documentos": documentos,
                     "revisoes": copy.deepcopy(linhas), "sensiveis": sorted(sensiveis)}
 
-    def aplicar_de_fora(self, pacote):
+    def aplicar_de_fora(self, pacote, substituir=False, adiar=None):
         """Grava o pacote que veio do principal (`desde` de la) e devolve a
         revisao daqui.
 
         Mesmo id e revisao maior: grava os documentos, acrescenta as linhas e
         adota a revisao. Revisao menor ou igual: nada. Id diferente: a pasta
         atual vai para <pasta>/../antes-da-base/copia-<AAAA-MM-DD-HHMMSS>/ e a
-        Base recomeca do pacote; uma Base ainda na revisao 0 so adota o id."""
+        Base recomeca do pacote; uma Base ainda na revisao 0 so adota o id.
+
+        `substituir=True` (a copia divergiu do principal; o pacote e o
+        `desde(0)` inteiro): troca tudo pelo pacote mesmo com revisao menor,
+        pelo mesmo caminho do id diferente. A pasta conflito/ fica aqui.
+
+        `adiar` (uma lista): em vez de avisar quem acompanha, guarda nela
+        (nomes, rev), e quem chamou avisa depois com `avisar_mudanca`, ja sem
+        a tranca que estiver segurando."""
         with self._tranca:
-            id_fora, rev_fora, documentos, linhas, sensiveis_fora = self._conferir_pacote(pacote)
-            if id_fora != self._indice["id"]:
-                if self._indice["rev"] > 0:
-                    self._guardar_e_recomecar(id_fora)
-            elif rev_fora <= self._indice["rev"]:
-                return self._indice["rev"]
-            for nome in sensiveis_fora:
-                self._levar_para_segredos(nome)
-            rev_antes = self._indice["rev"]
-            indice = copy.deepcopy(self._indice)
-            indice["id"], indice["rev"] = id_fora, rev_fora
-            rev_de = {}
-            for linha in linhas:
-                if linha.get("documento") in documentos and linha["rev"] <= rev_fora:
-                    rev_de[linha["documento"]] = max(rev_de.get(linha["documento"], 0), linha["rev"])
-            sensiveis = set(indice["sensiveis"])
+            antes, id_antes = self._indice["rev"], self._indice["id"]
+            nomes_antes = set(self._indice["documentos"])
+            rev = self._aplicar_de_fora(pacote, substituir)
+            recomecou = substituir or self._indice["id"] != id_antes
+            if recomecou:
+                # Tambem os que sumiram: quem le volta ao arquivo de hoje.
+                nomes = sorted(nomes_antes | set(self._indice["documentos"]))
+            else:
+                nomes = sorted(n for n, r in self._indice["documentos"].items() if r > antes)
+        # Recomecar pode cair no mesmo numero de revisao com outro conteudo.
+        if adiar is None:
+            self._emitir(nomes, antes, rev, sempre=recomecou)
+        elif rev != antes or recomecou:
+            adiar.append((nomes, rev))
+        return rev
+
+    def _aplicar_de_fora(self, pacote, substituir=False):
+        id_fora, rev_fora, documentos, linhas, sensiveis_fora = self._conferir_pacote(pacote)
+        if id_fora != self._indice["id"]:
+            if self._indice["rev"] > 0:
+                self._guardar_e_recomecar(id_fora)
+        elif substituir:
+            if self._indice["rev"] > 0:
+                self._guardar_e_recomecar(id_fora, divergiu=True)
+        elif rev_fora <= self._indice["rev"]:
+            return self._indice["rev"]
+        for nome in sensiveis_fora:
+            self._levar_para_segredos(nome)
+        rev_antes = self._indice["rev"]
+        indice = copy.deepcopy(self._indice)
+        indice["id"], indice["rev"] = id_fora, rev_fora
+        rev_de = {}
+        for linha in linhas:
+            if linha.get("documento") in documentos and linha["rev"] <= rev_fora:
+                rev_de[linha["documento"]] = max(rev_de.get(linha["documento"], 0), linha["rev"])
+        sensiveis = set(indice["sensiveis"])
+        lote = _Lote()
+        try:
+            segredos_novos = None
+            for nome, bruto in sorted(documentos.items()):
+                if bruto is None:
+                    continue
+                if nome in sensiveis:
+                    if segredos_novos is None:
+                        segredos_novos = dict(self._segredos(para_gravar=True))
+                    segredos_novos[nome] = bruto
+                else:
+                    atual = self._ler_bruto(nome)
+                    if atual is not None:
+                        lote.escrever(self._caminho_anterior(nome), atual)
+                    lote.escrever(self._caminho_documento(nome), bruto)
+                indice["documentos"][nome] = max(rev_de.get(nome, rev_fora), 1)
+            if segredos_novos is not None:
+                self._escrever_segredos(lote, segredos_novos)
+            self._escrever_indice(lote, indice)
+            lote.trocar()
+        except OSError as erro:
+            lote.descartar()
+            raise ErroDaBase("não consegui gravar a cópia da Base: {}".format(erro)) from erro
+        self._indice = indice
+        self._acrescentar_ao_diario(sorted((l for l in linhas if rev_antes < l["rev"] <= rev_fora),
+                                           key=lambda l: l["rev"]))
+        return self._indice["rev"]
+
+    def guardar_conflito(self, pacote):
+        """Guarda as mudancas que so esta copia tem, antes de ela ser trocada
+        pela do principal (`aplicar_de_fora(pacote, substituir=True)`).
+
+        Sao as linhas do diario daqui cuja marca nao esta nas linhas do
+        pacote. So conta o trecho que o pacote traz (ate LIMITE_DO_PACOTE
+        linhas): uma linha daqui mais velha que a primeira do pacote conta
+        como comum. Grava em <pasta>/conflito/AAAA-MM-DD-HHMMSS/ essas linhas
+        (revisoes.jsonl) e a versao daqui de cada documento que elas tocaram
+        (<documento>.json), sem documento sensivel. Devolve a pasta, ou None
+        se nao havia nada so daqui. Falha de disco: ErroDaBase."""
+        if not isinstance(pacote, dict) or not isinstance(pacote.get("revisoes") or [], list):
+            raise ErroDaBase("pacote da Base inválido")
+        de_la = [linha for linha in (pacote.get("revisoes") or []) if _linha_valida(linha)]
+        marcas = {formas.marca_da_linha(linha) for linha in de_la}
+        primeira = min((linha["rev"] for linha in de_la), default=None)
+        with self._tranca:
+            so_daqui = [copy.deepcopy(linha) for linha in self._linhas()
+                        if (primeira is None or linha["rev"] >= primeira)
+                        and formas.marca_da_linha(linha) not in marcas]
+            if not so_daqui:
+                return None
+            pai = self._caminho(PASTA_DE_CONFLITO)
+            carimbo = time.strftime("%Y-%m-%d-%H%M%S", time.localtime(self._agora()))
+            pasta, n = os.path.join(pai, carimbo), 2
+            while os.path.exists(pasta):
+                pasta, n = os.path.join(pai, "{}-{}".format(carimbo, n)), n + 1
             lote = _Lote()
             try:
-                segredos_novos = None
-                for nome, bruto in sorted(documentos.items()):
-                    if bruto is None:
+                os.makedirs(pasta)
+                lote.escrever_texto(os.path.join(pasta, "revisoes.jsonl"),
+                                    "".join(json.dumps(linha, ensure_ascii=False) + "\n" for linha in so_daqui))
+                for nome in sorted({linha["documento"] for linha in so_daqui}):
+                    if nome in self._indice["sensiveis"] or not _NOME.fullmatch(nome) or nome.startswith("_") \
+                            or nome in _RESERVADOS:
                         continue
-                    if nome in sensiveis:
-                        if segredos_novos is None:
-                            segredos_novos = dict(self._segredos(para_gravar=True))
-                        segredos_novos[nome] = bruto
-                    else:
-                        atual = self._ler_bruto(nome)
-                        if atual is not None:
-                            lote.escrever(self._caminho_anterior(nome), atual)
-                        lote.escrever(self._caminho_documento(nome), bruto)
-                    indice["documentos"][nome] = max(rev_de.get(nome, rev_fora), 1)
-                if segredos_novos is not None:
-                    self._escrever_segredos(lote, segredos_novos)
-                self._escrever_indice(lote, indice)
+                    bruto = self._ler_bruto_comum(nome)
+                    if bruto is not None:
+                        lote.escrever(os.path.join(pasta, nome + ".json"), bruto)
                 lote.trocar()
             except OSError as erro:
                 lote.descartar()
-                raise ErroDaBase("não consegui gravar a cópia da Base: {}".format(erro)) from erro
-            self._indice = indice
-            self._acrescentar_ao_diario(sorted((l for l in linhas if rev_antes < l["rev"] <= rev_fora),
-                                               key=lambda l: l["rev"]))
-            return self._indice["rev"]
+                shutil.rmtree(pasta, ignore_errors=True)
+                raise ErroDaBase("não consegui guardar as mudanças só deste PC: {}".format(erro)) from erro
+            return pasta
 
     # ------------------------------------------------------------------
     # Por dentro (tudo daqui para baixo roda com a tranca na mao)
@@ -813,9 +956,11 @@ class Base:
                 raise ErroDaBase("o documento '{}' do pacote está estragado".format(nome))
         return id_fora, rev_fora, documentos, [l for l in linhas if _linha_valida(l)], sensiveis
 
-    def _guardar_e_recomecar(self, id_novo):
-        """A Base daqui e de outra origem: guarda a pasta inteira em
-        antes-da-base/ e recomeca vazia, com o id de la."""
+    def _guardar_e_recomecar(self, id_novo, divergiu=False):
+        """A Base daqui e de outra origem (ou divergiu do principal): guarda a
+        pasta inteira em antes-da-base/ e recomeca vazia, com o id de la. A
+        pasta conflito/ volta para ca: e onde se procura o que so daqui
+        tinha."""
         pai = os.path.join(os.path.dirname(self._pasta), "antes-da-base")
         carimbo = time.strftime("%Y-%m-%d-%H%M%S", time.localtime(self._agora()))
         destino, n = os.path.join(pai, "copia-" + carimbo), 2
@@ -827,6 +972,12 @@ class Base:
             os.makedirs(self._caminho_revisoes(), exist_ok=True)
         except OSError as erro:
             raise ErroDaBase("não consegui guardar a cópia antiga da Base: {}".format(erro)) from erro
+        conflitos = os.path.join(destino, PASTA_DE_CONFLITO)
+        if os.path.isdir(conflitos):
+            try:
+                shutil.move(conflitos, self._caminho(PASTA_DE_CONFLITO))
+            except OSError as erro:
+                self._avisar("as mudanças em conflito ficaram em {}: {}".format(conflitos, erro))
         self._indice = {"id": id_novo, "rev": 0, "documentos": {}, "sensiveis": list(self._indice["sensiveis"])}
         self._diario = None
         self._avisados.clear()
@@ -837,7 +988,10 @@ class Base:
         except OSError as erro:
             lote.descartar()
             raise ErroDaBase("não consegui recomeçar a Base: {}".format(erro)) from erro
-        self._avisar("a Base deste PC era de outra origem: a cópia antiga foi guardada em {}".format(destino))
+        if divergiu:
+            self._avisar("a Base deste PC divergiu do principal: a cópia antiga foi guardada em {}".format(destino))
+        else:
+            self._avisar("a Base deste PC era de outra origem: a cópia antiga foi guardada em {}".format(destino))
 
 
 def _linha_valida(linha):
