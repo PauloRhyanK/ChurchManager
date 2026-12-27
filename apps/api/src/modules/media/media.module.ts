@@ -51,6 +51,7 @@ import { FaceJobs } from './photos/faces/face-jobs';
 import { FacePurgeService } from './photos/faces/face-purge.service';
 import { PersonMatchesController } from './photos/faces/person-matches.controller';
 import { PersonMatchesService } from './photos/faces/person-matches.service';
+import { ReferencePhotosService } from './photos/faces/reference-photos.service';
 import { PhotoSettingsController } from './photos/photo-settings.controller';
 import { PhotoSettingsService } from './photos/photo-settings.service';
 import { AlbumRoutine } from './photos/worker/album-routine';
@@ -224,6 +225,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
     },
     FacePurgeService,
     AlbumRecognitionService,
+    ReferencePhotosService,
     FaceEnrollmentsService,
     PersonMatchesService,
     FaceJobs,

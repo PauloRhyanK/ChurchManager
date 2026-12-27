@@ -32,6 +32,12 @@ export class MediaJobsService {
     });
   }
 
+  /** Tira da fila um job que ainda não começou. `false`: ele já começou, terminou ou não existe. */
+  async cancel(id: string, tx?: Prisma.TransactionClient): Promise<boolean> {
+    const { count } = await (tx ?? this.prisma).mediaJob.deleteMany({ where: { id, status: 'QUEUED' } });
+    return count === 1;
+  }
+
   /** Vários de uma vez, sem arquivo. Com `tx`, nascem todos na transação de quem chama. */
   async enqueueMany(inputs: { tenantId: string; type: string; payload?: unknown }[], tx?: Prisma.TransactionClient): Promise<void> {
     if (inputs.length === 0) return;

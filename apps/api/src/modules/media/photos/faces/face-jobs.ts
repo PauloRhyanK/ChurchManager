@@ -7,12 +7,14 @@ import {
   FACE_JOB_ATTEMPTS,
   FACES_ORPHANS_MINUTES,
   FACES_ROUTINE_MINUTES,
+  JOB_DROP_FACE_REF,
   JOB_INDEX_PHOTO_FACES,
   JOB_MATCH_MEMBER_ALBUM,
   JOB_PURGE_ALBUM_FACES,
   JOB_UNINDEX_PHOTOS,
 } from './face-constants';
 import { FacePurgeService, type PurgeReason } from './face-purge.service';
+import { ReferencePhotosService } from './reference-photos.service';
 
 /** O worker soma `attempts` ao reivindicar o job. */
 export const isLastAttempt = (job: Pick<MediaJob, 'attempts'>): boolean => job.attempts >= FACE_JOB_ATTEMPTS;
@@ -29,6 +31,7 @@ export class FaceJobs implements OnModuleInit {
     private readonly routines: MediaRoutineRegistry,
     private readonly recognition: AlbumRecognitionService,
     private readonly purge: FacePurgeService,
+    private readonly references: ReferencePhotosService,
   ) {}
 
   onModuleInit(): void {
@@ -48,7 +51,11 @@ export class FaceJobs implements OnModuleInit {
       const { albumId, reason } = payloadOf<{ albumId: string; reason: PurgeReason }>(job);
       await this.purge.purgeAlbum(job.tenantId, albumId, reason);
     });
+    this.registry.register(JOB_DROP_FACE_REF, (job) =>
+      this.references.dropIfUnused(job.tenantId, payloadOf<{ photoKey: string }>(job).photoKey),
+    );
     this.routines.register('faces-purge-expired', FACES_ROUTINE_MINUTES, async () => {
+      await this.references.resumeDrops();
       await this.purge.purgeIneligible();
       await this.purge.enqueueExpired();
       await this.recognition.failStalled();

@@ -82,6 +82,8 @@ export interface PutPrivateObjectInput {
   contentType: string;
   /** Extensão sem ponto (ex.: `jpg`). */
   ext: string;
+  /** Chave já reservada com `privateKeyFor`. */
+  key?: string;
 }
 
 export interface CreateUploadInput {
@@ -140,10 +142,16 @@ export class PrivateStorageService {
     return this.configProblem() === null;
   }
 
-  /** Grava um objeto já validado. Chave: `tenants/<tenantId>/<folder>/<uuid>.<ext>`. */
+  /** Chave nova, para quem precisa registrá-la no banco antes de enviar o objeto. */
+  privateKeyFor(input: Pick<PutPrivateObjectInput, 'tenantId' | 'folder' | 'ext'>): string {
+    return buildPrivateKey(input.tenantId, input.folder, input.ext);
+  }
+
+  /** Grava um objeto já validado. Chave: `tenants/<tenantId>/<folder>/<uuid>.<ext>`, ou a de `privateKeyFor`. */
   async putPrivateObject(input: PutPrivateObjectInput): Promise<{ key: string }> {
     const bucket = this.requireBucket();
-    const key = buildPrivateKey(input.tenantId, input.folder, input.ext);
+    const key = input.key ?? this.privateKeyFor(input);
+    if (!key.startsWith(`tenants/${input.tenantId}/${input.folder}/`)) throw new Error('Chave de arquivo privado inválida.');
     try {
       await this.client().send(
         new PutObjectCommand({
