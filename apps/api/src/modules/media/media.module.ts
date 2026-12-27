@@ -33,6 +33,9 @@ import { MediaWorkflowSettingsService } from './settings/media-workflow-settings
 import { MediaTaskHistoryService } from './tasks/media-task-history.service';
 import { MediaUploadService } from './upload/media-upload.service';
 import { MediaUploadsController } from './upload/media-uploads.controller';
+import { BatchTokenService } from './upload-links/batch-token.service';
+import { UploadLinksController } from './upload-links/upload-links.controller';
+import { UploadLinksService } from './upload-links/upload-links.service';
 import { MediaCleanupRoutine } from './worker/media-cleanup.routine';
 import { MediaJobRegistry } from './worker/media-job.registry';
 import { MediaJobsController } from './worker/media-jobs.controller';
@@ -58,6 +61,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
     PublicMediaRequestsController,
     MediaRequestsController,
     MediaTasksListController,
+    UploadLinksController,
 
     // Por último e sozinho: MediaAssetsController (dono de `assets/:id`). Antes dele,
     // uma rota fixa como `assets/facets` cairia no `:id` (o Express casa na ordem de registro).
@@ -93,6 +97,8 @@ import { MediaWorkerService } from './worker/media-worker.service';
     MediaTaskHistoryService,
     MediaRequestAcceptService,
     MediaTasksListService,
+    BatchTokenService,
+    UploadLinksService,
   ],
   exports: [
     MediaJobRegistry,
