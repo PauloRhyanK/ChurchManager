@@ -21,6 +21,8 @@ const DEFAULT_TERMS: Record<MemberConsentPurpose, string> = {
     'Autorizo a igreja a guardar dados do meu rosto, apenas para me identificar nas atividades da igreja. Posso revogar a qualquer momento, e os dados serão apagados.',
   COMMUNICATION:
     'Autorizo a igreja a me enviar avisos e comunicados por telefone, WhatsApp e e-mail.',
+  PHOTO_SEARCH:
+    'Autorizo a igreja a usar uma foto do meu rosto para encontrar as fotos dos cultos e eventos em que eu apareço e a me avisar por e-mail quando houver fotos. A foto fica guardada pela igreja, em área restrita, e é enviada a um serviço de reconhecimento (Amazon Web Services, em São Paulo) apenas para a comparação. Ela não é usada para nenhuma outra finalidade. Posso revogar esta autorização quando quiser, pelo site ou na secretaria; ao revogar, a foto e as buscas feitas com ela são apagadas. Declaro ter 18 anos ou mais.',
 };
 
 function slugKey(label: string): string {

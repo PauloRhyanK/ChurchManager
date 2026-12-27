@@ -234,9 +234,13 @@ model Tenant {
   // ===== fim MÍDIA — DEMANDAS =====
 
   // ===== MÍDIA — FOTOS — dono: Mídia 6, 7 e 8 =====
-  mediaAlbums        MediaAlbum[]
-  mediaAlbumPhotos   MediaAlbumPhoto[]
-  mediaPhotoSettings MediaPhotoSettings?
+  mediaAlbums            MediaAlbum[]
+  mediaAlbumPhotos       MediaAlbumPhoto[]
+  mediaFaceEnrollments   MediaFaceEnrollment[]
+  mediaAlbumRecognitions MediaAlbumRecognition[]
+  mediaFaces             MediaFace[]
+  mediaPersonMatches     MediaPersonMatch[]
+  mediaPhotoSettings     MediaPhotoSettings?
   // ===== fim MÍDIA — FOTOS =====
 
   @@map("tenants")
@@ -1520,6 +1524,8 @@ enum MemberConsentPurpose {
   IMAGE
   BIOMETRICS
   COMMUNICATION
+  /// Encontrar minhas fotos (reconhecimento nos álbuns do culto).
+  PHOTO_SEARCH
 }
 
 enum MemberFieldType {
@@ -1597,6 +1603,9 @@ model Member {
   registrations   EventRegistration[]
   linkSuggestions MemberLinkSuggestion[]
   changeRequests  MemberChangeRequest[]
+
+  mediaFaceEnrollment MediaFaceEnrollment?
+  mediaPersonMatches  MediaPersonMatch[]
 
   @@unique([tenantId, cpf])
   @@unique([tenantId, registrationNumber])
@@ -4020,8 +4029,9 @@ model MediaAlbum {
   createdAt        DateTime         @default(now()) @map("created_at")
   updatedAt        DateTime         @updatedAt @map("updated_at")
 
-  tenant Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  photos MediaAlbumPhoto[]
+  tenant      Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  photos      MediaAlbumPhoto[]
+  recognition MediaAlbumRecognition?
 
   /// Um álbum por culto. Vários nulos são aceitos (álbum de evento ou avulso).
   @@unique([tenantId, worshipServiceId])
@@ -4032,23 +4042,31 @@ model MediaAlbum {
 
 /// Uma foto do álbum. O arquivo é um MediaAsset (origem ALBUM, fora do acervo até virar destaque).
 model MediaAlbumPhoto {
-  id            String               @id @default(uuid()) @db.Uuid
-  tenantId      String               @map("tenant_id") @db.Uuid
-  albumId       String               @map("album_id") @db.Uuid
-  assetId       String               @unique @map("asset_id") @db.Uuid
+  id             String               @id @default(uuid()) @db.Uuid
+  tenantId       String               @map("tenant_id") @db.Uuid
+  albumId        String               @map("album_id") @db.Uuid
+  assetId        String               @unique @map("asset_id") @db.Uuid
   /// Destaque: a foto entra no acervo.
-  highlight     Boolean              @default(false)
+  highlight      Boolean              @default(false)
   /// Fora da oferta ao membro (a oferta chega na etapa 8).
-  excluded      Boolean              @default(false)
-  excludeReason MediaAlbumExclusion? @map("exclude_reason")
-  curatedById   String?              @map("curated_by_id") @db.Uuid
-  curatedByName String?              @map("curated_by_name") @db.VarChar(255)
-  curatedAt     DateTime?            @map("curated_at")
-  createdAt     DateTime             @default(now()) @map("created_at")
+  excluded       Boolean              @default(false)
+  excludeReason  MediaAlbumExclusion? @map("exclude_reason")
+  curatedById    String?              @map("curated_by_id") @db.Uuid
+  curatedByName  String?              @map("curated_by_name") @db.VarChar(255)
+  curatedAt      DateTime?            @map("curated_at")
+  /// Preenchido só enquanto os rostos da foto estão no índice do motor.
+  facesIndexedAt DateTime?            @map("faces_indexed_at")
+  /// Saiu da oferta sozinha, por criança em primeiro plano.
+  autoExcluded   Boolean              @default(false) @map("auto_excluded")
+  /// Uma pessoa devolveu a foto à oferta; o sistema não tira de novo.
+  minorOverride  Boolean              @default(false) @map("minor_override")
+  createdAt      DateTime             @default(now()) @map("created_at")
 
-  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  album  MediaAlbum @relation(fields: [albumId], references: [id], onDelete: Cascade)
-  asset  MediaAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  tenant        Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  album         MediaAlbum         @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  asset         MediaAsset         @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  faces         MediaFace[]
+  personMatches MediaPersonMatch[]
 
   @@index([tenantId])
   @@index([albumId, excluded])
@@ -4074,6 +4092,161 @@ model MediaPhotoSettings {
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@map("media_photo_settings")
+}
+
+enum MediaFaceEnrollmentSource {
+  PANEL
+  SITE
+}
+
+enum MediaFaceEnrollmentStatus {
+  PENDING_REVIEW
+  ACTIVE
+  REJECTED
+}
+
+enum MediaRecognitionStatus {
+  INDEXING
+  MATCHING
+  DONE
+  FAILED
+  PURGED
+}
+
+enum MediaPersonMatchSource {
+  ENGINE
+  MANUAL
+}
+
+enum MediaPersonMatchStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+}
+
+/// Rosto de referência de quem ativou "encontrar minhas fotos". Um por pessoa.
+model MediaFaceEnrollment {
+  id                String                    @id @default(uuid()) @db.Uuid
+  tenantId          String                    @map("tenant_id") @db.Uuid
+  memberId          String                    @unique @map("member_id") @db.Uuid
+  /// MemberConsent de finalidade PHOTO_SEARCH. UUID simples.
+  consentId         String                    @map("consent_id") @db.Uuid
+  source            MediaFaceEnrollmentSource
+  status            MediaFaceEnrollmentStatus @default(PENDING_REVIEW)
+  /// Chave no storage privado; nunca URL. Não é um MediaAsset.
+  photoKey          String                    @map("photo_key") @db.VarChar(512)
+  /// Só quando a ficha não tem data de nascimento.
+  declaredBirthDate DateTime?                 @map("declared_birth_date") @db.Date
+  capturedById      String?                   @map("captured_by_id") @db.Uuid
+  capturedByName    String?                   @map("captured_by_name") @db.VarChar(255)
+  reviewedById      String?                   @map("reviewed_by_id") @db.Uuid
+  reviewedByName    String?                   @map("reviewed_by_name") @db.VarChar(255)
+  reviewedAt        DateTime?                 @map("reviewed_at")
+  rejectReason      String?                   @map("reject_reason") @db.VarChar(255)
+  createdAt         DateTime                  @default(now()) @map("created_at")
+  updatedAt         DateTime                  @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status])
+  @@map("media_face_enrollments")
+}
+
+/// Reconhecimento de um álbum. Um por álbum, uma vez só.
+model MediaAlbumRecognition {
+  id              String                 @id @default(uuid()) @db.Uuid
+  tenantId        String                 @map("tenant_id") @db.Uuid
+  albumId         String                 @unique @map("album_id") @db.Uuid
+  engine          String                 @db.VarChar(32)
+  /// Coleção no motor. Vazio depois de apagada.
+  collectionId    String?                @map("collection_id") @db.VarChar(255)
+  status          MediaRecognitionStatus @default(INDEXING)
+  photosTotal     Int                    @default(0) @map("photos_total")
+  photosIndexed   Int                    @default(0) @map("photos_indexed")
+  photosFailed    Int                    @default(0) @map("photos_failed")
+  facesIndexed    Int                    @default(0) @map("faces_indexed")
+  minorsSkipped   Int                    @default(0) @map("minors_skipped")
+  membersTotal    Int                    @default(0) @map("members_total")
+  membersSearched Int                    @default(0) @map("members_searched")
+  /// Chamadas feitas ao motor (fotos lidas e buscas), para acompanhar o custo.
+  engineCalls     Int                    @default(0) @map("engine_calls")
+  startedAt       DateTime               @default(now()) @map("started_at")
+  /// startedAt + prazo de guarda. Fixa: reabrir a curadoria não muda esta data.
+  indexExpiresAt  DateTime               @map("index_expires_at")
+  finishedAt      DateTime?              @map("finished_at")
+  purgedAt        DateTime?              @map("purged_at")
+  /// EXPIRED, CLOSED ou MANUAL.
+  purgeReason     String?                @map("purge_reason") @db.VarChar(16)
+  error           String?                @db.VarChar(500)
+  updatedAt       DateTime               @updatedAt @map("updated_at")
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  album  MediaAlbum @relation(fields: [albumId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([status, indexExpiresAt])
+  @@map("media_album_recognitions")
+}
+
+/// Rosto detectado numa foto do álbum. Some quando o índice é apagado.
+model MediaFace {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  albumId      String   @map("album_id") @db.Uuid
+  albumPhotoId String   @map("album_photo_id") @db.Uuid
+  /// Id do rosto no motor. Vazio quando a idade estimada é menor que 18: o rosto não fica no índice.
+  engineFaceId String?  @map("engine_face_id") @db.VarChar(64)
+  /// Caixa do rosto, de 0 a 1, em relação à largura e à altura da foto.
+  boxLeft      Float    @map("box_left")
+  boxTop       Float    @map("box_top")
+  boxWidth     Float    @map("box_width")
+  boxHeight    Float    @map("box_height")
+  confidence   Float
+  minor        Boolean  @default(false)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  tenant     Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  albumPhoto MediaAlbumPhoto    @relation(fields: [albumPhotoId], references: [id], onDelete: Cascade)
+  matches    MediaPersonMatch[]
+
+  @@unique([albumId, engineFaceId])
+  @@index([tenantId])
+  @@index([albumPhotoId])
+  @@map("media_faces")
+}
+
+/// "Esta pessoa está nesta foto." Vem do motor ou de marcação à mão.
+model MediaPersonMatch {
+  id            String                 @id @default(uuid()) @db.Uuid
+  tenantId      String                 @map("tenant_id") @db.Uuid
+  albumId       String                 @map("album_id") @db.Uuid
+  albumPhotoId  String                 @map("album_photo_id") @db.Uuid
+  faceId        String?                @map("face_id") @db.Uuid
+  memberId      String                 @map("member_id") @db.Uuid
+  source        MediaPersonMatchSource
+  status        MediaPersonMatchStatus @default(PENDING)
+  /// De 0 a 100. Só quando veio do motor.
+  similarity    Float?
+  decidedById   String?                @map("decided_by_id") @db.Uuid
+  decidedByName String?                @map("decided_by_name") @db.VarChar(255)
+  decidedAt     DateTime?              @map("decided_at")
+  /// Quem recusou: REVIEWER, ou MEMBER ("não sou eu", etapa 8).
+  rejectedBy    String?                @map("rejected_by") @db.VarChar(16)
+  createdAt     DateTime               @default(now()) @map("created_at")
+  updatedAt     DateTime               @updatedAt @map("updated_at")
+
+  tenant     Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  albumPhoto MediaAlbumPhoto @relation(fields: [albumPhotoId], references: [id], onDelete: Cascade)
+  face       MediaFace?      @relation(fields: [faceId], references: [id], onDelete: SetNull)
+  member     Member          @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([albumPhotoId, memberId])
+  @@index([tenantId])
+  @@index([albumId, status])
+  @@index([memberId, status])
+  @@index([faceId])
+  @@map("media_person_matches")
 }
 
 // ===== fim MÍDIA — FOTOS =====
