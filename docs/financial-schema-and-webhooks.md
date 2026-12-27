@@ -104,7 +104,7 @@ Quando existe `payment.subscription` no webhook, o serviço faz *upsert* em `fin
 
 Identificação da igreja pelo **`slug`** do tenant na URL; **sem** JWT. Rate limiting aplicado.
 
-1. **`POST /api/public/tenants/:slug/payer-profiles`** — corpo: `cpf`, `name`, `email`, `phone?`. *Upsert* em `financial_payer_profiles`.
+1. **`POST /api/public/tenants/:slug/payer-profiles`** — corpo: `cpf`, `name`, `email`, `phone?`. Cria o cadastro em `financial_payer_profiles`. Se o CPF já tem pagamento feito, o cadastro existente não muda (a resposta é a mesma).
 2. **`POST /api/public/tenants/:slug/payment-intents`** — corpo: `cpf`, `planId` **ou** `value` (reais), `billingType` (`PIX` \| `BOLETO` \| `UNDEFINED`). Exige perfil pré-cadastrado; cria cliente Asaas se necessário; cria cobrança; grava `financial_transactions` como **PENDING**; resposta com `invoiceUrl`, `bankSlipUrl`, dados PIX quando aplicável.
 
 ### 2.2 Fluxo geral Asaas

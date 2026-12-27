@@ -28,10 +28,16 @@ export const CONTRIBUTOR_PAYMENTS_LIMIT = 12;
 interface ContributorJwtPayload {
   tenantId: string;
   cpf: string;
+  /** Hash do e-mail que recebeu o link: se o cadastro mudar, a sessão cai. */
+  emailHash: string;
 }
 
 export function hashContributorToken(token: string): string {
   return createHash('sha256').update(token, 'utf8').digest('hex');
+}
+
+export function hashContributorEmail(email: string): string {
+  return createHash('sha256').update(email.trim().toLowerCase(), 'utf8').digest('hex');
 }
 
 /**
@@ -169,7 +175,18 @@ export class ContributorAccessService {
     const expiresAt = new Date(
       now.getTime() + CONTRIBUTOR_SESSION_TTL_DAYS * 24 * 60 * 60 * 1000,
     );
-    const payload: ContributorJwtPayload = { tenantId: tenant.id, cpf: row.cpf };
+    const profile = await this.prisma.financialPayerProfile.findUnique({
+      where: { tenantId_cpf: { tenantId: tenant.id, cpf: row.cpf } },
+      select: { email: true },
+    });
+    if (!profile) {
+      throw invalidToken();
+    }
+    const payload: ContributorJwtPayload = {
+      tenantId: tenant.id,
+      cpf: row.cpf,
+      emailHash: hashContributorEmail(profile.email),
+    };
     const sessionToken = await this.jwt.signAsync(payload, {
       secret: this.secret,
       audience: CONTRIBUTOR_AUDIENCE,
@@ -178,11 +195,11 @@ export class ContributorAccessService {
     return { sessionToken, expiresAt: expiresAt.toISOString() };
   }
 
-  /** Valida o JWT de contribuidor (`aud` + tenant do slug) e devolve o CPF. */
+  /** Valida o JWT de contribuidor (`aud` + tenant do slug) e devolve o CPF e o e-mail (hash) da sessão. */
   async verifySession(
     tenant: Tenant,
     authorization: string | undefined,
-  ): Promise<string> {
+  ): Promise<{ cpf: string; emailHash: string }> {
     const match = /^Bearer\s+(.+)$/i.exec(authorization?.trim() ?? '');
     if (!match) {
       throw new UnauthorizedException();
@@ -200,20 +217,21 @@ export class ContributorAccessService {
       payload.aud !== CONTRIBUTOR_AUDIENCE ||
       payload.tenantId !== tenant.id ||
       typeof payload.cpf !== 'string' ||
-      !/^\d{11}$/.test(payload.cpf)
+      !/^\d{11}$/.test(payload.cpf) ||
+      typeof payload.emailHash !== 'string'
     ) {
       throw new UnauthorizedException();
     }
-    return payload.cpf;
+    return { cpf: payload.cpf, emailHash: payload.emailHash };
   }
 
   async getMe(tenant: Tenant, authorization: string | undefined) {
-    const cpf = await this.verifySession(tenant, authorization);
+    const { cpf, emailHash } = await this.verifySession(tenant, authorization);
     const profile = await this.prisma.financialPayerProfile.findUnique({
       where: { tenantId_cpf: { tenantId: tenant.id, cpf } },
       select: { id: true, name: true, email: true },
     });
-    if (!profile) {
+    if (!profile || hashContributorEmail(profile.email) !== emailHash) {
       throw new UnauthorizedException();
     }
 
