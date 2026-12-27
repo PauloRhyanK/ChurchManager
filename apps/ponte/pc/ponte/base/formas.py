@@ -13,6 +13,8 @@ Sem estado e sem disco: testado em _testar_base_formas.py.
 
 import copy
 import datetime
+import hashlib
+import json
 import re
 
 # Marcas do JSON fiel. Um dicionario de uma chave so, com uma destas, e marca.
@@ -281,6 +283,19 @@ def _por_no_lugar(alvo, chave, valor):
         while len(alvo) <= chave:
             alvo.append(None)
         alvo[chave] = valor
+
+
+# ---------------------------------------------------------------------------
+# Marca de uma linha do diario
+# ---------------------------------------------------------------------------
+def marca_da_linha(linha):
+    """Os 16 primeiros hexadecimais do sha256 do JSON canonico de
+    {"rev", "quando", "documento"} da linha. A copia leva as linhas do
+    principal como estao: duas Bases com a mesma marca numa revisao tem a
+    mesma historia ate ali (Base.marca, copia.pacote_desde)."""
+    essencial = {chave: linha.get(chave) for chave in ("rev", "quando", "documento")}
+    texto = json.dumps(essencial, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(texto.encode("utf-8")).hexdigest()[:16]
 
 
 def texto_do_caminho(caminho):

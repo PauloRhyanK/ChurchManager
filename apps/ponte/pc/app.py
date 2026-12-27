@@ -6312,12 +6312,16 @@ def _conferir_base():
     return diferencas
 
 
-def _buscar_base(rev, id_da_base):
-    """A copia da Base no principal (so o que mudou depois de `rev`)."""
+def _buscar_base(rev, id_da_base, marca=None):
+    """A copia da Base no principal (so o que mudou depois de `rev`). `marca`
+    (a da revisao daqui) deixa o principal ver se esta copia divergiu."""
     import urllib.parse
     token = mod_base_copia.ler_token(DADOS)
     cabecalhos = {"Cookie": "{}={}".format(mod_acesso.COOKIE, token)} if token else None
-    caminho = "/api/base/desde?" + urllib.parse.urlencode({"rev": int(rev or 0), "id": id_da_base or ""})
+    consulta = {"rev": int(rev or 0), "id": id_da_base or ""}
+    if marca:
+        consulta["marca"] = marca
+    caminho = "/api/base/desde?" + urllib.parse.urlencode(consulta)
     return _pedir_ao_principal("GET", caminho, timeout=15.0, cabecalhos=cabecalhos)
 
 
@@ -6352,6 +6356,9 @@ def _ligar_base(lacos=True):
             print("  [base] Base da igreja em paralelo: revisão {}".format(_base.rev()))
         else:
             _copia = mod_base_copia.Copia(_base, _buscar_base, registrar=_registro.anotar)
+            # Passo B: o que uma tela grava aqui no modo base vai ao principal.
+            _ligar_porta(False, encaminhar=mod_base_copia.Encaminhador(
+                _pedir_ao_principal, _copia, lambda: mod_base_copia.ler_token(DADOS)))
             if lacos:
                 _copia.comecar()
             print("  [base] cópia da Base buscada no principal")
@@ -6410,7 +6417,9 @@ def api_base_estado():
 
 @app.get("/api/base/desde")
 def api_base_desde():
-    """O principal entrega aos secundarios o que mudou na Base. Sem segredos."""
+    """O principal entrega aos secundarios o que mudou na Base. Sem segredos.
+    Com `marca`, a copia que divergiu recebe tudo com "divergiu": true
+    (ponte/base/copia.py, pacote_desde)."""
     barrado = _barrar_base()
     if barrado:
         return barrado
@@ -6420,7 +6429,8 @@ def api_base_desde():
         rev = max(0, int(request.args.get("rev") or 0))
     except ValueError:
         return jsonify({"erro": "revisão inválida"}), 400
-    return jsonify(_base.desde(rev, com_segredos=False, de_id=request.args.get("id") or None))
+    return jsonify(mod_base_copia.pacote_desde(_base, rev, de_id=request.args.get("id") or None,
+                                               marca=request.args.get("marca") or None))
 
 
 @app.get("/api/base/historico")
@@ -6456,6 +6466,66 @@ def api_base_desfazer():
         return jsonify({"erro": str(erro)}), 400
     _registro.anotar("desfazer na Base", origem="base", rev=rev, nova=nova, quem=_quem_pediu())
     return jsonify({"ok": True, "rev": nova})
+
+
+_tranca_de_gravar_de_fora = threading.Lock()
+
+
+def _texto_do_autor(valor):
+    """Um campo do autor que veio de outro PC: texto de ate 60 letras, ou None."""
+    if isinstance(valor, bool) or not isinstance(valor, (str, int, float)):
+        return None
+    return str(valor).strip()[:60] or None
+
+
+@app.post("/api/base/gravar")
+def api_base_gravar():
+    """Um PC secundario grava pela Base do principal (Encaminhador, em
+    ponte/base/copia.py). Ele manda so o que mudou, e as mudancas entram
+    sobre a versao atual daqui: duas pessoas salvando o mesmo documento em
+    PCs diferentes ficam as duas (uma lista e trocada inteira). So um
+    aparelho pareado com o perfil pc."""
+    if _base is None or _porta_base is None or _maquina["principal"] is not None:
+        return jsonify({"erro": "só o PC principal, com a Base ligada, grava pela Base"}), 409
+    aparelho = _acesso.quem(request.cookies.get(mod_acesso.COOKIE))
+    if aparelho is None or aparelho.get("perfil") != "pc":
+        return jsonify({"erro": "só um PC pareado como PC grava pela Base"}), 403
+    from ponte.base import catalogo as _catalogo
+    from ponte.base import formas as _formas
+    corpo = request.get_json(silent=True)
+    nome = corpo.get("documento") if isinstance(corpo, dict) else None
+    if not isinstance(nome, str) or _catalogo.documento(nome) is None:
+        return jsonify({"erro": "documento desconhecido"}), 400
+    if _porta_base.modo(nome) != "base":
+        return jsonify({"erro": "esse documento ainda vale pelo arquivo no PC principal"}), 409
+    if _catalogo.documento(nome).onde != "todos":
+        # Um secundario nunca tem esse documento no modo base: ele e do posto.
+        return jsonify({"erro": "esse documento só se grava no próprio PC principal"}), 409
+    try:
+        mudancas = _formas.de_json(corpo.get("mudancas"))
+        de_fora = _formas.de_json(corpo.get("quem"))
+    except (TypeError, ValueError):
+        return jsonify({"erro": "mudanças inválidas"}), 400
+    if not isinstance(mudancas, list) or not all(
+            isinstance(m, dict) and isinstance(m.get("caminho", []), list) for m in mudancas):
+        return jsonify({"erro": "mudanças inválidas"}), 400
+    de_fora = de_fora if isinstance(de_fora, dict) else {}
+    quem = {campo: _texto_do_autor(de_fora.get(campo)) for campo in ("pessoa", "aparelho", "posto")}
+    quem["via"] = aparelho["nome"]
+    with _tranca_de_gravar_de_fora:
+        try:
+            novo = _formas.aplicar(_porta_base.ler(nome), mudancas)
+        except (TypeError, ValueError, KeyError, IndexError):
+            return jsonify({"erro": "mudanças inválidas"}), 400
+        try:
+            rev = _porta_base.gravar(nome, novo, quem)
+        except mod_base.ErroDaBase as erro:
+            return jsonify({"erro": str(erro)}), 400
+    if rev is None:
+        rev = _base.rev()
+    _registro.anotar("gravação de outro PC", origem="base", documento=nome, rev=rev, via=aparelho["nome"],
+                     quem=quem, rev_da_copia=corpo.get("rev_da_copia"))
+    return jsonify({"ok": True, "rev": rev})
 
 
 def _barrar_calibracao():

@@ -23,6 +23,7 @@ PERFIS = {
     "operador": "Opera: comanda projeção, transmissão e luz",
     "supervisor": "Acompanha e pode intervir quando o operador liberar",
     "acompanhar": "Só acompanha; não comanda nada",
+    "pc": "PC da igreja: grava pela Base, não comanda",
 }
 COOKIE = "ponte_aparelho"
 VALIDADE_CODIGO = 600
