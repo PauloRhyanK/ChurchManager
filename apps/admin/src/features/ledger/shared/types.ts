@@ -198,6 +198,7 @@ export interface LedgerSettings {
   eventsCategoryId: string | null;
   titheCategoryId: string | null;
   offeringCategoryId: string | null;
+  mediaPhotosCategoryId: string | null;
   remittancePercentBps: number | null;
 }
 

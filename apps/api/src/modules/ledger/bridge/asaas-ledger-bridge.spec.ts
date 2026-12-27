@@ -129,3 +129,39 @@ dbTest('a ponte de uma igreja não enxerga pagamento da outra', async () => {
   assert.equal((await c.bridge.syncPayment(o.tenantId, id)).outcome, 'skipped');
   assert.equal((await live()).length, 0);
 });
+
+dbTest('contribuição das fotos vai para a categoria das fotos (sem escolha, Doações), uma vez só, e o estorno a desfaz', async () => {
+  const { c, t, u, l, payment, status, live } = await setup();
+  const categories = await c.prisma.ledgerCategory.findMany({ where: { tenantId: t, kind: 'INCOME' }, select: { id: true, systemKey: true } });
+  const donations = categories.find((x) => x.systemKey === 'income.donations')!.id;
+  const [cotas, photos] = categories.filter((x) => x.systemKey !== 'income.donations' && x.systemKey !== 'income.campaigns').map((x) => x.id);
+  const pay = async (type: string) => {
+    const id = await payment(2_000, 0, '2026-11-05', { type });
+    await c.bridge.syncPayment(t, id);
+    await c.bridge.syncPayment(t, id);
+    return { id, category: (await live()).filter((e) => e.sourceRef === id).map((e) => e.categoryId) };
+  };
+  await c.ledgerSettings.put(t, u, { gatewayAccountId: l.gateway, cotasCategoryId: cotas });
+  assert.deepEqual((await pay('MEDIA_PHOTO_PACKAGE')).category, [donations]);
+
+  await c.ledgerSettings.put(t, u, { gatewayAccountId: l.gateway, cotasCategoryId: cotas, mediaPhotosCategoryId: photos });
+  assert.deepEqual((await pay('PAYMENT')).category, [cotas]);
+  const paid = await pay('MEDIA_PHOTO_PACKAGE');
+  assert.deepEqual(paid.category, [photos]);
+  await status(paid.id, 'REFUNDED');
+  assert.equal((await c.bridge.syncPayment(t, paid.id)).outcome, 'canceled');
+  assert.equal(await l.balance(l.gateway), 4_000);
+});
+
+dbTest('salvar as configurações sem o campo das fotos mantém a categoria; null limpa; categoria de outra igreja é recusada', async () => {
+  const { c, t, u, l } = await setup();
+  const { id: photos } = await c.prisma.ledgerCategory.findFirstOrThrow({ where: { tenantId: t, kind: 'INCOME' } });
+  await c.ledgerSettings.put(t, u, { mediaPhotosCategoryId: photos });
+  assert.equal((await c.ledgerSettings.put(t, u, { gatewayAccountId: l.gateway })).mediaPhotosCategoryId, photos);
+  assert.equal((await c.ledgerSettings.get(t)).mediaPhotosCategoryId, photos);
+  assert.equal((await c.ledgerSettings.put(t, u, { mediaPhotosCategoryId: null })).mediaPhotosCategoryId, null);
+  const other = await newChurch(c);
+  await newLedger(c, other);
+  const { id: foreign } = await c.prisma.ledgerCategory.findFirstOrThrow({ where: { tenantId: other.tenantId, kind: 'INCOME' } });
+  await assert.rejects(c.ledgerSettings.put(t, u, { mediaPhotosCategoryId: foreign }), /Categoria padrão não encontrada/);
+});
