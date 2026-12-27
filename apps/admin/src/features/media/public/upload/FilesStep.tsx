@@ -13,11 +13,15 @@ import { acceptedTypes, fileKey, pickFiles } from "./pick-files";
 import { useWakeLock } from "./useWakeLock";
 
 const STATUS_POLL_MS = 3000;
+/** Espera para repetir a primeira consulta, se falhar. */
+const STATUS_RETRY_MS = 5000;
 /** Situações do servidor que contam como arquivo que chegou. */
 const ARRIVED = new Set(["PROCESSING", "IN_REVIEW", "ACTIVE", "REJECTED"]);
 
 const files = (n: number) => `${n.toLocaleString("pt-BR")} ${n === 1 ? "arquivo" : "arquivos"}`;
 const isOpen = (i: MediaUploadItem) => i.state === "queued" || i.state === "uploading" || i.state === "paused";
+const key = (i: MediaUploadItem) => fileKey({ name: i.name, size: i.sizeBytes });
+const sameKeys = (a: string[], b: string[]) => a.length === b.length && a.every((k, n) => k === b[n]);
 const isIn = (i: MediaUploadItem) => i.state === "processing" || i.state === "done";
 
 export interface FilesStepProps {
@@ -40,8 +44,37 @@ export function FilesStep({ slug, token, page, session, onDone, onEnded, onClose
     queryFn: () => batchStatus(slug, token, batchToken),
     retry: false,
     refetchOnWindowFocus: false,
-    refetchInterval: (q) => (q.state.data?.files.some((f) => f.status === "PROCESSING") ? STATUS_POLL_MS : false),
+    refetchInterval: (q) => {
+      if (!q.state.data) return q.state.error && apiStatus(q.state.error) !== 410 && !isSessionEnded(q.state.error) ? STATUS_RETRY_MS : false;
+      return q.state.data.files.some((f) => f.status === "PROCESSING") ? STATUS_POLL_MS : false;
+    },
   });
+  // A mesma resposta serve à fila e à contagem: uma consulta a cada 3 s, não uma por arquivo.
+  const readStatus = useCallback(
+    () =>
+      qc.fetchQuery({
+        queryKey: statusKey,
+        queryFn: () => batchStatus(slug, token, batchToken),
+        staleTime: STATUS_POLL_MS - 100,
+        retry: false,
+      }),
+    [qc, statusKey, slug, token, batchToken],
+  );
+  const later = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Relê depois de 3 s; quem pede nesse intervalo aproveita a mesma leitura. */
+  const readStatusLater = useCallback(() => {
+    later.current ??= setTimeout(() => {
+      later.current = null;
+      readStatus().catch(() => undefined); // o erro já aparece em `status`
+    }, STATUS_POLL_MS);
+  }, [readStatus]);
+  useEffect(
+    () => () => {
+      if (later.current) clearTimeout(later.current);
+      later.current = null;
+    },
+    [],
+  );
   const statusError = status.error;
   useEffect(() => {
     if (!statusError) return;
@@ -49,7 +82,7 @@ export function FilesStep({ slug, token, page, session, onDone, onEnded, onClose
     else if (isSessionEnded(statusError)) onEnded();
   }, [statusError, onClosed, onEnded]);
 
-  const stored = useRef<BatchFiles>({ sent: [], open: [] });
+  const stored = useRef<BatchFiles>({ sent: [], open: [], pending: [] });
   const store = useCallback(
     (change: (f: BatchFiles) => BatchFiles) => {
       stored.current = change(stored.current);
@@ -65,16 +98,9 @@ export function FilesStep({ slug, token, page, session, onDone, onEnded, onClose
         onEnded,
         onOpened: (id) => store((f) => ({ ...f, open: [...f.open, id] })),
         onFinished: (id) => store((f) => ({ ...f, open: f.open.filter((o) => o !== id) })),
-        // A mesma resposta serve à fila e à contagem: uma consulta a cada 3 s, não duas.
-        status: () =>
-          qc.fetchQuery({
-            queryKey: statusKey,
-            queryFn: () => batchStatus(slug, token, batchToken),
-            staleTime: STATUS_POLL_MS - 100,
-            retry: false,
-          }),
+        status: readStatus,
       }),
-    [slug, token, batchToken, onClosed, onEnded, store, qc, statusKey],
+    [slug, token, batchToken, onClosed, onEnded, store, readStatus],
   );
 
   // Ao voltar para um envio: o que ficou pela metade (e não se retoma) sai, para não ocupar vaga.
@@ -94,7 +120,7 @@ export function FilesStep({ slug, token, page, session, onDone, onEnded, onClose
   const upload = useMediaUpload(publicUploadBase(slug, token), {
     tokenFields: { batchToken },
     transport,
-    onSettled: () => void qc.invalidateQueries({ queryKey: statusKey }),
+    onSettled: readStatusLater,
   });
   useWakeLock(upload.busy);
 
@@ -102,15 +128,22 @@ export function FilesStep({ slug, token, page, session, onDone, onEnded, onClose
   const thumbs = useRef<(string | null)[]>([]);
   useEffect(() => () => thumbs.current.forEach((url) => url && URL.revokeObjectURL(url)), []);
 
+  // Escolhidos antes de recarregar que não chegaram: só escolhendo de novo.
+  const [lost, setLost] = useState(() => {
+    const { sent, pending } = loadBatchFiles(token);
+    return pending.filter((k) => !sent.includes(k));
+  });
+
   // O que chegou não é mandado de novo; o que falhou no processamento pode ser.
   useEffect(() => {
-    const key = (i: MediaUploadItem) => fileKey({ name: i.name, size: i.sizeBytes });
     const arrived = new Set(upload.items.filter(isIn).map(key));
     const failed = new Set(upload.items.filter((i) => i.state === "failed").map(key));
     const before = stored.current.sent;
     const sent = [...new Set([...before.filter((k) => !failed.has(k) || arrived.has(k)), ...arrived])];
-    if (sent.length !== before.length || sent.some((k, n) => k !== before[n])) store((f) => ({ ...f, sent }));
-  }, [upload.items, store]);
+    const waiting = upload.items.filter((i) => isOpen(i) || i.state === "failed").map(key);
+    const pending = [...new Set([...lost, ...waiting])].filter((k) => !arrived.has(k));
+    if (!sameKeys(sent, before) || !sameKeys(pending, stored.current.pending)) store((f) => ({ ...f, sent, pending }));
+  }, [upload.items, lost, store]);
 
   const { busy } = upload;
   useEffect(() => {
@@ -143,11 +176,15 @@ export function FilesStep({ slug, token, page, session, onDone, onEnded, onClose
     // Já na fila ou já recebido; o que falhou ou foi cancelado pode entrar de novo.
     const taken = new Set([
       ...stored.current.sent,
-      ...upload.items.filter((i) => isOpen(i) || isIn(i)).map((i) => fileKey({ name: i.name, size: i.sizeBytes })),
+      ...upload.items.filter((i) => isOpen(i) || isIn(i)).map(key),
     ]);
     const picked = pickFiles(list, page, taken, slots);
     setRefused(picked.refused);
     setRepeated(picked.repeated);
+    // Escolhido de novo, aceito ou já recebido, deixa de faltar.
+    const chosen = new Set(list.map(fileKey));
+    const left = new Set(picked.accepted.map(fileKey));
+    setLost((keys) => keys.filter((k) => !chosen.has(k) || (!left.has(k) && !taken.has(k))));
     if (!picked.accepted.length) return;
     for (const file of picked.accepted) {
       const local = file.type.startsWith("image/") && typeof URL.createObjectURL === "function";
@@ -201,6 +238,12 @@ export function FilesStep({ slug, token, page, session, onDone, onEnded, onClose
               : `Até ${files(slots)}.`}
         </p>
       </section>
+
+      {lost.length > 0 && (
+        <p role="status" className="rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+          {files(lost.length)} {lost.length === 1 ? "não foi enviado" : "não foram enviados"}. Escolha de novo; o que já chegou não se repete.
+        </p>
+      )}
 
       {(refused.length > 0 || repeated > 0) && (
         <div role="status" className="space-y-1 rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">

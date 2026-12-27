@@ -42,3 +42,14 @@ test('as outras rotas continuam logando o corpo, com segredos ocultos', async ()
   const request = lines.find((l) => l[0] === '[HTTP] request')![1] as Record<string, unknown>;
   assert.deepEqual(request.body, { name: 'Louvor', password: '[REDACTED]' });
 });
+
+test('envio por link: token do link, token do lote e dados de quem envia não vão para o log', async () => {
+  const lines = await logsFor({
+    method: 'POST',
+    originalUrl: '/api/public/tenants/igreja-exemplo/media/upload-links/segredo-do-link/batches?x=1',
+    body: { name: 'Paula Ribeiro', contact: '(27) 90000-0000', batchToken: 'segredo-do-lote' },
+  });
+  const text = JSON.stringify(lines);
+  assert.doesNotMatch(text, /segredo|90000|Paula/);
+  assert.equal(text.match(/upload-links\/\[REDACTED\]\/batches\?x=1/g)?.length, 2);
+});

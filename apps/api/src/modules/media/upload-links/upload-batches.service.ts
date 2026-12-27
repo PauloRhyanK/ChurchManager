@@ -15,6 +15,8 @@ import type { ListUploadBatchesQueryDto, ReviewUploadBatchDto, UploadBatchDto } 
 /** Teto da moderação em lote do acervo. */
 const REVIEW_BLOCK = 200;
 const THUMBS = 4;
+/** Arquivos que têm os objetos apagados ao mesmo tempo. */
+const DELETE_AT_ONCE = 10;
 const INCLUDE = {
   uploadLink: { select: { id: true, title: true, collection: { select: { id: true, name: true } } } },
 } as const satisfies Prisma.MediaUploadBatchInclude;
@@ -110,42 +112,62 @@ export class UploadBatchesService {
   }
 
   /**
-   * Apaga o lote inteiro, para atender a um pedido de retirada: objetos primeiro, fora de transação;
-   * depois arquivos, registro (nome e contato) e auditoria juntos.
+   * Apaga o lote inteiro, para atender a um pedido de retirada. O lote fecha primeiro, para não
+   * entrar mais nada; os arquivos saem em rodadas até não sobrar nenhum, porque um envio ou um
+   * processamento pode terminar no meio; por último, registro (nome e contato) e auditoria juntos.
    */
   async remove(user: AuthUser, id: string): Promise<{ deleted: number }> {
     const { tenantId } = user;
     const batch = await this.findOrThrow(user, id);
-    const rows = await this.prisma.mediaAsset.findMany({
-      where: this.files(tenantId, id),
-      select: { id: true, status: true },
-    });
     const inUse = await this.assetsInUse(tenantId, id);
     if (inUse.length > 0) {
       throw new ConflictException({ message: 'Há arquivos deste lote em uso. Nada foi apagado.', assets: inUse });
     }
-    for (const row of rows) if (row.status === 'UPLOADING') await this.cancelOpen(tenantId, id, row.id);
-    // Relê: um envio pode ter terminado em vez de ser cancelado, e o processamento cria miniaturas.
-    const rest = await this.prisma.mediaAsset.findMany({
-      where: this.files(tenantId, id),
-      select: { id: true, storageKey: true, thumbKey: true, webKey: true, watermarkKey: true },
-    });
-    for (const a of rest) {
-      for (const key of [a.storageKey, a.thumbKey, a.webKey, a.watermarkKey]) {
-        if (key) await this.storage.deletePrivateObject(key);
-      }
+    await this.prisma.mediaUploadBatch.updateMany({ where: { id, tenantId, finishedAt: null }, data: { finishedAt: new Date() } });
+    const seen = new Set<string>();
+    for (;;) {
+      const rows = await this.prisma.mediaAsset.findMany({
+        where: this.files(tenantId, id),
+        select: { id: true, status: true, storageKey: true, thumbKey: true, webKey: true, watermarkKey: true },
+      });
+      if (rows.length === 0) break;
+      rows.forEach((r) => seen.add(r.id));
+      await this.removeFiles(tenantId, id, rows);
     }
-    const ids = rest.map((a) => a.id);
     await this.prisma.$transaction(async (tx) => {
-      if (ids.length > 0) {
-        await tx.mediaCollection.updateMany({ where: { tenantId, coverAssetId: { in: ids } }, data: { coverAssetId: null } });
-        await tx.mediaAsset.deleteMany({ where: { tenantId, id: { in: ids } } });
-      }
       const { count } = await tx.mediaUploadBatch.deleteMany({ where: { id, tenantId } });
       // Outra pessoa apagou primeiro e já auditou.
-      if (count === 1) await this.record(user, id, 'DELETE', { before: { senderName: batch.senderName, count: rows.length } }, tx);
+      if (count === 1) await this.record(user, id, 'DELETE', { before: { senderName: batch.senderName, count: seen.size } }, tx);
     });
-    return { deleted: rows.length };
+    return { deleted: seen.size };
+  }
+
+  /**
+   * Uma rodada: cancela o que está em envio e, do resto, apaga objetos e depois linhas. A linha só sai
+   * se a situação ainda é a lida: se o processamento terminou no meio, as miniaturas ficam para a próxima.
+   */
+  private async removeFiles(
+    tenantId: string,
+    batchId: string,
+    rows: { id: string; status: MediaAssetStatus; storageKey: string; thumbKey: string | null; webKey: string | null; watermarkKey: string | null }[],
+  ): Promise<void> {
+    for (const row of rows) if (row.status === 'UPLOADING') await this.cancelOpen(tenantId, batchId, row.id);
+    const done = rows.filter((r) => r.status !== 'UPLOADING');
+    for (let i = 0; i < done.length; i += DELETE_AT_ONCE) {
+      const keys = done.slice(i, i + DELETE_AT_ONCE).flatMap((a) => [a.storageKey, a.thumbKey, a.webKey, a.watermarkKey]);
+      await Promise.all(keys.map((key) => (key ? this.storage.deletePrivateObject(key) : null)));
+    }
+    if (done.length === 0) return;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.mediaCollection.updateMany({
+        where: { tenantId, coverAssetId: { in: done.map((a) => a.id) } },
+        data: { coverAssetId: null },
+      });
+      for (const status of new Set(done.map((a) => a.status))) {
+        const ids = done.filter((a) => a.status === status).map((a) => a.id);
+        await tx.mediaAsset.deleteMany({ where: { tenantId, id: { in: ids }, status } });
+      }
+    });
   }
 
   /** "Usado em": anexo de pedido, arquivo de demanda ou de entrega. */

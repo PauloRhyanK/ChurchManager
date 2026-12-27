@@ -22,8 +22,9 @@ export default function UploadPage() {
     queryKey: ["media-public-upload", slug, token],
     queryFn: () => fetchUploadPage(slug, token),
     retry: false,
-    // A volta para a aba (a galeria do celular abre por cima) não relê a página.
+    // A volta para a aba (a galeria do celular abre por cima) ou da rede não relê a página.
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
   const [saved] = useState(() => loadBatchSession(token));
   const [person, setPerson] = useState({ name: saved?.name ?? "", contact: saved?.contact ?? "" });
@@ -39,8 +40,9 @@ export default function UploadPage() {
     setStep({ name: "identity", notice: ENDED });
   }, [token]);
 
-  if (closed || page.isError) {
-    const status = apiStatus(page.error);
+  const status = apiStatus(page.error);
+  // Releitura que falha com a página já aberta não derruba o envio; só o fim do link derruba.
+  if (closed || (page.isError && (!page.data || status === 410 || status === 404))) {
     return (
       <PublicShell church={page.data?.church}>
         <p role="alert" className="rounded-xl border bg-card p-5 text-sm">

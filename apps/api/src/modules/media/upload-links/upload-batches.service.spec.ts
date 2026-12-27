@@ -15,10 +15,10 @@ const member = (permissions: object) =>
 const TEAM = member({ MEDIA: 'EDIT' });
 const ADMIN = member({ MEDIA: 'EDIT', MEDIA_ADMIN: 'EDIT' });
 
-type Opts = { batch?: Row | null; batches?: Row[]; assets?: Row[]; inUse?: string[]; failAtBlock?: number; finishesOnCancel?: boolean };
+type Opts = { batch?: Row | null; batches?: Row[]; assets?: Row[]; inUse?: string[]; failAtBlock?: number; finishesOnCancel?: boolean; onDelete?: (key: string, assets: Row[]) => void };
 
 function make(opts: Opts) {
-  const calls = { batchWhere: undefined as Row | undefined, moderation: [] as Row[], purged: [] as string[], keys: [] as string[], upload: [] as Row[], batchDelete: [] as Row[], audit: [] as Row[], covers: [] as Row[] };
+  const calls = { batchWhere: undefined as Row | undefined, moderation: [] as Row[], purged: [] as string[], keys: [] as string[], upload: [] as Row[], batchDelete: [] as Row[], closed: [] as Row[], audit: [] as Row[], covers: [] as Row[] };
   const full = (b: Row) => ({ ...BATCH, uploadLink: { ...LINK, collection: { id: 'c1', name: 'Retiro' } }, ...b });
   const batches = (opts.batches ?? (opts.batch ? [opts.batch] : [])).map(full);
   const assets = (opts.assets ?? []).map((a) => assetRow({ title: a.id, storageKey: `k/${a.id}`, thumbKey: `t/${a.id}`, webKey: null, watermarkKey: null, ...a }));
@@ -27,13 +27,14 @@ function make(opts: Opts) {
       findFirst: async ({ where }: Row) => ((calls.batchWhere = where), batches.find((b) => matches(b, where)) ?? null),
       findMany: async ({ where }: Row) => batches.filter((b) => matches(b, where)),
       deleteMany: async (args: Row) => (calls.batchDelete.push(args), { count: 1 }),
+      updateMany: async (args: Row) => (calls.closed.push({ ...args, antes: calls.keys.length }), { count: 1 }),
     },
     mediaAsset: {
       groupBy: async (args: Row) => groupAssets(assets, args),
       findMany: async ({ where, take }: Row) => {
         // Só `assetsInUse` filtra por relações, com `OR`.
         const { OR, ...rest } = where;
-        return assets.filter((a) => matches(a, rest) && (!OR || opts.inUse?.includes(a.id))).slice(0, take);
+        return assets.filter((a) => matches(a, rest) && (!OR || opts.inUse?.includes(a.id))).slice(0, take).map((a) => ({ ...a }));
       },
       deleteMany: async ({ where }: Row) => {
         const gone = assets.filter((a) => matches(a, where));
@@ -67,7 +68,12 @@ function make(opts: Opts) {
     { toDtoMany: async (rows: Row[]) => rows.map((a) => ({ id: a.id, urls: { thumb: a.thumbKey && `https://r2.exemplo/${a.thumbKey}` } })) },
     library,
     uploads,
-    { deletePrivateObject: async (key: string) => void calls.keys.push(key) },
+    {
+      deletePrivateObject: async (key: string) => {
+        calls.keys.push(key);
+        opts.onDelete?.(key, assets);
+      },
+    },
     { record: async (input: Row) => void calls.audit.push(input) },
   ];
   return { svc: new UploadBatchesService(...(deps as unknown as ConstructorParameters<typeof UploadBatchesService>)), calls };
@@ -146,5 +152,21 @@ test('apagar: some todo objeto do arquivo, a capa da coleção é solta e o envi
   const { svc, calls } = make({ batch: BATCH, assets: [{ id: 'a1', status: 'ACTIVE', webKey: 'w/a1', watermarkKey: 'm/a1' }, { id: 'a3', status: 'UPLOADING', thumbKey: null }], finishesOnCancel: true });
   assert.deepEqual(await svc.remove(ADMIN, 'b1'), { deleted: 2 });
   assert.deepEqual([calls.keys.sort(), calls.purged.sort()], [['k/a1', 'k/a3', 'm/a1', 't/a1', 'w/a1'], ['a1', 'a3']]);
-  assert.deepEqual(calls.covers[0].where, { tenantId: 't1', coverAssetId: { in: ['a1', 'a3'] } });
+  assert.deepEqual(calls.covers.map((c) => c.where), [['a1'], ['a3']].map((ids) => ({ tenantId: 't1', coverAssetId: { in: ids } })));
+});
+test('apagar com o lote ainda em uso: fecha antes de apagar, e o que chega ou termina de processar no meio também sai', async () => {
+  const { svc, calls } = make({
+    batch: BATCH,
+    assets: [{ id: 'a1', status: 'PROCESSING', thumbKey: null }],
+    onDelete: (key, assets) => {
+      if (key !== 'k/a1' || assets.length > 1) return;
+      // O processamento termina e um envio aberto antes do fechamento chega ao fim.
+      Object.assign(assets[0], { status: 'IN_REVIEW', thumbKey: 't/a1' });
+      assets.push(assetRow({ id: 'a9', status: 'IN_REVIEW', storageKey: 'k/a9', thumbKey: null, webKey: null, watermarkKey: null }));
+    },
+  });
+  assert.deepEqual(await svc.remove(ADMIN, 'b1'), { deleted: 2 });
+  assert.deepEqual([calls.closed[0]?.where, calls.closed[0]?.antes], [{ id: 'b1', tenantId: 't1', finishedAt: null }, 0]);
+  assert.ok(calls.closed[0].data.finishedAt instanceof Date);
+  assert.deepEqual([[...new Set(calls.keys)].sort(), calls.purged.sort(), calls.batchDelete.length], [['k/a1', 'k/a9', 't/a1'], ['a1', 'a9'], 1]);
 });

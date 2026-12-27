@@ -4,11 +4,13 @@ import { AxiosError, type AxiosResponse } from "axios";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { loadBatchSession, saveBatchSession } from "./batch-session";
+import { api as http } from "@/lib/api";
+import { loadBatchFiles, loadBatchSession, saveBatchFiles, saveBatchSession } from "./batch-session";
 import UploadPage from "./UploadPage";
 
 const api = vi.hoisted(() => ({ fetchUploadPage: vi.fn(), createBatch: vi.fn(), batchStatus: vi.fn(), finishBatch: vi.fn() }));
 vi.mock("./api", async (importOriginal) => ({ ...(await importOriginal<typeof import("./api")>()), ...api }));
+vi.mock("../../upload/file-probe", () => ({ probeFile: async () => ({}) }));
 
 const PAGE = {
   church: { name: "Igreja Exemplo", logoUrl: null },
@@ -25,7 +27,7 @@ const httpError = (status: number, message?: string) =>
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <TooltipProvider>
         <MemoryRouter initialEntries={["/p/igreja-exemplo/enviar/tok"]}>
@@ -36,6 +38,7 @@ function renderPage() {
       </TooltipProvider>
     </QueryClientProvider>,
   );
+  return { ...view, client };
 }
 
 /** `localStorage` em memória (o do Node recente encobre o do jsdom). */
@@ -132,4 +135,59 @@ it("arquivo fora do formato, grande demais ou além do máximo não entra na fil
   expect(screen.getByText("b.jpg: passa do tamanho máximo.")).toBeInTheDocument();
   expect(screen.getByText("c.jpg: passou do máximo de 2 arquivos.")).toBeInTheDocument();
   expect(container.querySelectorAll("li[data-upload]")).toHaveLength(0);
+});
+
+it("releitura da página que falha no meio do envio não derruba a tela", async () => {
+  saved();
+  const { client } = renderPage();
+  await screen.findByRole("button", { name: "Concluir envio" });
+  api.fetchUploadPage.mockRejectedValue(httpError(503));
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["media-public-upload"] });
+    await new Promise((r) => setTimeout(r, 100)); // a consulta avisa a tela na volta seguinte
+  });
+  expect(api.fetchUploadPage).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole("button", { name: "Concluir envio" })).toBeInTheDocument();
+});
+
+it("primeira consulta da situação que falha é repetida sozinha", async () => {
+  saved();
+  api.batchStatus
+    .mockRejectedValueOnce(httpError(429))
+    .mockResolvedValue({ files: [{ assetId: "a1", status: "IN_REVIEW", processingError: null }], remaining: 1 });
+  renderPage();
+  expect(await screen.findByText("1 arquivo já chegou", undefined, { timeout: 9000 })).toBeInTheDocument();
+}, 15000);
+
+it("dez arquivos que terminam juntos pedem a situação uma vez só", async () => {
+  saved();
+  api.fetchUploadPage.mockResolvedValue({ ...PAGE, maxFiles: 20 });
+  api.batchStatus.mockResolvedValue({ files: [], remaining: 20 });
+  vi.spyOn(http, "post").mockRejectedValue(httpError(422, "Arquivo recusado."));
+  const { container } = renderPage();
+  await screen.findByText("Até 20 arquivos.");
+  const before = api.batchStatus.mock.calls.length;
+  const files = Array.from({ length: 10 }, (_, n) => new File(["x"], `f${n}.jpg`, { type: "image/jpeg" }));
+  await act(async () => void fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files } }));
+  await waitFor(() => expect(container.querySelectorAll('li[data-upload="failed"]')).toHaveLength(10), { timeout: 5000 });
+  await waitFor(() => expect(api.batchStatus.mock.calls.length).toBe(before + 1), { timeout: 6000 });
+}, 15000);
+
+it("ao voltar, diz quantos escolhidos não foram enviados, até a pessoa escolher de novo", async () => {
+  saved();
+  saveBatchFiles("tok", { sent: ["a.jpg|1"], open: [], pending: ["b.jpg|1", "c.jpg|1"] });
+  api.batchStatus.mockResolvedValue({ files: [{ assetId: "a1", status: "IN_REVIEW", processingError: null }], remaining: 2 });
+  vi.spyOn(http, "post").mockRejectedValue(httpError(422, "Arquivo recusado."));
+  const { container } = renderPage();
+  expect(await screen.findByText(/^2 arquivos não foram enviados\./)).toBeInTheDocument();
+  await screen.findByText("1 arquivo já chegou");
+  await act(async () => void fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [new File(["x"], "b.jpg", { type: "image/jpeg" })] } }));
+  expect(await screen.findByText(/^1 arquivo não foi enviado\./)).toBeInTheDocument();
+  expect(loadBatchFiles("tok").pending.sort()).toEqual(["b.jpg|1", "c.jpg|1"]);
+});
+
+it("envio novo não herda a lista do anterior", () => {
+  saveBatchFiles("tok", { sent: ["a.jpg|1"], open: ["x"], pending: [] });
+  saved();
+  expect(loadBatchFiles("tok")).toEqual({ sent: [], open: [], pending: [] });
 });

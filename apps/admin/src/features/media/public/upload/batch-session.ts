@@ -17,6 +17,8 @@ export interface BatchFiles {
   sent: string[];
   /** Envios simples abertos e não concluídos: não dá para retomar, são cancelados ao voltar. */
   open: string[];
+  /** `nome|tamanho` do que foi escolhido e ainda não chegou: o navegador não guarda os arquivos em si. */
+  pending: string[];
 }
 
 const MAX_AGE_MS = 12 * 60 * 60 * 1000;
@@ -52,7 +54,9 @@ export function loadBatchSession(linkToken: string, now: number = Date.now()): B
   };
 }
 
+/** Começa um envio: a lista de arquivos do anterior não vale para este. */
 export function saveBatchSession(linkToken: string, session: BatchSession): void {
+  clearBatchSession(linkToken);
   write(sessionKey(linkToken), session);
 }
 
@@ -69,7 +73,7 @@ const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string =>
 
 export function loadBatchFiles(linkToken: string): BatchFiles {
   const f = read(filesKey(linkToken));
-  return { sent: strings(f?.sent), open: strings(f?.open) };
+  return { sent: strings(f?.sent), open: strings(f?.open), pending: strings(f?.pending) };
 }
 
 export function saveBatchFiles(linkToken: string, files: BatchFiles): void {
