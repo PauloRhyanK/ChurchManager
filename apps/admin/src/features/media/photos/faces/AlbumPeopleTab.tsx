@@ -97,7 +97,7 @@ export function AlbumPeopleTab({ album }: { album: Album }) {
         {found.length === 0 ? (
           <EmptyState compact icon={Users} title="Ninguém ainda" />
         ) : (
-          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {found.map(({ member, confirmed }) => (
               <li key={member.id}>
                 <button
