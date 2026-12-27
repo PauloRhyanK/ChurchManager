@@ -10,6 +10,7 @@ import { useMediaAccess } from "../access";
 import { MEDIA_BASE } from "../api";
 import type { MediaAsset } from "../types";
 import { MediaUploader } from "../upload/MediaUploader";
+import { AcervoTabs } from "../upload-links/AcervoTabs";
 import { libraryApi, libraryKeys } from "./api";
 import { AssetGrid } from "./AssetGrid";
 import { AssetReviewList } from "./AssetReviewList";
@@ -62,6 +63,7 @@ function LibraryView() {
 
   return (
     <PageShell title="Acervo" icon={FolderOpen}>
+      <AcervoTabs active="arquivos" />
       <FilterBar
         search={{ value: filters.q ?? "", onChange: onSearch, placeholder: "Buscar por nome, etiqueta ou crédito" }}
         onClear={reset}
