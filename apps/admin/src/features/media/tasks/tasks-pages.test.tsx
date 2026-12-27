@@ -141,3 +141,42 @@ describe("quadro", () => {
     expect(api.move).not.toHaveBeenCalled();
   });
 });
+
+describe("lista", () => {
+  const page = (items: TaskCard[]) => ({ items, page: 1, limit: 20, total: items.length });
+  beforeEach(() => void api.list.mockResolvedValue(page([CARD])));
+
+  it("só com MEDIA o pedido de origem não é link; com MEDIA_ADMIN leva ao pedido", async () => {
+    const first = renderMediaRoutesAt("/demandas/lista");
+    expect((await screen.findAllByText("Arte · Retiro")).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("link", { name: /#41/ })).not.toBeInTheDocument();
+    first.unmount();
+    perms.modules = { MEDIA: "VIEW", MEDIA_ADMIN: "VIEW" };
+    renderMediaRoutesAt("/demandas/lista");
+    const links = await screen.findAllByRole("link", { name: /#41/ });
+    expect(links[0]).toHaveAttribute("href", `/midia/pedidos/${REQUEST_ID}`);
+  });
+
+  it("?requestId= (link do pedido aceito) abre a lista filtrada; por prazo, da mais próxima", async () => {
+    renderMediaRoutesAt(`/demandas?requestId=${REQUEST_ID}`);
+    await screen.findAllByText("Arte · Retiro");
+    expect(api.list.mock.calls[0][0]).toMatchObject({ requestId: REQUEST_ID, sort: "due", order: "asc" });
+    expect(api.board).not.toHaveBeenCalled();
+  });
+});
+
+describe("calendário", () => {
+  it("dezembro de 2026 vai de 29/11 a 02/01; a demanda aparece no prazo e na publicação", async () => {
+    api.calendar.mockResolvedValue([{ ...CARD, publishDate: "2026-12-31" }]);
+    renderMediaRoutesAt("/demandas/calendario?mes=2026-12");
+    const chips = await screen.findAllByRole("button", { name: /Arte · Retiro/ });
+    expect(api.calendar).toHaveBeenCalledWith("2026-11-29", "2027-01-02");
+    // A grade e a lista do celular estão as duas no documento; o CSS mostra uma.
+    expect(chips.map((c) => c.textContent)).toEqual([
+      "Prazo: Arte · Retiro",
+      "Publicação: Arte · Retiro",
+      "Prazo: Arte · Retiro",
+      "Publicação: Arte · Retiro",
+    ]);
+  });
+});
