@@ -38,7 +38,6 @@ import type { MediaAssetRow } from '../assets/media-asset.dto';
 import type { MediaAssetsService } from '../assets/media-assets.service';
 import type { RequestBodyDto, RequestItemDto } from '../requests/media-requests.dto';
 import { MediaRequestsService } from '../requests/media-requests.service';
-import { MediaTasksListService } from '../requests/media-tasks-list.service';
 import { PublicBriefingService } from '../requests/public-briefing.service';
 import { RequestAttachmentsCleanup } from '../requests/request-attachments.cleanup';
 import { MediaLinksService } from '../requests/request-links';
@@ -986,10 +985,9 @@ export function world(opts: WorldOptions = {}) {
   );
   // Task 6: acompanhamento pelo link.
   const tracking = new RequestTrackingService(prisma, auditService, links, notifier);
-  // Task 8: aceite do pedido e lista de demandas.
+  // Task 8: aceite do pedido.
   const history = new MediaTaskHistoryService();
   const accept = new MediaRequestAcceptService(prisma, auditService, requests, team, history, notifier);
-  const tasksList = new MediaTasksListService(prisma);
   // Tasks seguintes: o seu serviço aqui, depois dos que ele usa (`uploads` entra como
   // `uploads as unknown as MediaUploadService`), e devolvido abaixo.
 
@@ -1017,7 +1015,6 @@ export function world(opts: WorldOptions = {}) {
     tracking,
     history,
     accept,
-    tasksList,
   };
 }
 

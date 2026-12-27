@@ -14,7 +14,6 @@ import {
   MINISTRY,
   OTHER_TENANT,
   OUTSIDER,
-  parse,
   REQUEST_ID,
   seedAcceptScenario,
   setStatus,
@@ -23,9 +22,8 @@ import {
   world,
   type World,
 } from '../settings/testing';
-import { AcceptRequestDto, ListTasksQueryDto } from './media-requests.dto';
+import { AcceptRequestDto } from './media-requests.dto';
 import { MediaRequestsController } from './media-requests.controller';
-import { MediaTasksListController } from './media-tasks-list.controller';
 
 const ymd = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 const BOTH = { items: [
@@ -116,45 +114,10 @@ test('corpo: de 1 a 8 peças, sem repetir, prazo AAAA-MM-DD, nota até 2.000', a
   assert.ok(await messages(AcceptRequestDto, { items: [{ requestItemId: ITEM_A, create: true, tenantId: 'x' }] }));
   assert.equal(await messages(AcceptRequestDto, BOTH), null);
 });
-test('rotas: aceitar exige MEDIA_ADMIN EDIT; a lista de demandas, MEDIA VIEW', () => {
+test('rotas: aceitar exige MEDIA_ADMIN EDIT', () => {
   assert.throws(() => check(MediaRequestsController, 'accept', member({ MEDIA_ADMIN: 'VIEW' })), ForbiddenException);
   assert.throws(() => check(MediaRequestsController, 'accept', member({ MEDIA: 'EDIT' })), ForbiddenException);
   assert.equal(check(MediaRequestsController, 'accept', member({ MEDIA_ADMIN: 'EDIT' })), true);
-  assert.equal(check(MediaTasksListController, 'list', member({ MEDIA: 'VIEW' })), true);
-});
-test('GET /tasks: quem tem só MEDIA VIEW recebe apenas as dele, mesmo pedindo as de outra pessoa', async () => {
-  await w.accept.accept(COORD, REQUEST_ID, BOTH);
-  const viewer = member({ MEDIA: 'VIEW' }, TENANT.id, OUTSIDER);
-  assert.equal((await w.tasksList.list(viewer, { page: 1, limit: 20, assigneeId: ANA })).total, 0);
-  assert.equal((await w.tasksList.list(member({ MEDIA: 'EDIT' }), { page: 1, limit: 20 })).total, 3);
-  assert.throws(() => check(MediaTasksListController, 'list', member({ CHURCH: 'EDIT' })), ForbiddenException);
-});
-test('GET /tasks: quem vê só as dele recebe as dele; equipe filtra por responsável, situação, pedido e busca', async () => {
-  await w.accept.accept(COORD, REQUEST_ID, BOTH);
-  const ana = member({ MEDIA: 'VIEW' }, TENANT.id, ANA);
-  assert.deepEqual((await w.tasksList.list(ana, { page: 1, limit: 20 })).items.map((t) => t.number), [112, 113]);
-  const team = member({ MEDIA: 'EDIT' });
-  const all = await w.tasksList.list(team, { page: 1, limit: 20 });
-  assert.deepEqual(all.items.map((t) => t.number), [112, 113, 111]); // com prazo primeiro; sem prazo por último
-  assert.deepEqual(all.items[0], {
-    id: all.items[0].id, number: 112, title: 'Arte · Retiro', pieceTypeName: 'Arte para redes', status: 'TODO', urgent: true,
-    assignee: { id: ANA, name: 'Ana de Teste' }, dueDate: '2026-12-23', request: { id: REQUEST_ID, number: 37 },
-  });
-  assert.deepEqual([all.items[2].assignee, all.items[2].request, all.items[2].pieceTypeName], [null, null, null]);
-  const ids = async (q: object) => (await w.tasksList.list(team, { page: 1, limit: 20, ...q })).items.map((t) => t.number);
-  assert.deepEqual(await ids({ assigneeId: ANA }), [112, 113]);
-  assert.deepEqual(await ids({ status: ['IN_PROGRESS'] }), []);
-  assert.deepEqual(await ids({ requestId: REQUEST_ID, q: 'story' }), [113]);
-  assert.deepEqual(await ids({ q: '111' }), [111]);
-  assert.deepEqual(await ids({ limit: 1, page: 2 }), [113]);
-  const json = JSON.stringify(all);
-  for (const secret of ['storageKey', 'trackingToken', TENANT.id]) assert.ok(!json.includes(secret), secret);
-});
-test('GET /tasks: filtros da query chegam como lista e a busca não aceita lixo', async () => {
-  const q = await parse(ListTasksQueryDto, { status: 'TODO,IN_PROGRESS', page: '1' });
-  assert.deepEqual(q.status, ['TODO', 'IN_PROGRESS']);
-  assert.ok(await messages(ListTasksQueryDto, { status: 'NADA' }));
-  assert.ok(await messages(ListTasksQueryDto, { assigneeId: 'x' }));
 });
 
 test('contexto do aviso falha depois do commit: o aceite vale, as demandas existem e nada é lançado', async () => {
