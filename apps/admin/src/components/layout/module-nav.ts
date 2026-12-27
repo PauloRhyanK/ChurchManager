@@ -1,4 +1,5 @@
 import type { LucideIcon } from "lucide-react";
+import type { ComponentType } from "react";
 import type { PermissionLevel, PermissionModule } from "@/lib/auth-storage";
 
 /** Subitem do menu de um módulo. */
@@ -10,6 +11,8 @@ export interface ModuleNavChild {
   modules?: PermissionModule[];
   /** Nível exigido em `modules`. Padrão: VIEW. */
   level?: PermissionLevel;
+  /** Número ao lado do título (ex.: pendências). Só é montado com o submenu aberto. */
+  badge?: ComponentType;
 }
 
 /** Item de menu de um módulo: cada feature exporta o seu no `nav.ts`. */

@@ -152,7 +152,8 @@ export function AppSidebar() {
                           <SidebarMenuSubItem key={child.url}>
                             <SidebarMenuSubButton asChild isActive={child.url === currentChild}>
                               <NavLink to={child.url} end>
-                                {child.title}
+                                {child.badge ? <span className="truncate">{child.title}</span> : child.title}
+                                {child.badge && <child.badge />}
                               </NavLink>
                             </SidebarMenuSubButton>
                           </SidebarMenuSubItem>
