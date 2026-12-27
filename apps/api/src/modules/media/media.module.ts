@@ -21,6 +21,9 @@ import { PublicApprovalsController } from './approvals/public-approvals.controll
 import { TaskUploadsController } from './approvals/task-uploads.controller';
 import { MediaAssetsController } from './assets/media-assets.controller';
 import { MediaAssetsService } from './assets/media-assets.service';
+import { MediaInsightsController } from './insights/insights.controller';
+import { MediaInsightsService } from './insights/insights.service';
+import { MediaOverviewService } from './insights/overview.service';
 import { LibraryActionsService } from './library/library-actions.service';
 import { LibraryAssetsController } from './library/library-assets.controller';
 import { LibraryAssetsService } from './library/library-assets.service';
@@ -116,6 +119,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
     ApprovalStepsController,
     PublicApprovalsController,
     MediaRulesController,
+    MediaInsightsController,
 
     // Por último e sozinho: MediaAssetsController (dono de `assets/:id`). Antes dele,
     // uma rota fixa como `assets/facets` cairia no `:id` (o Express casa na ordem de registro).
@@ -189,6 +193,8 @@ import { MediaWorkerService } from './worker/media-worker.service';
     ApprovalRoutines,
     MediaRulesService,
     MediaRuleRunnerService,
+    MediaOverviewService,
+    MediaInsightsService,
   ],
   exports: [
     MediaJobRegistry,

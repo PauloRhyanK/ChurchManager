@@ -208,10 +208,11 @@ export const MODELS = [
   'mediaApprovalStep',
   'mediaAnnotation',
   'mediaCollection',
-  // Regras automáticas e fila (etapa 9).
+  // Regras automáticas, fila e álbuns da visão geral (etapa 9).
   'mediaRule',
   'mediaRuleRun',
   'mediaJob',
+  'mediaAlbum',
 ] as const;
 export type Model = (typeof MODELS)[number];
 
