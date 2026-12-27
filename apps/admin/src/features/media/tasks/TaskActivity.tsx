@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { getApiErrorMessage } from "@/lib/api";
 import { formatDate } from "@/lib/format";
+import { describeApprovalEvent } from "../approvals/approval-helpers";
 import { activityText } from "./activity-text";
 import { taskKeys, tasksApi } from "./api";
 import { TaskSection } from "./TaskSection";
@@ -76,7 +77,12 @@ export function TaskActivity({ task, changes, team }: { task: TaskDetail; change
             </li>
           ) : (
             <li key={item.id} className="px-1 text-xs text-muted-foreground">
-              <span className="font-medium">{item.authorName}</span> · {activityText(item, names)} ·{" "}
+              {describeApprovalEvent(item.kind ?? "", item.meta ?? null, item.authorName) ?? (
+                <>
+                  <span className="font-medium">{item.authorName}</span> · {activityText(item, names)}
+                </>
+              )}{" "}
+              ·{" "}
               <time dateTime={item.createdAt}>{formatDate(item.createdAt, "datetime")}</time>
             </li>
           ),

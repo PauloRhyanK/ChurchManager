@@ -18,7 +18,7 @@ export interface TaskCard {
   dueDate: string | null;
   dueState: DueState;
   assignee: PersonRef | null;
-  /** `thumbUrl` e `approval` chegam `null` até a etapa de aprovação. */
+  /** Da versão mais nova; `approval` só enquanto há uma etapa aberta. */
   thumbUrl: string | null;
   checklist: { done: number; total: number };
   commentCount: number;
