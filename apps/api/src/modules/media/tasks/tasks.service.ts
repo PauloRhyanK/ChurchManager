@@ -11,6 +11,7 @@ import { MediaTeamService } from '../settings/media-team.service';
 import type { CancelTaskDto, CreateTaskDto, MoveTaskDto, PublishTaskDto, UpdateTaskDto } from './dto/task-write.dto';
 import { MediaTaskHistoryService } from './media-task-history.service';
 import { type TaskPermissions, taskPermissions } from './task-access';
+import { TaskNotificationsService } from './task-notifications.service';
 import { POSITION_STEP, positionBetween, renumbered } from './task-position';
 import { resolveMove } from './task-transitions';
 import { auditTask } from './task-write';
@@ -52,6 +53,7 @@ export class TasksService {
     private readonly team: MediaTeamService,
     private readonly pieceTypes: MediaPieceTypesService,
     private readonly history: MediaTaskHistoryService,
+    private readonly notifications: TaskNotificationsService,
   ) {}
 
   /** Demanda sem pedido de origem: entra no fim de "A fazer", com o checklist padrão do tipo. */
@@ -98,6 +100,7 @@ export class TasksService {
       await auditTask(this.audit, tx, task, actor, 'CREATE', { after: task });
       return task.id;
     });
+    if (dto.assigneeId) await this.notifications.assigned(tenantId, id);
     return this.read.detail(user, id);
   }
 
@@ -115,10 +118,10 @@ export class TasksService {
     if (dto.pieceTypeId) await this.pieceTypes.getOrThrow(tenantId, dto.pieceTypeId);
     const actor = await this.requests.actorOf(user);
 
-    await this.prisma.$transaction(async (tx) => {
+    const newAssignee = await this.prisma.$transaction(async (tx) => {
       const task = await this.read.findVisibleOrThrow(user, id, tx);
       const { data, before, after } = changesOf(task, dto);
-      if (Object.keys(after).length === 0) return;
+      if (Object.keys(after).length === 0) return null;
       await tx.mediaTask.update({ where: { id }, data });
       if ('assigneeId' in after) {
         const meta = { from: before.assigneeId, to: after.assigneeId };
@@ -129,7 +132,9 @@ export class TasksService {
         await this.history.record(tx, { tenantId, taskId: id, kind: 'DUE_CHANGED', meta, actor });
       }
       await auditTask(this.audit, tx, task, actor, 'UPDATE', { before, after });
+      return after.assigneeId ?? null;
     });
+    if (newAssignee) await this.notifications.assigned(tenantId, id);
     return this.read.detail(user, id);
   }
 

@@ -7,6 +7,7 @@ import type { AuthUser } from '../../auth/auth-user';
 import { mediaAccess } from '../access/media-access';
 import { MediaRequestsService } from '../requests/media-requests.service';
 import type { AddCommentDto } from './dto/task-write.dto';
+import { TaskNotificationsService } from './task-notifications.service';
 import { auditPart } from './task-write';
 import { TasksReadService } from './tasks-read.service';
 
@@ -31,6 +32,7 @@ export class TaskActivityService {
     private readonly read: TasksReadService,
     private readonly audit: AuditService,
     private readonly requests: MediaRequestsService,
+    private readonly notifications: TaskNotificationsService,
   ) {}
 
   /** Mais recente primeiro. Lê as primeiras `page * limit` linhas de cada lado, junta e corta a página. */
@@ -61,6 +63,7 @@ export class TaskActivityService {
       await auditPart(this.audit, tx, task, user.userId, { part: 'comments', op: 'add', itemId: created.id });
       return created;
     });
+    await this.notifications.commented(task.tenantId, taskId, comment.id);
     return this.fromComment(user, comment);
   }
 

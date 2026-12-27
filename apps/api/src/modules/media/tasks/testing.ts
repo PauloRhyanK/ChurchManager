@@ -7,10 +7,13 @@
 import { AdminUserStatus } from '@prisma/client';
 import type { AuthUser } from '../../auth/auth-user';
 import { adminUserRow, matches, member, newRow, OTHER_TENANT, type Row, TENANT, world, type WorldOptions } from '../settings/testing';
+import { MediaRoutineRegistry } from '../worker/media-routine.registry';
 import type { TaskHistoryInput } from './media-task-history.service';
 import { TaskActivityService } from './task-activity.service';
 import { TaskChecklistService } from './task-checklist.service';
+import { TaskDueRoutine } from './task-due-routine';
 import { TaskMaterialsService } from './task-materials.service';
+import { TaskNotificationsService } from './task-notifications.service';
 import { TaskApprovalSummary } from './task-approval-summary';
 import { TasksReadService } from './tasks-read.service';
 import { TasksService } from './tasks.service';
@@ -104,10 +107,12 @@ export function taskWorld(opts: WorldOptions = {}) {
 
   const summary = new TaskApprovalSummary();
   const read = new TasksReadService(w.prisma, w.assets, summary);
-  const activity = new TaskActivityService(w.prisma, read, w.auditService, w.requests);
+  const notify = new TaskNotificationsService(w.prisma, w.mailer, w.config, w.workflow, w.team);
+  const routine = new TaskDueRoutine(w.prisma, new MediaRoutineRegistry(), w.history, notify, w.team);
+  const activity = new TaskActivityService(w.prisma, read, w.auditService, w.requests, notify);
   const checklist = new TaskChecklistService(w.prisma, read, w.auditService);
   const materials = new TaskMaterialsService(w.prisma, read, w.auditService);
-  const tasks = new TasksService(w.prisma, w.auditService, read, w.requests, w.team, w.pieceTypes, w.history);
+  const tasks = new TasksService(w.prisma, w.auditService, read, w.requests, w.team, w.pieceTypes, w.history, notify);
 
   let number = 0;
   return {
@@ -118,6 +123,8 @@ export function taskWorld(opts: WorldOptions = {}) {
     recorded,
     summary,
     read,
+    notify,
+    routine,
     activity,
     checklist,
     materials,

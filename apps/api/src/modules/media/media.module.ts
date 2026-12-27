@@ -32,7 +32,9 @@ import { MediaTaskHistoryService } from './tasks/media-task-history.service';
 import { TaskActivityService } from './tasks/task-activity.service';
 import { TaskApprovalSummary } from './tasks/task-approval-summary';
 import { TaskChecklistService } from './tasks/task-checklist.service';
+import { TaskDueRoutine } from './tasks/task-due-routine';
 import { TaskMaterialsService } from './tasks/task-materials.service';
+import { TaskNotificationsService } from './tasks/task-notifications.service';
 import { TasksController } from './tasks/tasks.controller';
 import { TasksReadService } from './tasks/tasks-read.service';
 import { TasksService } from './tasks/tasks.service';
@@ -103,6 +105,8 @@ import { MediaWorkerService } from './worker/media-worker.service';
     TasksService,
     TaskChecklistService,
     TaskMaterialsService,
+    TaskNotificationsService,
+    TaskDueRoutine,
   ],
   exports: [
     MediaJobRegistry,
