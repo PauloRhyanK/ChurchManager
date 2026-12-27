@@ -32,6 +32,10 @@ import {
   webhookEventAt,
 } from './asaas-payment-status';
 import {
+  expireLinksOfOldEmail,
+  replaceContactWithoutHistory,
+} from './payer-contact.util';
+import {
   subscriptionEndOfDay,
   subscriptionStatusFromAsaas,
   validYmd,
@@ -325,6 +329,7 @@ export class AsaasWebhookService {
         tenant.id,
         customerId,
         customer,
+        paymentId,
       );
 
       const internalSubId = body.payment?.subscription?.trim()
@@ -503,6 +508,7 @@ export class AsaasWebhookService {
         tenant.id,
         customerId,
         customer,
+        paymentId,
       );
 
       const internalSubId = body.payment?.subscription?.trim()
@@ -942,6 +948,7 @@ export class AsaasWebhookService {
     tenantId: string,
     asaasCustomerId: string,
     c: AsaasCustomerResponse,
+    paymentId?: string,
   ): Promise<{ id: string } | null> {
     const cpfDigits = c.cpfCnpj?.replace(/\D/g, '') ?? '';
     if (cpfDigits.length !== 11) {
@@ -987,16 +994,34 @@ export class AsaasWebhookService {
     }
 
     if (profile) {
-      const updated = await tx.financialPayerProfile.update({
-        where: { id: profile.id },
-        data: {
-          name,
-          email,
-          phone: phone || profile.phone,
-          asaasCustomerId: profile.asaasCustomerId ?? asaasCustomerId,
-        },
-      });
-      return { id: updated.id };
+      const contact = {
+        name,
+        email,
+        phone: phone || profile.phone,
+        asaasCustomerId,
+      };
+      if (profile.asaasCustomerId === asaasCustomerId) {
+        await tx.financialPayerProfile.update({
+          where: { id: profile.id },
+          data: contact,
+        });
+        await expireLinksOfOldEmail(tx, profile, email);
+        return { id: profile.id };
+      }
+      // Outro cliente Asaas com o mesmo CPF: o pagamento entra neste pagador, mas o
+      // contato só muda se ainda não havia pagamento feito.
+      const replaced = await replaceContactWithoutHistory(
+        tx,
+        profile,
+        contact,
+        paymentId,
+      );
+      if (!replaced) {
+        this.logger.log(
+          `Cliente Asaas ${asaasCustomerId}: pagador ${profile.id} já tem histórico; contato mantido`,
+        );
+      }
+      return { id: profile.id };
     }
 
     const created = await tx.financialPayerProfile.create({

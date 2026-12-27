@@ -177,3 +177,23 @@ test('abortMultipartUpload: envio que já não existe (NoSuchUpload) não é err
     Logger.overrideLogger(['log', 'error', 'warn', 'debug', 'verbose', 'fatal']);
   }
 });
+
+test('copyPrivateObject: copia só se o etag conferido ainda vale; objeto trocado ou ausente devolve null', async () => {
+  const input = { fromKey: KEY, etag: 'abc', tenantId: TENANT, folder: 'media/original', ext: 'jpg' };
+  const ok = fake(async () => ({}));
+  const copied = await ok.service.copyPrivateObject(input);
+  assert.match(copied?.key ?? '', new RegExp(`^tenants/${TENANT}/media/original/[0-9a-f-]{36}\\.jpg$`));
+  const { Bucket, Key, CopySource, CopySourceIfMatch } = ok.sent[0].input;
+  assert.deepEqual([Bucket, Key, CopySource, CopySourceIfMatch], ['priv', copied?.key, `priv/${KEY}`, '"abc"']);
+  for (const status of [404, 412]) {
+    const gone = fake(async () => {
+      throw Object.assign(new Error('x'), { name: 'Falha', $metadata: { httpStatusCode: status } });
+    });
+    assert.equal(await gone.service.copyPrivateObject(input), null);
+  }
+  Logger.overrideLogger(false);
+  const down = fake(async () => {
+    throw new Error('rede');
+  });
+  await assert.rejects(down.service.copyPrivateObject(input), InternalServerErrorException);
+});

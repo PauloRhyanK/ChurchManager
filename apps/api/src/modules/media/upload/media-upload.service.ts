@@ -205,7 +205,7 @@ export class MediaUploadService {
       await this.storage.completeMultipartUpload(asset.storageKey, asset.multipartUploadId, ordered);
       head = await this.storage.headPrivateObject(asset.storageKey);
     }
-    if (!head) throw new ConflictException(NOT_ARRIVED);
+    if (!head) return this.doneOrNotArrived(ctx, assetId);
 
     const type = findMediaFileType(asset.originalName);
     const max = type ? this.maxBytes(ctx, type) : Number.POSITIVE_INFINITY;
@@ -216,12 +216,37 @@ export class MediaUploadService {
       throw new UnprocessableEntityException(SIZE_MISMATCH);
     }
 
-    await this.prisma.$transaction(async (tx) => {
-      const { count } = await tx.mediaAsset.updateMany({
-        where: { id: asset.id, tenantId: ctx.tenantId, status: 'UPLOADING' },
-        data: { status: 'PROCESSING', etag: head.etag ? head.etag.slice(0, 64) : null, multipartUploadId: null },
-      });
-      if (count === 1) {
+    // Rota pública: a URL do envio simples continua valendo até 1 hora. O que foi conferido passa para
+    // uma chave que ela não alcança; sem isto, daria para trocar o conteúdo depois da aprovação.
+    const sentKey = asset.storageKey;
+    let sealed: string | null = null;
+    if (ctx.exactSize && !asset.multipartUploadId) {
+      const copy = head.etag
+        ? await this.storage.copyPrivateObject({
+            fromKey: sentKey,
+            etag: head.etag,
+            tenantId: ctx.tenantId,
+            folder: ORIGINAL_FOLDER,
+            ext: sentKey.slice(sentKey.lastIndexOf('.') + 1),
+          })
+        : null;
+      if (!copy) return this.doneOrNotArrived(ctx, assetId);
+      sealed = copy.key;
+    }
+
+    let claimed = false;
+    try {
+      claimed = await this.prisma.$transaction(async (tx) => {
+        const { count } = await tx.mediaAsset.updateMany({
+          where: { id: asset.id, tenantId: ctx.tenantId, status: 'UPLOADING' },
+          data: {
+            status: 'PROCESSING',
+            etag: head.etag ? head.etag.slice(0, 64) : null,
+            multipartUploadId: null,
+            ...(sealed ? { storageKey: sealed } : {}),
+          },
+        });
+        if (count !== 1) return false;
         await this.jobs.enqueue(
           {
             tenantId: ctx.tenantId,
@@ -231,11 +256,25 @@ export class MediaUploadService {
           },
           tx,
         );
+        return true;
+      });
+    } finally {
+      // Sobra uma das duas: a de envio, se a troca valeu; a cópia, se outra chamada ganhou ou o banco falhou.
+      if (sealed) {
+        const leftover = claimed ? sentKey : sealed;
+        await this.quietly('apagar a cópia que sobrou', () => this.storage.deletePrivateObject(leftover));
       }
-    });
+    }
     // Sem `count === 1` não há job: ou outro `complete` ganhou (devolve o registro como está) ou o
     // envio foi cancelado no meio (o registro sumiu e `findOwned` responde 404).
     return this.findOwned(ctx, assetId);
+  }
+
+  /** O objeto sumiu ou mudou: ou outra chamada já concluiu (devolve o registro) ou não chegou (409). */
+  private async doneOrNotArrived(ctx: MediaUploadContext, assetId: string): Promise<MediaAsset> {
+    const current = await this.findOwned(ctx, assetId);
+    if (current.status === 'UPLOADING') throw new ConflictException(NOT_ARRIVED);
+    return current;
   }
 
   /** Miniatura de vídeo capturada no navegador: JPEG, PNG ou WebP até 5 MB, gravada como chegou. */
