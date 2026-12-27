@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, CheckCheck, Trash2, UserPlus, X } from "lucide-react";
+import { Camera, CheckCheck, ScanFace, Trash2, UserPlus, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -10,6 +10,8 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { usePermissions } from "@/features/access/hooks/use-permissions";
+import { faceApi, FaceIdentifyDialog, type IdentifiedInfo, type IdentifiedMember } from "@/features/members/face";
 import { MemberSelect } from "@/features/members/shared";
 import { SelectField } from "@/features/members/shared/SelectField";
 import { getApiErrorMessage } from "@/lib/api";
@@ -61,6 +63,11 @@ export default function MeetingFormPage() {
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [faceOpen, setFaceOpen] = useState(false);
+  // A identificação consulta os rostos cadastrados: a API exige editar Pessoas.
+  const canUseFace = usePermissions().can("MEMBERS", "EDIT");
+  /** Quem já teve o uso do rosto registrado neste lançamento (um registro por pessoa). */
+  const faceRecorded = useRef(new Set<string>());
 
   const roster = useMemo<Person[]>(() => {
     const base = form.data?.roster ?? [];
@@ -182,6 +189,24 @@ export default function MeetingFormPage() {
       else next.add(memberId);
       return next;
     });
+  /** Marca a presença de quem foi reconhecido; só participantes entram, visitante continua à mão. */
+  const onIdentified = async (m: IdentifiedMember, info: IdentifiedInfo) => {
+    if (!roster.some((p) => p.memberId === m.id)) {
+      throw new Error("Esta pessoa não participa da célula. Adicione-a em Visitantes.");
+    }
+    if (!info.manual && !faceRecorded.current.has(m.id)) {
+      await faceApi.recordUse({
+        memberId: m.id,
+        context: "CELL_ATTENDANCE",
+        contextId: id,
+        contextLabel: [form.data?.cellName, date.split("-").reverse().join("/")].filter(Boolean).join(" · ").slice(0, 120),
+        score: m.score,
+        confirmed: info.confirmed,
+      });
+      faceRecorded.current.add(m.id);
+    }
+    setPresent((prev) => new Set(prev).add(m.id));
+  };
   const allMarked = roster.length > 0 && roster.every((p) => present.has(p.memberId));
 
   return (
@@ -301,6 +326,15 @@ export default function MeetingFormPage() {
                 <h2 className="text-sm font-semibold">
                   Presença <span className="font-normal text-muted-foreground">({present.size} de {roster.length})</span>
                 </h2>
+                <div className="flex items-center gap-1">
+                <IconButton
+                  icon={ScanFace}
+                  label={canUseFace ? "Marcar presença pelo rosto" : "Reconhecer pelo rosto exige permissão para editar Pessoas. Marque a presença na lista."}
+                  variant="outline"
+                  type="button"
+                  disabled={!canUseFace || roster.length === 0}
+                  onClick={() => setFaceOpen(true)}
+                />
                 <Button
                   type="button"
                   variant="ghost"
@@ -310,6 +344,7 @@ export default function MeetingFormPage() {
                 >
                   <CheckCheck className="h-4 w-4" aria-hidden="true" /> {allMarked ? "Limpar" : "Marcar todos"}
                 </Button>
+                </div>
               </div>
               {roster.length === 0 ? (
                 <p className="text-sm text-muted-foreground">A célula ainda não tem participantes. Adicione na ficha da célula.</p>
@@ -498,6 +533,15 @@ export default function MeetingFormPage() {
           </div>
         </div>
       </form>
+      <FaceIdentifyDialog
+        open={faceOpen}
+        onOpenChange={setFaceOpen}
+        title="Presença pelo rosto"
+        description="Só reconhece quem participa desta célula. A câmera roda neste aparelho; nenhuma imagem é guardada."
+        candidates={roster.map((p) => p.memberId)}
+        continuous
+        onIdentified={onIdentified}
+      />
       <ConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
