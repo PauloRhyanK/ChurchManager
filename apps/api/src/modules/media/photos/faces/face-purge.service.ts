@@ -7,6 +7,7 @@ import { PrivateStorageService } from '../../../storage/private-storage.service'
 import { MediaJobsService } from '../../worker/media-jobs.service';
 import { lockAlbumRow } from '../album-lock';
 import { ALBUM_TX } from '../photos.constants';
+import { MediaPhotoPackagesService } from '../offer/media-photo-packages.service';
 import { FaceEngineGate } from './engine/face-engine.provider';
 import { ENGINE_OFF_MESSAGE, JOB_PURGE_ALBUM_FACES, JOB_UNINDEX_PHOTOS } from './face-constants';
 import { findEnrollments, withLiveConsent } from './face-eligibility';
@@ -28,6 +29,7 @@ export class FacePurgeService implements OnModuleInit {
     private readonly jobs: MediaJobsService,
     private readonly audit: AuditService,
     private readonly consents: MembersConsentsService,
+    private readonly packages: MediaPhotoPackagesService,
   ) {}
 
   onModuleInit(): void {

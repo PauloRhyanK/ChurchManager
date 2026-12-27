@@ -5,7 +5,8 @@ import { MediaRoutineRegistry } from '../../worker/media-routine.registry';
 import { MediaPhotoNoticesService } from './media-photo-notices.service';
 import { MediaPhotoOrdersService } from './media-photo-orders.service';
 import { MediaPhotoPackagesService } from './media-photo-packages.service';
-import { JOB_CANCEL_PHOTO_CHARGE, JOB_DROP_PHOTO_ZIP, JOB_PHOTO_NOTICE } from './photo-offer.constants';
+import { MediaPhotoZipService, ZIP_JOB_TIMEOUT_MS } from './media-photo-zip.service';
+import { JOB_BUILD_PHOTO_ZIP, JOB_CANCEL_PHOTO_CHARGE, JOB_DROP_PHOTO_ZIP, JOB_PHOTO_NOTICE } from './photo-offer.constants';
 
 const payloadOf = <T>(job: MediaJob) => job.payload as unknown as T;
 
@@ -20,6 +21,7 @@ export class PhotoOfferRegistrar implements OnModuleInit {
     private readonly notices: MediaPhotoNoticesService,
     private readonly packages: MediaPhotoPackagesService,
     private readonly orders: MediaPhotoOrdersService,
+    private readonly zips: MediaPhotoZipService,
   ) {}
 
   onModuleInit(): void {
@@ -28,11 +30,15 @@ export class PhotoOfferRegistrar implements OnModuleInit {
       this.packages.cancelCharge(job.tenantId, payloadOf<{ asaasPaymentId: string }>(job).asaasPaymentId),
     );
     this.registry.register(JOB_DROP_PHOTO_ZIP, (job) => this.packages.dropZip(job.tenantId, payloadOf<{ key: string }>(job).key));
+    this.registry.register(JOB_BUILD_PHOTO_ZIP, (job) => this.zips.build(job), { timeoutMs: ZIP_JOB_TIMEOUT_MS });
     this.routines.register('photos-sync-packages', 5, () =>
       this.packages.syncPublished((albumId, err) => this.logger.error(`Pacotes do álbum ${albumId}: ${err.message}`)),
     );
     this.routines.register('photos-orders', 15, async () => {
       await this.orders.expireAndRepair();
+    });
+    this.routines.register('photos-zip-cleanup', 24 * 60, async () => {
+      await this.zips.cleanup();
     });
   }
 }

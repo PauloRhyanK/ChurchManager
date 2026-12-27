@@ -56,9 +56,12 @@ import { ReferencePhotosService } from './photos/faces/reference-photos.service'
 import { MediaPhotoNoticesService } from './photos/offer/media-photo-notices.service';
 import { MediaPhotoOrdersService } from './photos/offer/media-photo-orders.service';
 import { MediaPhotoPackagesService } from './photos/offer/media-photo-packages.service';
+import { MediaPhotoZipService } from './photos/offer/media-photo-zip.service';
 import { PhotoOfferRegistrar } from './photos/offer/photo-offer.registrar';
 import { PhotoSettingsController } from './photos/photo-settings.controller';
 import { PhotoSettingsService } from './photos/photo-settings.service';
+import { PublicMediaPhotosController } from './photos/site/public-media-photos.controller';
+import { SitePhotosService } from './photos/site/site-photos.service';
 import { AlbumRoutine } from './photos/worker/album-routine';
 import { CloseAlbumProcessor } from './photos/worker/close-album.processor';
 import { PhotosWorkerRegistrar } from './photos/worker/photos-worker.registrar';
@@ -140,6 +143,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
     FaceEnrollmentsController,
     AlbumRecognitionController,
     PersonMatchesController,
+    PublicMediaPhotosController,
 
     // Por último e sozinho: MediaAssetsController (dono de `assets/:id`). Antes dele,
     // uma rota fixa como `assets/facets` cairia no `:id` (o Express casa na ordem de registro).
@@ -237,6 +241,8 @@ import { MediaWorkerService } from './worker/media-worker.service';
     MediaPhotoNoticesService,
     MediaPhotoPackagesService,
     MediaPhotoOrdersService,
+    MediaPhotoZipService,
+    SitePhotosService,
     PhotoOfferRegistrar,
   ],
   exports: [

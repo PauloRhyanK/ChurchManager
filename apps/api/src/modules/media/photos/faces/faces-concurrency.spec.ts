@@ -44,7 +44,7 @@ async function scene(c: Ctx, ch: Church) {
   const engine = new MeetingEngine();
   const gate = new FaceEngineGate(engine, { engine: 'fake', region: 'x', prefix: 'cm-fake' } as never);
   const jobs = new MediaJobsService(prisma);
-  const purge = new FacePurgeService(prisma, storage as never, gate, jobs, audit as never, {} as never);
+  const purge = new FacePurgeService(prisma, storage as never, gate, jobs, audit as never, {} as never, { pruneEmptyForMember: async () => ({ removed: 0 }) } as never);
   const recognition = new AlbumRecognitionService(prisma, gate, jobs, storage as never, {} as never, {} as never, purge, audit as never);
   const matches = new PersonMatchesService(prisma, storage as never, audit as never);
 

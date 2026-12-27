@@ -24,7 +24,8 @@ import { ALBUM_PHOTOS_PAGE_SIZE, ALBUM_TX, JOB_REWATERMARK } from './photos.cons
 export type BatchContext = {
   album: MediaAlbum;
   photos: PhotoWithAsset[];
-  actor: { id: string; name: string };
+  /** Sem `id`: quem pediu foi a própria pessoa, pelo site. */
+  actor: { id: string | null; name: string };
   dto: PhotosBatchDto;
 };
 
@@ -171,11 +172,14 @@ export class AlbumPhotosService {
   }
 
   /** Fora da oferta não mexe no destaque: a foto pode estar no acervo e fora da oferta. */
-  async applyExclude(ctx: BatchContext): Promise<number> {
+  async applyExclude(ctx: BatchContext, also?: (tx: Prisma.TransactionClient) => Promise<void>): Promise<number> {
     const { reason } = ctx.dto;
     if (!reason) throw new BadRequestException('Escolha o motivo.');
     const changed = ctx.photos.filter((p) => !p.excluded || p.excludeReason !== reason);
-    return this.curate(ctx, changed, { excluded: true, excludeReason: reason }, (tx) => this.forgetFaces(tx, ctx.album, changed));
+    return this.curate(ctx, changed, { excluded: true, excludeReason: reason }, async (tx) => {
+      await this.forgetFaces(tx, ctx.album, changed);
+      await also?.(tx);
+    });
   }
 
   async applyRestore(ctx: BatchContext): Promise<number> {

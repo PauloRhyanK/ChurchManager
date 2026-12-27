@@ -21,8 +21,9 @@ export const ALBUM_TRANSITIONS: Record<AlbumAction, { from: MediaAlbumStatus[]; 
 export const CURATION_STATUSES: Record<AlbumPhotoAction, MediaAlbumStatus[]> = {
   HIGHLIGHT: ['OPEN', 'CURATION'],
   UNHIGHLIGHT: ['OPEN', 'CURATION'],
-  EXCLUDE: ['OPEN', 'CURATION'],
-  RESTORE: ['OPEN', 'CURATION'],
+  EXCLUDE: ['OPEN', 'CURATION', 'PUBLISHED'],
+  RESTORE: ['OPEN', 'CURATION', 'PUBLISHED'],
+  /** Com o álbum no ar, só a coordenação (conferido em `AlbumPhotosService.batch`). */
   DELETE: ['OPEN', 'CURATION'],
 };
 

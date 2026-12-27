@@ -8,11 +8,26 @@ import { PayerProfilesService } from '../../../financial/payer-profiles.service'
 import type { EmailMessage } from '../../../mail/mailer';
 import type { ReadySiteIdentity } from '../../../members/site/site-identity';
 import { TenantPublicWebOriginService } from '../../../tenants/tenant-public-web-origin.service';
+import { MembersSettingsService } from '../../../members/members-settings.service';
+import { MediaAssetsService } from '../../assets/media-assets.service';
+import { MediaUploadService } from '../../upload/media-upload.service';
 import { MediaJobsService } from '../../worker/media-jobs.service';
+import { AlbumNoticesService } from '../album-notices.service';
+import { AlbumPhotoEraser } from '../album-photo-eraser.service';
+import { AlbumPhotosService } from '../album-photos.service';
+import { AlbumsService } from '../albums.service';
+import { AlbumRecognitionService } from '../faces/album-recognition.service';
+import { FakeFaceEngine } from '../faces/engine/fake-face-engine';
+import { FaceEngineGate } from '../faces/engine/face-engine.provider';
+import { FaceEnrollmentsService } from '../faces/face-enrollments.service';
+import { FacePurgeService } from '../faces/face-purge.service';
+import { PersonMatchesService } from '../faces/person-matches.service';
+import { ReferencePhotosService } from '../faces/reference-photos.service';
 import { PhotoSettingsService } from '../photo-settings.service';
 import { MediaPhotoNoticesService } from './media-photo-notices.service';
 import { MediaPhotoOrdersService } from './media-photo-orders.service';
 import { MediaPhotoPackagesService } from './media-photo-packages.service';
+import { MediaPhotoZipService } from './media-photo-zip.service';
 
 export { dbTest } from '../../../../testing/gestao-db';
 export const hoursAgo = (n: number) => new Date(Date.now() - n * 3_600_000);
@@ -42,8 +57,38 @@ export class OfferStorage extends MemoryStorage {
     this.downloads.push([key, fileName]);
     return `https://storage.exemplo.test/${key}?download=1`;
   }
-  async getPrivateObject(key: string): Promise<Buffer | null> {
-    return this.objects.get(key) ?? null;
+  /** Trocável: tamanho e falha das leituras. */
+  read: (key: string) => Promise<Buffer | null> = async (key) => this.objects.get(key) ?? null;
+  getPrivateObject(key: string): Promise<Buffer | null> {
+    return this.read(key);
+  }
+
+  // Envio em partes: `putPart` faz o papel do PUT na URL assinada.
+  readonly parts = new Map<string, Buffer[]>();
+  readonly aborted: string[] = [];
+  readonly completed: string[] = [];
+  async createMultipartUpload(i: { tenantId: string; folder: string; ext: string }) {
+    const key = this.privateKeyFor(i);
+    this.parts.set(key, []);
+    return { key, uploadId: 'envio' };
+  }
+  async signUploadPart(key: string, _uploadId: string, n: number) {
+    return `https://storage.exemplo.test/${key}?parte=${n}`;
+  }
+  putPart(url: string, body: Buffer): string {
+    const u = new URL(url);
+    const n = Number(u.searchParams.get('parte'));
+    this.parts.get(u.pathname.slice(1))![n - 1] = Buffer.from(body);
+    return `"etag-${n}"`;
+  }
+  async completeMultipartUpload(key: string, _uploadId: string, parts: { number: number; etag: string }[]) {
+    const sent = this.parts.get(key)!;
+    if (parts.length !== sent.length || parts.some((p, i) => p.number !== i + 1 || !p.etag.includes(`etag-${i + 1}`))) throw new Error('partes trocadas');
+    this.objects.set(key, Buffer.concat(sent));
+    this.completed.push(key);
+  }
+  async abortMultipartUpload(key: string) {
+    this.aborted.push(key);
   }
 }
 
@@ -107,7 +152,31 @@ function buildOffer() {
   const notices = new MediaPhotoNoticesService(prisma, jobs, settings, origins, config, mailer);
   const packages = new MediaPhotoPackagesService(prisma, jobs, notices, audit, storage as never, asaas as never, credentials as never);
   const orders = new MediaPhotoOrdersService(prisma, packages, notices, audit, asaas as never, credentials as never, new PayerProfilesService(prisma));
-  return { orders, c, prisma, audit, storage, asaas, mails, mailer, config, jobs, settings, origins, credentials, notices, packages };
+  const zip = new MediaPhotoZipService(prisma, packages, jobs, storage as never);
+
+  const memberSettings = new MembersSettingsService(prisma, audit);
+  const engine = new FakeFaceEngine();
+  const gate = new FaceEngineGate(engine, { engine: 'fake', region: 'x', prefix: 'cm-fake' });
+  const gateOff = new FaceEngineGate(null, { engine: 'off', region: 'x', prefix: '' });
+  const priv = storage as never;
+  const albumNotices = new AlbumNoticesService(prisma, settings, mailer, config);
+  const purge = new FacePurgeService(prisma, priv, gate, jobs, audit, c.consents, packages);
+  purge.onModuleInit();
+  const recognition = new AlbumRecognitionService(prisma, gate, jobs, priv, settings, albumNotices, purge, audit);
+  const references = new ReferencePhotosService(prisma, priv, jobs);
+  const enrollments = new FaceEnrollmentsService(prisma, gate, references, priv, c.consents, memberSettings, c.members, recognition, purge, audit);
+  // A imagem de roteiro do motor falso não é um JPEG de verdade.
+  enrollments.prepare = async (file) => file;
+  const uploads = new MediaUploadService(prisma, priv, jobs);
+  const albums = new AlbumsService(prisma, priv, audit, uploads, recognition);
+  const eraser = new AlbumPhotoEraser(prisma, priv);
+  const matches = new PersonMatchesService(prisma, priv, audit);
+  const assets = new MediaAssetsService(prisma, priv, jobs, audit);
+  const photos = new AlbumPhotosService(prisma, albums, assets, {} as never, eraser, priv, jobs, audit, uploads, purge, matches);
+  return {
+    memberSettings, engine, gate, gateOff, albumNotices, purge, recognition, references, enrollments, uploads, albums, eraser, matches, photos, zip,
+    orders, c, prisma, audit, storage, asaas, mails, mailer, config, jobs, settings, origins, credentials, notices, packages,
+  };
 }
 export type Offer = ReturnType<typeof buildOffer>;
 export const offerWorld = buildOffer;
