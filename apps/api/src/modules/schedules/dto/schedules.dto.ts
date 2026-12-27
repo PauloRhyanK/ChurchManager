@@ -195,6 +195,7 @@ export class SettingsDto {
   @IsOptional() @IsBoolean() requireRoleValidation?: boolean;
   @IsOptional() @IsBoolean() oneSchedulePerDay?: boolean;
   @IsOptional() @IsBoolean() notifyLeadersOnSwap?: boolean;
+  @IsOptional() @IsBoolean() swapRequiresApproval?: boolean;
 }
 /** Campo `null` volta a valer o da igreja. */
 export class MinistrySettingsDto {
@@ -204,4 +205,5 @@ export class MinistrySettingsDto {
   @IsOptional() @IsInt() @Min(1) @Max(7) maxDaysPerWeek?: number | null;
   @IsOptional() @IsBoolean() requireRoleValidation?: boolean | null;
   @IsOptional() @IsBoolean() oneSchedulePerDay?: boolean | null;
+  @IsOptional() @IsBoolean() swapRequiresApproval?: boolean | null;
 }
