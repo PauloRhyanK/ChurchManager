@@ -1,11 +1,12 @@
 import { Route, Routes } from "react-router-dom";
-import { Clapperboard, Images } from "lucide-react";
+import { Clapperboard } from "lucide-react";
 import { ComingSoonPage } from "@/components/kit";
 import NotFound from "@/pages/NotFound";
 import { PermissionRoute } from "@/routes/PermissionRoute";
 import AssetDetailPage from "./library/AssetDetailPage";
 import LibraryPage from "./library/LibraryPage";
 import MediaSettingsPage from "./settings/MediaSettingsPage";
+import AlbumsPage from "./photos/list/AlbumsPage";
 import RequestsPage from "./requests/RequestsPage";
 import TasksRoutes from "./tasks/routes";
 import ReceivedBatchPage from "./upload-links/ReceivedBatchPage";
@@ -39,11 +40,8 @@ export default function MediaRoutes() {
         <Route path="acervo/recebidos" element={<ReceivedPage />} />
         <Route path="acervo/recebidos/:id" element={<ReceivedBatchPage />} />
       </Route>
-      <Route element={<PermissionRoute module="MEDIA_PHOTOS" />}>
-        <Route
-          path="fotos"
-          element={<ComingSoonPage title="Fotos do culto" icon={Images} description="Álbuns de fotos do culto: envio e curadoria." />}
-        />
+      <Route element={<PermissionRoute module={["MEDIA_PHOTOS", "MEDIA_ADMIN"]} />}>
+        <Route path="fotos" element={<AlbumsPage />} />
       </Route>
       <Route path="*" element={<NotFound />} />
     </Routes>
