@@ -53,7 +53,8 @@ export function extractPublicTenantSlug(path: string): string | null {
 /**
  * Rotas cuja origem é o painel admin (autorizadas via `ADMIN_CORS_ORIGIN`):
  * login/admin/health e o onboarding público (signup e convites), cujas páginas
- * (`/cadastro/:token`, `/convite/:token`, `/escala/confirmar/:token`) são servidas pelo domínio do admin.
+ * (`/cadastro/:token`, `/convite/:token`, `/escala/confirmar/:token`, `/p/:slug/...`) são servidas pelo
+ * domínio do admin.
  * O prefixo global `api` pode ou não estar presente ao chegar ao middleware Nest.
  */
 export function isAdminFamilyPath(path: string): boolean {
@@ -73,6 +74,10 @@ export function isAdminFamilyPath(path: string): boolean {
     '/public/schedules',
   ];
   if (prefixes.some((p) => path === p || path.startsWith(`${p}/`))) {
+    return true;
+  }
+  // Mídia: briefing, acompanhamento e link de envio (as páginas /p/:slug/... são do painel).
+  if (/^(\/api)?\/public\/tenants\/[^/]+\/media\//.test(path)) {
     return true;
   }
   return path === '/api/health' || path === '/health';

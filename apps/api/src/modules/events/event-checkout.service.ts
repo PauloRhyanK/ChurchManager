@@ -297,6 +297,9 @@ export class EventCheckoutService {
             tenantId: tenant.id,
             eventId,
             payerProfileId: profile.id,
+            contactName: dto.payer.name.trim(),
+            contactEmail: dto.payer.email.trim().toLowerCase(),
+            contactPhone: dto.payer.phone?.replace(/\D/g, '') || null,
             status: totalCents === 0 ? 'CONFIRMED' : 'PENDING',
             confirmedAt: totalCents === 0 ? new Date() : null,
             totalCents,
@@ -350,7 +353,7 @@ export class EventCheckoutService {
 
     // Se o cupom deu 100% de desconto (total 0), emite bilhetes e confirma sem Asaas
     if (totalCents === 0) {
-      const payerName = profile.name || 'Participante';
+      const payerName = dto.payer.name.trim() || 'Participante';
       await this.prisma.$transaction(async (tx) => {
         const ticketsData: Prisma.EventTicketCreateManyInput[] = [];
         for (const line of dto.lines) {

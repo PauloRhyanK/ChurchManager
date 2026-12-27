@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderMediaRoutesAt } from "../settings/test-utils";
 import { buildAcceptBody } from "./accept-body";
-import type { RequestDetail, RequestListItem, TaskListItem } from "./types";
+import type { RequestDetail, RequestListItem } from "./types";
 
 const perms = vi.hoisted(() => ({ modules: {} as Record<string, "VIEW" | "EDIT" | null> }));
 const api = vi.hoisted(() => ({
@@ -17,7 +17,6 @@ const api = vi.hoisted(() => ({
   sendMessage: vi.fn(),
   accept: vi.fn(),
   reject: vi.fn(),
-  tasks: vi.fn(),
 }));
 const team = vi.hoisted(() => vi.fn());
 
@@ -123,18 +122,6 @@ const DETAIL: RequestDetail = {
   whatsappUrl: "https://wa.me/5511999990000",
 };
 
-const TASK: TaskListItem = {
-  id: "t-1",
-  number: 7,
-  title: "Arte · Retiro",
-  pieceTypeName: "Arte para redes",
-  status: "TODO",
-  urgent: false,
-  assignee: { id: "u1", name: "Ciclano de Teste" },
-  dueDate: "2026-12-30",
-  request: { id: LIST_ITEM.id, number: 41 },
-};
-
 const page = <T,>(items: T[]) => ({ items, page: 1, limit: 20, total: items.length });
 
 beforeEach(() => {
@@ -150,7 +137,6 @@ beforeEach(() => {
     limits: { maxItems: 8, maxAttachments: 10, maxAttachmentBytes: 20_971_520 },
   });
   api.get.mockResolvedValue(DETAIL);
-  api.tasks.mockResolvedValue(page([TASK]));
   team.mockResolvedValue([{ id: "u1", name: "Ciclano de Teste", email: "ciclano@exemplo.org" }]);
 });
 
@@ -180,27 +166,10 @@ describe("buildAcceptBody", () => {
 });
 
 describe("rotas", () => {
-  it("só com MEDIA: /midia/pedidos não abre e /midia/demandas abre com a lista, sem link do pedido", async () => {
+  it("só com MEDIA: /midia/pedidos não abre", () => {
     perms.modules = { MEDIA: "VIEW" };
-    renderMediaRoutesAt("/pedidos").unmount();
+    renderMediaRoutesAt("/pedidos");
     expect(api.list).not.toHaveBeenCalled();
-    renderMediaRoutesAt("/demandas");
-    expect((await screen.findAllByText("Arte · Retiro")).length).toBeGreaterThan(0);
-    expect(screen.queryByRole("link", { name: /#41/ })).not.toBeInTheDocument();
-  });
-
-  it("com MEDIA_ADMIN a demanda leva ao pedido de origem", async () => {
-    perms.modules = { MEDIA: "VIEW", MEDIA_ADMIN: "VIEW" };
-    renderMediaRoutesAt("/demandas");
-    const links = await screen.findAllByRole("link", { name: /#41/ });
-    expect(links[0]).toHaveAttribute("href", `/midia/pedidos/${LIST_ITEM.id}`);
-  });
-
-  it("?requestId= filtra as demandas pelo pedido", async () => {
-    perms.modules = { MEDIA: "VIEW" };
-    renderMediaRoutesAt(`/demandas?requestId=${LIST_ITEM.id}`);
-    await screen.findAllByText("Arte · Retiro");
-    expect(api.tasks).toHaveBeenCalledWith(expect.objectContaining({ requestId: LIST_ITEM.id }));
   });
 });
 

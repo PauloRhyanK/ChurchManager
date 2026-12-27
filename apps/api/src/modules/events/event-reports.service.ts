@@ -214,6 +214,9 @@ export class EventReportsService {
           select: {
             id: true,
             status: true,
+            contactName: true,
+            contactEmail: true,
+            contactPhone: true,
             payer: { select: { name: true, email: true, phone: true } },
             fieldValues: {
               select: {
@@ -238,9 +241,11 @@ export class EventReportsService {
         createdAt: row.createdAt,
         orderId: row.order.id,
         orderStatus: row.order.status,
-        buyerName: row.order.payer?.name ?? null,
-        buyerEmail: row.order.payer?.email ?? null,
-        buyerPhone: row.order.payer?.phone ?? null,
+        buyerName: row.order.contactName ?? row.order.payer?.name ?? null,
+        buyerEmail: row.order.contactEmail ?? row.order.payer?.email ?? null,
+        buyerPhone: row.order.contactEmail
+          ? row.order.contactPhone
+          : (row.order.payer?.phone ?? null),
         // Aceites de termos não são dados da pessoa.
         fields: row.order.fieldValues
           .filter((fv) => fv.field.type !== 'TERMS')

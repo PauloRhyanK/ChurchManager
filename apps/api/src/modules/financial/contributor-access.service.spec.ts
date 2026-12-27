@@ -192,6 +192,7 @@ function assertInvalidToken(err: unknown) {
 test('session: token válido → marca usado e devolve JWT aud=contributor de 30 dias', async () => {
   let row = tokenRow();
   const prisma = {
+    financialPayerProfile: { findUnique: async () => ({ email: 'fulano@gmail.com' }) },
     financialContributorAccessToken: {
       findUnique: async (args: { where: { tokenHash: string } }) =>
         args.where.tokenHash === row.tokenHash ? row : null,
@@ -357,8 +358,9 @@ function mePrisma(data: MeData = {}) {
 }
 
 /** Emite um JWT de contribuidor pelo fluxo real (token do e-mail → sessão). */
-async function sessionFor(t = tenant()) {
+async function sessionFor(t = tenant(), email = 'fulano@gmail.com') {
   const prisma = {
+    financialPayerProfile: { findUnique: async () => ({ email }) },
     financialContributorAccessToken: {
       findUnique: async () => tokenRow({ tenantId: t.id }),
       updateMany: async () => ({ count: 1 }),
@@ -416,6 +418,17 @@ test('me: pendingLink null sem link ativo', async () => {
   const token = await sessionFor();
   const out = await service.getMe(tenant(), `Bearer ${token}`);
   assert.equal(out.pendingLink, null);
+});
+
+test('me: sessão emitida para outro e-mail, ou sem e-mail (formato antigo) → 401', async () => {
+  const { service, jwt } = makeService(mePrisma());
+  const token = await sessionFor(tenant(), 'anterior@exemplo.com');
+  await assert.rejects(() => service.getMe(tenant(), `Bearer ${token}`), UnauthorizedException);
+  const old = await jwt.signAsync(
+    { tenantId: tenant().id, cpf: CPF },
+    { secret: resolveContributorJwtSecret({ jwtSecret: PANEL_SECRET }), audience: 'contributor' },
+  );
+  await assert.rejects(() => service.getMe(tenant(), `Bearer ${old}`), UnauthorizedException);
 });
 
 test('me: rejeita JWT de outro tenant', async () => {

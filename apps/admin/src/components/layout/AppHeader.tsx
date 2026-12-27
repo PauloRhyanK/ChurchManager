@@ -29,6 +29,8 @@ const routeLabels: Record<string, string> = {
   montar: "Montar escala",
   frequencia: "Frequência",
   nova: "Nova",
+  recebidos: "Recebidos",
+  links: "Links de envio",
 };
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
