@@ -15,6 +15,9 @@ import type {
 
 const TITHE_KEY = 'income.tithes';
 const OFFERING_KEY = 'income.offerings';
+/** Contribuições da própria pessoa no site, além de dízimos e ofertas. */
+const OWN_KEYS = ['income.missions', 'income.campaigns', 'income.donations'];
+const EVENTS_KEY = 'income.events';
 const MAX_BATCH = 300;
 
 export interface ContributorRow {
@@ -43,6 +46,17 @@ export function maskCpf(cpf: string | null | undefined): string | null {
   return d.length === 11 ? `***.${d.slice(3, 6)}.${d.slice(6, 9)}-**` : null;
 }
 
+/** As categorias dadas e todas as que ficam abaixo delas. */
+function withChildren(cats: { id: string; parentId: string | null }[], rootIds: Set<string>): string[] {
+  const out = new Set(rootIds);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const c of cats) if (c.parentId && out.has(c.parentId) && !out.has(c.id)) { out.add(c.id); grew = true; }
+  }
+  return [...out];
+}
+
 @Injectable()
 export class LedgerTithesService {
   constructor(
@@ -59,15 +73,7 @@ export class LedgerTithesService {
       this.settings.get(tenantId),
       this.prisma.ledgerCategory.findMany({ where: { tenantId }, select: { id: true, parentId: true, systemKey: true } }),
     ]);
-    const expand = (rootIds: Set<string>) => {
-      const out = new Set(rootIds);
-      let grew = true;
-      while (grew) {
-        grew = false;
-        for (const c of cats) if (c.parentId && out.has(c.parentId) && !out.has(c.id)) { out.add(c.id); grew = true; }
-      }
-      return [...out];
-    };
+    const expand = (rootIds: Set<string>) => withChildren(cats, rootIds);
     const titheRoots = new Set(cats.filter((c) => c.systemKey === TITHE_KEY || c.id === cfg.titheCategoryId).map((c) => c.id));
     const offeringRoots = new Set(cats.filter((c) => c.systemKey === OFFERING_KEY || c.id === cfg.offeringCategoryId).map((c) => c.id));
     const tithe = expand(titheRoots);
@@ -398,5 +404,63 @@ export class LedgerTithesService {
       source: r.source,
     }));
     return { ...toPaged(items, total, q), totals: { currentYear, previousYear } };
+  }
+
+  /**
+   * Contribuições que a própria pessoa vê no site: dízimos, ofertas, missões, campanhas, doações e cotas,
+   * sem eventos e sem o que foi estornado. Inclui o que veio do Asaas por um pagador ligado à ficha e ainda
+   * não tem ficha no lançamento. Lançamento já atribuído a outra ficha não entra.
+   */
+  async ownContributions(tenantId: string, memberId: string) {
+    const [cfg, cats, payments] = await Promise.all([
+      this.settings.get(tenantId),
+      this.prisma.ledgerCategory.findMany({ where: { tenantId }, select: { id: true, parentId: true, systemKey: true } }),
+      this.prisma.financialTransaction.findMany({
+        where: { tenantId, asaasPaymentId: { not: null }, payer: { memberId, tenantId } },
+        select: { asaasPaymentId: true },
+      }),
+    ]);
+    const configured = [cfg.titheCategoryId, cfg.offeringCategoryId, cfg.cotasCategoryId];
+    const keys = [TITHE_KEY, OFFERING_KEY, ...OWN_KEYS];
+    const roots = cats.filter((c) => (c.systemKey && keys.includes(c.systemKey)) || configured.includes(c.id));
+    const events = new Set(
+      withChildren(cats, new Set(cats.filter((c) => c.systemKey === EVENTS_KEY || c.id === cfg.eventsCategoryId).map((c) => c.id))),
+    );
+    const categoryIds = withChildren(cats, new Set(roots.map((c) => c.id))).filter((id) => !events.has(id));
+    const refs = [...new Set(payments.map((p) => p.asaasPaymentId as string))];
+    const rows = await this.prisma.ledgerEntry.findMany({
+      where: {
+        tenantId,
+        kind: LedgerEntryKind.INCOME,
+        status: LedgerEntryStatus.PAID,
+        source: { not: LedgerEntrySource.EVENT },
+        categoryId: { in: categoryIds },
+        OR: [{ memberId }, { memberId: null, source: LedgerEntrySource.ASAAS, sourceRef: { in: refs } }],
+      },
+      orderBy: [{ competenceDate: 'desc' }, { createdAt: 'desc' }],
+      select: {
+        id: true, competenceDate: true, amountCents: true, paymentMethod: true, source: true, sourceRef: true,
+        category: { select: { name: true } },
+      },
+    });
+    const refundRefs = rows.filter((r) => r.source === LedgerEntrySource.ASAAS && r.sourceRef).map((r) => `${r.sourceRef}:refund`);
+    const refunds = refundRefs.length
+      ? await this.prisma.ledgerEntry.findMany({
+          where: {
+            tenantId, source: LedgerEntrySource.ASAAS, sourceRef: { in: refundRefs }, status: { not: LedgerEntryStatus.CANCELED },
+          },
+          select: { sourceRef: true },
+        })
+      : [];
+    const refunded = new Set(refunds.map((r) => r.sourceRef));
+    return rows
+      .filter((r) => r.source !== LedgerEntrySource.ASAAS || !refunded.has(`${r.sourceRef}:refund`))
+      .map((r) => ({
+        id: r.id,
+        date: fmtDay(r.competenceDate) as string,
+        categoryName: r.category?.name ?? 'Sem categoria',
+        paymentMethod: r.paymentMethod,
+        amountCents: r.amountCents,
+      }));
   }
 }
