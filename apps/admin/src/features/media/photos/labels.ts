@@ -9,7 +9,7 @@ import {
   UploadCloud,
 } from "lucide-react";
 import type { StatusMap } from "@/components/kit";
-import type { AlbumDisplayState, AlbumExclusion } from "./types";
+import type { AlbumCounts, AlbumDisplayState, AlbumExclusion } from "./types";
 
 export const ALBUM_STATE: StatusMap<AlbumDisplayState> = {
   WAITING_UPLOAD: { label: "Aguardando envio", tone: "neutral", icon: CircleDashed },
@@ -34,3 +34,14 @@ export const EXCLUSIONS = Object.keys(EXCLUSION_LABEL) as AlbumExclusion[];
 
 /** "1 foto" / "412 fotos". */
 export const photoCount = (n: number) => `${n.toLocaleString("pt-BR")} ${n === 1 ? "foto" : "fotos"}`;
+
+/** "Encerrar apaga 388 fotos do álbum. Os 24 destaques continuam no acervo. Não tem volta." */
+export function closeWarning({ photos, highlights }: Pick<AlbumCounts, "photos" | "highlights">): string {
+  const kept =
+    highlights === 0
+      ? "Nenhuma foto é destaque, então nada vai para o acervo."
+      : highlights === 1
+        ? "O destaque continua no acervo."
+        : `Os ${highlights.toLocaleString("pt-BR")} destaques continuam no acervo.`;
+  return `Encerrar apaga ${photoCount(photos - highlights)} do álbum. ${kept} Não tem volta.`;
+}

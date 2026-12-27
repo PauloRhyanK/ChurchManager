@@ -6,6 +6,7 @@ import { PermissionRoute } from "@/routes/PermissionRoute";
 import AssetDetailPage from "./library/AssetDetailPage";
 import LibraryPage from "./library/LibraryPage";
 import MediaSettingsPage from "./settings/MediaSettingsPage";
+import AlbumPage from "./photos/album/AlbumPage";
 import AlbumsPage from "./photos/list/AlbumsPage";
 import RequestsPage from "./requests/RequestsPage";
 import TasksRoutes from "./tasks/routes";
@@ -42,6 +43,7 @@ export default function MediaRoutes() {
       </Route>
       <Route element={<PermissionRoute module={["MEDIA_PHOTOS", "MEDIA_ADMIN"]} />}>
         <Route path="fotos" element={<AlbumsPage />} />
+        <Route path="fotos/:id" element={<AlbumPage />} />
       </Route>
       <Route path="*" element={<NotFound />} />
     </Routes>
