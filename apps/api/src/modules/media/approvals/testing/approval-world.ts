@@ -46,11 +46,11 @@ export function approvalWorld(opts: WorldOptions = {}) {
   } as unknown as MediaAssetsService;
 
   const access = new ApprovalAccessService(w.prisma, w.requests);
-  const view = new DeliverableViewService(w.prisma, storage, assets, access);
+  const approvalLinks = new ApprovalLinksService(w.prisma, w.crypto, w.links);
+  const view = new DeliverableViewService(w.prisma, storage, assets, access, approvalLinks);
   const eraser = new AssetEraser(w.prisma, storage);
   const deliverables = new DeliverablesService(w.prisma, access, view, w.history, eraser);
 
-  const approvalLinks = new ApprovalLinksService(w.prisma, w.crypto, w.links);
   const approvalNotifier = new ApprovalNotifierService(w.prisma, w.mailer, w.links, approvalLinks, w.workflow);
   const library = new ApprovalLibraryService(w.prisma, new MediaCollectionsService(w.prisma, storage, w.auditService), eraser);
 

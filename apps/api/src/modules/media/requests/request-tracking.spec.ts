@@ -24,7 +24,7 @@ test('acompanhamento não leva contato, responsável, id nem token', async () =>
   assert.deepEqual(Object.keys(view).sort(), ['canCancel', 'canReply', 'createdAt', 'dueDate', 'items', 'messages',
     'number', 'rejectReason', 'status', 'title', 'urgent']);
   assert.deepEqual(Object.keys(view.items[0]).sort(), ['pieceType', 'quantity', 'task']);
-  assert.deepEqual(view.items[0].task, { number: 112, status: 'TODO', dueDate: '2026-12-23' });
+  assert.deepEqual(view.items[0].task, { number: 112, status: 'TODO', dueDate: '2026-12-23', approvalUrl: null });
   assert.equal(view.items[1].task, null);
   assert.deepEqual(Object.keys(view.messages[0]).sort(), ['author', 'authorName', 'body', 'createdAt']);
   for (const secret of ['27999990000', 'fulano@exemplo.org', 'ana@exemplo.org', REQUEST_ID, w.db.rows.mediaRequest[0].trackingTokenHash, w.db.rows.mediaRequest[0].trackingTokenEnc])

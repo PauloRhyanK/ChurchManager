@@ -7,6 +7,7 @@
 import { AdminUserStatus } from '@prisma/client';
 import type { AuthUser } from '../../auth/auth-user';
 import { adminUserRow, matches, member, newRow, OTHER_TENANT, type Row, TENANT, world, type WorldOptions } from '../settings/testing';
+import type { ApprovalSummaryService } from '../approvals/approval-summary.service';
 import { MediaRoutineRegistry } from '../worker/media-routine.registry';
 import type { TaskHistoryInput } from './media-task-history.service';
 import { TaskActivityService } from './task-activity.service';
@@ -105,7 +106,10 @@ export function taskWorld(opts: WorldOptions = {}) {
     return saved;
   };
 
-  const summary = new TaskApprovalSummary();
+  const summary = new TaskApprovalSummary({
+    forCards: async () => new Map(),
+    forTask: async () => [],
+  } as unknown as ApprovalSummaryService);
   const read = new TasksReadService(w.prisma, w.assets, summary);
   const notify = new TaskNotificationsService(w.prisma, w.mailer, w.config, w.workflow, w.team);
   const routine = new TaskDueRoutine(w.prisma, new MediaRoutineRegistry(), w.history, notify, w.team);

@@ -1,4 +1,5 @@
-import type { MediaApprovalDecision, MediaApprovalStepStatus, MediaApproverType } from '@prisma/client';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import type { MediaApprovalDecision, MediaApprovalStepStatus, MediaApproverType, MediaTaskStatus } from '@prisma/client';
 import { inNotifyWindow } from '../tasks/task-due-state';
 
 export type DeliverableState =
@@ -144,4 +145,50 @@ export function finalAdjustItems(note: string | undefined, comments: string[]): 
     .map((text) => text.replace(/\s+/g, ' ').trim())
     .filter((text) => text !== '')
     .map((text) => `Ajuste final: ${text}`.slice(0, CHECKLIST_TEXT_MAX));
+}
+
+type PanelViewer = { userId: string; isAdmin: boolean };
+
+const answersInPanel = (step: Pick<StepLite, 'approverUserId'>, viewer: PanelViewer) =>
+  viewer.isAdmin || step.approverUserId === viewer.userId;
+
+/** Quem pode responder agora: etapa aberta, com a versão e a demanda em aprovação. Pelo link, só a etapa externa. */
+export function canDecide(
+  step: StepLite,
+  ctx: { taskStatus: MediaTaskStatus; state: DeliverableState },
+  viewer: PanelViewer | 'LINK',
+): boolean {
+  if (step.status !== 'OPEN' || ctx.state !== 'IN_APPROVAL' || ctx.taskStatus !== 'IN_APPROVAL') return false;
+  return viewer === 'LINK' ? step.approverType === 'REQUESTER' : answersInPanel(step, viewer);
+}
+
+/** Resposta pelo painel: 403 para quem não aprova esta etapa; 400 se "em nome de" não cabe ou está incompleto. */
+export function assertPanelDecision(
+  step: StepLite,
+  viewer: PanelViewer,
+  dto: { decision: MediaApprovalDecision; note?: string | null; onBehalf?: boolean },
+): void {
+  if (!answersInPanel(step, viewer)) throw new ForbiddenException('Você não aprova esta etapa.');
+  if (step.approverType !== 'REQUESTER') {
+    if (dto.onBehalf) throw new BadRequestException('Só a etapa do solicitante aceita resposta em nome de outra pessoa.');
+    return;
+  }
+  if (!dto.onBehalf || !dto.note?.trim()) {
+    throw new BadRequestException('Para responder no lugar do solicitante, confirme e conte como a pessoa respondeu.');
+  }
+}
+
+/** O que o comentário pode apontar: ponto só em imagem (os dois eixos, de 0 a 1), instante só em vídeo e áudio. */
+export function validateAnnotationTarget(
+  media: ApprovalFileMedia,
+  a: { posX?: number; posY?: number; timeSeconds?: number },
+): void {
+  const point = a.posX !== undefined || a.posY !== undefined;
+  if (point && media !== 'IMAGE') throw new BadRequestException('Só imagem aceita comentário num ponto.');
+  if (a.timeSeconds !== undefined && media !== 'VIDEO' && media !== 'AUDIO') {
+    throw new BadRequestException('Só vídeo e áudio aceitam comentário num instante.');
+  }
+  const inside = (n: number | undefined) => n !== undefined && n >= 0 && n <= 1;
+  if (point && !(inside(a.posX) && inside(a.posY))) throw new BadRequestException('O ponto precisa ficar dentro da imagem.');
+  if (a.timeSeconds !== undefined && !(a.timeSeconds >= 0)) throw new BadRequestException('O instante não pode ser negativo.');
 }

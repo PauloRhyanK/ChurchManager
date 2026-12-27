@@ -31,6 +31,7 @@ import type { AuditRecordInput, AuditService } from '../../audit/audit.service';
 import type { AuthUser } from '../../auth/auth-user';
 import type { EmailMessage, Mailer } from '../../mail/mailer';
 import type { PrivateStorageService } from '../../storage/private-storage.service';
+import { ApprovalLinksService } from '../approvals/approval-links.service';
 import { MediaAccessGuard } from '../access/media-access.guard';
 import { MediaRequestAcceptService } from '../requests/media-request-accept.service';
 import { MediaRequestNotifier } from '../requests/media-request-notifier';
@@ -1026,7 +1027,13 @@ export function world(opts: WorldOptions = {}) {
     new MediaRoutineRegistry(),
   );
   // Task 6: acompanhamento pelo link.
-  const tracking = new RequestTrackingService(prisma, auditService, links, notifier);
+  const tracking = new RequestTrackingService(
+    prisma,
+    auditService,
+    links,
+    notifier,
+    new ApprovalLinksService(prisma, crypto, links),
+  );
   // Task 8: aceite do pedido.
   const history = new MediaTaskHistoryService();
   const taskNotifications = new TaskNotificationsService(prisma, mailer, config, workflow, team);

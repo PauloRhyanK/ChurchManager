@@ -3,14 +3,21 @@ import { CryptoService } from '../../common/crypto.service';
 import { AccessModule } from '../access/access.module';
 import { AuthModule } from '../auth/auth.module';
 import { TenantsModule } from '../tenants/tenants.module';
+import { AnnotationsService } from './approvals/annotations.service';
 import { ApprovalAccessService } from './approvals/approval-access.service';
+import { ApprovalFlowService } from './approvals/approval-flow.service';
 import { ApprovalLibraryService } from './approvals/approval-library.service';
 import { ApprovalLinksService } from './approvals/approval-links.service';
 import { ApprovalNotifierService } from './approvals/approval-notifier.service';
+import { ApprovalRoutines } from './approvals/approval-routines';
+import { ApprovalStepsController } from './approvals/approval-steps.controller';
+import { ApprovalSummaryService } from './approvals/approval-summary.service';
 import { AssetEraser } from './approvals/asset-eraser';
 import { DeliverableViewService } from './approvals/deliverable.view';
 import { DeliverablesController } from './approvals/deliverables.controller';
 import { DeliverablesService } from './approvals/deliverables.service';
+import { PublicApprovalViewService } from './approvals/public-approval.view';
+import { PublicApprovalsController } from './approvals/public-approvals.controller';
 import { TaskUploadsController } from './approvals/task-uploads.controller';
 import { MediaAssetsController } from './assets/media-assets.controller';
 import { MediaAssetsService } from './assets/media-assets.service';
@@ -87,6 +94,8 @@ import { MediaWorkerService } from './worker/media-worker.service';
     UploadBatchesController,
     DeliverablesController,
     TaskUploadsController,
+    ApprovalStepsController,
+    PublicApprovalsController,
 
     // Por último e sozinho: MediaAssetsController (dono de `assets/:id`). Antes dele,
     // uma rota fixa como `assets/facets` cairia no `:id` (o Express casa na ordem de registro).
@@ -141,6 +150,11 @@ import { MediaWorkerService } from './worker/media-worker.service';
     ApprovalLibraryService,
     ApprovalLinksService,
     ApprovalNotifierService,
+    ApprovalFlowService,
+    AnnotationsService,
+    PublicApprovalViewService,
+    ApprovalSummaryService,
+    ApprovalRoutines,
   ],
   exports: [
     MediaJobRegistry,

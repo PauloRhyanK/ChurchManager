@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { type MediaRequest, Prisma, type Tenant } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
+import { ApprovalLinksService } from '../approvals/approval-links.service';
 import { type RequestMailContext, MediaRequestNotifier } from './media-request-notifier';
 import type { MessageDto } from './media-requests.dto';
 import { MediaLinksService } from './request-links';
@@ -27,7 +28,8 @@ export type TrackingDto = {
   items: {
     pieceType: string;
     quantity: number;
-    task: { number: number; status: string; dueDate: string | null } | null;
+    /** `approvalUrl`: a página para aprovar, quando é a vez do solicitante. */
+    task: { number: number; status: string; dueDate: string | null; approvalUrl: string | null } | null;
   }[];
   messages: { author: string; authorName: string; body: string; createdAt: string }[];
 };
@@ -35,21 +37,26 @@ export type TrackingDto = {
 type TrackingItemInput = {
   pieceTypeName: string;
   quantity: number;
-  task: { number: number; status: string; dueDate: Date | null } | null;
+  task: { number: number; status: string; dueDate: Date | null; approvalUrl: string | null } | null;
 };
 
 const ymd = (date: Date) => date.toISOString().slice(0, 10);
 
 /**
- * Uma peça do acompanhamento. Só nome, quantidade e a demanda (número, situação, prazo): nada de
- * id, responsável nem contato. A etapa 4 acrescenta `approvalUrl` à demanda por aqui.
+ * Uma peça do acompanhamento. Só nome, quantidade e a demanda (número, situação, prazo e o link de
+ * aprovação do próprio solicitante): nada de id, responsável nem contato.
  */
 export function toTrackingItem(item: TrackingItemInput): TrackingDto['items'][number] {
   return {
     pieceType: item.pieceTypeName,
     quantity: item.quantity,
     task: item.task
-      ? { number: item.task.number, status: item.task.status, dueDate: item.task.dueDate ? ymd(item.task.dueDate) : null }
+      ? {
+          number: item.task.number,
+          status: item.task.status,
+          dueDate: item.task.dueDate ? ymd(item.task.dueDate) : null,
+          approvalUrl: item.task.approvalUrl,
+        }
       : null,
   };
 }
@@ -65,10 +72,11 @@ export class RequestTrackingService {
     private readonly audit: AuditService,
     private readonly links: MediaLinksService,
     private readonly notifier: MediaRequestNotifier,
+    private readonly approvals: ApprovalLinksService,
   ) {}
 
-  async getByToken(tenant: Pick<Tenant, 'id'>, token: string, now: Date = new Date()): Promise<TrackingDto> {
-    return this.view(await this.find(tenant, token), now);
+  async getByToken(tenant: Pick<Tenant, 'id' | 'slug'>, token: string, now: Date = new Date()): Promise<TrackingDto> {
+    return this.view(tenant, await this.find(tenant, token), now);
   }
 
   async postMessage(
@@ -93,7 +101,7 @@ export class RequestTrackingService {
       });
     });
     await this.notifier.requesterReplied(this.mailContext(tenant, token, updated), dto.body);
-    return this.view(updated, now);
+    return this.view(tenant, updated, now);
   }
 
   async cancel(tenant: Pick<Tenant, 'id' | 'slug' | 'name'>, token: string, now: Date = new Date()): Promise<TrackingDto> {
@@ -115,7 +123,7 @@ export class RequestTrackingService {
       );
     });
     await this.notifier.requesterCanceled(this.mailContext(tenant, token, updated));
-    return this.view(updated, now);
+    return this.view(tenant, updated, now);
   }
 
   private async find(tenant: Pick<Tenant, 'id'>, token: string): Promise<MediaRequest> {
@@ -171,7 +179,7 @@ export class RequestTrackingService {
     };
   }
 
-  private async view(request: MediaRequest, now: Date): Promise<TrackingDto> {
+  private async view(tenant: Pick<Tenant, 'id' | 'slug'>, request: MediaRequest, now: Date): Promise<TrackingDto> {
     const tenantId = request.tenantId;
     const [items, messages] = await Promise.all([
       this.prisma.mediaRequestItem.findMany({
@@ -187,10 +195,11 @@ export class RequestTrackingService {
     const tasks = items.length
       ? await this.prisma.mediaTask.findMany({
           where: { tenantId, requestItemId: { in: items.map((i) => i.id) } },
-          select: { requestItemId: true, number: true, status: true, dueDate: true },
+          select: { id: true, requestItemId: true, number: true, status: true, dueDate: true },
         })
       : [];
-    const taskOf = new Map(tasks.map((t) => [t.requestItemId, t]));
+    const urls = await this.approvals.trackingApprovalUrls(tenant, request, tasks.map((t) => t.id));
+    const taskOf = new Map(tasks.map((t) => [t.requestItemId, { ...t, approvalUrl: urls.get(t.id) ?? null }]));
 
     return {
       number: request.number,

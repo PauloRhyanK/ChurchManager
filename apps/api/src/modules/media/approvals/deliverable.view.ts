@@ -16,7 +16,8 @@ import { PrivateStorageService } from '../../storage/private-storage.service';
 import { MEDIA_ASSET_INCLUDE, type MediaAssetDto } from '../assets/media-asset.dto';
 import { MediaAssetsService } from '../assets/media-assets.service';
 import { ApprovalAccessService, type Viewer } from './approval-access.service';
-import { type ApprovalFileMedia, type DeliverableState, deliverableState, fileMedia } from './approval-rules';
+import { ApprovalLinksService } from './approval-links.service';
+import { type ApprovalFileMedia, canDecide, type DeliverableState, deliverableState, fileMedia } from './approval-rules';
 
 /** URL de vídeo e áudio: 1 hora para tocar. */
 const PLAY_URL_SECONDS = 3600;
@@ -120,10 +121,11 @@ export function toDeliverableDto(
   },
 ): DeliverableDto {
   const { viewer } = ctx;
+  const state = deliverableState(row, ctx.newerSent);
   return {
     id: row.id,
     version: row.version,
-    state: deliverableState(row, ctx.newerSent),
+    state,
     notes: row.notes,
     createdBy: row.createdById ? { id: row.createdById, name: row.createdByName ?? '' } : null,
     createdAt: row.createdAt.toISOString(),
@@ -163,7 +165,7 @@ export function toDeliverableDto(
         decidedAt: iso(s.decidedAt),
         decidedByName: s.decidedByName,
         decidedOnBehalf: s.decidedOnBehalf,
-        canDecide: false,
+        canDecide: canDecide(s, { taskStatus: ctx.taskStatus, state }, viewer),
         approvalUrl: link?.approvalUrl ?? null,
         whatsappUrl: link?.whatsappUrl ?? null,
       };
@@ -179,6 +181,7 @@ export class DeliverableViewService {
     private readonly storage: PrivateStorageService,
     private readonly assets: MediaAssetsService,
     private readonly access: ApprovalAccessService,
+    private readonly approvalLinks: ApprovalLinksService,
   ) {}
 
   /** Todas as versões da demanda, da mais nova para a mais antiga. */
@@ -263,9 +266,28 @@ export class DeliverableViewService {
       viewer,
       assets: new Map(dtos.map((a) => [a.id, a])),
       fileUrls: new Map(assetRows.map((a, i) => [a.id, urls[i]])),
-      links: new Map() as StepLinks,
+      links: viewer.canTouch ? await this.stepLinks(task, rows) : new Map(),
       now: new Date(),
     };
     return rows.map((r) => toDeliverableDto(r, { ...ctx, newerSent: newestSent > r.version }));
+  }
+
+  /** Endereço e conversa pronta de cada etapa externa aberta. */
+  private async stepLinks(task: MediaTask, rows: DeliverableRow[]): Promise<StepLinks> {
+    const open = rows.flatMap((row) =>
+      row.steps.flatMap(({ id, approverType, status, tokenEnc, approverPhone }) =>
+        approverType === 'REQUESTER' && status === 'OPEN' && tokenEnc ? [{ id, tokenEnc, approverPhone, version: row.version }] : [],
+      ),
+    );
+    if (open.length === 0) return new Map();
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: task.tenantId }, select: { slug: true } });
+    if (!tenant) return new Map();
+    return new Map(
+      open.map((s) => {
+        const approvalUrl = this.approvalLinks.urlOf(tenant.slug, s.tokenEnc);
+        const piece = { taskTitle: task.title, version: s.version };
+        return [s.id, { approvalUrl, whatsappUrl: this.approvalLinks.whatsappOf(s.approverPhone, approvalUrl, piece) }];
+      }),
+    );
   }
 }

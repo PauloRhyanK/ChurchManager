@@ -61,7 +61,7 @@ test('aceitar duas peças cria duas demandas em TODO, no fim da coluna, com resp
 test('depois do aceite, o link mostra o andamento de cada peça', async () => {
   await w.accept.accept(COORD, REQUEST_ID, BOTH);
   assert.deepEqual((await w.tracking.getByToken(TENANT, TOKEN)).items.map((i) => i.task), [
-    { number: 112, status: 'TODO', dueDate: '2026-12-23' }, { number: 113, status: 'TODO', dueDate: '2026-12-23' }]);
+    { number: 112, status: 'TODO', dueDate: '2026-12-23', approvalUrl: null }, { number: 113, status: 'TODO', dueDate: '2026-12-23', approvalUrl: null }]);
 });
 test('só uma peça marcada: a outra fica sem demanda; prazo e título vêm do pedido; nota vira mensagem da equipe; sem responsável não há aviso', async () => {
   const d = await w.accept.accept(COORD, REQUEST_ID, {

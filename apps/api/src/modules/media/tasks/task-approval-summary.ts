@@ -1,21 +1,22 @@
 import { Injectable } from '@nestjs/common';
 import type { AuthUser } from '../../auth/auth-user';
+import { ApprovalSummaryService, type TaskCardApproval } from '../approvals/approval-summary.service';
+import type { DeliverableDto } from '../approvals/deliverable.view';
 
-export type TaskCardApproval = {
-  thumbUrl: string | null;
-  approval: { version: number; stepOrder: number; stepCount: number; roundsAlert: boolean } | null;
-};
+export type { TaskCardApproval };
 
-/** O que a aprovação acrescenta à demanda. Vazio até a etapa 4, que preenche os dois métodos. */
+/** O que a aprovação acrescenta à demanda, no quadro e no cartão aberto. */
 @Injectable()
 export class TaskApprovalSummary {
-  /** Miniatura e etapa atual por demanda; demanda sem versão fica fora do mapa. */
-  async forCards(_tenantId: string, _taskIds: string[]): Promise<Map<string, TaskCardApproval>> {
-    return new Map();
+  constructor(private readonly approvals: ApprovalSummaryService) {}
+
+  /** Miniatura e etapa atual por demanda. */
+  forCards(tenantId: string, taskIds: string[]): Promise<Map<string, TaskCardApproval>> {
+    return this.approvals.forCards(tenantId, taskIds);
   }
 
   /** Versões da demanda para o cartão aberto. */
-  async deliverablesFor(_tenantId: string, _taskId: string, _viewer: AuthUser): Promise<unknown[]> {
-    return [];
+  deliverablesFor(tenantId: string, taskId: string, viewer: AuthUser): Promise<DeliverableDto[]> {
+    return this.approvals.forTask(tenantId, taskId, viewer);
   }
 }
