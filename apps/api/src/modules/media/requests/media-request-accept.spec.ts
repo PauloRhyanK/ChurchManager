@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, mock, test } from 'node:test';
 import { BadRequestException, ConflictException, ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
 import {
+  adminUserRow,
   ANA,
   check,
   COORD,
@@ -32,6 +33,9 @@ const BOTH = { items: [
 
 let w: World;
 const created = () => w.db.rows.mediaTask.filter((t) => t.requestId === REQUEST_ID);
+const BIA = 'b4444444-4444-4444-8444-444444444444';
+const seedBia = () => w.db.rows.adminUser.push(adminUserRow({ id: BIA, name: 'Bia de Teste', modules: ['MEDIA'] }));
+const emailOf = (id: string) => w.db.rows.adminUser.find((u) => u.id === id)!.email;
 beforeEach(() => {
   w = world();
   seedAcceptScenario(w);
@@ -59,7 +63,7 @@ test('depois do aceite, o link mostra o andamento de cada peça', async () => {
   assert.deepEqual((await w.tracking.getByToken(TENANT, TOKEN)).items.map((i) => i.task), [
     { number: 112, status: 'TODO', dueDate: '2026-12-23' }, { number: 113, status: 'TODO', dueDate: '2026-12-23' }]);
 });
-test('só uma peça marcada: a outra fica sem demanda; prazo e título vêm do pedido; nota vira mensagem da equipe', async () => {
+test('só uma peça marcada: a outra fica sem demanda; prazo e título vêm do pedido; nota vira mensagem da equipe; sem responsável não há aviso', async () => {
   const d = await w.accept.accept(COORD, REQUEST_ID, {
     items: [{ requestItemId: ITEM_B, create: true }, { requestItemId: ITEM_A, create: false }],
     note: 'Começamos amanhã.',
@@ -127,9 +131,42 @@ test('contexto do aviso falha depois do commit: o aceite vale, as demandas exist
     const d = await w.accept.accept(COORD, REQUEST_ID, BOTH);
     assert.equal(d.status, 'ACCEPTED');
     assert.equal(created().length, 2);
-    assert.equal(w.sent.length, 0);
+    assert.deepEqual(w.sent.map((m) => m.to), [emailOf(ANA)]); // só o do solicitante se perde
     assert.equal(warn.mock.callCount(), 1);
   } finally {
     warn.mock.restore();
+  }
+});
+
+test('aceite avisa cada responsável uma vez só, com todas as suas peças', async () => {
+  await w.accept.accept(COORD, REQUEST_ID, BOTH);
+  const [mail, ...more] = w.sent.filter((m) => m.to === emailOf(ANA));
+  assert.equal(more.length, 0);
+  assert.equal(mail.subject, '2 demandas atribuídas a você');
+  for (const part of ['#112', 'Arte · Retiro', '#113', 'Story · Retiro de teste', '23/12/2026']) {
+    assert.ok(mail.html.includes(part) && mail.text?.includes(part), part);
+  }
+  assert.match(mail.html, /\/midia\/demandas\?assigneeId=me/);
+});
+test('aceite com um responsável por peça: um aviso para cada, da sua demanda', async () => {
+  seedBia();
+  const [a, b] = BOTH.items;
+  await w.accept.accept(COORD, REQUEST_ID, { items: [a, { ...b, assigneeId: BIA }] });
+  const subjects = w.sent.filter((m) => m.to !== 'fulano@exemplo.org').map((m) => [m.to, m.subject]);
+  assert.deepEqual(subjects, [[emailOf(ANA), 'Demanda 112 atribuída a você'], [emailOf(BIA), 'Demanda 113 atribuída a você']]);
+});
+test('e-mail falhando não derruba o aceite, e um responsável não trava o outro', async () => {
+  const error = mock.method(Logger.prototype, 'error', () => undefined);
+  try {
+    const tried: string[] = [];
+    w = world({ mailer: { async send(m) { tried.push(m.to); throw new Error('caixa cheia'); } } });
+    seedAcceptScenario(w);
+    seedBia();
+    const [a, b] = BOTH.items;
+    const d = await w.accept.accept(COORD, REQUEST_ID, { items: [a, { ...b, assigneeId: BIA }] });
+    assert.deepEqual([d.status, created().length], ['ACCEPTED', 2]);
+    assert.deepEqual(tried.filter((to) => to !== 'fulano@exemplo.org'), [emailOf(ANA), emailOf(BIA)]);
+  } finally {
+    error.mock.restore();
   }
 });

@@ -43,6 +43,7 @@ import { RequestAttachmentsCleanup } from '../requests/request-attachments.clean
 import { MediaLinksService } from '../requests/request-links';
 import { MediaFormTokenService, hashTrackingToken, newTrackingToken } from '../requests/request-tokens';
 import { RequestTrackingService } from '../requests/request-tracking.service';
+import { TaskNotificationsService } from '../tasks/task-notifications.service';
 import { MediaTaskHistoryService } from '../tasks/media-task-history.service';
 import type { MediaUploadService } from '../upload/media-upload.service';
 import type { MediaUploadBegin, MediaUploadContext, MediaUploadFileInput } from '../upload/media-upload.types';
@@ -987,7 +988,8 @@ export function world(opts: WorldOptions = {}) {
   const tracking = new RequestTrackingService(prisma, auditService, links, notifier);
   // Task 8: aceite do pedido.
   const history = new MediaTaskHistoryService();
-  const accept = new MediaRequestAcceptService(prisma, auditService, requests, team, history, notifier);
+  const taskNotifications = new TaskNotificationsService(prisma, mailer, config, workflow, team);
+  const accept = new MediaRequestAcceptService(prisma, auditService, requests, team, history, notifier, taskNotifications);
   // Tasks seguintes: o seu serviço aqui, depois dos que ele usa (`uploads` entra como
   // `uploads as unknown as MediaUploadService`), e devolvido abaixo.
 
