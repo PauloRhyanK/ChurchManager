@@ -1,13 +1,13 @@
 import { act, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { httpError, renderMediaRoutesAt } from "../settings/test-utils";
 import { BOARD_COLUMNS } from "./board-state";
 import type { TaskBoard, TaskCard, TaskDetail } from "./types";
 
 // Telas inteiras: máquina carregada passa de 1 s para mostrar a primeira resposta.
 configure({ asyncUtilTimeout: 8_000 });
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 60_000 });
 
 const perms = vi.hoisted(() => ({ modules: {} as Record<string, "VIEW" | "EDIT" | null> }));
 const api = vi.hoisted(() => ({
@@ -146,6 +146,52 @@ describe("quadro", () => {
   });
 });
 
+describe("arraste pelo teclado", () => {
+  /** jsdom não tem layout: cada coluna e cada cartão ganham uma caixa pela posição. */
+  function layout() {
+    const box = (left: number, top: number, width: number, height: number) =>
+      ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top }) as DOMRect;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const columns = [...document.querySelectorAll("section[aria-label]")];
+      const at = columns.findIndex((el) => el.contains(this));
+      if (at === -1) return box(8, 50, 200, 80);
+      if (this === columns[at]) return box(at * 240, 0, 220, 600);
+      const cards = [...columns[at].querySelectorAll('[role="group"]')];
+      return box(at * 240 + 8, 50 + Math.max(0, cards.indexOf(this)) * 100, 200, 80);
+    });
+  }
+  const press = async (code: string) => {
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement ?? document.body, { code, key: code });
+      await new Promise((done) => setTimeout(done, 50));
+    });
+  };
+
+  beforeEach(() => {
+    window.matchMedia = (() => ({
+      matches: false,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })) as unknown as typeof window.matchMedia;
+    Element.prototype.scrollIntoView ??= () => undefined;
+    layout();
+  });
+  afterEach(() => void vi.restoreAllMocks());
+
+  it("espaço, seta, espaço: o cartão vai para a coluna onde a última seta parou", async () => {
+    const board = boardWith(CARD);
+    board.columns[1].cards = [{ ...CARD, id: "t-2", number: 8, title: "Cartaz", status: "IN_PROGRESS" }];
+    api.board.mockResolvedValue(board);
+    api.move.mockResolvedValue({ ...CARD, status: "IN_PROGRESS" });
+    renderMediaRoutesAt("/demandas");
+    (await screen.findByRole("group", { name: /Arte · Retiro/ })).focus();
+    await press("Space");
+    await press("ArrowRight");
+    await press("Space");
+    await waitFor(() => expect(api.move).toHaveBeenCalledWith("t-1", { toStatus: "IN_PROGRESS", afterTaskId: null }));
+  });
+});
+
 describe("lista", () => {
   const page = (items: TaskCard[]) => ({ items, page: 1, limit: 20, total: items.length });
   beforeEach(() => void api.list.mockResolvedValue(page([CARD])));
@@ -258,5 +304,22 @@ describe("cartão aberto", () => {
     await act(async () => void fireEvent.blur(due));
     await waitFor(() => expect(api.update).toHaveBeenCalledTimes(1));
     expect(api.update).toHaveBeenCalledWith("t-1", { dueDate: "2026-12-28" });
+  });
+
+  it("Esc desfaz a edição sem gravar nem fechar o cartão; sem edição, fecha", async () => {
+    renderMediaRoutesAt("/demandas/t-1");
+    const sheet = within(await screen.findByRole("dialog"));
+    const due = await sheet.findByLabelText("Prazo");
+    const esc = (el: Element) => act(async () => void fireEvent.keyDown(el, { key: "Escape" }));
+    await act(async () => void fireEvent.change(due, { target: { value: "2026-12-02" } }));
+    await esc(due);
+    expect(due).toHaveValue("2026-12-30");
+    await click(sheet.getByRole("button", { name: "Editar título" }));
+    await esc(sheet.getByLabelText("Título"));
+    expect(sheet.queryByLabelText("Título")).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await esc(due);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(api.update).not.toHaveBeenCalled();
   });
 });

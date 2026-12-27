@@ -63,6 +63,9 @@ export function ChannelsField({ value, onChange, disabled }: { value: MediaChann
   );
 }
 
+/** Marca o que está em edição: ali o Esc desfaz, e o cartão (`TaskSheet`) não fecha. */
+const ESCAPE_UNDOES = { "data-escape-undoes": "" };
+
 interface DayInputProps {
   id: string;
   /** `AAAA-MM-DD` ou `null`. */
@@ -92,7 +95,11 @@ export function DayInput({ id, value, disabled, onSave }: DayInputProps) {
       disabled={disabled}
       onChange={setDraft}
       onBlur={commit}
-      onKeyDown={(e) => e.key === "Enter" && commit()}
+      {...(draft !== saved && ESCAPE_UNDOES)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") commit();
+        if (e.key === "Escape") setDraft(saved);
+      }}
       className="sm:w-full"
     />
   );
@@ -138,11 +145,10 @@ export function EditableText({ value, label, maxLength, canEdit, multiline, requ
   const field = { "aria-label": label, autoFocus: true, maxLength, value: draft, disabled: saving };
   return (
     <div
+      {...ESCAPE_UNDOES}
       className="flex items-start gap-1"
       onKeyDown={(e) => {
         if (e.key === "Escape") {
-          // Desfaz a edição sem fechar o cartão.
-          e.stopPropagation();
           setDraft(null);
         } else if (e.key === "Enter" && (!multiline || e.metaKey || e.ctrlKey) && e.target instanceof HTMLElement && e.target.tagName !== "BUTTON") {
           e.preventDefault();

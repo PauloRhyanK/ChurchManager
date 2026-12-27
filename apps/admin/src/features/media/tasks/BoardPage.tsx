@@ -90,6 +90,7 @@ export default function BoardPage() {
     placeholderData: keepPreviousData,
     refetchInterval: live ? REFRESH_MS : false,
     refetchOnWindowFocus: live ? "always" : false,
+    refetchOnReconnect: live,
   });
 
   /** Relê o quadro, se nada na tela estiver no meio do caminho. */
@@ -135,7 +136,8 @@ export default function BoardPage() {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
-  function onDragMove({ active, over }: DragMoveEvent) {
+  /** Vale para `onDragMove` e `onDragOver`: quando o alvo muda, o primeiro ainda traz o anterior. */
+  function trackDrop({ active, over }: DragMoveEvent) {
     const status = over?.data.current?.status as MediaTaskStatus | undefined;
     if (!over || !status) return setDrop(null);
     const cardId = String(active.id);
@@ -185,7 +187,8 @@ export default function BoardPage() {
             void qc.cancelQueries({ queryKey: taskKeys.board });
             setDragged(columns.flatMap((c) => c.cards).find((c) => c.id === active.id) ?? null);
           }}
-          onDragMove={onDragMove}
+          onDragMove={trackDrop}
+          onDragOver={trackDrop}
           onDragEnd={() => endDrag(drop)}
           onDragCancel={() => endDrag(null)}
         >

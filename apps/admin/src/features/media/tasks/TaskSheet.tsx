@@ -52,6 +52,9 @@ export default function TaskSheet() {
       <SheetContent
         side="right"
         className="flex w-full flex-col gap-0 p-0 sm:max-w-4xl"
+        onEscapeKeyDown={(e) => {
+          if ((e.target as Element).closest?.("[data-escape-undoes]")) e.preventDefault();
+        }}
         // O foco no primeiro botão abriria a dica dele sozinha.
         onOpenAutoFocus={(e) => {
           e.preventDefault();
