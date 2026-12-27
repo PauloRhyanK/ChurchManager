@@ -31,7 +31,8 @@ export type MediaUploadContext = {
   watermark?: boolean;
   /**
    * Envio simples com o tamanho preso na URL: `begin` assina o `PUT` com `content-length` igual a
-   * `sizeBytes`, e o R2 recusa corpo de outro tamanho. Para rota pública (anexo do briefing).
+   * `sizeBytes`, e o R2 recusa corpo de outro tamanho. Para rota pública (briefing, link de envio):
+   * `complete` também troca a chave do arquivo, para a URL não alcançar o que já foi conferido.
    * Não vale para o envio em partes; ausente, a URL não prende o tamanho.
    */
   exactSize?: boolean;
