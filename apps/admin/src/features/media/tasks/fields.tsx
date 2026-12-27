@@ -1,6 +1,9 @@
-import { forwardRef, type SelectHTMLAttributes } from "react";
-import type { FilterOption } from "@/components/kit";
+import { Check, Pencil, X } from "lucide-react";
+import { forwardRef, useEffect, useRef, useState, type ReactNode, type SelectHTMLAttributes } from "react";
+import { DateField, IconButton, type FilterOption } from "@/components/kit";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { MEDIA_CHANNEL_LABELS } from "./labels";
 import type { MediaChannel } from "./types";
@@ -13,11 +16,13 @@ interface OptionSelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>
   options: FilterOption[];
   /** Texto da opção vazia. */
   emptyLabel: string;
+  /** Nome do valor atual, para quando ele não está mais nas opções. */
+  currentLabel?: string;
 }
 
 /** Lista de escolha nativa, com a opção vazia. */
 export const OptionSelect = forwardRef<HTMLSelectElement, OptionSelectProps>(
-  ({ value, onChange, options, emptyLabel, className, ...props }, ref) => (
+  ({ value, onChange, options, emptyLabel, currentLabel, className, ...props }, ref) => (
     <select
       ref={ref}
       value={value}
@@ -29,6 +34,8 @@ export const OptionSelect = forwardRef<HTMLSelectElement, OptionSelectProps>(
       {...props}
     >
       <option value="">{emptyLabel}</option>
+      {/* Quem saiu da equipe, evento apagado: o valor gravado continua à vista. */}
+      {value !== "" && !options.some((o) => o.value === value) && <option value={value}>{currentLabel ?? "Fora da lista"}</option>}
       {options.map((o) => (
         <option key={o.value} value={o.value}>
           {o.label}
@@ -52,6 +59,104 @@ export function ChannelsField({ value, onChange, disabled }: { value: MediaChann
           {label}
         </label>
       ))}
+    </div>
+  );
+}
+
+interface DayInputProps {
+  id: string;
+  /** `AAAA-MM-DD` ou `null`. */
+  value: string | null;
+  disabled?: boolean;
+  onSave: (day: string | null) => void;
+}
+
+/** Data que grava ao sair do campo (ou no Enter): digitar passa por datas pela metade. */
+export function DayInput({ id, value, disabled, onSave }: DayInputProps) {
+  const saved = value ?? "";
+  const [draft, setDraft] = useState(saved);
+  useEffect(() => setDraft(saved), [saved]);
+
+  const commit = () => {
+    if (draft !== saved) onSave(draft || null);
+  };
+  // Fechar o cartão com o campo em foco não dispara o blur.
+  const latest = useRef(commit);
+  latest.current = commit;
+  useEffect(() => () => latest.current(), []);
+
+  return (
+    <DateField
+      id={id}
+      value={draft}
+      disabled={disabled}
+      onChange={setDraft}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === "Enter" && commit()}
+      className="sm:w-full"
+    />
+  );
+}
+
+interface EditableTextProps {
+  value: string;
+  /** Nome do campo, para o rótulo e as dicas. */
+  label: string;
+  maxLength: number;
+  canEdit: boolean;
+  multiline?: boolean;
+  /** O campo não pode ficar vazio. */
+  required?: boolean;
+  /** Resolve `false` se não gravou: o texto digitado continua aberto. */
+  onSave: (value: string) => Promise<boolean>;
+  /** Como o texto aparece fora da edição. */
+  children: ReactNode;
+}
+
+/** Texto com o lápis ao lado; editando, vira campo com salvar e desfazer. */
+export function EditableText({ value, label, maxLength, canEdit, multiline, required, onSave, children }: EditableTextProps) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  if (draft === null) {
+    return (
+      <div className="flex items-start gap-1">
+        <div className="min-w-0 flex-1">{children}</div>
+        {canEdit && <IconButton icon={Pencil} label={`Editar ${label.toLowerCase()}`} className="h-7 w-7 flex-none" onClick={() => setDraft(value)} />}
+      </div>
+    );
+  }
+
+  const text = draft.trim();
+  async function save() {
+    if ((required && !text) || saving) return;
+    if (text === value) return setDraft(null);
+    setSaving(true);
+    const ok = await onSave(text);
+    setSaving(false);
+    if (ok) setDraft(null);
+  }
+  const field = { "aria-label": label, autoFocus: true, maxLength, value: draft, disabled: saving };
+  return (
+    <div
+      className="flex items-start gap-1"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          // Desfaz a edição sem fechar o cartão.
+          e.stopPropagation();
+          setDraft(null);
+        } else if (e.key === "Enter" && (!multiline || e.metaKey || e.ctrlKey) && e.target instanceof HTMLElement && e.target.tagName !== "BUTTON") {
+          e.preventDefault();
+          void save();
+        }
+      }}
+    >
+      {multiline ? (
+        <Textarea {...field} rows={4} onChange={(e) => setDraft(e.target.value)} />
+      ) : (
+        <Input {...field} onChange={(e) => setDraft(e.target.value)} />
+      )}
+      <IconButton icon={Check} label="Salvar" disabled={saving || (required && !text)} onClick={() => void save()} />
+      <IconButton icon={X} label="Desfazer" disabled={saving} onClick={() => setDraft(null)} />
     </div>
   );
 }

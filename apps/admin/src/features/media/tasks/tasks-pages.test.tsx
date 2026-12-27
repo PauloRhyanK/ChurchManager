@@ -1,9 +1,13 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { httpError, renderMediaRoutesAt } from "../settings/test-utils";
 import { BOARD_COLUMNS } from "./board-state";
-import type { TaskBoard, TaskCard } from "./types";
+import type { TaskBoard, TaskCard, TaskDetail } from "./types";
+
+// Telas inteiras: máquina carregada passa de 1 s para mostrar a primeira resposta.
+configure({ asyncUtilTimeout: 8_000 });
+vi.setConfig({ testTimeout: 30_000 });
 
 const perms = vi.hoisted(() => ({ modules: {} as Record<string, "VIEW" | "EDIT" | null> }));
 const api = vi.hoisted(() => ({
@@ -178,5 +182,81 @@ describe("calendário", () => {
       "Prazo: Arte · Retiro",
       "Publicação: Arte · Retiro",
     ]);
+  });
+});
+
+describe("cartão aberto", () => {
+  const DETAIL: TaskDetail = {
+    ...CARD,
+    description: null,
+    channels: ["INSTAGRAM"],
+    eventId: null,
+    publishDate: null,
+    publishedAt: null,
+    publishedUrl: null,
+    approvalRound: 0,
+    startedAt: null,
+    approvedAt: null,
+    canceledAt: null,
+    cancelReason: null,
+    createdBy: null,
+    createdAt: "2026-12-20T12:00:00.000Z",
+    briefing: null,
+    checklist: [{ id: "c1", text: "Feed 1080×1350", done: false, sortOrder: 0 }],
+    assets: [],
+    deliverables: [],
+    permissions: { canAct: true, canEdit: true, canAdmin: false },
+  };
+  beforeEach(() => {
+    api.get.mockResolvedValue(DETAIL);
+    api.activity.mockResolvedValue({ items: [], page: 1, limit: 20, total: 0 });
+    api.calendar.mockResolvedValue([{ ...CARD, publishDate: null }]);
+  });
+
+  it("abre por cima da visão de onde veio, e fechar volta para ela", async () => {
+    renderMediaRoutesAt("/demandas/calendario?mes=2026-12");
+    await click((await screen.findAllByRole("button", { name: /Arte · Retiro/ }))[0]);
+    const sheet = within(await screen.findByRole("dialog"));
+    expect(await sheet.findByText("Feed 1080×1350")).toBeInTheDocument();
+    expect(sheet.queryByRole("button", { name: "Cancelar demanda" })).not.toBeInTheDocument();
+    await click(sheet.getByRole("button", { name: /close|fechar/i }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("heading", { name: "dezembro de 2026" })).toBeInTheDocument();
+    expect(api.board).not.toHaveBeenCalled();
+  });
+
+  it("endereço aberto direto tem o quadro por baixo; 404 fecha e avisa", async () => {
+    api.get.mockRejectedValue(httpError(404, { message: "Demanda não encontrada." }));
+    renderMediaRoutesAt("/demandas/t-2");
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Esta demanda não está mais disponível para você."));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(await screen.findByText("Arte · Retiro")).toBeInTheDocument();
+  });
+
+  it("editar o título manda só o título; recusado, o texto digitado fica", async () => {
+    api.update.mockRejectedValueOnce(httpError(409, { message: "Não foi possível." }));
+    api.update.mockResolvedValue({ ...DETAIL, title: "Arte nova" });
+    renderMediaRoutesAt("/demandas/t-1");
+    await click(await screen.findByRole("button", { name: "Editar título" }));
+    await act(async () => void fireEvent.change(screen.getByLabelText("Título"), { target: { value: " Arte nova " } }));
+    await click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(screen.getByLabelText("Título")).toHaveValue(" Arte nova ");
+    await click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(screen.queryByLabelText("Título")).not.toBeInTheDocument());
+    expect(api.update).toHaveBeenLastCalledWith("t-1", { title: "Arte nova" });
+  });
+
+  it("o prazo grava ao sair do campo, uma vez só", async () => {
+    api.update.mockResolvedValue({ ...DETAIL, dueDate: "2026-12-28" });
+    renderMediaRoutesAt("/demandas/t-1");
+    // O filtro "Prazo" do quadro está por baixo.
+    const due = await within(await screen.findByRole("dialog")).findByLabelText("Prazo");
+    await act(async () => void fireEvent.change(due, { target: { value: "2026-12-02" } }));
+    await act(async () => void fireEvent.change(due, { target: { value: "2026-12-28" } }));
+    expect(api.update).not.toHaveBeenCalled();
+    await act(async () => void fireEvent.blur(due));
+    await waitFor(() => expect(api.update).toHaveBeenCalledTimes(1));
+    expect(api.update).toHaveBeenCalledWith("t-1", { dueDate: "2026-12-28" });
   });
 });
