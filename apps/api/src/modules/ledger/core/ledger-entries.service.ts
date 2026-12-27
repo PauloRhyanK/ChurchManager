@@ -573,8 +573,13 @@ export class LedgerEntriesService {
    * Cria um lançamento automático (contagem de culto, dízimo, Asaas, evento, célula, importação).
    * Idempotente por `(source, sourceRef)`: se já existir, devolve o existente com `created: false`.
    */
-  async createSystemEntry(tenantId: string, input: SystemEntryInput, actor?: { id?: string | null; name?: string | null } | null) {
-    const existing = await this.prisma.ledgerEntry.findFirst({ where: { tenantId, source: input.source, sourceRef: input.sourceRef }, select: { id: true } });
+  async createSystemEntry(
+    tenantId: string,
+    input: SystemEntryInput,
+    actor?: { id?: string | null; name?: string | null } | null,
+    replaces?: { id: string; reason: string },
+  ) {
+    const existing = replaces ? null : await this.prisma.ledgerEntry.findFirst({ where: { tenantId, source: input.source, sourceRef: input.sourceRef }, select: { id: true } });
     if (existing) return { id: existing.id, created: false };
     const b: BuiltEntry = {
       kind: input.kind,
@@ -594,6 +599,10 @@ export class LedgerEntriesService {
     };
     const paid = input.paid ? { ...input.paid, paidAt: parseDay(input.paid.paidAt) } : undefined;
     const run = () => this.prisma.$transaction(async (tx) => {
+      if (replaces) {
+        await this.cancelRow(tx, tenantId, actor?.id ?? null, replaces.id, replaces.reason);
+        await this.releaseCanceledRef(tenantId, input.source, input.sourceRef, tx);
+      }
       await this.validateRefs(tx, tenantId, { ...b, memberId: null }, { checkAccountActive: false });
       if (paid) await this.period.assertOpen(tenantId, [b.accountId], paid.paidAt, tx);
       const created = await this.insert(
@@ -625,8 +634,8 @@ export class LedgerEntriesService {
    * Libera a referência de um lançamento automático cancelado, para a mesma origem poder lançar de novo.
    * O cancelado continua no histórico, com a referência antiga marcada.
    */
-  async releaseCanceledRef(tenantId: string, source: LedgerEntrySource, sourceRef: string): Promise<void> {
-    await this.prisma.ledgerEntry.updateMany({
+  async releaseCanceledRef(tenantId: string, source: LedgerEntrySource, sourceRef: string, db: Db = this.prisma): Promise<void> {
+    await db.ledgerEntry.updateMany({
       where: { tenantId, source, sourceRef, status: LedgerEntryStatus.CANCELED },
       data: { sourceRef: `${sourceRef.slice(0, 110)}~${Date.now()}` },
     });
@@ -962,22 +971,24 @@ export class LedgerEntriesService {
   }
 
   async cancel(tenantId: string, actorId: string, id: string, dto: CancelEntryDto): Promise<EntryView> {
-    await this.prisma.$transaction(async (tx) => {
-      await this.lockRow(tx, tenantId, id);
-      const e = await this.rowOrThrow(tenantId, id, tx);
-      if (e.status === 'CANCELED') throw new ConflictException('Lançamento já está cancelado.');
-      if (e.reconciledAt) throw new ConflictException('Lançamento conciliado: desfaça a conciliação antes.');
-      if (e.status === 'PAID') await this.period.assertOpen(tenantId, [e.accountId, e.transferAccountId], e.paidAt, tx);
-      await tx.ledgerEntry.update({
-        where: { id },
-        data: { status: LedgerEntryStatus.CANCELED, canceledAt: new Date(), cancelReason: dto.reason },
-      });
-      await this.audit.record(
-        { tenantId, actor: { id: actorId }, module: 'ledger', entityType: 'LedgerEntry', entityId: id, action: 'CANCEL', before: { status: e.status }, after: { status: 'CANCELED' }, meta: { reason: dto.reason } },
-        tx,
-      );
-    });
+    await this.prisma.$transaction((tx) => this.cancelRow(tx, tenantId, actorId, id, dto.reason));
     return this.get(tenantId, id);
+  }
+
+  private async cancelRow(tx: Prisma.TransactionClient, tenantId: string, actorId: string | null, id: string, reason: string): Promise<void> {
+    await this.lockRow(tx, tenantId, id);
+    const e = await this.rowOrThrow(tenantId, id, tx);
+    if (e.status === 'CANCELED') throw new ConflictException('Lançamento já está cancelado.');
+    if (e.reconciledAt) throw new ConflictException('Lançamento conciliado: desfaça a conciliação antes.');
+    if (e.status === 'PAID') await this.period.assertOpen(tenantId, [e.accountId, e.transferAccountId], e.paidAt, tx);
+    await tx.ledgerEntry.update({
+      where: { id },
+      data: { status: LedgerEntryStatus.CANCELED, canceledAt: new Date(), cancelReason: reason },
+    });
+    await this.audit.record(
+      { tenantId, actor: actorId ? { id: actorId } : null, module: 'ledger', entityType: 'LedgerEntry', entityId: id, action: 'CANCEL', before: { status: e.status }, after: { status: 'CANCELED' }, meta: { reason } },
+      tx,
+    );
   }
 
   /* ───────────── Transferência ───────────── */
