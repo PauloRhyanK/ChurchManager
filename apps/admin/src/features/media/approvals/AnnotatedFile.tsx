@@ -198,6 +198,11 @@ function Composer({ target, onAdd, onClose }: { target: AnnotationTarget; onAdd:
   const [body, setBody] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  // O foco sozinho deixa a caixa atrás do rodapé fixo da página pública; a margem abaixo conta com ele.
+  useEffect(() => {
+    form.current?.scrollIntoView?.({ block: "nearest" });
+  }, []);
   const place =
     target.timeSeconds !== undefined ? `Em ${formatInstant(target.timeSeconds)}` : target.posX !== undefined ? "No ponto marcado" : "Sobre o arquivo todo";
 
@@ -216,7 +221,7 @@ function Composer({ target, onAdd, onClose }: { target: AnnotationTarget; onAdd:
   }
 
   return (
-    <form onSubmit={(e) => void submit(e)} className="space-y-2 rounded-lg border bg-card p-3">
+    <form ref={form} onSubmit={(e) => void submit(e)} className="scroll-mb-28 space-y-2 rounded-lg border bg-card p-3">
       <label htmlFor={id} className="text-sm font-medium">
         Comentário
       </label>

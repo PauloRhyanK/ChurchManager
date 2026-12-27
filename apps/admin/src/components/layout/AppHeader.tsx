@@ -28,6 +28,7 @@ const routeLabels: Record<string, string> = {
   "minha-conta": "Minha conta",
   recebidos: "Recebidos",
   links: "Links de envio",
+  versao: "Versão",
 };
 
 function buildBreadcrumbs(pathname: string) {

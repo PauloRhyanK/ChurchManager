@@ -53,7 +53,11 @@ it("tocar na imagem marca o ponto e abre o texto; o comentário vai com a fraç�
   open(VIEW);
   const image = await screen.findByRole("img", { name: "Feed" });
   image.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 500 }) as DOMRect;
+  const scroll = vi.fn();
+  HTMLElement.prototype.scrollIntoView = scroll;
   await click(image, { clientX: 100, clientY: 250 });
+  // A caixa não pode abrir atrás do rodapé fixo.
+  expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
   await type(screen.getByLabelText("Comentário"), "Trocar a data");
   await click(screen.getByRole("button", { name: "Comentar" }));
   expect(api.annotate).toHaveBeenCalledWith("tok", "f1", { body: "Trocar a data", posX: 0.25, posY: 0.5 });

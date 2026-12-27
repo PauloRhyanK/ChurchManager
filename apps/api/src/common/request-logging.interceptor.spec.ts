@@ -53,3 +53,16 @@ test('envio por link: token do link, token do lote e dados de quem envia não v�
   assert.doesNotMatch(text, /segredo|90000|Paula/);
   assert.equal(text.match(/upload-links\/\[REDACTED\]\/batches\?x=1/g)?.length, 2);
 });
+
+test('link do aprovador e do acompanhamento: o token e o que a pessoa escreve não vão para o log', async () => {
+  for (const [area, tail] of [['approvals', '/decision'], ['requests', '/messages']]) {
+    const lines = await logsFor({
+      method: 'POST',
+      originalUrl: `/api/public/tenants/igreja-exemplo/media/${area}/segredo-do-link${tail}`,
+      body: { note: 'Falar com Paula' },
+    });
+    const text = JSON.stringify(lines);
+    assert.doesNotMatch(text, /segredo|Paula/);
+    assert.equal(text.split(`${area}/[REDACTED]${tail}`).length - 1, 2);
+  }
+});
