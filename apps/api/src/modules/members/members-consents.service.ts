@@ -4,7 +4,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { PrivateStorageService } from '../storage/private-storage.service';
 import { CreateConsentDto } from './dto/member.dto';
-import { Actor, MODULE, PURPOSE_LABEL, parseDateOnly } from './members.shared';
+import { Actor, MODULE, PURPOSE_LABEL, assertAdultForFace, parseDateOnly } from './members.shared';
 import { MembersTimelineService } from './members-timeline.service';
 import { MembersSettingsService } from './members-settings.service';
 
@@ -21,8 +21,9 @@ export class MembersConsentsService {
   ) {}
 
   private async assertMember(tenantId: string, id: string) {
-    const m = await this.prisma.member.findFirst({ where: { id, tenantId }, select: { id: true } });
+    const m = await this.prisma.member.findFirst({ where: { id, tenantId }, select: { id: true, birthDate: true } });
     if (!m) throw new NotFoundException('Pessoa não encontrada.');
+    return m;
   }
 
   async list(tenantId: string, memberId: string) {
@@ -46,7 +47,8 @@ export class MembersConsentsService {
   }
 
   async grant(tenantId: string, actor: Actor, memberId: string, dto: CreateConsentDto) {
-    await this.assertMember(tenantId, memberId);
+    const member = await this.assertMember(tenantId, memberId);
+    if (dto.purpose === MemberConsentPurpose.BIOMETRICS) assertAdultForFace(member.birthDate);
     const active = await this.prisma.memberConsent.findFirst({
       where: { tenantId, memberId, purpose: dto.purpose, revokedAt: null },
     });

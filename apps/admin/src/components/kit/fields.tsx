@@ -11,6 +11,8 @@ export interface MoneyInputProps extends BaseInputProps {
   onChange: (cents: number | null) => void;
   /** Aceita valor negativo (tecla "-" alterna o sinal). Padrão: não. */
   allowNegative?: boolean;
+  /** Célula de tabela: sem o "R$" e com margem mínima, para o valor caber inteiro. */
+  compact?: boolean;
 }
 
 /**
@@ -18,7 +20,7 @@ export interface MoneyInputProps extends BaseInputProps {
  * ("1", "12", "123" → R$ 0,01, R$ 0,12, R$ 1,23). Guarda centavos inteiros.
  */
 export const MoneyInput = forwardRef<HTMLInputElement, MoneyInputProps>(
-  ({ value, onChange, allowNegative, className, ...props }, ref) => {
+  ({ value, onChange, allowNegative, compact, className, ...props }, ref) => {
     const text = value == null ? "" : formatCents(Math.abs(value), { symbol: false });
     const negative = (value ?? 0) < 0;
 
@@ -39,9 +41,11 @@ export const MoneyInput = forwardRef<HTMLInputElement, MoneyInputProps>(
 
     return (
       <div className={cn("relative", className)}>
-        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
-          {negative ? "−R$" : "R$"}
-        </span>
+        {!compact && (
+          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
+            {negative ? "−R$" : "R$"}
+          </span>
+        )}
         <Input
           ref={ref}
           type="text"
@@ -50,7 +54,7 @@ export const MoneyInput = forwardRef<HTMLInputElement, MoneyInputProps>(
           placeholder="0,00"
           value={text}
           onChange={handleChange}
-          className={cn("text-right tabular-nums", negative ? "pl-12" : "pl-10")}
+          className={cn("text-right tabular-nums", compact ? "h-8 px-1.5 text-xs md:text-xs" : negative ? "pl-12" : "pl-10")}
           {...props}
         />
       </div>

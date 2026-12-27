@@ -192,7 +192,7 @@ export class LedgerPeriodClosesService {
 
   /** Histórico de fechamentos e reaberturas (mais recentes primeiro). */
   async history(tenantId: string, q: { accountId?: string; page?: number; limit?: number }) {
-    const page = await this.audit.list({ tenantId, module: 'ledger', entityType: 'LedgerPeriodClose', page: q.page, limit: q.limit });
+    const page = await this.audit.list({ tenantId, module: 'ledger', entityType: 'LedgerPeriodClose', page: q.page, limit: q.limit, ...(q.accountId ? { meta: { key: 'accountId', equals: q.accountId } } : {}) });
     const items = page.items
       .map((a) => {
         const meta = (a.meta ?? {}) as { accountId?: string; accountName?: string; year?: number; month?: number; reason?: string };
@@ -208,8 +208,7 @@ export class LedgerPeriodClosesService {
           closingBalanceCents: ((a.after ?? a.before ?? {}) as { closingBalanceCents?: number }).closingBalanceCents ?? null,
           createdAt: a.createdAt.toISOString(),
         };
-      })
-      .filter((i) => !q.accountId || i.accountId === q.accountId);
+      });
     return { ...page, items };
   }
 }

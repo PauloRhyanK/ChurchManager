@@ -343,7 +343,7 @@ export class LedgerEntriesService {
   private async validateRefs(
     db: Db,
     tenantId: string,
-    e: { kind: LedgerEntryKind; accountId: string; categoryId: string | null; contactId: string | null; branchId: string | null; splits: { costCenterId: string; amountCents: number }[]; amountCents: number },
+    e: { kind: LedgerEntryKind; accountId: string; categoryId: string | null; contactId: string | null; branchId: string | null; memberId?: string | null; splits: { costCenterId: string; amountCents: number }[]; amountCents: number },
     opts: { checkAccountActive: boolean },
   ) {
     const acc = await db.ledgerAccount.findFirst({ where: { id: e.accountId, tenantId }, select: { archivedAt: true, active: true } });
@@ -361,6 +361,10 @@ export class LedgerEntriesService {
     if (e.branchId) {
       const b = await db.churchBranch.findFirst({ where: { id: e.branchId, tenantId }, select: { id: true } });
       if (!b) throw new BadRequestException('Filial não encontrada.');
+    }
+    if (e.memberId) {
+      const m = await db.member.findFirst({ where: { id: e.memberId, tenantId }, select: { id: true } });
+      if (!m) throw new BadRequestException('Membro não encontrado.');
     }
     if (e.splits.length) {
       const ids = e.splits.map((s) => s.costCenterId);
@@ -569,8 +573,13 @@ export class LedgerEntriesService {
    * Cria um lançamento automático (contagem de culto, dízimo, Asaas, evento, célula, importação).
    * Idempotente por `(source, sourceRef)`: se já existir, devolve o existente com `created: false`.
    */
-  async createSystemEntry(tenantId: string, input: SystemEntryInput, actor?: { id?: string | null; name?: string | null } | null) {
-    const existing = await this.prisma.ledgerEntry.findFirst({ where: { tenantId, source: input.source, sourceRef: input.sourceRef }, select: { id: true } });
+  async createSystemEntry(
+    tenantId: string,
+    input: SystemEntryInput,
+    actor?: { id?: string | null; name?: string | null } | null,
+    replaces?: { id: string; reason: string },
+  ) {
+    const existing = replaces ? null : await this.prisma.ledgerEntry.findFirst({ where: { tenantId, source: input.source, sourceRef: input.sourceRef }, select: { id: true } });
     if (existing) return { id: existing.id, created: false };
     const b: BuiltEntry = {
       kind: input.kind,
@@ -589,8 +598,12 @@ export class LedgerEntriesService {
       splits: input.splits ?? [],
     };
     const paid = input.paid ? { ...input.paid, paidAt: parseDay(input.paid.paidAt) } : undefined;
-    const row = await this.prisma.$transaction(async (tx) => {
-      await this.validateRefs(tx, tenantId, b, { checkAccountActive: false });
+    const run = () => this.prisma.$transaction(async (tx) => {
+      if (replaces) {
+        await this.cancelRow(tx, tenantId, actor?.id ?? null, replaces.id, replaces.reason);
+        await this.releaseCanceledRef(tenantId, input.source, input.sourceRef, tx);
+      }
+      await this.validateRefs(tx, tenantId, { ...b, memberId: null }, { checkAccountActive: false });
       if (paid) await this.period.assertOpen(tenantId, [b.accountId], paid.paidAt, tx);
       const created = await this.insert(
         tx,
@@ -605,7 +618,32 @@ export class LedgerEntriesService {
       );
       return created;
     });
-    return { id: row.id, created: true };
+    try {
+      return { id: (await run()).id, created: true };
+    } catch (err) {
+      // Duas chamadas ao mesmo tempo com a mesma origem: quem perde a corrida devolve o que a outra criou.
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        const winner = await this.prisma.ledgerEntry.findFirst({ where: { tenantId, source: input.source, sourceRef: input.sourceRef }, select: { id: true } });
+        if (winner) return { id: winner.id, created: false };
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Libera a referência de um lançamento automático cancelado, para a mesma origem poder lançar de novo.
+   * O cancelado continua no histórico, com a referência antiga marcada.
+   */
+  async releaseCanceledRef(tenantId: string, source: LedgerEntrySource, sourceRef: string, db: Db = this.prisma): Promise<void> {
+    await db.ledgerEntry.updateMany({
+      where: { tenantId, source, sourceRef, status: LedgerEntryStatus.CANCELED },
+      data: { sourceRef: `${sourceRef.slice(0, 110)}~${Date.now()}` },
+    });
+  }
+
+  /** Trava a linha até o fim da transação: pagar, desfazer, cancelar e conciliar não correm ao mesmo tempo. */
+  async lockRow(tx: Db, tenantId: string, id: string): Promise<void> {
+    await tx.$queryRaw`SELECT id FROM ledger_entries WHERE id = ${id}::uuid AND tenant_id = ${tenantId}::uuid FOR UPDATE`;
   }
 
   /* ───────────── Recorrência ───────────── */
@@ -712,12 +750,19 @@ export class LedgerEntriesService {
     if (!rec) throw new NotFoundException('Recorrência não encontrada.');
     const endDate = dto.endDate === undefined ? rec.endDate : dto.endDate ? parseDay(dto.endDate) : null;
     if (endDate && endDate < rec.startDate) throw new BadRequestException('A data final é anterior ao início.');
+    const cfg = await this.settings.get(tenantId);
+    const actor = { id: rec.createdById, name: await this.actorName(rec.createdById) };
     await this.prisma.$transaction(async (tx) => {
       await tx.ledgerRecurrence.update({ where: { id }, data: { endDate } });
       if (endDate) {
+        // A data da ocorrência está na referência (`<id>:AAAA-MM-DD`): vale mesmo que o vencimento tenha sido editado.
         await tx.ledgerEntry.deleteMany({
-          where: { tenantId, recurrenceId: id, status: LedgerEntryStatus.OPEN, competenceDate: { gt: endDate } },
+          where: { tenantId, recurrenceId: id, status: LedgerEntryStatus.OPEN, sourceRef: { gt: `${id}:${fmtDay(endDate)}` } },
         });
+      }
+      if (rec.active) {
+        // Estender depois de encurtar: completa o que falta (o que já existe, até cancelado, não se repete).
+        await this.generateRecurrence(tx, tenantId, { ...rec, endDate }, rec.template as unknown as RecurrenceTemplate, actor, cfg, this.horizon(12));
       }
       await this.audit.record(
         { tenantId, actor: { id: actorId }, module: 'ledger', entityType: 'LedgerRecurrence', entityId: id, action: 'UPDATE', before: { endDate: rec.endDate }, after: { endDate } },
@@ -785,11 +830,16 @@ export class LedgerEntriesService {
     }
 
     await this.prisma.$transaction(async (tx) => {
+      await this.lockRow(tx, tenantId, id);
+      const now = await this.rowOrThrow(tenantId, id, tx);
+      if (now.status !== before.status || !!now.reconciledAt !== !!before.reconciledAt || now.approvalStatus !== before.approvalStatus) {
+        throw new ConflictException('O lançamento mudou de situação. Atualize a tela.');
+      }
       if (before.kind !== 'TRANSFER') {
         await this.validateRefs(
           tx,
           tenantId,
-          { kind: before.kind, accountId, categoryId, contactId: dto.contactId !== undefined ? dto.contactId : before.contactId, branchId: dto.branchId !== undefined ? dto.branchId : before.branchId, splits, amountCents },
+          { kind: before.kind, accountId, categoryId, contactId: dto.contactId !== undefined ? dto.contactId : before.contactId, branchId: dto.branchId !== undefined ? dto.branchId : before.branchId, memberId: dto.memberId, splits, amountCents },
           { checkAccountActive: accountId !== before.accountId },
         );
       }
@@ -839,6 +889,7 @@ export class LedgerEntriesService {
     id: string,
     p: { paidAt: string; accountId?: string; paymentMethod?: LedgerPaymentMethod; interestCents?: number; fineCents?: number; discountCents?: number },
   ) {
+    await this.lockRow(tx, tenantId, id);
     const e = await this.rowOrThrow(tenantId, id, tx);
     if (e.kind === 'TRANSFER') throw new BadRequestException('Transferência já nasce paga.');
     if (e.status === 'PAID') throw new ConflictException('Lançamento já está pago.');
@@ -901,6 +952,7 @@ export class LedgerEntriesService {
 
   async unpay(tenantId: string, actorId: string, id: string): Promise<EntryView> {
     await this.prisma.$transaction(async (tx) => {
+      await this.lockRow(tx, tenantId, id);
       const e = await this.rowOrThrow(tenantId, id, tx);
       if (e.kind === 'TRANSFER') throw new BadRequestException('Cancele a transferência em vez de desfazer o pagamento.');
       if (e.status !== 'PAID') throw new ConflictException('Lançamento não está pago.');
@@ -919,21 +971,24 @@ export class LedgerEntriesService {
   }
 
   async cancel(tenantId: string, actorId: string, id: string, dto: CancelEntryDto): Promise<EntryView> {
-    await this.prisma.$transaction(async (tx) => {
-      const e = await this.rowOrThrow(tenantId, id, tx);
-      if (e.status === 'CANCELED') throw new ConflictException('Lançamento já está cancelado.');
-      if (e.reconciledAt) throw new ConflictException('Lançamento conciliado: desfaça a conciliação antes.');
-      if (e.status === 'PAID') await this.period.assertOpen(tenantId, [e.accountId, e.transferAccountId], e.paidAt, tx);
-      await tx.ledgerEntry.update({
-        where: { id },
-        data: { status: LedgerEntryStatus.CANCELED, canceledAt: new Date(), cancelReason: dto.reason },
-      });
-      await this.audit.record(
-        { tenantId, actor: { id: actorId }, module: 'ledger', entityType: 'LedgerEntry', entityId: id, action: 'CANCEL', before: { status: e.status }, after: { status: 'CANCELED' }, meta: { reason: dto.reason } },
-        tx,
-      );
-    });
+    await this.prisma.$transaction((tx) => this.cancelRow(tx, tenantId, actorId, id, dto.reason));
     return this.get(tenantId, id);
+  }
+
+  private async cancelRow(tx: Prisma.TransactionClient, tenantId: string, actorId: string | null, id: string, reason: string): Promise<void> {
+    await this.lockRow(tx, tenantId, id);
+    const e = await this.rowOrThrow(tenantId, id, tx);
+    if (e.status === 'CANCELED') throw new ConflictException('Lançamento já está cancelado.');
+    if (e.reconciledAt) throw new ConflictException('Lançamento conciliado: desfaça a conciliação antes.');
+    if (e.status === 'PAID') await this.period.assertOpen(tenantId, [e.accountId, e.transferAccountId], e.paidAt, tx);
+    await tx.ledgerEntry.update({
+      where: { id },
+      data: { status: LedgerEntryStatus.CANCELED, canceledAt: new Date(), cancelReason: reason },
+    });
+    await this.audit.record(
+      { tenantId, actor: actorId ? { id: actorId } : null, module: 'ledger', entityType: 'LedgerEntry', entityId: id, action: 'CANCEL', before: { status: e.status }, after: { status: 'CANCELED' }, meta: { reason } },
+      tx,
+    );
   }
 
   /* ───────────── Transferência ───────────── */

@@ -132,12 +132,8 @@ export class CellsOfferingService {
       if (live && live.amountCents === amount && live.accountId === cfg.accountId && dayStr(live.competenceDate) === date) {
         return { status: 'SYNCED', message: null, ledgerEntryId: live.id };
       }
-      if (live) await this.cancelEntry(user, live.id, 'Oferta corrigida na frequência da célula.');
       // O cancelado guarda o histórico; libera a referência para o novo lançamento usar o id da reunião.
-      await this.prisma.ledgerEntry.updateMany({
-        where: { tenantId, source: 'CELL', sourceRef: meeting.id, status: LedgerEntryStatus.CANCELED },
-        data: { sourceRef: `${meeting.id}~${Date.now()}` },
-      });
+      if (!live) await this.entries.releaseCanceledRef(tenantId, 'CELL', meeting.id);
       const res = await this.entries.createSystemEntry(
         tenantId,
         {
@@ -155,6 +151,8 @@ export class CellsOfferingService {
           paid: { paidAt: date, paymentMethod: 'CASH' },
         },
         { id: user.userId },
+        // Troca numa transação só: se o novo não puder entrar (mês fechado), o anterior continua valendo.
+        live ? { id: live.id, reason: 'Oferta corrigida na frequência da célula.' } : undefined,
       );
       await this.prisma.cellMeeting.update({ where: { id: meeting.id }, data: { ledgerEntryId: res.id } });
       return { status: 'SYNCED', message: null, ledgerEntryId: res.id };

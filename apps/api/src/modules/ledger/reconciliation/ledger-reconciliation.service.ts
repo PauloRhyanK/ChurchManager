@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { LedgerEntryStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -42,6 +43,9 @@ function similarity(a: string, b: string): number {
   for (const w of x) if (y.has(w)) common += 1;
   return common / (x.size + y.size - common);
 }
+
+/** Cabe no limite sem cortar: texto longo vira hash, e duas chaves parecidas não colidem. */
+const shortKey = (s: string, max: number) => (s.length <= max ? s : `h${createHash('sha1').update(s).digest('hex')}`);
 
 const dayDiff = (a: Date, b: Date) => Math.round(Math.abs(a.getTime() - b.getTime()) / 86_400_000);
 
@@ -106,8 +110,19 @@ export class LedgerReconciliationService {
         },
         select: { id: true },
       });
+      // FITID igual com dia ou valor diferente é outro lançamento (há banco que reinicia a numeração), não repetição.
+      const known = await tx.ledgerBankImportLine.findMany({
+        where: { accountId, fitId: { in: lines.map((l) => l.fitId) } },
+        select: { fitId: true, postedAt: true, amountCents: true },
+      });
+      const byFit = new Map(known.map((k) => [k.fitId, `${fmtDay(k.postedAt)}:${k.amountCents}`]));
+      const fresh = lines.map((l) => {
+        const sig = `${l.postedAt}:${l.amountCents}`;
+        const prev = byFit.get(l.fitId);
+        return prev === undefined || prev === sig ? l : { ...l, fitId: `${shortKey(l.fitId, 100)}@${sig}` };
+      });
       const created = await tx.ledgerBankImportLine.createMany({
-        data: lines.map((l) => ({
+        data: fresh.map((l) => ({
           tenantId,
           importId: imp.id,
           accountId,
@@ -246,6 +261,20 @@ export class LedgerReconciliationService {
       : [];
     for (const e of extra) byId.set(e.id, e);
 
+    // Transferência aparece em dois extratos: a conciliação dela é por conta, não a marca única do lançamento.
+    const transferIds = [...byId.values()].filter((e) => e.kind === 'TRANSFER' && e.reconciledAt).map((e) => e.id);
+    const doneHere = new Set(
+      transferIds.length
+        ? (
+            await this.prisma.ledgerBankImportLine.findMany({
+              where: { tenantId, accountId: q.accountId, matchedEntryId: { in: transferIds } },
+              select: { matchedEntryId: true },
+            })
+          ).map((l) => l.matchedEntryId)
+        : [],
+    );
+    const isReconciled = (e: { id: string; kind: string; reconciledAt: Date | null }) => (e.kind === 'TRANSFER' ? doneHere.has(e.id) : !!e.reconciledAt);
+
     const view = (e: (typeof entryRows)[number]) => ({
       id: e.id,
       description: e.description,
@@ -255,10 +284,10 @@ export class LedgerReconciliationService {
       signedCents: this.signed(e, q.accountId),
       categoryName: e.category?.name ?? (e.kind === 'TRANSFER' ? 'Transferência' : null),
       contactName: e.contact?.name ?? null,
-      reconciled: !!e.reconciledAt,
+      reconciled: isReconciled(e),
     });
 
-    const free = entryRows.filter((e) => !e.reconciledAt && !matchedIds.has(e.id));
+    const free = entryRows.filter((e) => !isReconciled(e) && !matchedIds.has(e.id));
 
     // Sugestão automática: valor exato, até 5 dias de diferença, descrição parecida desempata; um lançamento por linha.
     const pairs: { lineId: string; entryId: string; score: number }[] = [];
@@ -332,7 +361,7 @@ export class LedgerReconciliationService {
     let entry = await this.prisma.ledgerEntry.findFirst({ where: { id: entryId, tenantId } });
     if (!entry) throw new NotFoundException('Lançamento não encontrado.');
     if (entry.status === 'CANCELED') throw new ConflictException('Lançamento cancelado.');
-    if (entry.reconciledAt) throw new ConflictException('Lançamento já conciliado.');
+    if (entry.reconciledAt && entry.kind !== 'TRANSFER') throw new ConflictException('Lançamento já conciliado.');
     if (entry.accountId !== line.accountId && entry.transferAccountId !== line.accountId) {
       throw new BadRequestException('O lançamento é de outra conta.');
     }
@@ -340,10 +369,14 @@ export class LedgerReconciliationService {
     if (Math.sign(signed) !== Math.sign(line.amountCents)) {
       throw new BadRequestException('Entrada e saída não combinam: o lançamento tem o sinal oposto ao do extrato.');
     }
+    if (Math.abs(signed) !== Math.abs(line.amountCents)) {
+      throw new ConflictException(
+        entry.status === 'OPEN'
+          ? 'Valor diferente: dê baixa no lançamento (com juros, multa ou desconto) e concilie depois.'
+          : 'Valor diferente do pago: desfaça o pagamento, acerte juros, multa ou desconto e concilie de novo.',
+      );
+    }
     if (entry.status === 'OPEN') {
-      if (Math.abs(signed) !== Math.abs(line.amountCents)) {
-        throw new ConflictException('Valor diferente: dê baixa no lançamento (com juros, multa ou desconto) e concilie depois.');
-      }
       await this.entries.pay(tenantId, actorId, entryId, { paidAt: fmtDay(line.postedAt) as string });
       entry = (await this.prisma.ledgerEntry.findFirst({ where: { id: entryId, tenantId } }))!;
     }
@@ -355,7 +388,12 @@ export class LedgerReconciliationService {
         data: { status: 'MATCHED', matchedEntryId: entryId },
       });
       if (upd.count !== 1) throw new ConflictException('A linha já foi conciliada ou ignorada.');
-      await tx.ledgerEntry.update({ where: { id: entryId }, data: { reconciledAt: new Date() } });
+      await this.entries.lockRow(tx, tenantId, entryId);
+      const now = await tx.ledgerEntry.findFirst({ where: { id: entryId, tenantId }, select: { status: true, reconciledAt: true } });
+      if (now?.status !== 'PAID') throw new ConflictException('O lançamento mudou de situação. Atualize a tela.');
+      const taken = await tx.ledgerBankImportLine.count({ where: { tenantId, matchedEntryId: entryId, accountId: line.accountId, id: { not: lineId } } });
+      if (taken) throw new ConflictException('Lançamento já conciliado.');
+      await tx.ledgerEntry.update({ where: { id: entryId }, data: { reconciledAt: now.reconciledAt ?? new Date() } });
       await this.audit.record(
         { tenantId, actor: { id: actorId }, module: 'ledger', entityType: 'LedgerBankImportLine', entityId: lineId, action: 'UPDATE', after: { status: 'MATCHED', entryId }, meta: { fitId: line.fitId } },
         tx,
@@ -421,13 +459,21 @@ export class LedgerReconciliationService {
     const account = await this.accounts.getOrThrow(tenantId, line.accountId);
     const abs = Math.abs(line.amountCents);
     const day = fmtDay(line.postedAt) as string;
+    const key = `bank:${line.accountId}:${line.fitId}`;
+    const sourceRef = key.length <= 128 ? key : `bank:${line.accountId}:${shortKey(line.fitId, 80)}`;
+    // Linha desfeita: se o lançamento dela foi cancelado, pode nascer outro; se ainda vale, criar de novo duplicaria.
+    await this.entries.releaseCanceledRef(tenantId, 'IMPORT', sourceRef);
+    const alive = await this.prisma.ledgerEntry.findFirst({ where: { tenantId, source: 'IMPORT', sourceRef }, select: { categoryId: true } });
+    if (alive && alive.categoryId !== dto.categoryId) {
+      throw new ConflictException('O lançamento desta linha já existe no livro-caixa: concilie com ele, ou cancele-o antes de criar outro.');
+    }
     const description = (dto.description?.trim() || line.memo?.trim() || 'Lançamento do extrato').slice(0, 255);
     const out = await this.entries.createSystemEntry(
       tenantId,
       {
         kind: line.amountCents >= 0 ? 'INCOME' : 'EXPENSE',
         source: 'IMPORT',
-        sourceRef: `bank:${line.accountId}:${line.fitId}`.slice(0, 128),
+        sourceRef,
         description,
         amountCents: abs,
         competenceDate: day,

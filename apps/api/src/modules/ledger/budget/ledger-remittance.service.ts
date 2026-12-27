@@ -8,6 +8,8 @@ import { LedgerEntriesService } from '../core/ledger-entries.service';
 import type { GenerateRemittanceDto, PutRemittanceConfigDto } from './dto/budget.dto';
 
 export const REMITTANCE_SYSTEM_KEY = 'expense.remittance';
+const TITHE_KEY = 'income.tithes';
+const OFFERING_KEY = 'income.offerings';
 const num = (v: unknown) => Number(v ?? 0);
 
 /** Repasse para a sede ou convenção: percentual sobre a base de receitas do mês, comparado ao que já foi pago. */
@@ -30,9 +32,13 @@ export class LedgerRemittanceService {
 
   /** Categorias da base: as escolhidas ou, por padrão, dízimos e ofertas. Inclui as subcategorias. */
   private async baseCategoryIds(tenantId: string, s: Awaited<ReturnType<LedgerRemittanceService['settings']>>) {
-    const chosen = s.remittanceCategoryIds.length
-      ? s.remittanceCategoryIds
-      : [s.titheCategoryId, s.offeringCategoryId].filter((x): x is string => !!x);
+    let chosen = s.remittanceCategoryIds;
+    if (!chosen.length) {
+      // Sem escolha em Geral, valem as do plano padrão, como na tela de dízimos e ofertas.
+      const tithe = s.titheCategoryId ?? (await this.categories.findBySystemKey(tenantId, TITHE_KEY))?.id;
+      const offering = s.offeringCategoryId ?? (await this.categories.findBySystemKey(tenantId, OFFERING_KEY))?.id;
+      chosen = [tithe, offering].filter((x): x is string => !!x);
+    }
     if (!chosen.length) return { chosen, all: [] as string[] };
     const kids = await this.prisma.ledgerCategory.findMany({ where: { tenantId, parentId: { in: chosen } }, select: { id: true } });
     return { chosen, all: [...new Set([...chosen, ...kids.map((k) => k.id)])] };
@@ -106,7 +112,7 @@ export class LedgerRemittanceService {
           GROUP BY 1, 2`)
       : [];
     const generated = await this.prisma.ledgerEntry.findMany({
-      where: { tenantId, source: 'IMPORT', sourceRef: { startsWith: `remittance:${month}:` } },
+      where: { tenantId, source: 'IMPORT', sourceRef: { startsWith: `remittance:${month}:` }, status: { not: 'CANCELED' } },
       select: { id: true, sourceRef: true, status: true, amountCents: true, dueDate: true },
     });
 
@@ -172,6 +178,8 @@ export class LedgerRemittanceService {
     if (clash) throw new ConflictException('Já existe repasse gerado para este mês em outro recorte (total ou por filial).');
     const existing = row.generated;
     if (existing) return { entryId: existing.entryId, created: false };
+    // Gerado e cancelado antes: o cancelado fica no histórico e a referência volta a valer para o novo.
+    await this.entries.releaseCanceledRef(tenantId, 'IMPORT', this.ref(dto.month, branchId));
     const amount = row.balanceCents;
     if (amount <= 0) throw new BadRequestException('Não há saldo de repasse a pagar neste mês.');
     const [y, m] = dto.month.split('-').map(Number);

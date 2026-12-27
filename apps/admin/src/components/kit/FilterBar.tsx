@@ -144,7 +144,7 @@ function DebouncedSearch({
   }, [text, delayMs, onChange]);
 
   return (
-    <div className="relative min-w-0 flex-1 sm:max-w-xs">
+    <div className="relative min-w-[9rem] flex-1 sm:min-w-[15rem] sm:max-w-xs">
       <Search
         className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
         aria-hidden="true"

@@ -57,8 +57,10 @@ export class LedgerSettingsService {
       remittancePercentBps: dto.remittancePercentBps ?? null,
     };
     if (data.gatewayAccountId) {
-      const acc = await this.prisma.ledgerAccount.findFirst({ where: { id: data.gatewayAccountId, tenantId }, select: { id: true } });
+      const acc = await this.prisma.ledgerAccount.findFirst({ where: { id: data.gatewayAccountId, tenantId }, select: { kind: true } });
       if (!acc) throw new BadRequestException('Conta de recebimento não encontrada.');
+      // A ponte só lança em conta desse tipo: aceitar outra deixaria os pagamentos fora do livro sem aviso.
+      if (acc.kind !== 'GATEWAY') throw new BadRequestException('Escolha uma conta do tipo recebimento on-line.');
     }
     const catIds = [data.cotasCategoryId, data.eventsCategoryId, data.titheCategoryId, data.offeringCategoryId].filter(
       (x): x is string => !!x,

@@ -39,7 +39,12 @@ export class CellsService {
   private async timing(tenantId: string, cells: CellRow[]) {
     if (!cells.length) return new Map<string, { expectedDate: string | null; overdue: boolean; lastMeetingDate: string | null }>();
     const ids = cells.map((c) => c.id);
-    const [last, recesses] = await Promise.all([
+    const [reports, last, recesses] = await Promise.all([
+      this.prisma.cellMeeting.groupBy({
+        by: ['cellId'],
+        where: { tenantId, cellId: { in: ids } },
+        _max: { date: true },
+      }),
       this.prisma.cellMeeting.groupBy({
         by: ['cellId'],
         where: { tenantId, cellId: { in: ids }, canceled: false },
@@ -49,6 +54,8 @@ export class CellsService {
         where: { tenantId, OR: [{ cellId: null }, { cellId: { in: ids } }], endDate: { gte: toDay(addDays(todayBr(), -45)) } },
       }),
     ]);
+    // "Não houve reunião" também é relatório entregue: cobre o atraso, mas não conta como reunião.
+    const reportBy = new Map(reports.map((l) => [l.cellId, dayStr(l._max.date)]));
     const lastBy = new Map(last.map((l) => [l.cellId, dayStr(l._max.date)]));
     const out = new Map<string, { expectedDate: string | null; overdue: boolean; lastMeetingDate: string | null }>();
     for (const c of cells) {
@@ -57,7 +64,7 @@ export class CellsService {
         .map((r) => ({ start: dayStr(r.startDate) as string, end: dayStr(r.endDate) as string }));
       const lastMeetingDate = lastBy.get(c.id) ?? null;
       const info = c.status === CellStatus.ACTIVE
-        ? overdueInfo(c, lastMeetingDate, rs)
+        ? overdueInfo(c, reportBy.get(c.id) ?? null, rs)
         : { expectedDate: null, overdue: false };
       out.set(c.id, { ...info, lastMeetingDate });
     }
@@ -446,10 +453,12 @@ export class CellsService {
     const p = await this.prisma.cellParticipant.findFirst({ where: { id: participantId, cellId: id, tenantId } });
     if (!p) throw new NotFoundException('Participante não encontrado.');
     if (p.leftAt) throw new ConflictException('Esta pessoa já saiu da célula.');
+    const leftAt = toDay(dto.leftAt ?? todayBr());
+    if (leftAt < p.joinedAt) throw new BadRequestException('A saída não pode ser antes da entrada na célula.');
     await this.prisma.$transaction(async (tx) => {
       await tx.cellParticipant.update({
         where: { id: participantId },
-        data: { leftAt: dto.leftAt ? toDay(dto.leftAt) : toDay(todayBr()), leftReason: dto.reason ?? null },
+        data: { leftAt, leftReason: dto.reason ?? null },
       });
       await this.audit.record(
         {
@@ -467,10 +476,11 @@ export class CellsService {
     return this.participants(user, id);
   }
 
-  /** Lista (id, nome) das pessoas que podem constar numa reunião: participantes atuais e líderes. */
-  async rosterIds(tenantId: string, cellId: string) {
+  /** Pessoas que podem constar numa reunião: líderes e participantes atuais ou, com `date`, os que estavam na célula naquele dia. */
+  async rosterIds(tenantId: string, cellId: string, date?: string) {
+    const when = date ? { joinedAt: { lte: toDay(date) }, OR: [{ leftAt: null }, { leftAt: { gte: toDay(date) } }] } : { leftAt: null };
     const [parts, leaders] = await Promise.all([
-      this.prisma.cellParticipant.findMany({ where: { tenantId, cellId, leftAt: null }, select: { memberId: true } }),
+      this.prisma.cellParticipant.findMany({ where: { tenantId, cellId, ...when }, select: { memberId: true } }),
       this.prisma.cellLeader.findMany({ where: { tenantId, cellId }, select: { memberId: true } }),
     ]);
     return [...new Set([...parts.map((p) => p.memberId), ...leaders.map((l) => l.memberId)])];

@@ -202,7 +202,7 @@ export function GridEditor({ grid, canEdit }: { grid: BudgetGrid; canEdit: boole
                     {r.months.map((v, i) => (
                       <td key={i} className="px-0.5 py-1">
                         {canEdit ? (
-                          <MoneyInput value={v || null} onChange={(c) => setCell(k, i, c)} aria-label={`${MONTH_SHORT[i]}`} className="h-8 w-[88px] px-1.5 text-right text-xs" placeholder="0,00" />
+                          <MoneyInput value={v || null} onChange={(c) => setCell(k, i, c)} aria-label={`${MONTH_SHORT[i]}`} compact className="w-24" />
                         ) : (
                           <span className="block px-1.5 text-right text-xs tabular-nums">{formatCents(v, { symbol: false })}</span>
                         )}

@@ -1,0 +1,102 @@
+import { Prisma } from '@prisma/client';
+
+type Tx = Prisma.TransactionClient;
+
+/**
+ * Passa Escalas e Células da ficha arquivada para a que fica.
+ * Essas tabelas guardam `memberId` sem FK: o que não for movido aqui fica órfão, apontando para a ficha arquivada.
+ */
+export async function moveScheduleLinks(tx: Tx, tenantId: string, from: string, to: string) {
+  const mine = { where: { tenantId, memberId: from } };
+  const kept = { where: { tenantId, memberId: to } };
+  const data = { memberId: to };
+
+  const roles = new Set((await tx.scaleVolunteerRole.findMany(kept)).map((r) => r.roleId));
+  for (const r of await tx.scaleVolunteerRole.findMany(mine)) {
+    if (roles.has(r.roleId)) await tx.scaleVolunteerRole.delete({ where: { id: r.id } });
+    else await tx.scaleVolunteerRole.update({ where: { id: r.id }, data });
+  }
+
+  // Disponibilidade é a grade inteira da pessoa: vale a da ficha que fica; só sem nenhuma vem a da outra.
+  if (await tx.scaleAvailability.count(kept)) await tx.scaleAvailability.deleteMany(mine);
+  else await tx.scaleAvailability.updateMany({ ...mine, data });
+  await tx.scaleBlock.updateMany({ ...mine, data });
+
+  const teamKey = (t: { teamId: string; roleId: string | null }) => `${t.teamId}|${t.roleId}`;
+  const teams = new Set((await tx.scaleTeamMember.findMany(kept)).map(teamKey));
+  for (const t of await tx.scaleTeamMember.findMany(mine)) {
+    if (teams.has(teamKey(t))) await tx.scaleTeamMember.delete({ where: { id: t.id } });
+    else await tx.scaleTeamMember.update({ where: { id: t.id }, data });
+  }
+
+  const slots = new Map((await tx.scaleVolunteering.findMany(kept)).map((v) => [v.slotId, v]));
+  for (const v of await tx.scaleVolunteering.findMany(mine)) {
+    const same = slots.get(v.slotId);
+    // As duas fichas na mesma vaga: fica a da ficha que permanece, salvo se ela tinha recusado.
+    if (same && same.status !== 'DECLINED') {
+      await tx.scaleVolunteering.delete({ where: { id: v.id } });
+      continue;
+    }
+    if (same) await tx.scaleVolunteering.delete({ where: { id: same.id } });
+    await tx.scaleVolunteering.update({ where: { id: v.id }, data });
+  }
+  for (const f of ['requestedByMemberId', 'suggestedMemberId', 'replacementMemberId'] as const) {
+    await tx.scaleSwapRequest.updateMany({ where: { tenantId, [f]: from }, data: { [f]: to } });
+  }
+}
+
+export async function moveCellLinks(tx: Tx, tenantId: string, from: string, to: string) {
+  const mine = { where: { tenantId, memberId: from } };
+  const kept = { where: { tenantId, memberId: to } };
+  const data = { memberId: to };
+
+  const leads = new Map((await tx.cellLeader.findMany(kept)).map((l) => [l.cellId, l]));
+  for (const l of await tx.cellLeader.findMany(mine)) {
+    const same = leads.get(l.cellId);
+    if (!same) {
+      await tx.cellLeader.update({ where: { id: l.id }, data });
+      continue;
+    }
+    if (l.role === 'LEADER') await tx.cellLeader.update({ where: { id: same.id }, data: { role: 'LEADER' } });
+    await tx.cellLeader.delete({ where: { id: l.id } });
+  }
+  const nodes = new Set((await tx.cellNodeLeader.findMany(kept)).map((n) => n.nodeId));
+  for (const n of await tx.cellNodeLeader.findMany(mine)) {
+    if (nodes.has(n.nodeId)) await tx.cellNodeLeader.delete({ where: { id: n.id } });
+    else await tx.cellNodeLeader.update({ where: { id: n.id }, data });
+  }
+  const trainees = new Set((await tx.cellTrainee.findMany(kept)).map((t) => t.cellId));
+  for (const t of await tx.cellTrainee.findMany(mine)) {
+    if (trainees.has(t.cellId)) await tx.cellTrainee.delete({ where: { id: t.id } });
+    else await tx.cellTrainee.update({ where: { id: t.id }, data });
+  }
+
+  // Uma participação ativa por célula, com a entrada mais antiga; as já encerradas são histórico.
+  const active = new Map((await tx.cellParticipant.findMany({ where: { ...kept.where, leftAt: null } })).map((p) => [p.cellId, p]));
+  for (const p of await tx.cellParticipant.findMany(mine)) {
+    const same = p.leftAt ? undefined : active.get(p.cellId);
+    if (!same) {
+      await tx.cellParticipant.update({ where: { id: p.id }, data });
+      continue;
+    }
+    if (p.joinedAt < same.joinedAt) await tx.cellParticipant.update({ where: { id: same.id }, data: { joinedAt: p.joinedAt } });
+    await tx.cellParticipant.delete({ where: { id: p.id } });
+  }
+  const attendances = new Map((await tx.cellAttendance.findMany(kept)).map((a) => [a.meetingId, a]));
+  for (const a of await tx.cellAttendance.findMany(mine)) {
+    const same = attendances.get(a.meetingId);
+    if (!same) {
+      await tx.cellAttendance.update({ where: { id: a.id }, data });
+      continue;
+    }
+    if (a.present && !same.present) await tx.cellAttendance.update({ where: { id: same.id }, data: { present: true } });
+    await tx.cellAttendance.delete({ where: { id: a.id } });
+  }
+
+  await tx.cellRoleAssignment.updateMany({ ...mine, data });
+  await tx.cell.updateMany({ where: { tenantId, newHostMemberId: from }, data: { newHostMemberId: to } });
+  await tx.cellMeeting.updateMany({ where: { tenantId, speakerMemberId: from }, data: { speakerMemberId: to } });
+  for (const f of ['memberId', 'consolidatorMemberId', 'supervisorMemberId'] as const) {
+    await tx.cellConsolidation.updateMany({ where: { tenantId, [f]: from }, data: { [f]: to } });
+  }
+}

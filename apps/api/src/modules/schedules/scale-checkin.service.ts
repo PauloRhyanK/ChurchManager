@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma, ScaleVolunteeringStatus } from '@prisma/client';
+import { recordFaceUse } from '../members/face/members-face.record';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AuditService } from '../audit/audit.service';
 import { ScaleHistoryService } from './scale-history.service';
 import { endOfLocalDay, localParts, memberDisplayName, notFound, startOfLocalDay } from './schedules.shared';
 
@@ -12,6 +14,7 @@ export class ScaleCheckinService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly history: ScaleHistoryService,
+    private readonly audit: AuditService,
   ) {}
 
   async events(tenantId: string, date?: string) {
@@ -71,7 +74,7 @@ export class ScaleCheckinService {
     };
   }
 
-  private async act(tenantId: string, actorId: string, id: string, action: 'in' | 'out' | 'undo', where: Prisma.ScaleVolunteeringWhereInput) {
+  private async act(tenantId: string, actorId: string, id: string, action: 'in' | 'out' | 'undo', where: Prisma.ScaleVolunteeringWhereInput, inTx?: (tx: Prisma.TransactionClient) => Promise<void>) {
     const v = await this.prisma.scaleVolunteering.findFirst({ where: { ...where, tenantId }, include: { role: { select: { name: true } } } });
     if (!v) notFound('Escala');
     if (v.status === S.DECLINED || v.status === S.NOT_NOTIFIED) throw new BadRequestException('Esta pessoa não está com escala ativa.');
@@ -95,6 +98,7 @@ export class ScaleCheckinService {
     await this.prisma.$transaction(async (tx) => {
       await tx.scaleVolunteering.update({ where: { id: v.id }, data });
       await this.history.add(tenantId, v.eventId, { id: actorId }, 'CHECKIN', `${m ? memberDisplayName(m) : 'Pessoa'} ${text} (${v.role.name}).`, tx);
+      await inTx?.(tx);
     });
     return { ok: true, status: (data.status as ScaleVolunteeringStatus) ?? v.status };
   }
@@ -103,14 +107,34 @@ export class ScaleCheckinService {
     return this.act(tenantId, actorId, id, action, { id });
   }
 
-  /** Ponto de extensão do reconhecimento facial: identificada a pessoa, marca a presença dela no evento. */
-  async byMember(tenantId: string, actorId: string, eventId: string, memberId: string) {
+  /**
+   * Presença pelo reconhecimento facial: marca todas as funções da pessoa no evento.
+   * Com `face` (rosto reconhecido de verdade), grava o uso (`FACE_MATCHED`) uma única vez, junto da
+   * primeira marcação; repetir a leitura não marca nem registra de novo.
+   */
+  async byMember(tenantId: string, actorId: string, eventId: string, memberId: string, face?: { score: number; confirmed: boolean }) {
     const rows = await this.prisma.scaleVolunteering.findMany({
       where: { tenantId, eventId, memberId, status: { notIn: [S.DECLINED, S.NOT_NOTIFIED] } },
-      select: { id: true },
+      select: { id: true, status: true, event: { select: { name: true } } },
     });
     if (!rows.length) throw new BadRequestException('Esta pessoa não está escalada neste evento.');
-    for (const r of rows) await this.act(tenantId, actorId, r.id, 'in', { id: r.id });
-    return { ok: true, count: rows.length };
+    const pending = rows.filter((r) => r.status !== S.PRESENT);
+    for (const [i, r] of pending.entries()) {
+      const record = face && i === 0
+        ? (tx: Prisma.TransactionClient) =>
+            recordFaceUse(tx, this.audit, {
+              tenantId,
+              memberId,
+              actor: { id: actorId },
+              context: 'SCHEDULE_CHECKIN',
+              contextId: eventId,
+              contextLabel: r.event.name,
+              score: face.score,
+              confirmed: face.confirmed,
+            })
+        : undefined;
+      await this.act(tenantId, actorId, r.id, 'in', { id: r.id }, record);
+    }
+    return { ok: true, count: rows.length, alreadyPresent: pending.length === 0 };
   }
 }

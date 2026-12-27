@@ -43,6 +43,23 @@ export function rethrowUnique(error: unknown): never {
   throw error;
 }
 
+const FACE_MIN_AGE = 18;
+
+/** Nascidos até esta data já têm 18 anos: só deles se guarda ou compara dado facial. */
+export function adultBirthLimit(now = new Date()): Date {
+  return new Date(Date.UTC(now.getUTCFullYear() - FACE_MIN_AGE, now.getUTCMonth(), now.getUTCDate()));
+}
+
+/** Sem data de nascimento, bloqueia. */
+export function assertAdultForFace(birthDate: Date | null) {
+  if (!birthDate) {
+    throw new BadRequestException('Informe a data de nascimento na ficha: dados faciais só para maiores de 18 anos.');
+  }
+  if (birthDate > adultBirthLimit()) {
+    throw new BadRequestException('Dados faciais só podem ser cadastrados para maiores de 18 anos.');
+  }
+}
+
 export function parseDateOnly(value: string | null | undefined): Date | null | undefined {
   if (value === undefined) return undefined;
   if (value === null) return null;

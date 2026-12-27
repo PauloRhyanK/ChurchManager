@@ -46,7 +46,9 @@ export interface ImportSheetProps {
 export function ImportSheet({ open, onOpenChange, accountId: initialAccount, onImported }: ImportSheetProps) {
   const invalidate = useInvalidateLedger();
   const input = useRef<HTMLInputElement>(null);
-  const [accountId, setAccountId] = useState(initialAccount);
+  // Só a troca feita nesta janela fica guardada; sem ela, vale a conta aberta na página.
+  const [chosenAccount, setChosenAccount] = useState<string | null>(null);
+  const accountId = chosenAccount ?? initialAccount;
   const [file, setFile] = useState<File | null>(null);
   const [rows, setRows] = useState<string[][] | null>(null);
   const [map, setMap] = useState<CsvMapping | null>(null);
@@ -60,6 +62,12 @@ export function ImportSheet({ open, onOpenChange, accountId: initialAccount, onI
     setRows(null);
     setMap(null);
     if (input.current) input.current.value = "";
+  }
+
+  function close() {
+    onOpenChange(false);
+    setChosenAccount(null);
+    reset();
   }
 
   async function pick(f: File | undefined) {
@@ -100,8 +108,7 @@ export function ImportSheet({ open, onOpenChange, accountId: initialAccount, onI
           : "Nenhuma linha nova: o extrato já tinha sido importado.",
       );
       onImported(r, accountId);
-      onOpenChange(false);
-      reset();
+      close();
     },
     onError: (err) => toast.error(getApiErrorMessage(err)),
   });
@@ -111,10 +118,7 @@ export function ImportSheet({ open, onOpenChange, accountId: initialAccount, onI
   return (
     <Sheet
       open={open}
-      onOpenChange={(o) => {
-        onOpenChange(o);
-        if (!o) reset();
-      }}
+      onOpenChange={(o) => (o ? onOpenChange(true) : close())}
     >
       <SheetContent className="flex w-full flex-col gap-4 overflow-y-auto sm:max-w-lg">
         <SheetHeader>
@@ -124,7 +128,7 @@ export function ImportSheet({ open, onOpenChange, accountId: initialAccount, onI
         <div className="space-y-4">
           <div className="space-y-1.5">
             <Label className="text-xs">Conta do extrato</Label>
-            <AccountSelect value={accountId} onChange={setAccountId} />
+            <AccountSelect value={accountId} onChange={setChosenAccount} />
           </div>
           <div className="space-y-1.5">
             <Label className="text-xs">Arquivo</Label>
@@ -184,7 +188,7 @@ export function ImportSheet({ open, onOpenChange, accountId: initialAccount, onI
           )}
         </div>
         <SheetFooter className="mt-auto gap-2">
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="outline" onClick={close}>
             Cancelar
           </Button>
           <Button type="button" disabled={!file || !accountId || !csvReady || send.isPending} onClick={() => send.mutate()}>

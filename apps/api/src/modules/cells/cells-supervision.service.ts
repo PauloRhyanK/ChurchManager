@@ -44,7 +44,7 @@ export class CellsSupervisionService {
     const ids = cells.map((c) => c.id);
     const active = cells.filter((c) => c.status === CellStatus.ACTIVE);
 
-    const [meetings, participants, recesses, lastMeetings, children] = await Promise.all([
+    const [meetings, participants, recesses, lastReports, lastMeetings, children] = await Promise.all([
       this.prisma.cellMeeting.findMany({
         where: { tenantId, cellId: { in: ids }, date: { gte: toDay(from), lte: toDay(to) } },
         include: { attendances: { select: { present: true, isVisitor: true } } },
@@ -53,12 +53,15 @@ export class CellsSupervisionService {
       this.prisma.cellRecess.findMany({
         where: { tenantId, OR: [{ cellId: null }, { cellId: { in: ids } }], endDate: { gte: toDay(addDays(todayBr(), -45)) } },
       }),
+      this.prisma.cellMeeting.groupBy({ by: ['cellId'], where: { tenantId, cellId: { in: ids } }, _max: { date: true } }),
       this.prisma.cellMeeting.groupBy({ by: ['cellId'], where: { tenantId, cellId: { in: ids }, canceled: false }, _max: { date: true } }),
       this.prisma.cell.count({
         where: { tenantId, originCellId: { in: ids }, createdAt: { gte: toDay(from), lte: new Date(`${to}T23:59:59.999Z`) } },
       }),
     ]);
 
+    // "Não houve reunião" também é relatório entregue.
+    const reportBy = new Map(lastReports.map((l) => [l.cellId, dayStr(l._max.date)]));
     const lastBy = new Map(lastMeetings.map((l) => [l.cellId, dayStr(l._max.date)]));
     const path = (nodeId: string | null) => {
       const out: string[] = [];
@@ -105,7 +108,7 @@ export class CellsSupervisionService {
       const a = grow(c);
       a.cells = 1;
       const rs = recesses.filter((r) => r.cellId === null || r.cellId === c.id).map((r) => ({ start: dayStr(r.startDate) as string, end: dayStr(r.endDate) as string }));
-      const info = overdueInfo(c, lastBy.get(c.id) ?? null, rs);
+      const info = overdueInfo(c, reportBy.get(c.id) ?? null, rs);
       a.overdue = info.overdue ? 1 : 0;
       a.participants = participants.filter((p) => p.cellId === c.id && !p.leftAt).length;
     }

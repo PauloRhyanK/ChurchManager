@@ -393,6 +393,10 @@ export class LedgerCashCountsService {
       if (entries.some((e) => e.reconciledAt)) throw new ConflictException('Há lançamento conciliado: desfaça a conciliação antes de cancelar.');
       for (const e of entries) await this.entries.cancel(tenantId, actorId, e.id, { reason: `Contagem cancelada: ${reason}`.slice(0, 255) } as never);
     }
+    // Postagem que parou no meio já criou lançamentos: cancelar aqui deixaria dinheiro vivo sem contagem.
+    if (!posted && (await this.prisma.ledgerEntry.count({ where: { tenantId, cashCountId: id, status: { not: LedgerEntryStatus.CANCELED } } }))) {
+      throw new ConflictException('Esta contagem já tem lançamento no caixa: lance de novo para concluir e depois estorne.');
+    }
     await this.prisma.ledgerCashCount.update({ where: { id }, data: { status: LedgerCashCountStatus.CANCELED } });
     await this.audit.record({ tenantId, actor: { id: actorId }, module: 'ledger', entityType: 'LedgerCashCount', entityId: id, action: 'CANCEL', before: { status: row.status }, meta: { reason } });
     return this.get(tenantId, id);
