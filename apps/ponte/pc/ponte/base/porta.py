@@ -189,6 +189,21 @@ class Porta:
             feitos.append(doc.nome)
         return feitos
 
+    def avisar(self, nomes):
+        """Chama `ao_mudar` destes documentos em qualquer modo: para quando o
+        arquivo foi trocado por fora do modulo, como a Base que veio no
+        instalador (`materializar`). Excecao de um ouvinte vai ao registro."""
+        for nome in nomes:
+            with self._tranca:
+                self._memoria.pop(nome, None)
+                ouvintes = list(self._ouvintes.get(nome, ()))
+            for fn in ouvintes:
+                try:
+                    fn()
+                except Exception as erro:      # noqa: BLE001
+                    self._anotar("módulo não recarregou a Base", nivel="aviso", documento=nome,
+                                 erro=type(erro).__name__)
+
     # -- por dentro --------------------------------------------------------------------
     def _mudou(self, base, nomes, rev):
         """Ouvinte da Base: apaga a memoria, grava o espelho e avisa os

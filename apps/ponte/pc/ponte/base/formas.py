@@ -208,7 +208,8 @@ def separar_segredos(config):
     """(config sem os segredos, [[caminho, valor], ...]).
 
     Desce em dicionarios e em listas (o indice entra no caminho). Conta como
-    segredo so a folha de texto nao vazia com um nome de segredo no caminho.
+    segredo a folha de texto nao vazia ou numero com um nome de segredo no
+    caminho (uma senha so de digitos, sem aspas no YAML, vira numero).
     Em dicionario a chave sai; em lista o lugar fica com None, para os
     indices nao andarem. `juntar_segredos` devolve o original."""
     segredos = []
@@ -240,7 +241,9 @@ def _separar(valor, caminho, segredos):
 
 
 def _e_folha_secreta(valor, caminho):
-    return isinstance(valor, str) and valor != "" and _sob_segredo(caminho)
+    if isinstance(valor, bool) or not isinstance(valor, (str, int, float)):
+        return False
+    return valor != "" and _sob_segredo(caminho)
 
 
 def juntar_segredos(limpo, segredos):

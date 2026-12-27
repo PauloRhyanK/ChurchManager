@@ -72,9 +72,10 @@ def token_do_cookie(cabecalhos):
     return None
 
 
-def parear(principal, codigo, nome):
-    """(token, None) ou (None, texto do erro em pt-BR)."""
-    corpo = json.dumps({"codigo": codigo, "nome": "PC: " + nome}).encode("utf-8")
+def parear(principal, codigo, nome, papel=None):
+    """(token, None) ou (None, texto do erro em pt-BR). O `papel` vira o posto
+    deste PC na lista de aparelhos do principal."""
+    corpo = json.dumps({"codigo": codigo, "nome": "PC: " + nome, "papel": papel}).encode("utf-8")
     try:
         pedido = urllib.request.Request(principal + "/api/parear", data=corpo, method="POST",
                                         headers={"Content-Type": "application/json"})
@@ -113,7 +114,7 @@ def main(argumentos):
         else:
             print("Falta o endereço do principal: escreva 'principal: http://<endereço>:8700' no maquina.yaml.")
         return 1
-    token, erro = parear(principal, codigo, nome)
+    token, erro = parear(principal, codigo, nome, papel)
     if erro:
         print(erro)
         return 1

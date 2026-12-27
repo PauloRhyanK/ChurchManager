@@ -6203,7 +6203,9 @@ def _conf_operador():
     return _config.get("operador") or {}
 
 
-_acesso = mod_acesso.Acesso(os.path.join(DADOS, "_aparelhos.json"))
+# Pessoas e aparelhos pareados: o documento `pessoas` da Base (pela porta);
+# codigos, ultimo uso e intervencao ficam em este-pc/acesso.json.
+_acesso = mod_acesso.Acesso(os.path.join(DADOS, "_aparelhos.json"), documento=_doc("pessoas"))
 
 
 def _e_local():
@@ -6236,12 +6238,13 @@ def _barrar_operador(escrita):
 
 
 def _pode_ao_vivo():
-    """PC da projecao ou aparelho pareado como operador (Celular, PC do som).
-    Supervisor e quem so acompanha nao mexem nas luzes de verdade."""
+    """PC da projecao ou aparelho pareado como operador, tecnico ou dono
+    (Celular, PC do som). Supervisor, quem so acompanha e outro PC da Ponte
+    nao mexem nas luzes de verdade."""
     if _e_local():
         return True
     aparelho = _acesso.quem(request.cookies.get(mod_acesso.COOKIE))
-    return bool(aparelho and aparelho["perfil"] == "operador")
+    return bool(aparelho and aparelho["perfil"] in mod_acesso.COMANDAM)
 
 
 def _barrar_nao_local():
@@ -6415,6 +6418,103 @@ def _buscar_base(rev, id_da_base, marca=None):
     return _pedir_ao_principal("GET", caminho, timeout=15.0, cabecalhos=cabecalhos)
 
 
+def _guardar_antes_do_instalador(destinos, exceto):
+    """Copia os arquivos que a Base do instalador vai trocar para
+    antes-da-base/instalador-<quando>/: num secundario, e numa nova tentativa
+    do principal (a pasta do dia de guardar_originais ja existia). A pasta,
+    ou None sem nada a copiar. Falha sobe: sem a copia, nada e trocado."""
+    import secrets
+    import shutil
+    pasta = os.path.join(DADOS, "antes-da-base", "instalador-" + time.strftime("%Y-%m-%d-%H%M%S"))
+    if os.path.exists(pasta):
+        pasta += "-" + secrets.token_hex(2)
+    copiados = []
+    for doc in mod_base.CATALOGO:
+        if doc.destino not in destinos or "*" in doc.origem or doc.nome in exceto:
+            continue
+        origem = os.path.join(DADOS, *doc.origem.split("/"))
+        if not os.path.isfile(origem):
+            continue
+        destino = os.path.join(pasta, *doc.origem.split("/"))
+        os.makedirs(os.path.dirname(destino), exist_ok=True)
+        shutil.copy2(origem, destino)
+        copiados.append(doc.origem)
+    if not copiados:
+        return None
+    _registro.anotar("arquivos guardados antes da Base do instalador", origem="base", pasta=pasta,
+                     arquivos=copiados)
+    return pasta
+
+
+def _receber_base_do_instalador():
+    """PC novo: o instalador da web deixa a Base da igreja em
+    _do_instalador/base.json (sem segredos, fora do principal). Com a Base
+    daqui ainda na revisao 0, ela vale: os arquivos de antes vao para
+    antes-da-base/ e dao lugar aos da igreja, menos o config.yaml e o
+    chegada.yaml (YAML escritos a mao, com comentarios: o cofre ja os
+    entrega). Depois o importador confere os arquivos, e o exemplo do pacote
+    nao volta a Base.
+
+    Num secundario com `pessoas` no modo arquivo, o _aparelhos.json fica: e a
+    lista deste PC, e uma copia da do principal nao veria as revogacoes de
+    depois.
+
+    Falha com o pacote legivel: anota, deixa o arquivo para a proxima partida
+    (mesma revisao: tenta de novo) e a excecao sobe, para o _ligar_base parar
+    antes do importador, que levaria o exemplo do pacote de volta a Base."""
+    caminho = os.path.join(DADOS, "_do_instalador", "base.json")
+    if _base is None or not os.path.isfile(caminho):
+        return
+    principal = _maquina["principal"] is None
+    try:
+        with open(caminho, "r", encoding="utf-8") as arq:
+            pacote = json.load(arq)
+        do_pacote = (str(pacote["id"]), int(pacote["rev"]))
+    except Exception as erro:      # noqa: BLE001
+        _registro.erro("Base do instalador não abre", erro, origem="base")
+        return
+    if _base.rev() != 0 and (_base.id(), _base.rev()) != do_pacote:
+        # Este PC ja tem a sua Base: a do instalador ficou para tras, e
+        # no principal leva os segredos. Sai daqui.
+        try:
+            os.remove(caminho)
+        except OSError:
+            pass
+        _registro.anotar("Base do instalador ignorada: este PC já tem a Base", origem="base",
+                         rev=_base.rev(), rev_do_instalador=do_pacote[1])
+        return
+    try:
+        if _porta_base is None:
+            raise RuntimeError("porta da Base desligada")
+        _base.aplicar_de_fora(pacote)
+        exceto = set(mod_base_porta.SO_ARQUIVO)
+        if not principal and _porta_base.modo("pessoas") != "base":
+            exceto.add("pessoas")
+        guardados = None
+        if principal:
+            importador = mod_base_importar.Importador(_base, DADOS, caminhos={"config.yaml": CAMINHO_CONFIG},
+                                                      registrar=_registro.anotar)
+            guardados = importador.guardar_originais()
+        if guardados is None:
+            _guardar_antes_do_instalador(("base", "segredos") if principal else ("base",), exceto)
+        feitos = _porta_base.materializar(sobrescrever=True, exceto=tuple(sorted(exceto)))
+        # Quem ja leu o exemplo ao subir le de novo (os modulos com ao_mudar).
+        _porta_base.avisar(feitos)
+        if principal:
+            importador.importar_tudo()
+    except Exception as erro:      # noqa: BLE001
+        _registro.erro("Base do instalador não aplicada", erro, origem="base")
+        print("  [aviso] Base do instalador não aplicada: {}".format(erro))
+        raise
+    _registro.anotar("Base recebida do instalador", origem="base", rev=_base.rev(), documentos=len(feitos))
+    print("  [base] Base da igreja recebida do instalador: revisão {}".format(_base.rev()))
+    try:
+        os.remove(caminho)
+    except OSError as erro:
+        _registro.anotar("arquivo da Base do instalador não apagado", nivel="aviso", origem="base",
+                         erro=type(erro).__name__)
+
+
 def _ligar_base(lacos=True):
     """Liga a Base deste PC. No principal: guarda os originais, importa os
     arquivos, confere com o config e passa a acompanha-los. Num secundario:
@@ -6431,6 +6531,7 @@ def _ligar_base(lacos=True):
                               avisar=lambda texto: _registro.anotar("aviso da Base", nivel="aviso",
                                                                     origem="base", detalhe=texto))
         _ligar_porta(_maquina["principal"] is None)
+        _receber_base_do_instalador()
         if _maquina["principal"] is None:
             _importador = mod_base_importar.Importador(
                 _base, DADOS, caminhos={"config.yaml": CAMINHO_CONFIG},
@@ -7655,7 +7756,9 @@ def pagina_parear():
 def api_parear():
     dados = request.get_json(silent=True) or {}
     try:
-        token, aparelho = _acesso.parear(dados.get("codigo"), dados.get("nome"), request.remote_addr or "")
+        # `papel` vem do parear_este_pc.py: o posto de um aparelho com o perfil pc.
+        token, aparelho = _acesso.parear(dados.get("codigo"), dados.get("nome"), request.remote_addr or "",
+                                         posto=_POSTO_DO_PAPEL.get(str(dados.get("papel") or "")))
     except ValueError as erro:
         return jsonify({"erro": str(erro)}), 403
     _anotar("Aparelho pareado: " + aparelho["nome"], True, aparelho["perfil"], "acesso")
