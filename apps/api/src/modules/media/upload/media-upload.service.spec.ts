@@ -73,6 +73,10 @@ type BuildOpts = {
   /** O registro some (cancelado) entre a leitura e o `updateMany` do `complete`. */
   vanishOnUpdate?: boolean;
   deleteFails?: boolean;
+  /** A cópia do original não acha o objeto conferido (trocado ou já movido). */
+  copyMissing?: boolean;
+  /** Corre no meio da cópia, para simular outra chamada. */
+  duringCopy?: (assets: Rec[]) => void;
 };
 
 function build(opts: BuildOpts = {}) {
@@ -83,6 +87,7 @@ function build(opts: BuildOpts = {}) {
   const aborted: string[] = [];
   const signed: number[] = [];
   const uploadInputs: Rec[] = [];
+  const copies: { from: string; etag: string; to: string }[] = [];
 
   const prisma = {
     mediaAsset: {
@@ -153,6 +158,13 @@ function build(opts: BuildOpts = {}) {
       aborted.push(k);
     },
     headPrivateObject: async () => opts.head ?? null,
+    copyPrivateObject: async (i: { fromKey: string; etag: string; tenantId: string; folder: string; ext: string }) => {
+      opts.duringCopy?.(assets);
+      if (opts.copyMissing) return null;
+      const to = key(i.tenantId, i.folder, i.ext);
+      copies.push({ from: i.fromKey, etag: i.etag, to });
+      return { key: to };
+    },
     deletePrivateObject: async (k: string) => {
       if (opts.deleteFails) throw new Error('R2 fora do ar');
       deleted.push(k);
@@ -168,7 +180,7 @@ function build(opts: BuildOpts = {}) {
   };
 
   const svc = new MediaUploadService(prisma as never, storage as never, jobsSvc as never);
-  return { svc, assets, jobs, deleted, completed, aborted, signed, uploadInputs };
+  return { svc, assets, jobs, deleted, completed, aborted, signed, uploadInputs, copies };
 }
 
 test('begin: até 64 MB abre envio simples e grava o arquivo em UPLOADING', async () => {
@@ -294,4 +306,38 @@ test('complete: registro cancelado no meio responde 404 e não cria job', async 
   const { svc, jobs } = build({ assets: [uploading()], head: { sizeBytes: 8421337, contentType: 'image/jpeg', etag: 'abc' }, vanishOnUpdate: true });
   await assert.rejects(svc.complete(ctx(), 'as1'), { message: 'Arquivo não encontrado.' });
   assert.equal(jobs.length, 0);
+});
+
+const HEAD = { sizeBytes: 8421337, contentType: 'image/jpeg', etag: 'abc' };
+const PUBLIC = ctx({ exactSize: true });
+
+test('complete de rota pública: o arquivo passa para uma chave que a URL de envio não alcança', async () => {
+  const { svc, assets, copies, deleted, jobs } = build({ assets: [uploading()], head: HEAD });
+  const original = uploading().storageKey as string;
+  assert.equal((await svc.complete(PUBLIC, 'as1')).status, 'PROCESSING');
+  assert.deepEqual([copies.length, copies[0].from, copies[0].etag], [1, original, 'abc']);
+  assert.notEqual(assets[0].storageKey, original);
+  assert.equal(assets[0].storageKey, copies[0].to);
+  assert.match(copies[0].to, /\/media\/original\/[0-9a-f-]{36}\.jpg$/);
+  assert.deepEqual([deleted, jobs.length], [[original], 1]);
+});
+test('complete de rota pública: conteúdo trocado entre a conferência e a cópia responde 409 e segue em envio', async () => {
+  const { svc, assets, jobs, deleted } = build({ assets: [uploading()], head: HEAD, copyMissing: true });
+  await assert.rejects(svc.complete(PUBLIC, 'as1'), ConflictException);
+  assert.deepEqual([assets[0].status, jobs.length, deleted.length], ['UPLOADING', 0, 0]);
+});
+test('complete de rota pública repetido ao mesmo tempo: quem perde devolve o registro e apaga só a sua cópia', async () => {
+  const wins = (assets: Rec[]) => Object.assign(assets[0], { status: 'PROCESSING', storageKey: 'chave-do-vencedor' });
+  const sumiu = build({ assets: [uploading()], head: HEAD, copyMissing: true, duringCopy: wins });
+  assert.equal((await sumiu.svc.complete(PUBLIC, 'as1')).status, 'PROCESSING');
+  const copiou = build({ assets: [uploading()], head: HEAD, duringCopy: wins });
+  assert.equal((await copiou.svc.complete(PUBLIC, 'as1')).storageKey, 'chave-do-vencedor');
+  assert.deepEqual([copiou.deleted, copiou.jobs.length], [[copiou.copies[0].to], 0]);
+});
+test('complete do painel e o envio em partes não copiam: o autor tem login ou a sessão de partes já morreu', async () => {
+  const painel = build({ assets: [uploading()], head: HEAD });
+  await painel.svc.complete(ctx(), 'as1');
+  const partes = build({ assets: [uploading({ multipartUploadId: 'up1' })], head: HEAD });
+  await partes.svc.complete(PUBLIC, 'as1');
+  assert.deepEqual([painel.copies.length, painel.deleted.length, partes.copies.length], [0, 0, 0]);
 });

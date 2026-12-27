@@ -8,6 +8,10 @@ import LibraryPage from "./library/LibraryPage";
 import MediaSettingsPage from "./settings/MediaSettingsPage";
 import RequestsPage from "./requests/RequestsPage";
 import TasksSimpleListPage from "./requests/TasksSimpleListPage";
+import ReceivedBatchPage from "./upload-links/ReceivedBatchPage";
+import ReceivedPage from "./upload-links/ReceivedPage";
+import UploadLinkPosterPage from "./upload-links/UploadLinkPosterPage";
+import UploadLinksPage from "./upload-links/UploadLinksPage";
 
 /**
  * Rotas internas de Mídia, relativas a "/midia". O `AppRoutes` monta este componente em
@@ -28,6 +32,12 @@ export default function MediaRoutes() {
       </Route>
       <Route path="acervo" element={<LibraryPage />} />
       <Route path="acervo/:id" element={<AssetDetailPage />} />
+      <Route element={<PermissionRoute module="MEDIA" />}>
+        <Route path="acervo/links" element={<UploadLinksPage />} />
+        <Route path="acervo/links/:id/cartaz" element={<UploadLinkPosterPage />} />
+        <Route path="acervo/recebidos" element={<ReceivedPage />} />
+        <Route path="acervo/recebidos/:id" element={<ReceivedBatchPage />} />
+      </Route>
       <Route path="demandas" element={<TasksSimpleListPage />} />
       <Route element={<PermissionRoute module="MEDIA_PHOTOS" />}>
         <Route

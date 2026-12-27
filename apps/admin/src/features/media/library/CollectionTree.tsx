@@ -8,6 +8,7 @@ import {
   FolderPlus,
   FolderX,
   Layers,
+  Link2,
   MoreHorizontal,
   Pencil,
   Stamp,
@@ -29,6 +30,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { UploadLinkSheet } from "../upload-links/UploadLinkSheet";
 import { libraryApi, libraryErrorMessage, libraryKeys, withLibraryError } from "./api";
 import { flattenCollections, MAX_COLLECTION_DEPTH, moveTargets, type FlatCollection } from "./library-rules";
 import type { CollectionNode } from "./types";
@@ -72,6 +74,7 @@ export function CollectionTree({ selectedId, includeChildren, onSelect, onInclud
   const [nameTarget, setNameTarget] = useState<NameTarget | null>(null);
   const [moving, setMoving] = useState<FlatCollection | null>(null);
   const [removing, setRemoving] = useState<CollectionNode | null>(null);
+  const [linkFor, setLinkFor] = useState<string | null>(null);
 
   // Abre o caminho até a coleção escolhida (link aberto direto); o clique na seta vale mais.
   const openByDefault = useMemo(() => {
@@ -97,6 +100,7 @@ export function CollectionTree({ selectedId, includeChildren, onSelect, onInclud
     }
     if (node.type === "MANUAL") {
       out.push(
+        { key: "upload-link", label: "Criar link de envio", icon: Link2, onSelect: () => setLinkFor(node.id) },
         { key: "rename", label: "Renomear", icon: Pencil, onSelect: () => setNameTarget({ mode: "rename", node }) },
         { key: "move", label: "Mover", icon: FolderInput, onSelect: () => setMoving(f) },
         { key: "remove", label: "Excluir", icon: Trash2, onSelect: () => setRemoving(node), destructive: true },
@@ -241,6 +245,8 @@ export function CollectionTree({ selectedId, includeChildren, onSelect, onInclud
           </FormRow>
         )}
       </SideSheetForm>
+
+      {linkFor && <UploadLinkSheet open onOpenChange={(open) => !open && setLinkFor(null)} collectionId={linkFor} />}
 
       <ConfirmDialog
         open={removing !== null}

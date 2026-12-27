@@ -9,6 +9,7 @@ import {
 import {
   AbortMultipartUploadCommand,
   CompleteMultipartUploadCommand,
+  CopyObjectCommand,
   CreateMultipartUploadCommand,
   DeleteObjectCommand,
   GetObjectCommand,
@@ -355,6 +356,38 @@ export class PrivateStorageService {
       if (isNotFound(error)) return null;
       this.logFailure('consulta do objeto', error);
       throw new InternalServerErrorException('Não foi possível ler o arquivo.');
+    }
+  }
+
+  /**
+   * Copia o objeto para uma chave nova, só se ele ainda tem o `etag` conferido. `null` se foi trocado
+   * ou não existe mais. Serve para tirar o arquivo do alcance de uma URL de envio que ainda vale.
+   */
+  async copyPrivateObject(input: {
+    fromKey: string;
+    etag: string;
+    tenantId: string;
+    folder: string;
+    ext: string;
+  }): Promise<{ key: string } | null> {
+    const bucket = this.requireBucket();
+    assertPrivateKey(input.fromKey);
+    const key = buildPrivateKey(input.tenantId, input.folder, input.ext);
+    try {
+      await this.client().send(
+        new CopyObjectCommand({
+          Bucket: bucket,
+          Key: key,
+          CopySource: `${bucket}/${input.fromKey}`,
+          CopySourceIfMatch: `"${stripQuotes(input.etag)}"`,
+        }),
+      );
+      return { key };
+    } catch (error) {
+      const status = (error as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode;
+      if (isNotFound(error) || status === 412) return null;
+      this.logFailure('cópia do objeto', error);
+      throw new InternalServerErrorException('Não foi possível conferir o envio do arquivo.');
     }
   }
 
