@@ -3,6 +3,7 @@ import { Clapperboard, Images } from "lucide-react";
 import { ComingSoonPage } from "@/components/kit";
 import NotFound from "@/pages/NotFound";
 import { PermissionRoute } from "@/routes/PermissionRoute";
+import DeliverableViewerPage from "./approvals/DeliverableViewerPage";
 import AssetDetailPage from "./library/AssetDetailPage";
 import LibraryPage from "./library/LibraryPage";
 import MediaSettingsPage from "./settings/MediaSettingsPage";
@@ -45,6 +46,7 @@ export default function MediaRoutes() {
           element={<ComingSoonPage title="Fotos do culto" icon={Images} description="Álbuns de fotos do culto: envio e curadoria." />}
         />
       </Route>
+      <Route path="demandas/:id/versao/:did" element={<DeliverableViewerPage />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
   );
