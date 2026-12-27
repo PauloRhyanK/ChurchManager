@@ -64,6 +64,19 @@ it("tocar na imagem marca o ponto e abre o texto; o comentário vai com a fraç�
   expect(await screen.findByText("Trocar a data")).toBeInTheDocument();
 });
 
+it("tocar na imagem com o texto começado só muda o ponto; o texto fica", async () => {
+  api.annotate.mockRejectedValue(httpError(500));
+  open(VIEW);
+  const image = await screen.findByRole("img", { name: "Feed" });
+  image.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 500 }) as DOMRect;
+  await click(image, { clientX: 100, clientY: 250 });
+  await type(screen.getByLabelText("Comentário"), "Trocar a data");
+  await click(image, { clientX: 200, clientY: 100 });
+  expect(screen.getByLabelText("Comentário")).toHaveValue("Trocar a data");
+  await click(screen.getByRole("button", { name: "Comentar" }));
+  expect(api.annotate).toHaveBeenCalledWith("tok", "f1", { body: "Trocar a data", posX: 0.5, posY: 0.2 });
+});
+
 it("pedir ajustes sem dizer o quê fica bloqueado; respondido, some o rodapé e vira só leitura", async () => {
   api.decide.mockResolvedValue({
     ...VIEW,

@@ -1,11 +1,11 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import type { MediaApprovalDecision, MediaDeliverable, MediaTask, MediaTaskStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import type { AuthUser } from '../../auth/auth-user';
 import { MediaWorkflowSettingsService } from '../settings/media-workflow-settings.service';
 import { MediaTaskHistoryService } from '../tasks/media-task-history.service';
-import { auditTask, lockTask } from '../tasks/task-write';
+import { lockTask } from '../tasks/task-write';
 import { TasksService } from '../tasks/tasks.service';
 import { ApprovalAccessService, type StepContext } from './approval-access.service';
 import { ApprovalLibraryService } from './approval-library.service';
@@ -41,6 +41,7 @@ export type SendPreview = {
 
 export type PendingApproval = {
   stepId: string;
+  deliverableId: string;
   task: { id: string; number: number; title: string };
   version: number;
   dueAt: Date | null;
@@ -49,6 +50,9 @@ export type PendingApproval = {
 
 const DAY_MS = 86_400_000;
 const SENDABLE: MediaTaskStatus[] = ['IN_PROGRESS', 'CHANGES_REQUESTED', 'APPROVED'];
+/** Em aprovação entra aqui só para a demanda não ficar presa: vale quando nenhuma versão espera resposta. */
+const MAYBE_SENDABLE: MediaTaskStatus[] = [...SENDABLE, 'IN_APPROVAL'];
+const MOVE_ATTEMPTS = 3;
 const NOT_SENDABLE = 'A demanda precisa estar em produção, com ajustes ou aprovada para enviar uma versão.';
 const ALREADY_SENT = 'Esta versão já foi enviada para aprovação.';
 const NOT_LIVE = 'Esta versão não está mais em aprovação.';
@@ -93,7 +97,7 @@ export class ApprovalFlowService {
   /** Trava a versão e abre a primeira etapa; sem aprovadores, a versão já sai aprovada (D3). */
   async send(user: AuthUser, taskId: string, did: string, dto: SendDeliverableDto): Promise<DeliverableDto> {
     const task = await this.access.loadTask(user, taskId, 'touch');
-    if (!SENDABLE.includes(task.status)) throw new ConflictException(NOT_SENDABLE);
+    if (!MAYBE_SENDABLE.includes(task.status)) throw new ConflictException(NOT_SENDABLE);
     const draft = await this.draftOrThrow(task, did);
     const actor = await this.access.actor(user);
     const steps = await this.plan(task, dto.requesterApprover);
@@ -102,7 +106,8 @@ export class ApprovalFlowService {
     const now = new Date();
 
     const sent = await this.prisma.$transaction(async (tx) => {
-      const current = await this.locked(tx, task, SENDABLE, NOT_SENDABLE);
+      const current = await this.locked(tx, task, MAYBE_SENDABLE, NOT_SENDABLE);
+      if (current.status === 'IN_APPROVAL' && (await this.awaitsAnswer(tx, task))) throw new ConflictException(NOT_SENDABLE);
       const { count } = await tx.mediaDeliverable.updateMany({
         where: { id: did, tenantId: task.tenantId, sentForApprovalAt: null },
         data: { sentForApprovalAt: now },
@@ -126,11 +131,17 @@ export class ApprovalFlowService {
 
       const meta = { deliverableId: did, version: draft.version, round, stepCount: steps.length, noApprovers: steps.length === 0 };
       await this.history.record(tx, { ...this.ref(task), kind: 'SENT_FOR_APPROVAL', meta, actor });
-      await auditTask(this.audit, tx, task, actor, 'SEND', { meta });
+      await this.record(tx, task, did, actor, 'SEND', meta);
       return { openStepId, alert: openStepId !== null && (await this.alertRounds(tx, task, round, maxRoundsBeforeAlert)) };
     });
 
-    await this.move(task, sent.openStepId ? 'IN_APPROVAL' : 'APPROVED', draft);
+    const moved = await this.move(task, sent.openStepId ? 'IN_APPROVAL' : 'APPROVED', draft);
+    if (sent.openStepId && !moved) {
+      // Fora de "Em aprovação" ninguém consegue responder: chamar o aprovador agora só daria um link fechado.
+      throw new ServiceUnavailableException(
+        'A versão foi enviada, mas o cartão não mudou de coluna. Peça à coordenação para movê-lo para "Em aprovação" e reenvie o link.',
+      );
+    }
     await (sent.openStepId ? this.notifier.stepOpened(sent.openStepId) : this.notifier.versionApproved(did));
     if (sent.alert) await this.notifier.roundsAlert(task.id);
     return this.fresh(user, task, did);
@@ -182,7 +193,7 @@ export class ApprovalFlowService {
       await this.skipPending(tx, task.tenantId, [did], now);
       const meta = { deliverableId: did, version: version.version, ...(dto.reason ? { reason: dto.reason } : {}) };
       await this.history.record(tx, { ...this.ref(task), kind: 'WITHDRAWN', meta, actor });
-      await auditTask(this.audit, tx, task, actor, 'WITHDRAW', { meta });
+      await this.record(tx, task, did, actor, 'WITHDRAW', meta);
       return current.status;
     });
     if (status === 'IN_APPROVAL') await this.move({ ...task, status }, 'IN_PROGRESS', version);
@@ -221,7 +232,7 @@ export class ApprovalFlowService {
       if (count !== 1) throw new ConflictException(ANSWERED);
       const meta = { deliverableId: version.id, version: version.version, stepId: step.id, stepOrder: step.stepOrder };
       await this.history.record(tx, { ...this.ref(task), kind: 'LINK_RESENT', meta, actor });
-      await auditTask(this.audit, tx, task, actor, 'SEND', { meta: { ...meta, resend: true } });
+      await this.record(tx, task, version.id, actor, 'SEND', { ...meta, resend: true });
     });
     await this.notifier.stepOpened(step.id);
     const tenant = await this.prisma.tenant.findUnique({ where: { id: task.tenantId }, select: { slug: true } });
@@ -258,7 +269,7 @@ export class ApprovalFlowService {
       const task = version && tasks.find((t) => t.id === version.taskId);
       if (!version || !task) return [];
       const overdue = s.dueAt !== null && s.dueAt < now;
-      return [{ stepId: s.id, task: { id: task.id, number: task.number, title: task.title }, version: version.version, dueAt: s.dueAt, overdue }];
+      return [{ stepId: s.id, deliverableId: version.id, task: { id: task.id, number: task.number, title: task.title }, version: version.version, dueAt: s.dueAt, overdue }];
     });
   }
 
@@ -332,7 +343,7 @@ export class ApprovalFlowService {
 
       const meta = { deliverableId: version.id, version: version.version, stepId: step.id, stepOrder: step.stepOrder, ...input.meta };
       await this.history.record(tx, { ...this.ref(task), kind: input.kind, meta, actor });
-      await auditTask(this.audit, tx, task, actor, input.action, { meta });
+      await this.record(tx, task, version.id, actor, input.action, meta);
     });
 
     if (plan.final) await this.move(task, plan.final === 'CHANGES_REQUESTED' ? 'CHANGES_REQUESTED' : 'APPROVED', version);
@@ -489,14 +500,36 @@ export class ApprovalFlowService {
     return { tenantId: task.tenantId, taskId: task.id };
   }
 
-  /** Depois do commit. Se falhar, o que foi gravado fica e o erro sobe: o cartão pode ser movido à mão. */
-  private async move(task: MediaTask, to: MediaTaskStatus, version: MediaDeliverable): Promise<void> {
-    if (task.status === to) return;
-    try {
-      await this.tasks.systemMove(task.id, to, { deliverableId: version.id, version: version.version });
-    } catch (error) {
-      this.logger.error(`A demanda ${task.id} não foi para ${to} depois da versão ${version.version}: ${error}`);
-      throw error;
+  /** Auditoria da versão, na transação da alteração. */
+  private record(tx: Tx, task: MediaTask, did: string, actor: Actor, action: string, meta: Record<string, unknown>): Promise<void> {
+    return this.audit.record(
+      { tenantId: task.tenantId, actor, module: 'media', entityType: 'MediaDeliverable', entityId: did, action, meta: { ...meta, taskId: task.id } },
+      tx,
+    );
+  }
+
+  /** Há etapa aberta em alguma versão da demanda. */
+  private async awaitsAnswer(tx: Tx, task: MediaTask): Promise<boolean> {
+    const versions = await tx.mediaDeliverable.findMany({ where: this.ref(task), select: { id: true } });
+    const open = await tx.mediaApprovalStep.findFirst({
+      where: { tenantId: task.tenantId, status: 'OPEN', deliverableId: { in: versions.map((v) => v.id) } },
+      select: { id: true },
+    });
+    return open !== null;
+  }
+
+  /** Depois do commit: o que foi gravado fica. Tenta mais de uma vez; `false` se o cartão não mudou de coluna. */
+  private async move(task: MediaTask, to: MediaTaskStatus, version: MediaDeliverable): Promise<boolean> {
+    if (task.status === to) return true;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.tasks.systemMove(task.id, to, { deliverableId: version.id, version: version.version });
+        return true;
+      } catch (error) {
+        this.logger.error(`A demanda ${task.id} não foi para ${to} depois da versão ${version.version} (tentativa ${attempt}): ${error}`);
+        if (attempt === MOVE_ATTEMPTS) return false;
+        await new Promise((resolve) => setTimeout(resolve, attempt * 200));
+      }
     }
   }
 }

@@ -89,6 +89,7 @@ export interface SendPreview {
 
 export interface PendingApproval {
   stepId: string;
+  deliverableId: string;
   task: { id: string; number: number; title: string };
   version: number;
   dueAt: string | null;

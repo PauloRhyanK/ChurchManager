@@ -31,7 +31,9 @@ export class AnnotationsService {
       where: { tenantId: task.tenantId, deliverableId: did, status: 'OPEN' },
     });
     const state = await this.access.stateOf(version);
-    const answers = open !== null && canDecide(open, { taskStatus: task.status, state }, viewer);
+    // A coordenação pode responder no lugar de qualquer um, mas o comentário dela não vira pedido de outra pessoa.
+    const own = open?.approverType === 'COORDINATION' || open?.approverUserId === user.userId;
+    const answers = open !== null && own && canDecide(open, { taskStatus: task.status, state }, viewer);
     const actor = await this.access.actor(user);
     const row = await this.add(version, dto, { stepId: answers ? open.id : null, authorId: actor.id, authorName: actor.name });
     return toAnnotationDto(row, viewer);

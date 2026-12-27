@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import { makeFlowDeps } from './testing/flow-deps';
 
 test('envia: primeira etapa aberta com prazo e link; a demanda vai para "Em aprovação"; a rodada soma 1', async () => {
@@ -18,11 +18,31 @@ test('sem aprovadores: aprovada na hora, entra no acervo e não soma rodada (D3)
   assert.deepEqual([calls.history[0].meta.noApprovers, calls.history[0].meta.round, calls.notified], [true, 0, ['versionApproved']]);
 });
 test('recusa fora de hora, e o segundo clique em "Enviar" (Review Focus 1)', async () => {
-  for (const seed of [{ taskStatus: 'TODO' }, { taskStatus: 'IN_APPROVAL' }, { fileStatuses: ['ACTIVE', 'PROCESSING'] }, { claimCount: 0 }] as const) {
+  for (const seed of [{ taskStatus: 'TODO' }, { fileStatuses: ['ACTIVE', 'PROCESSING'] }, { claimCount: 0 }] as const) {
     const { flow, calls, ids, users } = makeFlowDeps(seed);
     await assert.rejects(() => flow.send(users.team, ids.task, ids.version, {}), ConflictException);
     assert.deepEqual([calls.moves, calls.history, calls.notified], [[], [], []]);
   }
+});
+test('demanda em aprovação: só recebe versão nova se nenhuma estiver esperando resposta', async () => {
+  const withDraft = (sent: NonNullable<Parameters<typeof makeFlowDeps>[0]>['sent'], final: string | null) => {
+    const w = makeFlowDeps({ taskStatus: 'IN_APPROVAL', sent });
+    w.rows.mediaDeliverable[0].finalDecision = final;
+    w.add('mediaDeliverable', { id: 'v2', taskId: 't1', version: 2 });
+    w.file('b1', 't1');
+    w.add('mediaDeliverableFile', { deliverableId: 'v2', assetId: 'b1' });
+    return w;
+  };
+  const waiting = withDraft([{ approverType: 'REQUESTER', status: 'OPEN' }], null);
+  await assert.rejects(() => waiting.flow.send(waiting.users.team, 't1', 'v2', {}), ConflictException);
+  const stuck = withDraft([{ approverType: 'REQUESTER', status: 'DECIDED', decision: 'CHANGES_REQUESTED' }], 'CHANGES_REQUESTED');
+  await stuck.flow.send(stuck.users.team, 't1', 'v2', {});
+  assert.deepEqual(stuck.calls.notified, ['stepOpened']);
+});
+test('o cartão não muda ao enviar: quem enviou fica sabendo, e o aprovador não é chamado à toa', async () => {
+  const { flow, calls, ids, users } = makeFlowDeps({ moveFails: true });
+  await assert.rejects(() => flow.send(users.team, ids.task, ids.version, {}), ServiceUnavailableException);
+  assert.deepEqual(calls.notified, []);
 });
 test('alerta de muitas rodadas ao chegar no limite, uma vez por demanda', async () => {
   const run = async (seed: Parameters<typeof makeFlowDeps>[0]) => { const d = makeFlowDeps({ taskStatus: 'CHANGES_REQUESTED', settings: { maxRoundsBeforeAlert: 3 }, ...seed }); await d.flow.send(d.users.team, d.ids.task, d.ids.version, {}); return d.calls; };

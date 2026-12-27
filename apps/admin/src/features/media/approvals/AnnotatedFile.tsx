@@ -161,7 +161,7 @@ export function AnnotatedFile({ file, annotations, canAnnotate, onAdd, pointMode
         </div>
       )}
 
-      {canAnnotate && writing && draft && <Composer key={JSON.stringify(draft)} target={draft} onAdd={onAdd} onClose={close} />}
+      {canAnnotate && writing && draft && <Composer target={draft} onAdd={onAdd} onClose={close} />}
       {canAnnotate && !writing && (
         <div className="flex flex-wrap items-center gap-2">
           {isPlayer && url && (

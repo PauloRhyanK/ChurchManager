@@ -16,6 +16,7 @@ import { keepPreviousData, useIsMutating, useMutation, useQuery, useQueryClient 
 import { isAxiosError } from "axios";
 import { useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/kit";
 import { Button } from "@/components/ui/button";
@@ -28,7 +29,7 @@ import { taskKeys, tasksApi, type PublishBody } from "./api";
 import { allowedTargets, BOARD_COLUMNS, canApplyServerBoard, dropAnchor, moveCardLocally, needsReasonUpFront } from "./board-state";
 import { BoardColumn } from "./BoardColumn";
 import { MEDIA_TASK_STATUS } from "./labels";
-import { useOpenTask } from "./paths";
+import { TASKS_PATH, useOpenTask } from "./paths";
 import { PublishDialog } from "./PublishDialog";
 import { ReasonDialog } from "./ReasonDialog";
 import { DraggedCard } from "./TaskCard";
@@ -147,6 +148,9 @@ export default function BoardPage() {
       return { ...column, cards, total: cards.length };
     });
   }, [board.data, filters.toApprove, pending.data]);
+  // Quem só aprova não tem o cartão no quadro (nem os que os outros filtros escondem): vai direto à versão.
+  const shown = new Set(columns.flatMap((c) => c.cards.map((card) => card.id)));
+  const offBoard = filters.toApprove && !loading ? (pending.data ?? []).filter((p) => !shown.has(p.task.id)) : [];
   const idsOf = (status: MediaTaskStatus) => columns.find((c) => c.status === status)?.cards.map((c) => c.id) ?? [];
 
   const sensors = useSensors(
@@ -188,6 +192,21 @@ export default function BoardPage() {
       <TasksToolbar state={filters}>
         <FilterSwitch label="Para eu aprovar" checked={filters.toApprove} onChange={filters.setToApprove} />
       </TasksToolbar>
+      {offBoard.length > 0 && (
+        <section aria-label="Também esperam a sua resposta" className="space-y-2 rounded-xl border bg-card p-3">
+          <h2 className="text-sm font-semibold">Também esperam a sua resposta</h2>
+          <ul className="space-y-1">
+            {offBoard.map((p) => (
+              <li key={p.stepId}>
+                <Link to={`${TASKS_PATH}/${p.task.id}/versao/${p.deliverableId}`} className="text-sm text-primary underline underline-offset-2">
+                  #{p.task.number} · {p.task.title} · v{p.version}
+                </Link>
+                {p.overdue && <span className="ml-2 text-xs text-destructive">Prazo vencido</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {failed ? (
         <EmptyState
           title="Não foi possível carregar o quadro"

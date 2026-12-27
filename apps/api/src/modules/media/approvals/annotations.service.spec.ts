@@ -59,3 +59,18 @@ test('no painel: rascunho não recebe comentário; o de quem aprova conta para a
   await assert.rejects(() => w.annotations.remove(team, 'c8'));
   await w.annotations.remove(coordination, 'c8');
 });
+test('comentário da coordenação na etapa de outra pessoa não conta como se fosse dela', async () => {
+  const w = makeDeps();
+  const step = w.rows.mediaApprovalStep[0];
+  const add = async () => {
+    await w.annotations.addFromPanel(coordination, 't1', 'v2', { deliverableFileId: 'f2', body: 'Da coordenação' });
+    return w.created.at(-1)!.stepId;
+  };
+  assert.equal(await add(), null);
+  Object.assign(step, { approverType: 'USER', approverUserId: 'outra-pessoa' });
+  assert.equal(await add(), null);
+  step.approverUserId = coordination.userId;
+  assert.equal(await add(), 's1');
+  Object.assign(step, { approverType: 'COORDINATION', approverUserId: null });
+  assert.equal(await add(), 's1');
+});

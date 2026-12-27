@@ -11,7 +11,7 @@ test('prazo vencido: um único lembrete, só de dia e só com a demanda em aprov
 });
 test('pendentes: as etapas de quem está logado e, para a coordenação, as dela', async () => {
   const w = makeFlowDeps({ taskStatus: 'IN_APPROVAL', sent: [{ approverType: 'COORDINATION', status: 'OPEN' }] });
-  assert.deepEqual([(await w.flow.pending(w.users.coord)).map((p) => [p.stepId, p.version]), await w.flow.pending(w.users.team)], [[['s1', 1]], []]);
+  assert.deepEqual([(await w.flow.pending(w.users.coord)).map((p) => [p.stepId, p.deliverableId, p.version]), await w.flow.pending(w.users.team)], [[['s1', 'v1', 1]], []]);
   w.stored('t1').status = 'CANCELED';
   assert.deepEqual(await w.flow.pending(w.users.coord), []);
 });

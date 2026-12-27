@@ -340,7 +340,8 @@ it('"Para eu aprovar" mostra só os cartões que esperam a resposta de quem est�
     }),
   });
   approvals.pending.mockResolvedValue([
-    { stepId: "s-1", task: { id: "t-1", number: 7, title: "Espera por mim" }, version: 2, dueAt: null, overdue: false },
+    { stepId: "s-1", deliverableId: "d-1", task: { id: "t-1", number: 7, title: "Espera por mim" }, version: 2, dueAt: null, overdue: false },
+    { stepId: "s-2", deliverableId: "d-2", task: { id: "t-9", number: 9, title: "Fora do meu quadro" }, version: 3, dueAt: null, overdue: false },
   ]);
   renderMediaRoutesAt("/demandas");
   expect(await screen.findByText("Espera por outra pessoa")).toBeInTheDocument();
@@ -350,4 +351,7 @@ it('"Para eu aprovar" mostra só os cartões que esperam a resposta de quem est�
   await click(screen.getByRole("switch", { name: "Para eu aprovar" }));
   await waitFor(() => expect(screen.queryByText("Espera por outra pessoa")).not.toBeInTheDocument());
   expect(await screen.findByText("Espera por mim")).toBeInTheDocument();
+  // Quem só aprova não tem o cartão no quadro: chega à versão por aqui.
+  expect(screen.getByRole("link", { name: /Fora do meu quadro/ })).toHaveAttribute("href", "/midia/demandas/t-9/versao/d-2");
+  expect(screen.queryByRole("link", { name: /Espera por mim/ })).not.toBeInTheDocument();
 });

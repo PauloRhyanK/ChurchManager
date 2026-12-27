@@ -48,10 +48,16 @@ test('última etapa: resultado final, acervo e "Aprovado"; a resposta em nome do
   assert.deepEqual([dto.steps[0].decidedOnBehalf, dto.steps[0].decidedByName, dto.steps[1].status], [true, 'Coordenadora Exemplo', 'OPEN']);
   assert.deepEqual([b.calls.history[0].meta.via, b.calls.history[0].meta.onBehalf, b.calls.history[0].meta.approverName], ['PANEL', true, 'Marcos Silva']);
 });
-test('systemMove falha depois do commit: a resposta fica gravada e o erro sobe (Review Focus 5)', async () => {
+test('systemMove falha depois do commit: tenta de novo, a resposta vale e a equipe é avisada (Review Focus 5)', async () => {
   const { flow, calls, ids } = makeFlowDeps({ taskStatus: 'IN_APPROVAL', sent: [{ approverType: 'REQUESTER', status: 'OPEN' }], moveFails: true });
-  await assert.rejects(() => flow.decideFromLink(ids.steps[0], { decision: 'APPROVED' }));
-  assert.deepEqual(calls.history.map((h) => h.kind), ['DECISION']);
+  await flow.decideFromLink(ids.steps[0], { decision: 'CHANGES_REQUESTED', note: 'A data está errada' });
+  assert.deepEqual([calls.history.map((h) => h.kind), calls.notified, calls.moves.length], [['DECISION'], ['changesRequested'], 3]);
+  await assert.rejects(() => flow.decideFromLink(ids.steps[0], { decision: 'APPROVED' }), ConflictException);
+});
+test('a auditoria aponta para a versão, com a demanda no meta', async () => {
+  const w = makeFlowDeps({ taskStatus: 'IN_APPROVAL', sent: two });
+  await w.flow.decideFromLink(w.ids.steps[0], { decision: 'APPROVED' });
+  assert.deepEqual(w.audit.map((a) => [a.entityType, a.entityId, (a.meta as Record<string, unknown>).taskId]), [['MediaDeliverable', w.ids.version, w.ids.task]]);
 });
 test('reenviar troca o token (o endereço antigo deixa de existir) e só vale em etapa externa aberta', async () => {
   const c = makeFlowDeps({ taskStatus: 'IN_APPROVAL', sent: two }), first = (await c.flow.resend(c.users.team, c.ids.steps[0], {})).approvalUrl;
