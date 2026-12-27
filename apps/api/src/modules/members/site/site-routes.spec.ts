@@ -128,9 +128,10 @@ function panel() {
   const f = fakeDb();
   const { audit } = fakeAudit();
   const timeline = new MembersTimelineService(f.prisma, audit);
-  const members = new MembersService(f.prisma, audit, { isConfigured: () => false } as never, timeline);
+  const storage = { isConfigured: () => false } as never;
+  const members = new MembersService(f.prisma, audit, storage, timeline);
   f.add('adminUser', { ...ADMIN, tenantId: TENANT.id, name: 'Secretaria', email: 'sec@exemplo.org', passwordHash: 'x' });
-  return { f, members, duplicates: new MembersDuplicatesService(f.prisma, audit, members, timeline) };
+  return { f, members, duplicates: new MembersDuplicatesService(f.prisma, audit, members, timeline, storage) };
 }
 
 test('detalhe da ficha: diz se há conta, sem o id dela', async () => {
