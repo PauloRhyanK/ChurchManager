@@ -867,7 +867,8 @@ class Repositorio:
     def __init__(self, pasta, documento=None):
         self._pasta = pasta
         self._documento = documento
-        self._tranca = threading.Lock()
+        # RLock: gravar pela Base avisa o app ainda dentro de ativar.
+        self._tranca = threading.RLock()
 
     def _caminho(self, nome):
         return os.path.join(self._pasta, nome)

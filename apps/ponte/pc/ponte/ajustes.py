@@ -643,12 +643,21 @@ class Ajustes:
         # chamando atuais()) ainda dentro de salvar.
         self._tranca = threading.RLock()
         self._dados = {}
+        self.recarregar()
+
+    def recarregar(self):
+        """Le de novo o _ajustes.json: na partida, e quando ele foi trocado por
+        fora (a Base que veio no instalador). Sem isso, o proximo salvar
+        gravaria por cima dele o que estava na memoria. Arquivo que nao abre
+        nao muda nada."""
         try:
             with open(self._arquivo, "r", encoding="utf-8") as arq:
                 lido = json.load(arq) or {}
-            self._dados = {k: v for k, v in lido.items() if k in CAMPOS}
-        except (OSError, ValueError):
-            pass
+            novos = {k: v for k, v in lido.items() if k in CAMPOS}
+        except (OSError, ValueError, AttributeError):
+            return
+        with self._tranca:
+            self._dados = novos
 
     def _na_base(self):
         return self._documento is not None and self._documento.modo() == "base"

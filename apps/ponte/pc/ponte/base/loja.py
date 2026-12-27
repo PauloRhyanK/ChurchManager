@@ -61,6 +61,10 @@ class ErroDaBase(ValueError):
     """A Base recusou o pedido ou nao conseguiu gravar. Nada foi gravado."""
 
 
+class MudouNaBase(ErroDaBase):
+    """O documento mudou entre a leitura e a gravacao (`gravar(se_rev=)`)."""
+
+
 class _Lote:
     """Arquivos provisorios prontos para ir ao lugar juntos.
 
@@ -180,6 +184,11 @@ class Base:
         with self._tranca:
             return tuple(self._indice["sensiveis"])
 
+    def revisao_de(self, *documentos):
+        """{nome: a ultima revisao que mudou aquele documento, ou 0}."""
+        with self._tranca:
+            return {nome: self._indice["documentos"].get(nome, 0) for nome in documentos}
+
     def ler(self, documento):
         """Uma copia do documento, ou None se ele nao existe."""
         with self._tranca:
@@ -213,10 +222,16 @@ class Base:
     # ------------------------------------------------------------------
     # Gravar
     # ------------------------------------------------------------------
-    def gravar(self, documento, dados, quem):
+    def gravar(self, documento, dados, quem, se_rev=None):
         """Valida, grava e devolve a revisao. Sem diferenca, nao grava nada e
-        devolve a revisao atual. Recusa ou falha de disco: ErroDaBase."""
+        devolve a revisao atual. Recusa ou falha de disco: ErroDaBase.
+
+        `se_rev`: so grava se a ultima revisao deste documento ainda e essa
+        (0: ele ainda nao existe); senao MudouNaBase. E como o importador nao
+        poe um arquivo lido antes por cima de uma gravacao mais nova."""
         with self._tranca:
+            if se_rev is not None and self._indice["documentos"].get(documento, 0) != se_rev:
+                raise MudouNaBase("o documento '{}' mudou na Base nesse meio-tempo".format(documento))
             antes = self._indice["rev"]
             rev = self._gravar(documento, dados, quem)
         self._emitir([documento], antes, rev)
@@ -260,8 +275,13 @@ class Base:
         self._ouvintes.append(fn)
 
     def _emitir(self, nomes, antes, depois, sempre=False):
-        if (depois == antes and not sempre) or not self._ouvintes:
+        if depois == antes and not sempre:
             return
+        self.avisar_mudanca(nomes, depois)
+
+    def avisar_mudanca(self, nomes, depois):
+        """Chama quem se inscreveu em `ao_mudar` (ver `adiar` em
+        aplicar_de_fora)."""
         for fn in list(self._ouvintes):
             try:
                 fn(list(nomes), depois)
@@ -347,7 +367,7 @@ class Base:
             return {"id": self._indice["id"], "rev": self._indice["rev"], "documentos": documentos,
                     "revisoes": copy.deepcopy(linhas), "sensiveis": sorted(sensiveis)}
 
-    def aplicar_de_fora(self, pacote, substituir=False):
+    def aplicar_de_fora(self, pacote, substituir=False, adiar=None):
         """Grava o pacote que veio do principal (`desde` de la) e devolve a
         revisao daqui.
 
@@ -358,7 +378,11 @@ class Base:
 
         `substituir=True` (a copia divergiu do principal; o pacote e o
         `desde(0)` inteiro): troca tudo pelo pacote mesmo com revisao menor,
-        pelo mesmo caminho do id diferente. A pasta conflito/ fica aqui."""
+        pelo mesmo caminho do id diferente. A pasta conflito/ fica aqui.
+
+        `adiar` (uma lista): em vez de avisar quem acompanha, guarda nela
+        (nomes, rev), e quem chamou avisa depois com `avisar_mudanca`, ja sem
+        a tranca que estiver segurando."""
         with self._tranca:
             antes, id_antes = self._indice["rev"], self._indice["id"]
             nomes_antes = set(self._indice["documentos"])
@@ -370,7 +394,10 @@ class Base:
             else:
                 nomes = sorted(n for n, r in self._indice["documentos"].items() if r > antes)
         # Recomecar pode cair no mesmo numero de revisao com outro conteudo.
-        self._emitir(nomes, antes, rev, sempre=recomecou)
+        if adiar is None:
+            self._emitir(nomes, antes, rev, sempre=recomecou)
+        elif rev != antes or recomecou:
+            adiar.append((nomes, rev))
         return rev
 
     def _aplicar_de_fora(self, pacote, substituir=False):

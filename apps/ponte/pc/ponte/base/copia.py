@@ -69,13 +69,23 @@ class Copia:
     def uma_vez(self):
         """A revisao depois de aplicar o que veio do principal; None se falhou.
         Nunca levanta excecao."""
+        rev, avisos = self._buscar_e_aplicar()
+        for nomes, da_revisao in avisos:
+            self._base.avisar_mudanca(nomes, da_revisao)
+        return rev
+
+    def _buscar_e_aplicar(self):
+        """(rev ou None, avisos adiados). Os modulos sao avisados FORA da
+        tranca: um modulo que esta salvando segura a tranca dele enquanto
+        espera a copia, e avisar com a tranca da copia na mao pararia os dois."""
+        avisos = []
         with self._tranca:
             try:
-                return self._uma_vez()
+                return self._uma_vez(avisos), avisos
             except Exception as erro:
-                return self._falhou("a cópia não foi gravada ({})".format(type(erro).__name__))
+                return self._falhou("a cópia não foi gravada ({})".format(type(erro).__name__)), avisos
 
-    def _uma_vez(self):
+    def _uma_vez(self, avisos):
         rev_antes, id_antes, marca = self._base.rev(), self._base.id(), self._base.marca()
         try:
             corpo, codigo = self._buscar(rev_antes, id_antes, marca)
@@ -99,7 +109,7 @@ class Copia:
                 # Sem guardar o que so daqui tinha, a copia nao troca nada.
                 return self._falhou("as mudanças só deste PC não foram guardadas ({})".format(type(erro).__name__))
         try:
-            rev = self._base.aplicar_de_fora(corpo, substituir=divergiu)
+            rev = self._base.aplicar_de_fora(corpo, substituir=divergiu, adiar=avisos)
         except Exception as erro:
             return self._falhou("a cópia recebida não foi gravada ({})".format(type(erro).__name__))
         if pasta is not None:
@@ -122,14 +132,19 @@ class Copia:
             self._anotar("cópia da Base falhou", nivel="aviso", erro=motivo)
         return None
 
-    def esperar(self, rev, ate=5.0):
+    def esperar(self, rev, ate=5.0, nome=None):
         """Busca no principal (`uma_vez`) ate a revisao daqui chegar a `rev`,
         ou ate passarem `ate` segundos. True se chegou. Busca pelo menos uma
         vez: a revisao daqui pode ja ter o numero `rev` e ser outra (uma Base
-        que gravou sozinha enquanto o principal estava fora)."""
+        que gravou sozinha enquanto o principal estava fora).
+
+        `nome`: o documento que esta sendo gravado. Quem espera e o modulo
+        dele, com a tranca do modulo na mao; os avisos dos outros documentos
+        saem por outra linha, para nao esperar a tranca de outro modulo."""
         limite = time.monotonic() + max(0.0, float(ate))
         while True:
-            self.uma_vez()
+            _rev, avisos = self._buscar_e_aplicar()
+            self._avisar_de_quem_espera(avisos, nome)
             atual = _rev_de(self._base)
             if atual is not None and atual >= rev:
                 return True
@@ -137,6 +152,19 @@ class Copia:
             if falta <= 0:
                 return False
             time.sleep(min(PAUSA_AO_ESPERAR, falta))
+
+    def _avisar_de_quem_espera(self, avisos, nome):
+        outros = []
+        for nomes, rev in avisos:
+            daqui = [n for n in nomes if nome is None or n in (nome, nome + "_segredos")]
+            if daqui:
+                self._base.avisar_mudanca(daqui, rev)
+            resto = [n for n in nomes if n not in daqui]
+            if resto:
+                outros.append((resto, rev))
+        if outros:
+            threading.Thread(target=lambda: [self._base.avisar_mudanca(n, r) for n, r in outros],
+                             name="avisos-da-copia", daemon=True).start()
 
     def retrato(self):
         """{"ok": True/False/None, "em": instante da ultima copia boa ou None,
@@ -220,7 +248,7 @@ class Encaminhador:
         rev = resposta.get("rev")
         if not isinstance(rev, int) or isinstance(rev, bool):
             raise ErroDaBase("o principal respondeu sem a revisão")
-        if not self._copia.esperar(rev, self.ate):
+        if not self._copia.esperar(rev, self.ate, nome=nome):
             # Gravou la; a copia chega na volta seguinte do laco.
             self._copia._anotar("cópia ainda não voltou", nivel="aviso", documento=nome, rev=rev)
         return rev

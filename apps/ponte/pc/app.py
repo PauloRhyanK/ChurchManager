@@ -254,7 +254,9 @@ if _porta_base is not None:
 _ajustes = mod_ajustes.Ajustes(DADOS, _doc("ajustes"))
 if _porta_base is not None:
     # Modo base: um desfazer ou o _ajustes.json editado a mao valem sem reiniciar.
-    _porta_base.ao_mudar("ajustes", lambda: _refazer_config_com_ajustes())
+    _porta_base.ao_mudar("ajustes", lambda: _ajustes_de_fora())
+    # O cadastro de aparelhos desfeito ou vindo da copia tambem.
+    _porta_base.ao_mudar("aparelhos", lambda: _cadastro_de_fora())
 
 
 # So a `paleta` (onde ficam os canais de cor): segundo o config.exemplo, nenhum
@@ -314,6 +316,23 @@ def _aplicar_ativo(cad):
             _registrar_trajetos()
         except Exception as erro:
             print("[aviso] cenas de movimento não remontadas depois de ativar o cadastro: {}".format(erro))
+
+
+def _cadastro_de_fora():
+    """A Base mudou o cadastro de aparelhos por outro caminho (desfazer, copia
+    do principal, Base do instalador): aplica como o Ativar. Aplicar de novo o
+    que ja vale nao mexe no motor. Sem cadastro valido (desfeito o primeiro),
+    os grupos do config.yaml so voltam ao reiniciar: aqui nada muda no ar."""
+    if not _config_base["valor"]:
+        return      # antes de a Ponte carregar o config, que ja le o cadastro
+    lido = _porta_base.ler("aparelhos")
+    if lido is None:
+        return      # esta igreja ainda nao tem cadastro
+    cadastro = mod_aparelhos.ativo_de(lido)
+    if cadastro is None:
+        print("[aviso] a Base ficou sem cadastro de aparelhos válido: vale ao reiniciar a Ponte")
+        return
+    _aplicar_ativo(cadastro)
 
 
 def _receber_cadastro(cad):
@@ -6229,8 +6248,10 @@ def _barrar_operador(escrita):
     if escrita and request.headers.get("X-Ponte-Operador") != "1":
         return jsonify({"erro": "pedido sem a marca do painel do operador"}), 403
     if escrita and not local and not _acesso.pode_comandar(aparelho):
-        texto = ("este aparelho só acompanha" if aparelho["perfil"] == "acompanhar"
-                 else "a intervenção do supervisor não está liberada no PC da projeção")
+        texto = {"acompanhar": "este aparelho só acompanha",
+                 "pc": "este é outro PC da Ponte: ele grava pela Base, mas não comanda. Para comandar, "
+                       "pareie o navegador como operador"}.get(
+                     aparelho["perfil"], "a intervenção do supervisor não está liberada no PC da projeção")
         return jsonify({"erro": texto, "so_acompanha": True}), 403
     g.autor = "PC da projeção" if local else "{} ({})".format(aparelho["nome"], aparelho["perfil"])
     g.local = local
@@ -6515,7 +6536,29 @@ def _receber_base_do_instalador():
                          erro=type(erro).__name__)
 
 
+_ligando_a_base = {"valor": False}
+
+
+def _reler_da_base():
+    """Os objetos criados antes de a Base ligar (beam, avisos, preparadas,
+    ajustes...) leram o arquivo. Os documentos que valem pela Base sao lidos
+    de novo; quem ja tem o mesmo conteudo nao muda nada. Com tudo no modo
+    arquivo, nao faz nada."""
+    if _porta_base is not None:
+        _porta_base.avisar(sorted(nome for nome, modo in _porta_base.modos().items() if modo == "base"))
+
+
 def _ligar_base(lacos=True):
+    """Ver _ligar_base_deste_pc. Enquanto liga, o estudio de som nao reinicia:
+    na partida ele sobe depois, ja com o config certo."""
+    _ligando_a_base["valor"] = True
+    try:
+        _ligar_base_deste_pc(lacos)
+    finally:
+        _ligando_a_base["valor"] = False
+
+
+def _ligar_base_deste_pc(lacos):
     """Liga a Base deste PC. No principal: guarda os originais, importa os
     arquivos, confere com o config e passa a acompanha-los. Num secundario:
     busca a copia no principal. `lacos=False` (testes) nao liga as linhas
@@ -6535,12 +6578,13 @@ def _ligar_base(lacos=True):
         if _maquina["principal"] is None:
             _importador = mod_base_importar.Importador(
                 _base, DADOS, caminhos={"config.yaml": CAMINHO_CONFIG},
-                autor_recente=_autor_recente, registrar=_registro.anotar)
+                autor_recente=_autor_recente, registrar=_registro.anotar, porta=_porta_base)
             _importador.guardar_originais()
             feito = _importador.importar_tudo()
             _registro.anotar("Base importada", origem="base", rev=_base.rev(),
                              documentos=len(feito.get("importados") or []),
                              falhas=sorted((feito.get("falhas") or {}).keys()))
+            _reler_da_base()
             _conferir_base()
             if lacos:
                 _importador.comecar()
@@ -6550,6 +6594,7 @@ def _ligar_base(lacos=True):
             # Passo B: o que uma tela grava aqui no modo base vai ao principal.
             _ligar_porta(False, encaminhar=mod_base_copia.Encaminhador(
                 _pedir_ao_principal, _copia, lambda: mod_base_copia.ler_token(DADOS)))
+            _reler_da_base()
             if lacos:
                 _copia.comecar()
             print("  [base] cópia da Base buscada no principal")
@@ -6859,7 +6904,14 @@ def _refazer_config_com_ajustes(novos=None):
     som_antes = copy.deepcopy(_config.get("som") or {})
     _config = mod_ajustes.aplicar(_config_base["valor"], _ajustes.atuais() if novos is None else novos)
     _reindexar_cues()
-    _som_reaplicar(som_antes)
+    if not _ligando_a_base["valor"]:
+        _som_reaplicar(som_antes)
+
+
+def _ajustes_de_fora():
+    """O _ajustes.json ou os ajustes da Base mudaram sem passar pela tela."""
+    _ajustes.recarregar()
+    _refazer_config_com_ajustes()
 
 
 @app.post("/api/configuracoes")
@@ -9506,11 +9558,13 @@ def _acao_do_plano(tipo, dados):
         return {"ok": True, "titulo": vaga.get("rotulo") or vaga["id"], "detalhe": "escolhida" if ref else "vazia"}, 200
     if tipo == "plano_hora":
         hora = str(dados.get("hora") or "").strip()
-        try:
-            _plano.definir_hora(hora)
-        except ValueError:
+        if not mod_plano._HORA.match(hora):
             return {"erro": "a hora tem que ser assim: 18:00"}, 400
-        _guardar_hora_do_culto(hora)
+        try:      # a Base primeiro: recusada, o Plano do dia tambem nao muda
+            _guardar_hora_do_culto(hora)
+        except _FALHA_AO_GRAVAR as erro:
+            return {"erro": "não deu para gravar: {}".format(erro)}, 500
+        _plano.definir_hora(hora)
         return {"ok": True, "titulo": "Culto às " + hora, "detalhe": "os horários automáticos contam a partir daqui"}, 200
     if tipo == "plano_ordem":
         ordem_id = str(dados.get("ordem") or "")
@@ -10435,6 +10489,16 @@ def _guardar_preparada(mapa, texto, substitui=None, conf=None):
     return _preparadas.guardar(mapa, slides, texto, substitui)
 
 
+def _tentar_guardar_preparada(mapa, texto, substitui, conf):
+    """"" se ficou em Preparadas; senao, o aviso para a tela. A musica ja foi
+    ao Holyrics (ou o texto esta na resposta): a recusa nao derruba o pedido."""
+    try:
+        _guardar_preparada(mapa, texto, substitui, conf)
+        return ""
+    except _FALHA_AO_GRAVAR as erro:
+        return "Não ficou em Preparadas: {}.".format(erro)
+
+
 def _letras_cm():
     cm = _pecas.get("letras_cm")
     return cm if isinstance(cm, mod_letras_cm.LetrasChurchManager) else None
@@ -10619,20 +10683,21 @@ def conteudo_salvar():
         else:
             feito = adaptador.criar_musica(mapa, texto, conf=conf)
     except mod_projecao.NaoSuportado as erro:
-        _guardar_preparada(mapa, texto, dados.get("holyrics_id") if modo == "atualizar" else None, conf)
+        faltou = _tentar_guardar_preparada(mapa, texto, dados.get("holyrics_id") if modo == "atualizar" else None, conf)
         _anotar("Música: " + mapa["titulo"], True, "preparada para colar no Holyrics", _autor())
         return jsonify({"ok": True, "assistido": True, "texto": texto, "titulo": mapa["titulo"],
                         "churchmanager": _espelhar_no_cm(mapa, dados.get("holyrics_id") if modo == "atualizar" else None, modo),
-                        "motivo": str(erro), "instrucao": erro.alternativa + " Ela também ficou em Conteúdo › Preparadas "
-                        "(pesquisa web do Holyrics ou arquivo de importação)."}), 200
+                        "motivo": str(erro), "instrucao": erro.alternativa + " " + (faltou or "Ela também ficou em Conteúdo › Preparadas "
+                        "(pesquisa web do Holyrics ou arquivo de importação).")}), 200
     except Exception as erro:
         return jsonify({"erro": "o Holyrics não gravou: " + str(erro)[:160]}), 502
     if feito["via"] == "editor":
-        _guardar_preparada(mapa, texto, None, conf)
+        faltou = _tentar_guardar_preparada(mapa, texto, None, conf)
         _anotar("Música aberta no editor do Holyrics: " + mapa["titulo"], True, "falta salvar no Holyrics", _autor())
         return jsonify({"ok": True, "assistido": False, "editor": True, "texto": texto, "titulo": mapa["titulo"],
                         "churchmanager": _espelhar_no_cm(mapa, dados.get("holyrics_id") if modo == "atualizar" else None, modo),
-                        "instrucao": "O Holyrics abriu o editor de música já preenchido. Confira e clique em Salvar lá."})
+                        "instrucao": ("O Holyrics abriu o editor de música já preenchido. Confira e clique em Salvar lá. "
+                                       + faltou).strip()})
     _anotar("Música gravada: " + mapa["titulo"], True, modo, _autor())
     return jsonify({"ok": True, "assistido": False, "holyrics_id": feito["id"], "titulo": mapa["titulo"],
                     "churchmanager": _espelhar_no_cm(mapa, feito.get("id"), modo)})
@@ -11541,7 +11606,11 @@ def _som_preencher():
             _anotar("Estúdio de som", True, "; ".join(notas), "som")
         return
     antes = copy.deepcopy(_config.get("som") or {})
-    novos = _ajustes.salvar(mudancas)
+    try:
+        novos = _ajustes.salvar(mudancas)
+    except _FALHA_AO_GRAVAR as erro:      # nada foi gravado: tenta de novo na proxima partida
+        _anotar("Estúdio de som", False, "não deu para gravar o que foi achado: {}".format(erro), "som")
+        return
     _config = mod_ajustes.aplicar(_config_base["valor"], novos)
     _anotar("Estúdio de som preenchido sozinho", True, "; ".join(notas), "som")
     print("  [som] preenchido sozinho: " + "; ".join(notas))

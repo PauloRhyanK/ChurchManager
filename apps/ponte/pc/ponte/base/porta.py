@@ -59,12 +59,19 @@ class Porta:
         self._escritores = {}       # nome -> fn(caminho, dados)
         self._ouvintes = {}         # nome -> [fn()]
         self._ouvidas = set()       # id das Bases em que a porta ja se inscreveu
+        # Um espelho por vez, sempre com o que a Base tem agora. Com ela na mao
+        # nenhum modulo e avisado.
+        self._tranca_do_espelho = threading.Lock()
+        self._espelhado = {}        # nome -> revisoes do documento que o arquivo ja tem
 
     # -- ligar ---------------------------------------------------------------------
     def ligar(self, base, principal, valendo=(), arquivo=(), encaminhar=None, quem_agora=None):
         """Liga (ou troca) a Base. `valendo`/`arquivo`: nomes de documento, ou
         "todos". `encaminhar(nome, mudancas, rev_da_copia, quem) -> rev` so num
         secundario. `quem_agora()` da o autor quando quem grava nao diz."""
+        espelhado = {doc.nome: _versao(base, doc.nome) for doc in catalogo.do_destino("base")} if base else {}
+        with self._tranca_do_espelho:
+            self._espelhado = espelhado
         with self._tranca:
             self._base = base
             self._principal = bool(principal)
@@ -144,7 +151,11 @@ class Porta:
             return base.rev()
         if encaminhar is None:
             raise ErroDaBase("este PC ainda não grava pela Base")
-        return encaminhar(nome, mudancas, base.rev(), quem)
+        rev = encaminhar(nome, mudancas, base.rev(), quem)
+        with self._tranca:      # a copia pode ter voltado por outra linha
+            self._geracao += 1
+            self._memoria.pop(nome, None)
+        return rev
 
     def escritor(self, nome, fn):
         """`fn(caminho, dados)` grava o arquivo deste documento (no modo
@@ -224,19 +235,41 @@ class Porta:
                 ouvintes = list(self._ouvintes.get(nome, ()))
             if self.modo(nome) != "base":
                 continue
-            try:
-                dados = conferir.documento_com_segredos(base, nome)
-                if dados is not None and self._ler_arquivo(nome) != dados:
-                    self._escrever_arquivo(nome, dados)
-            except Exception as erro:      # noqa: BLE001
-                self._anotar("espelho da Base não gravado", nivel="aviso", documento=nome,
-                             erro=type(erro).__name__)
+            with self._tranca_do_espelho:
+                self._espelhar(base, nome)
             for fn in ouvintes:
                 try:
                     fn()
                 except Exception as erro:      # noqa: BLE001
                     self._anotar("módulo não recarregou a Base", nivel="aviso", documento=nome,
                                  erro=type(erro).__name__)
+
+    def _espelhar(self, base, nome):
+        """O arquivo de `nome` igual ao que a Base tem agora. False se nao
+        gravou. Com `_tranca_do_espelho` na mao."""
+        try:
+            versao = _versao(base, nome)
+            dados = conferir.documento_com_segredos(base, nome)
+            if dados is not None and self._ler_arquivo(nome) != dados:
+                self._escrever_arquivo(nome, dados)
+        except Exception as erro:      # noqa: BLE001
+            self._anotar("espelho da Base não gravado", nivel="aviso", documento=nome,
+                         erro=type(erro).__name__)
+            return False
+        self._espelhado[nome] = versao
+        return True
+
+    def espelho_em_dia(self, nome):
+        """Para o importador, antes de ler o arquivo de um documento no modo
+        base: as revisoes da Base que o arquivo ja tem ({documento: rev}, para
+        `gravar(se_rev=)`), ou None se o espelho esta atrasado e nao grava.
+        Sem isto, um espelho velho pareceria uma edicao a mao."""
+        with self._tranca:
+            base = self._base
+        with self._tranca_do_espelho:
+            if self._espelhado.get(nome) != _versao(base, nome) and not self._espelhar(base, nome):
+                return None
+            return dict(self._espelhado[nome])
 
     def _caminho(self, doc):
         return self._caminhos.get(doc.origem) or os.path.join(self._raiz, *doc.origem.split("/"))
@@ -291,6 +324,10 @@ class Porta:
             self._registrar(o_que, **campos)
         except Exception:      # noqa: BLE001
             pass      # o registro nunca derruba a porta
+
+
+def _versao(base, nome):
+    return base.revisao_de(nome, nome + importar.SUFIXO_SEGREDOS)
 
 
 class Alca:
