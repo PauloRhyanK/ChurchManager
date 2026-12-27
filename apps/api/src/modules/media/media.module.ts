@@ -53,6 +53,9 @@ import { FacePurgeService } from './photos/faces/face-purge.service';
 import { PersonMatchesController } from './photos/faces/person-matches.controller';
 import { PersonMatchesService } from './photos/faces/person-matches.service';
 import { ReferencePhotosService } from './photos/faces/reference-photos.service';
+import { AlbumOfferController } from './photos/offer/album-offer.controller';
+import { MediaAlbumClosingService } from './photos/offer/media-album-closing.service';
+import { MediaAlbumOfferService } from './photos/offer/media-album-offer.service';
 import { MediaPhotoNoticesService } from './photos/offer/media-photo-notices.service';
 import { MediaPhotoOrdersService } from './photos/offer/media-photo-orders.service';
 import { MediaPhotoPackagesService } from './photos/offer/media-photo-packages.service';
@@ -135,6 +138,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
     PublicUploadLinksController,
     UploadBatchesController,
     AlbumsController,
+    AlbumOfferController,
     PhotoSettingsController,
     DeliverablesController,
     TaskUploadsController,
@@ -247,6 +251,8 @@ import { MediaWorkerService } from './worker/media-worker.service';
     SiteEnrollmentService,
     FaceEnrollmentReviewService,
     SitePhotosService,
+    MediaAlbumOfferService,
+    MediaAlbumClosingService,
     PhotoOfferRegistrar,
   ],
   exports: [

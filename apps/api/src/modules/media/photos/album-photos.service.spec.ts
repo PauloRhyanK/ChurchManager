@@ -68,7 +68,7 @@ test('409 sem mudar nada: destacar foto que processa ou falhou, apagar destaque,
   await assert.rejects(() => a.photos.batch(USER, ALBUM, { ids: ['p3'], action: 'HIGHLIGHT' }), ConflictException);
   await assert.rejects(() => a.photos.batch(USER, ALBUM, { ids: ['p1', 'p4'], action: 'DELETE' }), ConflictException);
   assert.deepEqual([a.db.photo('p1').highlight, a.db.photos().length, a.storage.deleted.length], [false, 4, 0]);
-  for (const status of ['READY', 'PUBLISHED', 'CLOSED']) {
+  for (const status of ['READY', 'CLOSED']) {
     const b = build({ album: { status }, photos: [photo('p1')] });
     await assert.rejects(() => b.photos.batch(USER, ALBUM, { ids: ['p1'], action: 'EXCLUDE', reason: 'QUALITY' }), ConflictException);
     await assert.rejects(() => b.photos.batch(USER, ALBUM, { ids: ['p1'], action: 'DELETE' }), ConflictException);

@@ -175,7 +175,7 @@ function buildOffer() {
   const eraser = new AlbumPhotoEraser(prisma, priv);
   const matches = new PersonMatchesService(prisma, priv, audit);
   const assets = new MediaAssetsService(prisma, priv, jobs, audit);
-  const photos = new AlbumPhotosService(prisma, albums, assets, {} as never, eraser, priv, jobs, audit, uploads, purge, matches);
+  const photos = new AlbumPhotosService(prisma, albums, assets, {} as never, eraser, priv, jobs, audit, uploads, purge, matches, packages);
   return {
     consents, memberSettings, engine, gate, gateOff, albumNotices, purge, recognition, references, enrollments, uploads, albums, eraser, matches, photos, zip,
     orders, c, prisma, audit, storage, asaas, mails, mailer, config, jobs, settings, origins, credentials, notices, packages,

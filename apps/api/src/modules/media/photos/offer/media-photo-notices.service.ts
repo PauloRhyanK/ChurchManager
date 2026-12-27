@@ -14,7 +14,8 @@ import { JOB_PHOTO_NOTICE } from './photo-offer.constants';
 export type PhotoNotice =
   | { kind: 'OFFER' | 'RELEASED' | 'LAST_DAYS'; packageId: string }
   | { kind: 'ENROLLMENT_REJECTED'; memberId: string; reason: string }
-  | { kind: 'LAST_DAYS_TEAM'; albumId: string; offered: number }
+  /** `offered` nulo: o álbum não foi publicado. */
+  | { kind: 'LAST_DAYS_TEAM'; albumId: string; offered: number | null }
   | { kind: 'ENROLLMENTS_PENDING'; count: number }
   | { kind: 'REMOVAL_REQUEST'; albumId: string; memberName: string }
   | { kind: 'PAYMENT_TO_REFUND'; orderId: string; why: 'DUPLICATE' | 'NO_PHOTOS' };
@@ -99,7 +100,7 @@ export class MediaPhotoNoticesService {
         return this.toTeam(tenantId, `/midia/fotos/${album.id}`, {
           kind: notice.kind,
           albumTitle: album.title,
-          count: notice.offered,
+          count: notice.offered ?? undefined,
           untilLabel: dateLabel(album.closesAt),
         });
       }

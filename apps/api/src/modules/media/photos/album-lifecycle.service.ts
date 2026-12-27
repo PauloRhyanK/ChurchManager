@@ -7,10 +7,11 @@ import { addDays } from '../../ledger/core/ledger-dates';
 import { MediaJobsService } from '../worker/media-jobs.service';
 import { lockAlbum } from './album-lock';
 import { AlbumNoticesService } from './album-notices.service';
-import { assertAlbumTransition, closeDeletablePhotosWhere } from './album-rules';
+import { assertAlbumTransition, closeDeletablePhotosWhere, notAllowedIn } from './album-rules';
 import type { AlbumAction, AlbumCloseStats, MediaAlbumDto } from './album.types';
 import { albumAssetsWhere, AlbumsService, liveUploadsWhere } from './albums.service';
 import { AlbumRecognitionService } from './faces/album-recognition.service';
+import { MediaPhotoPackagesService } from './offer/media-photo-packages.service';
 import { ALBUM_TX, JOB_CLOSE_ALBUM } from './photos.constants';
 import { PhotoSettingsService } from './photo-settings.service';
 
@@ -27,6 +28,7 @@ export class AlbumLifecycleService {
     private readonly jobs: MediaJobsService,
     private readonly audit: AuditService,
     private readonly recognition: AlbumRecognitionService,
+    private readonly packages: MediaPhotoPackagesService,
   ) {}
 
   async closeUploads(user: AuthUser, albumId: string): Promise<MediaAlbumDto> {
@@ -41,7 +43,7 @@ export class AlbumLifecycleService {
   async finishCuration(user: AuthUser, albumId: string): Promise<MediaAlbumDto> {
     const { offerDays } = await this.settings.get(user.tenantId);
     const readyAt = new Date();
-    const data = { readyAt, closesAt: addDays(readyAt, offerDays) };
+    const data = { readyAt, closesAt: addDays(readyAt, offerDays), closeNoticeAt: null };
     const album = await this.move(user, albumId, 'FINISH_CURATION', data, async (tx) => {
       const busy = await tx.mediaAsset.count({
         where: { ...albumAssetsWhere(user.tenantId, albumId), OR: [liveUploadsWhere(), { status: 'PROCESSING' }] },
@@ -54,7 +56,7 @@ export class AlbumLifecycleService {
     return this.respond(user, album);
   }
 
-  /** `closeNoticeAt` fica: o aviso de prazo vencido é um por álbum. */
+  /** O aviso de últimos dias (`closeNoticeAt`) recomeça quando a curadoria é concluída de novo. */
   async reopenCuration(user: AuthUser, albumId: string): Promise<MediaAlbumDto> {
     return this.respond(user, await this.move(user, albumId, 'REOPEN_CURATION', { readyAt: null, closesAt: null }, (tx) =>
       this.recognition.assertNotRunning(user.tenantId, albumId, tx),
@@ -62,13 +64,16 @@ export class AlbumLifecycleService {
   }
 
   /**
-   * Encerra na hora, guarda os números e deixa na fila o job que apaga o que não é destaque.
-   * Não tem volta. `actor` nulo = o sistema.
+   * Encerra na hora, expira o que estava só oferecido, guarda os números e deixa na fila o job que
+   * apaga o que não é destaque nem foi entregue. Não tem volta. `dueBy`: só se o prazo já venceu
+   * nessa hora, quando quem encerra é o sistema.
    */
-  async close(tenantId: string, albumId: string, actor: AuditActor | null): Promise<MediaAlbum> {
+  async close(tenantId: string, albumId: string, actor: AuditActor | null, dueBy?: Date): Promise<MediaAlbum> {
     return this.prisma.$transaction(async (tx) => {
       const before = await lockAlbum(tx, tenantId, albumId);
       const status = assertAlbumTransition('CLOSE', before.status);
+      if (dueBy && (!before.closesAt || before.closesAt > dueBy)) throw notAllowedIn(before.status);
+      await this.packages.expireOffered(tx, tenantId, albumId);
       const count = (where: Prisma.MediaAlbumPhotoWhereInput) => tx.mediaAlbumPhoto.count({ where });
       const closeStats: AlbumCloseStats = {
         photos: await count({ albumId }),
@@ -87,6 +92,7 @@ export class AlbumLifecycleService {
           action: 'CLOSE',
           before: { status: before.status },
           after: closeStats,
+          ...(actor ? {} : { meta: { auto: true } }),
         },
         tx,
       );

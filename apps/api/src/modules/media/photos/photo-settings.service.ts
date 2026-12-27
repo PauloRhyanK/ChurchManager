@@ -16,6 +16,9 @@ export type PhotoSettingsDto = {
   watermarkOpacity: number;
   offerDays: number;
   notifyEmails: string[];
+  /** `null` = texto padrão. */
+  contributionText: string | null;
+  lastDaysNotice: number;
 };
 
 const BAD_LOGO = "A marca d'água precisa ser um PNG ativo do acervo.";
@@ -28,10 +31,12 @@ export function toPhotoSettingsDto(s: MediaPhotoSettings): PhotoSettingsDto {
     watermarkOpacity: s.watermarkOpacity,
     offerDays: s.offerDays,
     notifyEmails: s.notifyEmails,
+    contributionText: s.contributionText,
+    lastDaysNotice: s.lastDaysNotice,
   };
 }
 
-/** Configurações das fotos do culto: marca d'água, prazo de guarda e e-mails avisados. */
+/** Configurações das fotos do culto: marca d'água, prazo de guarda, oferta e e-mails avisados. */
 @Injectable()
 export class PhotoSettingsService {
   constructor(
@@ -54,6 +59,8 @@ export class PhotoSettingsService {
       watermarkOpacity: dto.watermarkOpacity,
       offerDays: dto.offerDays,
       notifyEmails: dto.notifyEmails,
+      contributionText: dto.contributionText ?? null,
+      lastDaysNotice: dto.lastDaysNotice,
     };
     if (data.watermarkAssetId) await this.logoOrThrow(tenantId, data.watermarkAssetId);
     const before = await this.get(tenantId);

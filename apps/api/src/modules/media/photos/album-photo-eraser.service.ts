@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { PrivateStorageService } from '../../storage/private-storage.service';
 import { lockAlbumRow } from './album-lock';
@@ -21,11 +22,14 @@ export class AlbumPhotoEraser {
     private readonly storage: PrivateStorageService,
   ) {}
 
-  /** Devolve quantas apagou; `onErased` diz quais, inclusive quando a chamada termina em erro. */
-  async erase(photos: PhotoWithAsset[], onErased?: (photo: PhotoWithAsset) => void): Promise<number> {
+  /**
+   * Devolve quantas apagou; `onErased` diz quais, inclusive quando a chamada termina em erro. `still`:
+   * condição que a foto ainda precisa cumprir, conferida com o álbum trancado.
+   */
+  async erase(photos: PhotoWithAsset[], onErased?: (photo: PhotoWithAsset) => void, still?: Prisma.MediaAlbumPhotoWhereInput): Promise<number> {
     let erased = 0;
     for (let i = 0; i < photos.length; i += PARALLEL) {
-      const claimed = await this.claim(photos.slice(i, i + PARALLEL));
+      const claimed = await this.claim(photos.slice(i, i + PARALLEL), still);
       const results = await Promise.allSettled(
         claimed.map(async ({ photo, keys }) => {
           await this.deleteObjects(keys);
@@ -45,11 +49,11 @@ export class AlbumPhotoEraser {
    * refazer a marca d'água e terminar o processamento não valem mais para ele. O álbum fica trancado
    * enquanto isso, como no destaque. As chaves são lidas depois da reivindicação.
    */
-  private async claim(photos: PhotoWithAsset[]): Promise<{ photo: PhotoWithAsset; keys: string[] }[]> {
+  private async claim(photos: PhotoWithAsset[], still?: Prisma.MediaAlbumPhotoWhereInput): Promise<{ photo: PhotoWithAsset; keys: string[] }[]> {
     const ids = photos.map((p) => p.assetId);
     const rows = await this.prisma.$transaction(async (tx) => {
       for (const albumId of [...new Set(photos.map((p) => p.albumId))].sort()) await lockAlbumRow(tx, albumId);
-      const where = { id: { in: ids }, albumPhoto: { highlight: false } };
+      const where: Prisma.MediaAssetWhereInput = { id: { in: ids }, albumPhoto: { ...still, highlight: false } };
       await tx.mediaAsset.updateMany({ where, data: { status: 'FAILED', processingError: INTERRUPTED } });
       return tx.mediaAsset.findMany({
         where,

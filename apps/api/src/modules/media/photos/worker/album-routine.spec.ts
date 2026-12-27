@@ -4,20 +4,6 @@ import { ALBUM, build, many, photo, TENANT } from '../testing';
 
 const NOW = new Date('2026-12-20T12:00:00Z');
 
-test('prazo vencido: um aviso por álbum, mesmo com o e-mail falhando, e nada é apagado', async () => {
-  const { routine, mail, db, storage, jobs } = build({
-    albums: [{ status: 'READY', closesAt: new Date('2026-12-19T00:00:00Z') }],
-    photos: many(2),
-    settings: { notifyEmails: ['a@exemplo.org'] },
-    mailFails: true,
-  });
-  await routine.run(NOW);
-  await routine.run(NOW);
-  assert.equal(mail.attempts, 1);
-  assert.deepEqual([db.album().status, db.album().closeNoticeAt, storage.deleted.length], ['READY', NOW, 0]);
-  assert.equal(jobs.calls.length, 0);
-});
-
 test('encerramento parado (o job falhou três vezes): a rotina recoloca na fila, e só se não houver job vivo', async () => {
   const stuck = { albums: [{ status: 'CLOSED', closedAt: new Date('2026-12-20T10:00:00Z') }], photos: many(4) };
   const requeued = [{ tenantId: TENANT, type: 'CLOSE_ALBUM', payload: { albumId: ALBUM } }];

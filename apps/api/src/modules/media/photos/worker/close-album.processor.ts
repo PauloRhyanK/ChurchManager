@@ -66,7 +66,7 @@ export class CloseAlbumProcessor {
       orderBy: { id: 'asc' },
       take: CLOSE_ALBUM_BLOCK,
     });
-    const erased = await this.eraser.erase(photos);
+    const erased = await this.eraser.erase(photos, undefined, deletable);
     if ((await this.prisma.mediaAlbumPhoto.count({ where: deletable })) === 0) return 'done';
     return erased > 0 ? 'again' : 'wait';
   }

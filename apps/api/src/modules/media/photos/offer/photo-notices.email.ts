@@ -62,9 +62,16 @@ function content(i: PhotoNoticeEmailInput): { subject: string; heading: string; 
       };
     case 'LAST_DAYS_TEAM':
       return {
-        subject: `Últimos dias da oferta — ${album}`,
-        heading: 'Últimos dias da oferta',
-        lines: [`${album} encerra em ${i.untilLabel}. ${plural(i.count ?? 0, 'pacote ainda não foi liberado', 'pacotes ainda não foram liberados')}.`],
+        subject: `Últimos dias do álbum — ${album}`,
+        heading: 'Últimos dias do álbum',
+        lines: [
+          `${album} encerra em ${i.untilLabel}. ${
+            i.count === undefined
+              ? 'O álbum ainda não foi publicado.'
+              : `${plural(i.count, 'pacote ainda não foi liberado', 'pacotes ainda não foram liberados')}.`
+          }`,
+          'Ao encerrar, as fotos que não são destaque nem foram entregues são apagadas.',
+        ],
         button: 'Abrir o álbum',
       };
     case 'ENROLLMENTS_PENDING':

@@ -19,7 +19,7 @@ import {
   closeDeletablePhotosWhere,
   notAllowedIn,
 } from './album-rules';
-import type { AlbumCloseStats, AlbumCounts, AlbumSourceDto, MediaAlbumDto } from './album.types';
+import type { AlbumCloseStats, AlbumCounts, AlbumOfferCounts, AlbumSourceDto, MediaAlbumDto } from './album.types';
 import { AlbumRecognitionService } from './faces/album-recognition.service';
 import type { AlbumSourcesQueryDto, CreateAlbumDto, ListAlbumsQueryDto, UpdateAlbumDto } from './dto/photos.dto';
 import {
@@ -297,9 +297,10 @@ export class AlbumsService {
   }
 
   private async toDtos(albums: MediaAlbum[], user: AuthUser): Promise<MediaAlbumDto[]> {
-    const [totals, covers, recognitions] = await Promise.all([
+    const [totals, covers, offers, recognitions] = await Promise.all([
       this.countsFor(user.tenantId, albums),
       this.covers(user.tenantId, albums),
+      this.offerCounts(user.tenantId, albums),
       this.recognition.summaries(
         user.tenantId,
         albums.map((a) => a.id),
@@ -334,9 +335,30 @@ export class AlbumsService {
         recognition,
         createdBy: a.createdById ? { id: a.createdById, name: a.createdByName ?? '' } : null,
         createdAt: a.createdAt.toISOString(),
-        permissions: albumPermissions(access, a.status),
+        freeRelease: a.freeRelease,
+        offer: offers.get(a.id) ?? null,
+        permissions: albumPermissions(access, { status: a.status, closesAt: a.closesAt, recognitionStatus: recognition?.status }, now),
       };
     });
+  }
+
+  /** Só dos que já foram publicados. */
+  private async offerCounts(tenantId: string, albums: MediaAlbum[]): Promise<Map<string, AlbumOfferCounts>> {
+    const ids = albums.filter((a) => a.publishedAt).map((a) => a.id);
+    const out = new Map<string, AlbumOfferCounts>(ids.map((id) => [id, { packages: 0, viewed: 0, released: 0 }]));
+    if (ids.length === 0) return out;
+    const where = { tenantId, albumId: { in: ids } };
+    const [packages, viewed] = await Promise.all([
+      this.prisma.mediaPhotoPackage.groupBy({ by: ['albumId', 'status'], where, _count: { _all: true } }),
+      this.prisma.mediaPhotoPackage.groupBy({ by: ['albumId'], where: { ...where, firstViewedAt: { not: null } }, _count: { _all: true } }),
+    ]);
+    for (const g of packages) {
+      const c = out.get(g.albumId)!;
+      c.packages += g._count._all;
+      if (g.status === 'RELEASED') c.released += g._count._all;
+    }
+    for (const g of viewed) out.get(g.albumId)!.viewed = g._count._all;
+    return out;
   }
 
   private async photographers(album: MediaAlbum): Promise<{ id: string | null; name: string; photos: number }[]> {

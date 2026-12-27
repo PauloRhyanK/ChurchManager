@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { MediaJobsService } from '../../worker/media-jobs.service';
-import { AlbumNoticesService } from '../album-notices.service';
 import { closeDeletablePhotosWhere } from '../album-rules';
 import { ALBUM_ROUTINE_MINUTES, JOB_CLOSE_ALBUM } from '../photos.constants';
 
@@ -9,33 +8,17 @@ import { ALBUM_ROUTINE_MINUTES, JOB_CLOSE_ALBUM } from '../photos.constants';
 const GRACE_MS = ALBUM_ROUTINE_MINUTES * 60_000;
 const ORPHANS_PER_RUN = 500;
 
-/** Rotina `photos.albums`: aviso de prazo vencido, foto sem álbum e encerramento parado. Não apaga nada. */
+/** Rotina `photos.albums`: foto sem álbum e encerramento parado. Não apaga nada. */
 @Injectable()
 export class AlbumRoutine {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly notices: AlbumNoticesService,
     private readonly jobs: MediaJobsService,
   ) {}
 
   async run(now: Date = new Date()): Promise<void> {
-    await this.noticeOverdue(now);
     await this.adoptOrphans(now);
     await this.resumeClosing(now);
-  }
-
-  /** Um aviso por álbum: a marca vem antes do e-mail, que não volta atrás se falhar. */
-  private async noticeOverdue(now: Date): Promise<void> {
-    const albums = await this.prisma.mediaAlbum.findMany({
-      where: { status: 'READY', closesAt: { lte: now }, closeNoticeAt: null },
-    });
-    for (const album of albums) {
-      const { count } = await this.prisma.mediaAlbum.updateMany({
-        where: { id: album.id, status: 'READY', closeNoticeAt: null },
-        data: { closeNoticeAt: now },
-      });
-      if (count === 1) await this.notices.overdue(album);
-    }
   }
 
   /**

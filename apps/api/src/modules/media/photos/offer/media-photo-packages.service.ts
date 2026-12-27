@@ -73,7 +73,8 @@ export class MediaPhotoPackagesService {
 
   /**
    * Único caminho por onde pacotes nascem e crescem: ao publicar e, depois, pela rotina, que cobre
-   * conferência, marcação à mão e cadastro novo. Repetir não tem efeito.
+   * conferência, marcação à mão e cadastro novo. Também tira o oferecido que ficou sem foto. Repetir
+   * não tem efeito.
    */
   async syncAlbum(tenantId: string, albumId: string): Promise<{ created: number; itemsAdded: number }> {
     const out = await this.prisma.$transaction(async (tx) => {
@@ -97,6 +98,7 @@ export class MediaPhotoPackagesService {
       if (!album.freeRelease) {
         await this.notices.enqueueSpaced(tenantId, offered.map((packageId) => ({ kind: 'OFFER', packageId })), tx);
       }
+      const emptied = packages.filter((p) => p.status === 'OFFERED' && !photosOf.has(p.memberId)).map((p) => p.memberId);
       let itemsAdded = 0;
       const now = new Date();
       for (const pkg of packages) {
@@ -108,9 +110,10 @@ export class MediaPhotoPackagesService {
         await this.discardZip(tx, [pkg.id]);
         itemsAdded += missing.length;
       }
-      return { created: offered.length, itemsAdded, free: album.freeRelease };
+      return { created: offered.length, itemsAdded, emptied, free: album.freeRelease };
     }, ALBUM_TX);
     if (!out) return { created: 0, itemsAdded: 0 };
+    for (const memberId of out.emptied) await this.pruneEmptyForMember(tenantId, memberId);
     if (out.free) await this.releaseFree(tenantId, albumId, null);
     return { created: out.created, itemsAdded: out.itemsAdded };
   }
@@ -198,6 +201,15 @@ export class MediaPhotoPackagesService {
     return closed;
   }
 
+  /** O álbum encerrou: o que estava só oferecido acaba, e o PIX pendente deixa de ser pagável. */
+  async expireOffered(tx: Tx, tenantId: string, albumId: string): Promise<void> {
+    const rows = await tx.mediaPhotoPackage.findMany({ where: { tenantId, albumId, status: 'OFFERED' }, select: { id: true } });
+    if (rows.length === 0) return;
+    const packageIds = rows.map((r) => r.id);
+    await this.closePendingOrders(tx, tenantId, packageIds, 'CANCELED');
+    await tx.mediaPhotoPackage.updateMany({ where: { id: { in: packageIds } }, data: { status: 'EXPIRED' } });
+  }
+
   /** `chargeDeleted`: quem chama já apagou a cobrança no Asaas. */
   async closeOrder(
     tx: Tx,
@@ -270,7 +282,7 @@ export class MediaPhotoPackagesService {
   }
 
   /**
-   * Depois de apagar as ligações do motor. Pacote oferecido sem foto some; se já teve pedido, fica
+   * Quando a pessoa perde ligações. Pacote oferecido sem foto some; se já teve pedido, fica
    * como expirado, para um pagamento atrasado ainda achar o pedido. Pacote liberado não é tocado.
    */
   async pruneEmptyForMember(tenantId: string, memberId: string): Promise<{ removed: number }> {
