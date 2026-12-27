@@ -45,7 +45,7 @@ export class TicketDeliveryService {
     if (order.ticketsEmailSentAt) return;
     if (!order.tickets.length) return;
 
-    const email = order.payer?.email?.trim();
+    const email = (order.contactEmail || order.payer?.email)?.trim();
     if (!email) {
       this.logger.warn(
         `Pedido ${orderId} confirmado sem e-mail do pagador; bilhetes não enviados`,
@@ -66,7 +66,7 @@ export class TicketDeliveryService {
 
     const message = buildTicketsEmail({
       to: email,
-      payerName: order.payer?.name ?? '',
+      payerName: order.contactName || order.payer?.name || '',
       churchName: order.tenant.name,
       eventTitle: order.event.title,
       eventDateLabel: formatEventDateTimePtBr(
