@@ -2,7 +2,8 @@ import { MB } from '../upload/media-file-types';
 
 export const ALBUM_MAX_PHOTOS = 3000;
 export const ALBUM_UPLOAD_MAX_BYTES = 64 * MB;
-export const ALBUM_UPLOAD_CONTENT_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+/** Extensões canônicas de `MEDIA_FILE_TYPES` (JPEG, PNG e WebP). */
+export const ALBUM_UPLOAD_EXTENSIONS = ['jpg', 'png', 'webp'];
 /**
  * A URL do envio simples vale 1 hora. Depois disso, um arquivo ainda em `UPLOADING` é de uma aba
  * fechada no meio: não conta como "enviando" (a limpeza de 24 horas o apaga).
