@@ -54,6 +54,9 @@ import { RequestAttachmentsCleanup } from './requests/request-attachments.cleanu
 import { MediaLinksService } from './requests/request-links';
 import { MediaFormTokenService } from './requests/request-tokens';
 import { RequestTrackingService } from './requests/request-tracking.service';
+import { MediaRuleRunnerService } from './rules/media-rule-runner.service';
+import { MediaRulesController } from './rules/media-rules.controller';
+import { MediaRulesService } from './rules/media-rules.service';
 import { MediaPieceTypesService } from './settings/media-piece-types.service';
 import { MediaSettingsController } from './settings/media-settings.controller';
 import { MediaTeamService } from './settings/media-team.service';
@@ -112,6 +115,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
     TaskUploadsController,
     ApprovalStepsController,
     PublicApprovalsController,
+    MediaRulesController,
 
     // Por último e sozinho: MediaAssetsController (dono de `assets/:id`). Antes dele,
     // uma rota fixa como `assets/facets` cairia no `:id` (o Express casa na ordem de registro).
@@ -183,6 +187,8 @@ import { MediaWorkerService } from './worker/media-worker.service';
     PublicApprovalViewService,
     ApprovalSummaryService,
     ApprovalRoutines,
+    MediaRulesService,
+    MediaRuleRunnerService,
   ],
   exports: [
     MediaJobRegistry,

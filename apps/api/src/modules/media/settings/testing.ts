@@ -46,6 +46,7 @@ import { MediaFormTokenService, hashTrackingToken, newTrackingToken } from '../r
 import { RequestTrackingService } from '../requests/request-tracking.service';
 import { TaskNotificationsService } from '../tasks/task-notifications.service';
 import { MediaTaskHistoryService } from '../tasks/media-task-history.service';
+import type { MediaRulesService, TaskEventInput } from '../rules/media-rules.service';
 import type { MediaUploadService } from '../upload/media-upload.service';
 import type { MediaUploadBegin, MediaUploadContext, MediaUploadFileInput } from '../upload/media-upload.types';
 import { MediaRoutineRegistry } from '../worker/media-routine.registry';
@@ -207,6 +208,10 @@ export const MODELS = [
   'mediaApprovalStep',
   'mediaAnnotation',
   'mediaCollection',
+  // Regras automáticas e fila (etapa 9).
+  'mediaRule',
+  'mediaRuleRun',
+  'mediaJob',
 ] as const;
 export type Model = (typeof MODELS)[number];
 
@@ -321,6 +326,17 @@ const DEFAULTS: Partial<Record<Model, () => Row>> = {
   mediaAnnotation: () => ({ stepId: null, authorId: null, posX: null, posY: null, timeSeconds: null, resolvedAt: null }),
   mediaCollection: () => ({ parentId: null, refId: null, coverAssetId: null, sortOrder: 0, createdById: null }),
   mediaTaskEvent: () => ({ fromStatus: null, toStatus: null, meta: null, actorId: null, actorName: null }),
+  mediaRule: () => ({
+    triggerParams: {},
+    conditions: {},
+    active: true,
+    sortOrder: 0,
+    disabledReason: null,
+    createdById: null,
+    createdByName: null,
+  }),
+  mediaRuleRun: () => ({ detail: null }),
+  mediaJob: () => ({ status: 'QUEUED', attempts: 0, assetId: null, error: null, finishedAt: null }),
 };
 
 /** Chaves únicas (`@unique` e `@@unique`): repetir dá P2002, como no banco. */
@@ -334,6 +350,7 @@ const UNIQUE: Partial<Record<Model, string[][]>> = {
   mediaTask: [['tenantId', 'number']],
   mediaDeliverable: [['taskId', 'version']],
   mediaApprovalStep: [['deliverableId', 'stepOrder']],
+  mediaRuleRun: [['ruleId', 'dedupeKey']],
 };
 
 type FieldInfo = {
@@ -1035,7 +1052,11 @@ export function world(opts: WorldOptions = {}) {
     new ApprovalLinksService(prisma, crypto, links),
   );
   // Task 8: aceite do pedido.
-  const history = new MediaTaskHistoryService();
+  // Etapa 9: o registrador avisa as regras; aqui só guarda o que chegou.
+  const ruleEvents: TaskEventInput[] = [];
+  const history = new MediaTaskHistoryService({
+    onTaskEvent: async (event: TaskEventInput) => void ruleEvents.push(event),
+  } as unknown as MediaRulesService);
   const taskNotifications = new TaskNotificationsService(prisma, mailer, config, workflow, team);
   const accept = new MediaRequestAcceptService(prisma, auditService, requests, team, history, notifier, taskNotifications);
   // Tasks seguintes: o seu serviço aqui, depois dos que ele usa (`uploads` entra como
@@ -1064,6 +1085,7 @@ export function world(opts: WorldOptions = {}) {
     cleanup,
     tracking,
     history,
+    ruleEvents,
     accept,
   };
 }

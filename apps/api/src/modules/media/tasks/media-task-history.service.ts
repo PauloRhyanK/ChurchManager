@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { MediaTaskStatus, Prisma } from '@prisma/client';
+import { MediaRulesService } from '../rules/media-rules.service';
 
 export type TaskHistoryInput = {
   tenantId: string;
@@ -12,11 +13,13 @@ export type TaskHistoryInput = {
 };
 
 /**
- * Histórico da demanda. `record` roda dentro da transação de quem chama e só grava a linha; o que
- * depende de a transação ter fechado (regras da etapa 9) fica para quem a acrescentar aqui.
+ * Histórico da demanda. `record` roda dentro da transação de quem chama e só grava a linha. As regras
+ * automáticas são avisadas sem espera e fora da transação: nada delas atrasa nem derruba a ação da pessoa.
  */
 @Injectable()
 export class MediaTaskHistoryService {
+  constructor(private readonly rules: MediaRulesService) {}
+
   async record(tx: Prisma.TransactionClient, input: TaskHistoryInput): Promise<{ id: string }> {
     const row = await tx.mediaTaskEvent.create({
       data: {
@@ -30,6 +33,15 @@ export class MediaTaskHistoryService {
         actorName: input.actor?.name ?? null,
       },
       select: { id: true },
+    });
+    void this.rules.onTaskEvent({
+      id: row.id,
+      tenantId: input.tenantId,
+      taskId: input.taskId,
+      kind: input.kind,
+      fromStatus: input.fromStatus ?? null,
+      toStatus: input.toStatus ?? null,
+      meta: input.meta,
     });
     return { id: row.id };
   }
