@@ -7,6 +7,7 @@ import {
   IsArray,
   IsBoolean,
   IsEmail,
+  IsEnum,
   IsIn,
   IsInt,
   IsISO8601,
@@ -21,7 +22,9 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { MediaAssetUsage } from '@prisma/client';
 import { PageQueryDto } from '../../../common/pagination';
+import { MAX_TAGS_PER_ASSET } from '../library/tag-names';
 import { UploadPartDto } from '../upload/dto/complete-upload.dto';
 import type { UploadLinkState } from './upload-links.rules';
 
@@ -128,6 +131,63 @@ export interface UploadLinkDto {
   counts: { batches: number; files: number; inReview: number };
   createdBy: { id: string; name: string } | null;
   createdAt: string;
+}
+
+// ---------- Recebidos (painel) ----------
+
+export class ListUploadBatchesQueryDto extends PageQueryDto {
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsUUID('all', { message: 'Link inválido.' })
+  uploadLinkId?: string;
+
+  /** Só `true` liga; lê o valor cru, porque a conversão implícita transformaria `false` em `true`. */
+  @IsOptional()
+  @Transform(({ obj, key }: RawInput) => obj[key] === 'true', { toClassOnly: true })
+  @IsBoolean()
+  pending?: boolean;
+}
+
+export class ReviewUploadBatchDto {
+  @IsIn(['APPROVE', 'REJECT'], { message: 'Decisão inválida.' })
+  decision!: 'APPROVE' | 'REJECT';
+
+  @ValidateIf((o: ReviewUploadBatchDto) => o.decision === 'REJECT' || o.reason !== undefined)
+  @Transform(trim)
+  @IsString({ message: 'Informe o motivo.' })
+  @Length(1, 255, { message: 'O motivo deve ter de 1 a 255 caracteres.' })
+  reason?: string;
+
+  @IsOptional()
+  @IsUUID('all', { message: 'Coleção inválida.' })
+  collectionId?: string;
+
+  @IsOptional()
+  @IsEnum(MediaAssetUsage, { message: 'Uso inválido.' })
+  usage?: MediaAssetUsage;
+
+  @IsOptional()
+  @Transform(trimList)
+  @IsArray({ message: 'Etiquetas inválidas.' })
+  @ArrayMaxSize(MAX_TAGS_PER_ASSET, { message: `Use no máximo ${MAX_TAGS_PER_ASSET} etiquetas.` })
+  @IsString({ each: true, message: 'Etiqueta inválida.' })
+  @Length(1, 60, { each: true, message: 'A etiqueta deve ter de 1 a 60 caracteres.' })
+  tagNames?: string[];
+}
+
+/** Um lote nas respostas do painel (especificação, seção 4.1). */
+export interface UploadBatchDto {
+  id: string;
+  link: { id: string; title: string };
+  collection: { id: string; name: string };
+  senderName: string;
+  /** `null` para quem não é da coordenação. */
+  senderContact: string | null;
+  consentAt: string;
+  createdAt: string;
+  finishedAt: string | null;
+  counts: { uploading: number; processing: number; inReview: number; approved: number; rejected: number; failed: number };
+  thumbs: string[];
 }
 
 // ---------- página pública (especificação, seção 4.2) ----------
