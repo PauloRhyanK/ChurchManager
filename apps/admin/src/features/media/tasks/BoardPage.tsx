@@ -192,7 +192,8 @@ export default function BoardPage() {
           onDragEnd={() => endDrag(drop)}
           onDragCancel={() => endDrag(null)}
         >
-          <div className="-mx-4 overflow-x-auto px-4 pb-3 md:mx-0 md:px-0">
+          {/* `relative`: sem ele, os textos `sr-only` das colunas da direita alargam a página inteira. */}
+          <div className="relative -mx-4 overflow-x-auto px-4 pb-3 md:mx-0 md:px-0">
             <div className={GRID} aria-busy={board.isPending}>
               {board.isPending
                 ? BOARD_COLUMNS.map((status) => <Skeleton key={status} className="h-64 rounded-xl" />)
