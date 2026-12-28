@@ -47,6 +47,28 @@ dbTest('encerrar: oferecidos expiram, PIX pendente é cancelado, e o que foi ent
   assert.deepEqual(await s.w.packages.photoIds(await s.pkg(albumId, ana)), [delivered]);
 });
 
+dbTest('pago e ainda não liberado: o encerramento espera, e depois da liberação a foto fica', async () => {
+  const s = await setup();
+  const { id: albumId } = await s.ch.album({ closesAt: hoursAgo(1) });
+  const ana = await s.ch.person();
+  const photoId = await s.ch.photo(albumId);
+  await s.ch.link(albumId, photoId, ana);
+  await s.w.packages.syncAlbum(s.t, albumId);
+  const paid = await s.w.prisma.financialTransaction.create({
+    data: { tenantId: s.t, type: 'MEDIA_PHOTO_PACKAGE', status: 'CONFIRMED', amountCents: 2000, asaasPaymentId: `pay_${albumId}` },
+  });
+  await s.w.prisma.mediaPhotoOrder.create({
+    data: { tenantId: s.t, packageId: (await s.pkg(albumId, ana)).id, amountCents: 2000, idempotencyKey: `k-${albumId}`, asaasPaymentId: `pay_${albumId}`, transactionId: paid.id },
+  });
+  await assert.rejects(() => s.lifecycle.close(s.t, albumId, { id: s.ch.userId }), /pagamento/);
+  await s.svc.autoClose(new Date(), s.t);
+  assert.equal(await s.status(albumId), 'PUBLISHED');
+  assert.equal(await s.w.orders.afterPaymentConfirmed(s.t, `pay_${albumId}`), true);
+  await s.svc.autoClose(new Date(), s.t);
+  assert.equal(await s.status(albumId), 'CLOSED');
+  assert.deepEqual(await s.w.packages.photoIds(await s.pkg(albumId, ana)), [photoId]);
+});
+
 dbTest('pagamento confirmado no meio da limpeza: a foto que acabou de ser entregue não é apagada', async () => {
   const s = await setup();
   const { id: albumId } = await s.ch.album();

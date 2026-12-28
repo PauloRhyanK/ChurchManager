@@ -8,6 +8,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { toggleSelection, type SelectionState } from "../../library/library-rules";
 import { useMediaAccess } from "../../access";
 import { canTagIn } from "../faces/can-tag";
+import { offerKeys } from "../offer/types";
 import { photoKeys, type Album, type AlbumExclusion, type AlbumPhoto, type AlbumPhotoView } from "../types";
 import { inView, type CurationOp } from "./curation-state";
 import { PhotoGrid } from "./PhotoGrid";
@@ -38,18 +39,23 @@ function views({ counts, recognition, offer }: Album): { value: CurationView; la
     { value: "highlights", label: "Destaques", icon: Star, count: counts.highlights },
     { value: "withPeople", label: "Com pessoas", icon: Users },
     ...(recognition ? [{ value: "autoExcluded" as const, label: "Saíram sozinhas", icon: Baby }] : []),
-    ...(offer ? [{ value: "removalRequested" as const, label: "Pedido de retirada", icon: Flag }] : []),
+    ...(offer ? [{ value: "removalRequested" as const, label: "Pedido de retirada", icon: Flag, count: offer.removalRequests }] : []),
   ];
 }
 
-/** Escolher destaques, tirar da oferta e apagar. Sem `canExclude`, só leitura; publicado, já não há destaque a escolher. */
-export function CurationTab({ album, queue }: { album: Album; queue: CurationQueue }) {
+/**
+ * Escolher destaques, tirar da oferta e apagar. `removalsOnly`: álbum encerrado, só os pedidos de
+ * retirada, que a coordenação ainda decide. Sem `canExclude`, só leitura; publicado, já não há destaque a escolher.
+ */
+export function CurationTab({ album, queue, removalsOnly = false }: { album: Album; queue: CurationQueue; removalsOnly?: boolean }) {
   const qc = useQueryClient();
-  const { canCurate, canExclude, canDeletePhotos } = album.permissions;
+  const { canCurate, canExclude, canDeletePhotos, canSettleRemovals } = album.permissions;
   const { isPhotos, isAdmin } = useMediaAccess();
   // O atalho da aba Pessoas já chega com o filtro.
   const [searchParams] = useSearchParams();
-  const [view, setView] = useState<CurationView>(() => views(album).find((v) => v.value === searchParams.get("filtro"))?.value ?? "all");
+  const [view, setView] = useState<CurationView>(() => removalsOnly ? "removalRequested" : views(album).find((v) => v.value === searchParams.get("filtro"))?.value ?? "all");
+  /** Decidir um pedido não se desfaz: ele não voltaria. */
+  const settling = canSettleRemovals && view === "removalRequested";
   const { query, photos, apply, undo, remove, loadMore, canExtend } = useCuration(album.id, view, queue);
   const [selection, setSelection] = useState<SelectionState>(NONE);
   const [lastReason, setLastReason] = useState<AlbumExclusion | null>(null);
@@ -90,7 +96,11 @@ export function CurationTab({ album, queue }: { album: Album; queue: CurationQue
     const { step, saved } = run(op);
     if (await saved) {
       const n = op.ids.length;
-      toast.success(n === 1 ? "1 foto atualizada." : `${n} fotos atualizadas.`, { action: { label: "Desfazer", onClick: () => undo(step) } });
+      toast.success(
+        n === 1 ? "1 foto atualizada." : `${n} fotos atualizadas.`,
+        settling ? undefined : { action: { label: "Desfazer", onClick: () => undo(step) } },
+      );
+      if (settling) void qc.invalidateQueries({ queryKey: offerKeys.album(album.id) });
     }
   };
 
@@ -117,31 +127,35 @@ export function CurationTab({ album, queue }: { album: Album; queue: CurationQue
 
   return (
     <div className="space-y-4">
-      <ToggleGroup type="single" value={view} onValueChange={changeView} className="flex-wrap justify-start" aria-label="Filtrar fotos">
-        {views(album).map(({ value, label, icon: Icon, count }) => (
-          <ToggleGroupItem key={value} value={value} variant="outline" size="sm" className="gap-2">
-            <Icon className="h-4 w-4" aria-hidden="true" />
-            {label}
-            {count !== undefined && <span className="tabular-nums text-muted-foreground">{count.toLocaleString("pt-BR")}</span>}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
+      {!removalsOnly && (
+        <ToggleGroup type="single" value={view} onValueChange={changeView} className="flex-wrap justify-start" aria-label="Filtrar fotos">
+          {views(album).map(({ value, label, icon: Icon, count }) => (
+            <ToggleGroupItem key={value} value={value} variant="outline" size="sm" className="gap-2">
+              <Icon className="h-4 w-4" aria-hidden="true" />
+              {label}
+              {count !== undefined && <span className="tabular-nums text-muted-foreground">{count.toLocaleString("pt-BR")}</span>}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      )}
       <PhotoList
         query={query}
         isEmpty={visible.length === 0}
         emptyTitle={view === "all" ? "Nenhuma foto no álbum" : "Nenhuma foto neste filtro"}
         onLoadMore={() => void loadMore()}
       >
-        <PhotoGrid photos={visible} selected={selected} onOpen={setOpenId} onToggle={canExclude ? toggle : undefined} />
+        <PhotoGrid photos={visible} selected={selected} onOpen={setOpenId} onToggle={canExclude || settling ? toggle : undefined} />
       </PhotoList>
-      {canExclude && (
+      {(canExclude || settling) && (
         <SelectionBar
           selection={selectedPhotos}
           canHighlight={canCurate}
+          canUnhighlight={canCurate || settling}
+          offerOver={album.status === "CLOSED"}
           onClear={() => setSelection(NONE)}
           onOp={(op) => void runBatch(op)}
           onDelete={
-            canDeletePhotos
+            canDeletePhotos || settling
               ? async (ids) => {
                   await remove(ids);
                   setSelection(NONE);
@@ -159,7 +173,7 @@ export function CurationTab({ album, queue }: { album: Album; queue: CurationQue
           canCurate={canCurate}
           canExclude={canExclude}
           lastReason={lastReason}
-          onUndo={() => undo()}
+          onUndo={settling ? undefined : () => undo()}
           people={{ albumId: album.id, canTag: (isPhotos || isAdmin) && canTagIn(album.status), onChanged: peopleChanged }}
           onOp={(op) => {
             setKept((k) => new Set([...k, ...op.ids]));

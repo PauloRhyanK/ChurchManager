@@ -70,3 +70,12 @@ dbTest('avisos da equipe vão para os e-mails das configurações, com o link do
   assert.match(w.mails[2].text!, /R\$\s25,50 de Ana Souza/);
   assert.match(w.mails[4].text!, /3 cadastros/);
 });
+
+dbTest('igreja sem e-mail da equipe: o aviso não sai, mas o motivo fica no registro', async () => {
+  const { w, albumId, send } = await setup();
+  const warned: string[] = [];
+  (w.notices as unknown as { logger: { warn: (m: string) => void } }).logger.warn = (m) => void warned.push(m);
+  await send({ kind: 'REMOVAL_REQUEST', albumId, memberName: 'Ana' });
+  assert.equal(w.mails.length, 0);
+  assert.match(warned.join(), /REMOVAL_REQUEST.*nenhum e-mail/);
+});

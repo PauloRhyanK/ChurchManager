@@ -65,7 +65,7 @@ export function EnrollmentReviewQueue() {
         open={rejecting}
         onOpenChange={setRejecting}
         title={`Recusar: ${member.name}`}
-        description="A foto enviada é apagada. A pessoa vê o motivo e pode enviar outra."
+        description="A pessoa vê o motivo e pode enviar outra foto."
         schema={schema}
         defaultValues={{ reason: "" }}
         submitLabel="Recusar"

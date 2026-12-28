@@ -4,6 +4,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { PrivateStorageService } from '../../storage/private-storage.service';
 import { lockAlbumRow } from './album-lock';
 import type { PhotoWithAsset } from './album.types';
+import { MediaPhotoPackagesService } from './offer/media-photo-packages.service';
 import { ALBUM_TX } from './photos.constants';
 
 /** Fotos apagadas ao mesmo tempo (até quatro objetos cada). */
@@ -20,6 +21,7 @@ export class AlbumPhotoEraser {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: PrivateStorageService,
+    private readonly packages: MediaPhotoPackagesService,
   ) {}
 
   /**
@@ -55,10 +57,15 @@ export class AlbumPhotoEraser {
       for (const albumId of [...new Set(photos.map((p) => p.albumId))].sort()) await lockAlbumRow(tx, albumId);
       const where: Prisma.MediaAssetWhereInput = { id: { in: ids }, albumPhoto: { ...still, highlight: false } };
       await tx.mediaAsset.updateMany({ where, data: { status: 'FAILED', processingError: INTERRUPTED } });
-      return tx.mediaAsset.findMany({
+      const claimed = await tx.mediaAsset.findMany({
         where,
         select: { id: true, storageKey: true, webKey: true, thumbKey: true, watermarkKey: true },
       });
+      // Aqui, e não antes: um arquivo único com a foto pode ter sido montado depois da conferência de quem chamou.
+      const gone = new Set(claimed.map((r) => r.id));
+      const dropped = photos.filter((p) => gone.has(p.assetId));
+      if (dropped.length > 0) await this.packages.discardZipForPhotos(tx, dropped[0].tenantId, dropped.map((p) => p.id));
+      return claimed;
     }, ALBUM_TX);
     const byId = new Map(rows.map((r) => [r.id, r]));
     return photos.flatMap((photo) => {

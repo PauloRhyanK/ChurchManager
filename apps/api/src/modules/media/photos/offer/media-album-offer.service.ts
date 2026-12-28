@@ -24,6 +24,8 @@ export type AlbumOfferSummary = {
   released: Record<MediaPhotoReleaseReason, number>;
   removalRequests: number;
   duplicatePayments: number;
+  /** Pago e sem foto para entregar: a coordenação devolve o valor. */
+  undelivered: number;
   refunded: number;
   /** Só para a coordenação. */
   totalCents?: number;
@@ -100,12 +102,16 @@ export class MediaAlbumOfferService {
     const { tenantId } = user;
     await this.albums.loadOrThrow(tenantId, albumId);
     const where = { tenantId, albumId };
-    const [people, groups, viewed, removalRequests, orders] = await Promise.all([
+    const [people, groups, viewed, removalRequests, orders, empty] = await Promise.all([
       this.packages.photosByMember(this.prisma, tenantId, albumId).then((m) => [...m.keys()]),
       this.prisma.mediaPhotoPackage.groupBy({ by: ['status', 'releaseReason'], where, _count: { _all: true } }),
       this.prisma.mediaPhotoPackage.count({ where: { ...where, firstViewedAt: { not: null } } }),
       this.prisma.mediaAlbumPhoto.count({ where: { tenantId, ...photoViewWhere(albumId, 'removalRequested') } }),
       this.prisma.mediaPhotoOrder.findMany({ where: { tenantId, status: 'CONFIRMED', package: { albumId } } }),
+      this.prisma.mediaPhotoPackage.findMany({
+        where: { ...where, status: 'RELEASED', items: { none: {} }, OR: [{ downloadUntil: null }, { downloadUntil: { gt: new Date() } }] },
+        select: { id: true },
+      }),
     ]);
     const [allowed, withEmail, refunded] = await Promise.all([
       this.notices.notifiable(tenantId, people),
@@ -114,6 +120,7 @@ export class MediaAlbumOfferService {
     ]);
     const released: AlbumOfferSummary['released'] = { PAID: 0, FREE_ALBUM: 0, COURTESY: 0 };
     for (const g of groups) if (g.status === 'RELEASED' && g.releaseReason) released[g.releaseReason] += g._count._all;
+    const withoutPhotos = new Set(empty.map((p) => p.id));
     const kept = orders.filter((o) => !refunded.has(o.id));
     return {
       people: people.length,
@@ -123,6 +130,7 @@ export class MediaAlbumOfferService {
       released,
       removalRequests,
       duplicatePayments: kept.filter((o) => o.duplicate).length,
+      undelivered: kept.filter((o) => !o.duplicate && withoutPhotos.has(o.packageId)).length,
       refunded: refunded.size,
       ...(mediaAccess(user).isAdmin ? { totalCents: kept.reduce((n, o) => n + o.amountCents, 0) } : {}),
     };

@@ -12,6 +12,8 @@ export interface AlbumOfferSummary {
   released: Record<ReleaseReason, number>;
   removalRequests: number;
   duplicatePayments: number;
+  /** Pago e sem foto para entregar. */
+  undelivered: number;
   refunded: number;
   /** Só para a coordenação. */
   totalCents?: number;

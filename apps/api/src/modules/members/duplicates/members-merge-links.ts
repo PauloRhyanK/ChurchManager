@@ -159,5 +159,6 @@ export async function movePhotoPackages(tx: Tx, tenantId: string, from: string, 
     await tx.mediaPhotoPackage.delete({ where: { id: gone.id } });
     await tx.mediaPhotoPackage.update({ where: { id: stay.id }, data: { memberId: to, zipKey: null, zipBuiltAt: null } });
   }
+  if (zips.length === 0) return;
   await tx.mediaJob.createMany({ data: zips.map((key) => ({ tenantId, type: JOB_DROP_PHOTO_ZIP, payload: { key } })) });
 }

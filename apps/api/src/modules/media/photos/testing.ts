@@ -613,7 +613,7 @@ export function build(seed: Seed = {}) {
     discardZipForPhotos: async () => {},
     expireOffered: async () => {},
   };
-  const eraser = make(AlbumPhotoEraser, prisma, storage);
+  const eraser = make(AlbumPhotoEraser, prisma, storage, packages);
   const albumCollections = make(AlbumCollectionService, prisma, collections);
   const photos = make(AlbumPhotosService, prisma, albums, assets, albumCollections, eraser, storage, jobs, audit, upload, purge, matches, packages);
   const lifecycle = make(AlbumLifecycleService, prisma, albums, settings, notices, jobs, audit, recognition, packages);

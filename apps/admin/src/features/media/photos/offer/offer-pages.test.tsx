@@ -39,7 +39,7 @@ vi.mock("@/features/access/hooks/use-permissions", () => ({
   }),
 }));
 
-const NOTHING = { canUpload: false, canCurate: false, canExclude: false, canDeletePhotos: false, canPublish: false, canClose: false };
+const NOTHING = { canUpload: false, canCurate: false, canExclude: false, canDeletePhotos: false, canSettleRemovals: false, canPublish: false, canClose: false };
 const album = (over: Partial<Album> = {}): Album => ({
   id: "a1",
   title: "Culto de domingo",
@@ -56,10 +56,10 @@ const album = (over: Partial<Album> = {}): Album => ({
   closeStats: null,
   recognition: { status: "DONE", people: 2, pending: 3 },
   freeRelease: false,
-  offer: { packages: 2, viewed: 1, released: 1 },
+  offer: { packages: 2, viewed: 1, released: 1, removalRequests: 0 },
   createdBy: null,
   createdAt: "2026-12-20T12:00:00.000Z",
-  permissions: { ...NOTHING, canExclude: true, canDeletePhotos: true, canClose: true },
+  permissions: { ...NOTHING, canExclude: true, canDeletePhotos: true, canSettleRemovals: true, canClose: true },
   ...over,
 });
 const summary = (over: Partial<AlbumOfferSummary> = {}): AlbumOfferSummary => ({
@@ -70,6 +70,7 @@ const summary = (over: Partial<AlbumOfferSummary> = {}): AlbumOfferSummary => ({
   released: { PAID: 1, FREE_ALBUM: 0, COURTESY: 0 },
   removalRequests: 0,
   duplicatePayments: 0,
+  undelivered: 0,
   refunded: 0,
   totalCents: 2500,
   ...over,
@@ -143,12 +144,13 @@ it("publicar sem custo: marca antes de publicar, para ninguém ser cobrado; recu
 });
 
 it("oferta: a coordenação vê o dinheiro e os avisos; a equipe das fotos, não", async () => {
-  api.summary.mockResolvedValue(summary({ removalRequests: 1, duplicatePayments: 1, refunded: 2 }));
+  api.summary.mockResolvedValue(summary({ removalRequests: 1, duplicatePayments: 1, undelivered: 1, refunded: 2 }));
   const view = renderMediaRoutesAt("/fotos/a1?aba=oferta");
   expect(await screen.findByText("Total")).toBeInTheDocument();
   expect((await screen.findAllByText(/25,00/)).length).toBeGreaterThan(0);
   expect(await screen.findByText("1 pedido de retirada de foto")).toBeInTheDocument();
   expect(screen.getByText("1 pagamento em dobro")).toBeInTheDocument();
+  expect(screen.getByText("1 pagamento sem foto para entregar: devolva o valor")).toBeInTheDocument();
   expect(screen.getByText("2 contribuições devolvidas")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Ver fotos" })).toHaveAttribute("href", expect.stringContaining("filtro=removalRequested"));
   view.unmount();
@@ -225,6 +227,46 @@ it("encerrado com pacotes: os destaques continuam e a oferta fica para consulta"
   expect(screen.queryByRole("button", { name: "Liberar por cortesia" })).toBeNull();
 });
 
+const requested = (over = {}) =>
+  ({
+    id: "p1", highlight: true, excluded: false, excludeReason: null, autoExcluded: false, faces: 0, people: 0, curatedBy: null, curatedAt: null, watermarkUrl: null,
+    removalRequest: { at: "2026-12-22T12:00:00.000Z", by: "Pessoa Um", note: null },
+    asset: { id: "as1", title: "Foto p1", originalName: "p1.jpg", status: "ACTIVE", urls: { thumb: "https://img.test/t.jpg", web: "https://img.test/w.jpg" } },
+    ...over,
+  }) as unknown as AlbumPhoto;
+
+it("encerrado com pedido de retirada: a coordenação tira o destaque, dispensa ou apaga", async () => {
+  const closed = (removalRequests: number, canSettleRemovals = true) =>
+    album({ status: "CLOSED", displayState: "CLOSED", offer: { packages: 2, viewed: 1, released: 1, removalRequests }, permissions: { ...NOTHING, canSettleRemovals } });
+  photosApi.get.mockResolvedValue(closed(1));
+  photosApi.photos.mockResolvedValue(paged([requested()]));
+  photosApi.batch.mockResolvedValue({ updated: 1 });
+  api.summary.mockResolvedValue(summary({ removalRequests: 1 }));
+  const view = renderMediaRoutesAt("/fotos/a1?aba=oferta");
+  expect(await screen.findByRole("link", { name: "Ver fotos" })).toHaveAttribute("href", expect.stringContaining("aba=retiradas"));
+  view.unmount();
+
+  const tab = renderMediaRoutesAt("/fotos/a1?aba=retiradas");
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Selecionar Foto p1" }));
+  expect(photosApi.photos).toHaveBeenCalledWith("a1", expect.objectContaining({ view: "removalRequested" }));
+  expect(screen.queryByRole("group", { name: "Filtrar fotos" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Tirar destaque" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Apagar" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Dispensar o pedido" }));
+  await waitFor(() => expect(photosApi.batch).toHaveBeenCalledWith("a1", ["p1"], "RESTORE", undefined));
+  await waitFor(() => expect(screen.queryByRole("checkbox", { name: "Selecionar Foto p1" })).toBeNull());
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith("1 foto atualizada.", undefined));
+  tab.unmount();
+
+  for (const none of [closed(0), closed(1, false)]) {
+    photosApi.get.mockResolvedValue(none);
+    const v = renderMediaRoutesAt("/fotos/a1?aba=oferta");
+    await screen.findByRole("tab", { name: "Oferta" });
+    expect(screen.queryByRole("tab", { name: /Pedidos de retirada/ })).toBeNull();
+    v.unmount();
+  }
+});
+
 const enrollment = (id: string, name: string) => ({
   id, member: { id: `m-${id}`, name, photoUrl: "https://img.test/ficha.jpg" }, source: "SITE", status: "PENDING_REVIEW",
   referenceUrl: `https://img.test/${id}.jpg`, consent: null, capturedBy: null, createdAt: "2026-12-20T12:00:00.000Z", updatedAt: "2026-12-20T12:00:00.000Z",
@@ -244,6 +286,8 @@ it("cadastros a conferir: um por vez; recusar pede o motivo; fila vazia não apa
   await within(queue).findByText("Pessoa Dois");
   fireEvent.click(within(queue).getByRole("button", { name: "Recusar" }));
   const sheet = await screen.findByRole("dialog");
+  expect(sheet).toHaveTextContent("A pessoa vê o motivo e pode enviar outra foto.");
+  expect(sheet).not.toHaveTextContent("apagada");
   fireEvent.change(within(sheet).getByLabelText("Motivo"), { target: { value: "Foto escura" } });
   fireEvent.click(within(sheet).getByRole("button", { name: "Recusar" }));
   await waitFor(() => expect(api.rejectEnrollment).toHaveBeenCalledWith("e2", "Foto escura"));

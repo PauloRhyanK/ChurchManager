@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { MediaAlbum, MediaAlbumStatus, Prisma } from '@prisma/client';
 import type { Paged } from '../../../common/pagination';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -14,14 +14,14 @@ import { findAssetsInUse } from './album-asset-usage';
 import { AlbumCollectionService } from './album-collection.service';
 import { lockAlbum } from './album-lock';
 import { AlbumPhotoEraser } from './album-photo-eraser.service';
-import { ALBUM_PHOTO_ORDER, canDeletePhotos, CURATION_STATUSES, notAllowedIn, photoViewWhere } from './album-rules';
+import { ALBUM_PHOTO_ORDER, assertPhotoAction, CURATION_STATUSES, notAllowedIn, photoViewWhere } from './album-rules';
 import { PHOTO_INCLUDE, type AlbumPhotoAction, type MediaAlbumPhotoDto, type PhotoWithAsset } from './album.types';
 import { AlbumsService } from './albums.service';
 import type { AlbumPhotosQueryDto, PhotosBatchDto } from './dto/photos.dto';
 import { FacePurgeService } from './faces/face-purge.service';
 import { PersonMatchesService } from './faces/person-matches.service';
 import { MediaPhotoPackagesService } from './offer/media-photo-packages.service';
-import { ALBUM_PHOTOS_PAGE_SIZE, ALBUM_TX, JOB_REWATERMARK } from './photos.constants';
+import { ALBUM_PHOTOS_PAGE_SIZE, ALBUM_TX, JOB_CLOSE_ALBUM, JOB_REWATERMARK } from './photos.constants';
 
 export type BatchContext = {
   album: MediaAlbum;
@@ -29,11 +29,12 @@ export type BatchContext = {
   /** Sem `id`: quem pediu foi a própria pessoa, pelo site. */
   actor: { id: string | null; name: string };
   dto: PhotosBatchDto;
-  /** Pode apagar foto de álbum publicado. */
+  /** Pode apagar foto de álbum publicado e decidir pedidos de retirada. */
   isAdmin?: boolean;
 };
 
 const STALE_SELECTION = 'Alguma foto não está mais no álbum. Recarregue a seleção.';
+const NO_REQUEST = { removalRequestedAt: null, removalRequestedById: null, removalNote: null };
 const NOT_FAILED = 'Só dá para tentar de novo uma foto que falhou.';
 /** Jobs postos na fila ao mesmo tempo em "refazer marca d'água". */
 const ENQUEUE_PARALLEL = 10;
@@ -132,28 +133,25 @@ export class AlbumPhotosService {
     const { tenantId } = user;
     const album = await this.albums.loadOrThrow(tenantId, albumId);
     const { isAdmin } = mediaAccess(user);
-    if (dto.action === 'DELETE') this.assertCanDelete(isAdmin, album.status);
-    else if (!CURATION_STATUSES[dto.action].includes(album.status)) throw notAllowedIn(album.status);
     const photos = await this.prisma.mediaAlbumPhoto.findMany({
       where: { id: { in: dto.ids }, albumId, tenantId },
       include: PHOTO_INCLUDE,
     });
     if (photos.length !== dto.ids.length) throw new NotFoundException(STALE_SELECTION);
     const ctx: BatchContext = { album, photos, actor: await this.uploads.uploader(user), dto, isAdmin };
+    this.assertAllowed(ctx, album.status);
     try {
       return { updated: await this.apply(ctx) };
     } finally {
-      // Pacote que ficou sem foto some agora, com o PIX pendente; se falhar, a rotina refaz.
-      if (album.status === 'PUBLISHED') {
+      // Tirar da oferta fica para a rotina: desfeito em seguida, o pacote, o PIX e o aviso continuam os mesmos.
+      if (album.status === 'PUBLISHED' && dto.action !== 'EXCLUDE') {
         await this.packages.syncAlbum(tenantId, albumId).catch((err: Error) => this.logger.error(`Pacotes do álbum ${albumId}: ${err.message}`));
       }
     }
   }
 
-  private assertCanDelete(isAdmin: boolean | undefined, status: MediaAlbumStatus): void {
-    if (canDeletePhotos({ isAdmin: !!isAdmin }, status)) return;
-    if (status === 'PUBLISHED') throw new ForbiddenException('Com o álbum publicado, só a coordenação apaga fotos.');
-    throw notAllowedIn(status);
+  private assertAllowed({ dto, isAdmin, photos }: BatchContext, status: MediaAlbumStatus): void {
+    assertPhotoAction(dto.action, { isAdmin: !!isAdmin }, status, photos.every((p) => !!p.removalRequestedAt));
   }
 
   private apply(ctx: BatchContext): Promise<number> {
@@ -192,7 +190,7 @@ export class AlbumPhotosService {
   async applyUnhighlight(ctx: BatchContext): Promise<number> {
     const { tenantId } = ctx.album;
     const changed = ctx.photos.filter((p) => p.highlight);
-    return this.curate(ctx, changed, { highlight: false }, async (tx) => {
+    return this.curate(ctx, changed, { highlight: false }, async (tx, status) => {
       const changedAssets = assetIds(changed);
       const used = new Set(await findAssetsInUse(tx, tenantId, changedAssets));
       if (used.size > 0) {
@@ -202,23 +200,29 @@ export class AlbumPhotosService {
       await tx.mediaAsset.updateMany({ where: { id: { in: changedAssets }, tenantId }, data: { inLibrary: false, collectionId: null } });
       // A capa de uma coleção é vista por quem só tem o acervo.
       await tx.mediaCollection.updateMany({ where: { tenantId, coverAssetId: { in: changedAssets } }, data: { coverAssetId: null } });
+      // Encerrado, o que não é destaque nem foi entregue é apagado.
+      if (status === 'CLOSED') await this.jobs.enqueue({ tenantId, type: JOB_CLOSE_ALBUM, payload: { albumId: ctx.album.id } }, tx);
     });
   }
 
-  /** Fora da oferta não mexe no destaque: a foto pode estar no acervo e fora da oferta. */
+  /**
+   * Fora da oferta não mexe no destaque: a foto pode estar no acervo e fora da oferta. Com o álbum
+   * publicado, as ligações ficam, para a foto voltar às mesmas pessoas; menor de idade nunca fica.
+   * Um pedido de retirada da foto está atendido.
+   */
   async applyExclude(ctx: BatchContext, also?: (tx: Prisma.TransactionClient) => Promise<void>): Promise<number> {
     const { reason } = ctx.dto;
     if (!reason) throw new BadRequestException('Escolha o motivo.');
-    const changed = ctx.photos.filter((p) => !p.excluded || p.excludeReason !== reason);
-    return this.curate(ctx, changed, { excluded: true, excludeReason: reason }, async (tx) => {
-      await this.forgetFaces(tx, ctx.album, changed);
+    const changed = ctx.photos.filter((p) => !p.excluded || p.excludeReason !== reason || p.removalRequestedAt);
+    return this.curate(ctx, changed, { excluded: true, excludeReason: reason, ...NO_REQUEST }, async (tx, status) => {
+      if (reason === 'MINOR' || status !== 'PUBLISHED') await this.forgetFaces(tx, ctx.album, changed);
       await also?.(tx);
     });
   }
 
   async applyRestore(ctx: BatchContext): Promise<number> {
-    const changed = ctx.photos.filter((p) => p.excluded);
-    return this.curate(ctx, changed, { excluded: false, excludeReason: null, removalRequestedAt: null, removalRequestedById: null, removalNote: null }, async (tx) => {
+    const changed = ctx.photos.filter((p) => p.excluded || p.removalRequestedAt);
+    return this.curate(ctx, changed, { excluded: false, excludeReason: null, ...NO_REQUEST }, async (tx) => {
       // A equipe decidiu: o reconhecimento não tira de novo a que ele tinha tirado.
       await tx.mediaAlbumPhoto.updateMany({
         where: { id: { in: ids(changed) }, albumId: ctx.album.id, tenantId: ctx.album.tenantId, autoExcluded: true },
@@ -233,8 +237,7 @@ export class AlbumPhotosService {
     if (ctx.photos.some((p) => p.highlight)) throw new ConflictException('Tire o destaque antes de apagar.');
     await this.prisma.$transaction(async (tx) => {
       const { status } = await lockAlbum(tx, album.tenantId, album.id);
-      this.assertCanDelete(ctx.isAdmin, status);
-      await this.packages.discardZipForPhotos(tx, album.tenantId, ids(ctx.photos));
+      this.assertAllowed(ctx, status);
       await this.forgetFaces(tx, album, ctx.photos);
     }, ALBUM_TX);
     const erased: string[] = [];
@@ -314,19 +317,19 @@ export class AlbumPhotosService {
     ctx: BatchContext,
     changed: PhotoWithAsset[],
     data: Prisma.MediaAlbumPhotoUpdateManyMutationInput,
-    also?: (tx: Prisma.TransactionClient) => Promise<void>,
+    also?: (tx: Prisma.TransactionClient, status: MediaAlbumStatus) => Promise<void>,
   ): Promise<number> {
     if (changed.length === 0) return 0;
     const { album, actor, dto } = ctx;
     await this.prisma.$transaction(async (tx) => {
       const { status } = await lockAlbum(tx, album.tenantId, album.id);
-      if (!CURATION_STATUSES[dto.action].includes(status)) throw notAllowedIn(status);
+      this.assertAllowed(ctx, status);
       const { count } = await tx.mediaAlbumPhoto.updateMany({
         where: { id: { in: ids(changed) }, albumId: album.id, tenantId: album.tenantId },
         data: { ...data, curatedById: actor.id, curatedByName: actor.name, curatedAt: new Date() },
       });
       if (count !== changed.length) throw new NotFoundException(STALE_SELECTION);
-      await also?.(tx);
+      await also?.(tx, status);
       const reason = dto.action === 'EXCLUDE' ? { reason: dto.reason } : {};
       await this.record(ctx, 'CURATE', { action: dto.action, ...reason, count }, tx);
     }, ALBUM_TX);

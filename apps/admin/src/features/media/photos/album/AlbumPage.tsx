@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { HandHeart, Images, Sparkles, Star, UploadCloud, UserSearch } from "lucide-react";
+import { Flag, HandHeart, Images, Sparkles, Star, UploadCloud, UserSearch } from "lucide-react";
 import { useEffect } from "react";
 import { useParams } from "react-router-dom";
 import { EmptyState, EntityTabs, PageShell, type EntityTab } from "@/components/kit";
@@ -30,7 +30,17 @@ const UPLOAD_OPTIONS = { transport: { status: mediaApi.assetStatus } };
 function albumTabs(album: Album, upload: UseMediaUpload, curation: CurationQueue): EntityTab[] {
   const offer: EntityTab = { value: "oferta", label: "Oferta", icon: HandHeart, content: <OfferTab album={album} />, hidden: !album.offer };
   if (album.status === "CLOSED") {
-    return [{ value: "destaques", label: "Destaques", icon: Star, content: <ClosedView album={album} /> }, offer];
+    return [
+      { value: "destaques", label: "Destaques", icon: Star, content: <ClosedView album={album} /> },
+      offer,
+      {
+        value: "retiradas",
+        label: "Pedidos de retirada",
+        icon: Flag,
+        content: <CurationTab album={album} queue={curation} removalsOnly />,
+        hidden: !album.permissions.canSettleRemovals || !album.offer?.removalRequests,
+      },
+    ];
   }
   return [
     { value: "envio", label: "Envio", icon: UploadCloud, content: <UploadTab album={album} upload={upload} /> },

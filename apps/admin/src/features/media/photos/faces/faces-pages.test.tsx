@@ -64,7 +64,7 @@ const album = (over: Partial<Album> = {}): Album => ({
   offer: null,
   createdBy: null,
   createdAt: "2026-12-20T12:00:00.000Z",
-  permissions: { canUpload: false, canCurate: false, canExclude: false, canDeletePhotos: false, canPublish: false, canClose: true },
+  permissions: { canUpload: false, canCurate: false, canExclude: false, canDeletePhotos: false, canSettleRemovals: false, canPublish: false, canClose: true },
   ...over,
 });
 const photo = (id: string, over: Partial<AlbumPhoto> = {}) =>

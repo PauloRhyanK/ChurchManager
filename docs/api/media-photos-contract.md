@@ -184,7 +184,7 @@ A mesma autorização aparece em `GET /member-area/me/consents` como `PHOTO_SEAR
 }
 ```
 
-`encodedImage` é um PNG em base64, sem o prefixo `data:`. `expirationDate` e `invoiceUrl` podem ser `null`. Pedir outro valor cancela o PIX anterior.
+`encodedImage` é um PNG em base64, sem o prefixo `data:`. `expirationDate` e `invoiceUrl` podem ser `null`. Pedir outro valor cancela o PIX anterior. Um PIX vencido não é reaproveitado: gere outro com uma chave nova.
 
 | Erro | O que fazer |
 |---|---|

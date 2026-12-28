@@ -129,3 +129,9 @@ ALTER TABLE "media_photo_orders" ADD CONSTRAINT "media_photo_orders_tenant_id_fk
 
 -- AddForeignKey
 ALTER TABLE "media_photo_orders" ADD CONSTRAINT "media_photo_orders_package_id_fkey" FOREIGN KEY ("package_id") REFERENCES "media_photo_packages"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- Daqui em diante o álbum encerra sozinho no prazo, e as fotos que não são destaque são apagadas.
+-- Quem já estava com o prazo vencido, ou quase, ganha uma semana e volta a receber o aviso.
+UPDATE "media_albums"
+SET "closes_at" = now() AT TIME ZONE 'UTC' + INTERVAL '7 days', "close_notice_at" = NULL
+WHERE "status" = 'READY' AND "closes_at" < now() AT TIME ZONE 'UTC' + INTERVAL '7 days';

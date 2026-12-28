@@ -117,7 +117,7 @@ export function OfferTab({ album }: { album: Album }) {
           {photosErrorMessage(summary.error)}
         </p>
       )}
-      {summary.data && <Warnings summary={summary.data} linkToPhotos={published} />}
+      {summary.data && <Warnings summary={summary.data} photosLink={album.permissions.canSettleRemovals && !published ? "?aba=retiradas" : published ? "?aba=curadoria&filtro=removalRequested" : null} />}
       {published && isAdmin && <FreeSwitch album={album} onChanged={changed} />}
       <div className="space-y-4">
         <FilterBar
@@ -166,14 +166,14 @@ function Numbers({ summary, loading }: { summary: AlbumOfferSummary | undefined;
   );
 }
 
-function Warnings({ summary, linkToPhotos }: { summary: AlbumOfferSummary; linkToPhotos: boolean }) {
+function Warnings({ summary, photosLink }: { summary: AlbumOfferSummary; photosLink: string | null }) {
   const items: { key: string; text: string; action?: ReactNode }[] = [];
   if (summary.removalRequests > 0) {
     items.push({
       key: "removal",
       text: plural(summary.removalRequests, "pedido de retirada de foto", "pedidos de retirada de foto"),
-      action: linkToPhotos && (
-        <Link to="?aba=curadoria&filtro=removalRequested" className="font-medium underline underline-offset-4">
+      action: photosLink && (
+        <Link to={photosLink} className="font-medium underline underline-offset-4">
           Ver fotos
         </Link>
       ),
@@ -181,6 +181,12 @@ function Warnings({ summary, linkToPhotos }: { summary: AlbumOfferSummary; linkT
   }
   if (summary.duplicatePayments > 0) {
     items.push({ key: "duplicate", text: plural(summary.duplicatePayments, "pagamento em dobro", "pagamentos em dobro") });
+  }
+  if (summary.undelivered > 0) {
+    items.push({
+      key: "undelivered",
+      text: `${plural(summary.undelivered, "pagamento sem foto para entregar", "pagamentos sem foto para entregar")}: devolva o valor`,
+    });
   }
   if (summary.refunded > 0) {
     items.push({ key: "refunded", text: plural(summary.refunded, "contribuição devolvida", "contribuições devolvidas") });

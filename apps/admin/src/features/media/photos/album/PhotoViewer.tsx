@@ -168,7 +168,7 @@ export function PhotoViewer({ photos, index, onIndex, onClose, canCurate, canExc
               Fora da oferta{photo.excludeReason && `: ${EXCLUSION_LABEL[photo.excludeReason]}`}
             </span>
           )}
-          {photo.excluded && photo.removalRequest && (
+          {photo.removalRequest && (
             <span className="w-full text-center text-xs text-white/70">
               {photo.removalRequest.by ?? "Uma pessoa"} pediu a retirada{photo.removalRequest.note && `: ${photo.removalRequest.note}`}
             </span>

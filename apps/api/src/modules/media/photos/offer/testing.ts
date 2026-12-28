@@ -93,6 +93,9 @@ export class OfferStorage extends MemoryStorage {
   }
 }
 
+/** Longe no futuro: PIX vencido não é reaproveitado. */
+const PIX_EXPIRY = '2099-12-31 23:59:59';
+
 /** Asaas falso: guarda as chamadas; `fail` derruba a próxima chamada daquele nome. */
 export class FakeAsaas {
   readonly calls: { name: string; arg: Record<string, unknown> }[] = [];
@@ -123,12 +126,12 @@ export class FakeAsaas {
       status: 'PENDING',
       dueDate: arg.dueDate,
       invoiceUrl: `https://asaas.exemplo.test/i/${id}`,
-      ...(this.pixInCreate ? { pixTransaction: { payload: `pix-${id}`, expirationDate: '2027-01-01 23:59:59' } } : {}),
+      ...(this.pixInCreate ? { pixTransaction: { payload: `pix-${id}`, expirationDate: PIX_EXPIRY } } : {}),
     };
   }
   async getPixQrCode(arg: { paymentId: string }) {
     this.hit('getPixQrCode', arg);
-    return { payload: `pix-${arg.paymentId}`, expirationDate: '2027-01-01 23:59:59' };
+    return { payload: `pix-${arg.paymentId}`, expirationDate: PIX_EXPIRY };
   }
   async deletePayment(arg: Record<string, unknown>) {
     this.hit('deletePayment', arg);
@@ -172,7 +175,7 @@ function buildOffer() {
   enrollments.prepare = async (file) => file;
   const uploads = new MediaUploadService(prisma, priv, jobs);
   const albums = new AlbumsService(prisma, priv, audit, uploads, recognition);
-  const eraser = new AlbumPhotoEraser(prisma, priv);
+  const eraser = new AlbumPhotoEraser(prisma, priv, packages);
   const matches = new PersonMatchesService(prisma, priv, audit);
   const assets = new MediaAssetsService(prisma, priv, jobs, audit);
   const photos = new AlbumPhotosService(prisma, albums, assets, {} as never, eraser, priv, jobs, audit, uploads, purge, matches, packages);

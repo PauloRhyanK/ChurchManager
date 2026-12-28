@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import type { MediaAlbumStatus, MediaRecognitionStatus, Prisma } from '@prisma/client';
 import type { MediaAccess } from '../access/media-access';
 import type { AlbumAction, AlbumDisplayState, AlbumPermissions, AlbumPhotoAction, AlbumPhotoView, DisplayStateInput } from './album.types';
@@ -27,6 +27,10 @@ export const CURATION_STATUSES: Record<AlbumPhotoAction, MediaAlbumStatus[]> = {
   /** Com o álbum no ar, só a coordenação (`canDeletePhotos`). */
   DELETE: ['OPEN', 'CURATION'],
 };
+
+/** O que a coordenação ainda pode fazer com uma foto que tem pedido de retirada: a decisão não espera o álbum reabrir. */
+const SETTLE_ACTIONS: AlbumPhotoAction[] = ['UNHIGHLIGHT', 'EXCLUDE', 'RESTORE', 'DELETE'];
+const SETTLE_STATUSES: MediaAlbumStatus[] = ['PUBLISHED', 'CLOSED'];
 
 const STATUS_LABEL: Record<MediaAlbumStatus, string> = {
   OPEN: 'recebendo fotos',
@@ -91,6 +95,16 @@ const recognizing = (status?: MediaRecognitionStatus | null) => status === 'INDE
 export const canDeletePhotos = (access: Pick<MediaAccess, 'isAdmin'>, status: MediaAlbumStatus) =>
   CURATION_STATUSES.DELETE.includes(status) || (access.isAdmin && status === 'PUBLISHED');
 
+export const canSettleRemovals = (access: Pick<MediaAccess, 'isAdmin'>, status: MediaAlbumStatus) => access.isAdmin && SETTLE_STATUSES.includes(status);
+
+/** `requested`: todas as fotos do lote têm pedido de retirada. */
+export function assertPhotoAction(action: AlbumPhotoAction, access: Pick<MediaAccess, 'isAdmin'>, status: MediaAlbumStatus, requested: boolean): void {
+  if (action === 'DELETE' ? canDeletePhotos(access, status) : CURATION_STATUSES[action].includes(status)) return;
+  if (requested && SETTLE_ACTIONS.includes(action) && canSettleRemovals(access, status)) return;
+  if (action === 'DELETE' && status === 'PUBLISHED') throw new ForbiddenException('Com o álbum publicado, só a coordenação apaga fotos.');
+  throw notAllowedIn(status);
+}
+
 export function albumPermissions(
   access: MediaAccess,
   { status, closesAt, recognitionStatus }: { status: MediaAlbumStatus; closesAt?: Date | null; recognitionStatus?: MediaRecognitionStatus | null },
@@ -102,6 +116,7 @@ export function albumPermissions(
     canCurate: canWrite && CURATION_STATUSES.HIGHLIGHT.includes(status),
     canExclude: canWrite && CURATION_STATUSES.EXCLUDE.includes(status),
     canDeletePhotos: canWrite && canDeletePhotos(access, status),
+    canSettleRemovals: canSettleRemovals(access, status),
     canPublish: access.isAdmin && ALBUM_TRANSITIONS.PUBLISH.from.includes(status) && !recognizing(recognitionStatus) && !!closesAt && closesAt > now,
     canClose: access.isAdmin && ALBUM_TRANSITIONS.CLOSE.from.includes(status),
   };

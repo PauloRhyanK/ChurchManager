@@ -95,8 +95,9 @@ test('título do culto, nome da coleção e permissões', () => {
   assert.deepEqual(can(admin, 'READY', { ...ahead, recognitionStatus: 'MATCHING' }), ['canClose']);
   assert.deepEqual(can(admin, 'READY', { closesAt: NOW }), ['canClose']);
   assert.deepEqual(can(photos, 'READY', ahead), []);
-  assert.deepEqual(can(admin, 'PUBLISHED', ahead), ['canExclude', 'canDeletePhotos', 'canClose']);
+  assert.deepEqual(can(admin, 'PUBLISHED', ahead), ['canExclude', 'canDeletePhotos', 'canSettleRemovals', 'canClose']);
   assert.deepEqual(can(photos, 'PUBLISHED', ahead), ['canExclude']);
-  assert.deepEqual(can(admin, 'CLOSED'), []);
+  assert.deepEqual(can(admin, 'CLOSED'), ['canSettleRemovals']);
+  assert.deepEqual(can(photos, 'CLOSED'), []);
   assert.deepEqual(can({ ...photos, isPhotos: false }, 'OPEN'), []);
 });

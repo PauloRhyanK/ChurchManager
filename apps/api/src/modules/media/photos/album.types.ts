@@ -46,7 +46,7 @@ export type DisplayStateInput = {
 export const PHOTO_INCLUDE = { asset: { include: MEDIA_ASSET_INCLUDE } } as const satisfies Prisma.MediaAlbumPhotoInclude;
 export type PhotoWithAsset = MediaAlbumPhoto & Prisma.MediaAlbumPhotoGetPayload<{ include: typeof PHOTO_INCLUDE }>;
 
-export type AlbumOfferCounts = { packages: number; viewed: number; released: number };
+export type AlbumOfferCounts = { packages: number; viewed: number; released: number; removalRequests: number };
 
 export type AlbumPermissions = {
   canUpload: boolean;
@@ -55,6 +55,8 @@ export type AlbumPermissions = {
   canExclude: boolean;
   /** Apagar fotos: com o álbum publicado, só a coordenação. */
   canDeletePhotos: boolean;
+  /** Decidir pedidos de retirada, também com o álbum encerrado. */
+  canSettleRemovals: boolean;
   canPublish: boolean;
   canClose: boolean;
 };

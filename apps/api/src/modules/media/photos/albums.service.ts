@@ -345,12 +345,13 @@ export class AlbumsService {
   /** Só dos que já foram publicados. */
   private async offerCounts(tenantId: string, albums: MediaAlbum[]): Promise<Map<string, AlbumOfferCounts>> {
     const ids = albums.filter((a) => a.publishedAt).map((a) => a.id);
-    const out = new Map<string, AlbumOfferCounts>(ids.map((id) => [id, { packages: 0, viewed: 0, released: 0 }]));
+    const out = new Map<string, AlbumOfferCounts>(ids.map((id) => [id, { packages: 0, viewed: 0, released: 0, removalRequests: 0 }]));
     if (ids.length === 0) return out;
     const where = { tenantId, albumId: { in: ids } };
-    const [packages, viewed] = await Promise.all([
+    const [packages, viewed, removals] = await Promise.all([
       this.prisma.mediaPhotoPackage.groupBy({ by: ['albumId', 'status'], where, _count: { _all: true } }),
       this.prisma.mediaPhotoPackage.groupBy({ by: ['albumId'], where: { ...where, firstViewedAt: { not: null } }, _count: { _all: true } }),
+      this.prisma.mediaAlbumPhoto.groupBy({ by: ['albumId'], where: { ...where, removalRequestedAt: { not: null } }, _count: { _all: true } }),
     ]);
     for (const g of packages) {
       const c = out.get(g.albumId)!;
@@ -358,6 +359,7 @@ export class AlbumsService {
       if (g.status === 'RELEASED') c.released += g._count._all;
     }
     for (const g of viewed) out.get(g.albumId)!.viewed = g._count._all;
+    for (const g of removals) out.get(g.albumId)!.removalRequests = g._count._all;
     return out;
   }
 

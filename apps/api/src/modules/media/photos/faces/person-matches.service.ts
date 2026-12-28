@@ -66,7 +66,7 @@ export class PersonMatchesService {
     await this.assertAlbum(tenantId, albumId);
     const groups = await this.prisma.mediaPersonMatch.groupBy({
       by: ['memberId', 'status'],
-      where: { tenantId, albumId, status: { in: LINKED } },
+      where: { tenantId, albumId, status: { in: LINKED }, albumPhoto: { excluded: false } },
       _count: { _all: true },
     });
     const members = await this.prisma.member.findMany({
@@ -91,7 +91,7 @@ export class PersonMatchesService {
     q: Pick<ListMatchesQueryDto, 'page' | 'limit' | 'status' | 'memberId'>,
   ): Promise<Paged<MatchItemDto>> {
     await this.assertAlbum(tenantId, albumId);
-    const where: Prisma.MediaPersonMatchWhereInput = { tenantId, albumId, status: q.status, memberId: q.memberId };
+    const where: Prisma.MediaPersonMatchWhereInput = { tenantId, albumId, status: q.status, memberId: q.memberId, albumPhoto: { excluded: false } };
     const [rows, total] = await Promise.all([
       this.prisma.mediaPersonMatch.findMany({
         where,

@@ -43,7 +43,7 @@ dbTest('cobrança PIX no valor escolhido, com descrição, referência, registro
   const tx = await s.w.prisma.financialTransaction.findUniqueOrThrow({ where: { id: o.transactionId! } });
   assert.deepEqual([tx.type, tx.status, tx.amountCents, tx.asaasPaymentId], ['MEDIA_PHOTO_PACKAGE', 'PENDING', 2000, o.asaasPaymentId]);
   assert.deepEqual(tx.rawPayloadRef, { albumId: s.albumId, packageId: s.pkg.id, orderId: out.orderId });
-  assert.deepEqual([out.status, out.amountCents, out.pix?.payload, out.pix?.expirationDate], ['PENDING', 2000, `pix-${o.asaasPaymentId}`, '2027-01-02T02:59:59.000Z']);
+  assert.deepEqual([out.status, out.amountCents, out.pix?.payload, out.pix?.expirationDate], ['PENDING', 2000, `pix-${o.asaasPaymentId}`, '2100-01-01T02:59:59.000Z']);
   assert.equal(Buffer.from(out.pix!.encodedImage, 'base64').subarray(1, 4).toString(), 'PNG');
   const payer = await s.payer();
   assert.deepEqual([payer?.memberId, payer?.name, payer?.email], [s.memberId, 'Ana Souza', 'ana@exemplo.test']);
@@ -90,6 +90,22 @@ dbTest('mesma chave ou mesmo valor devolve o pedido pendente; outro valor apaga 
   assert.notEqual(other.orderId, first.orderId);
   assert.equal(s.w.asaas.named('deletePayment').at(-1)?.paymentId, oldPayment);
   assert.deepEqual((await s.orders()).map((o) => [o.amountCents, o.status]), [[2000, 'CANCELED'], [5000, 'PENDING']]);
+});
+
+dbTest('a mesma chave com outro valor é recusada, em vez de mostrar o PIX do valor antigo', async () => {
+  const s = await setup();
+  await s.create();
+  await assert.rejects(s.create({ amountCents: 5000 }), refused(409, 'IDEMPOTENCY_KEY_REUSED'));
+  assert.deepEqual((await s.orders()).map((o) => [o.amountCents, o.status]), [[2000, 'PENDING']]);
+});
+
+dbTest('PIX vencido não é mostrado de novo nem reaproveitado', async () => {
+  const s = await setup();
+  const { orderId } = await s.create();
+  await s.w.prisma.mediaPhotoOrder.update({ where: { id: orderId }, data: { pixExpiresAt: hoursAgo(1) } });
+  assert.equal(await s.w.orders.pendingView(s.pkg.id), null);
+  assert.notEqual((await s.create({ idempotencyKey: 'tentativa-0002' })).orderId, orderId);
+  assert.deepEqual((await s.orders()).map((o) => o.status), ['CANCELED', 'PENDING']);
 });
 
 dbTest('a mesma chave em outro álbum é recusada', async () => {

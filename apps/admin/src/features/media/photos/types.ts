@@ -49,7 +49,7 @@ export interface Album {
   /** Sem custo: os pacotes nascem liberados. */
   freeRelease: boolean;
   /** `null` = nunca foi publicado. */
-  offer: { packages: number; viewed: number; released: number } | null;
+  offer: { packages: number; viewed: number; released: number; removalRequests: number } | null;
   createdBy: { id: string; name: string } | null;
   createdAt: string;
   permissions: {
@@ -59,6 +59,8 @@ export interface Album {
     /** Tirar da oferta e devolver. */
     canExclude: boolean;
     canDeletePhotos: boolean;
+    /** Decidir pedidos de retirada, também com o álbum encerrado. */
+    canSettleRemovals: boolean;
     canPublish: boolean;
     canClose: boolean;
   };

@@ -178,14 +178,14 @@ export class MediaPhotoOrdersService {
     this.assertOffered(pkg.status, pkg.album.status);
     const { idempotencyKey, amountCents } = dto;
     const same = await tx.mediaPhotoOrder.findUnique({ where: { tenantId_idempotencyKey: { tenantId, idempotencyKey } } });
-    if (same && same.packageId !== packageId) {
-      throw new ConflictException({ code: 'IDEMPOTENCY_KEY_REUSED', message: 'Esta tentativa já foi usada em outro álbum.' });
+    if (same && (same.packageId !== packageId || same.amountCents !== amountCents)) {
+      throw new ConflictException({ code: 'IDEMPOTENCY_KEY_REUSED', message: 'Esta tentativa já foi usada em outro álbum ou com outro valor.' });
     }
     if (same && !same.asaasPaymentId) throw incomplete();
     if (same) return { order: same, fresh: false };
 
     const pending = await tx.mediaPhotoOrder.findMany({ where: { packageId, status: 'PENDING' }, orderBy: { createdAt: 'desc' } });
-    const usable = pending.find((o) => o.asaasPaymentId && o.amountCents === amountCents && o.createdAt > orderDeadline());
+    const usable = pending.find((o) => o.asaasPaymentId && o.amountCents === amountCents && o.createdAt > orderDeadline() && !(o.pixExpiresAt && o.pixExpiresAt <= new Date()));
     if (usable) return { order: usable, fresh: false };
     const replace = pending.filter((o) => o.asaasPaymentId);
     if (replace.length > 0) return { replace };
@@ -284,7 +284,7 @@ export class MediaPhotoOrdersService {
   /** O PIX que ainda espera pagamento, para mostrar de novo quando a pessoa volta. */
   async pendingView(packageId: string): Promise<PhotoOrderView | null> {
     const order = await this.prisma.mediaPhotoOrder.findFirst({
-      where: { packageId, status: 'PENDING', asaasPaymentId: { not: null }, createdAt: { gt: orderDeadline() } },
+      where: { packageId, status: 'PENDING', asaasPaymentId: { not: null }, createdAt: { gt: orderDeadline() }, OR: [{ pixExpiresAt: null }, { pixExpiresAt: { gt: new Date() } }] },
       orderBy: { createdAt: 'desc' },
     });
     return order ? this.view(order) : null;

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import type { MediaPhotoOrderStatus, MediaPhotoPackage, MediaPhotoReleaseReason, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { AuditService, type AuditActor } from '../../../audit/audit.service';
@@ -206,6 +206,13 @@ export class MediaPhotoPackagesService {
     const rows = await tx.mediaPhotoPackage.findMany({ where: { tenantId, albumId, status: 'OFFERED' }, select: { id: true } });
     if (rows.length === 0) return;
     const packageIds = rows.map((r) => r.id);
+    // Pago e ainda não liberado: encerrar agora apagaria as fotos. A rotina de reparo libera em minutos.
+    const waiting = await tx.mediaPhotoOrder.findMany({
+      where: { packageId: { in: packageIds }, status: { not: 'CONFIRMED' }, transactionId: { not: null } },
+      select: { transactionId: true },
+    });
+    const paid = await tx.financialTransaction.count({ where: { tenantId, id: { in: waiting.map((o) => o.transactionId!) }, status: 'CONFIRMED' } });
+    if (paid > 0) throw new ConflictException('Há um pagamento confirmado ainda sendo liberado. Tente de novo em alguns minutos.');
     await this.closePendingOrders(tx, tenantId, packageIds, 'CANCELED');
     await tx.mediaPhotoPackage.updateMany({ where: { id: { in: packageIds } }, data: { status: 'EXPIRED' } });
   }

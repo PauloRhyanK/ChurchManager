@@ -172,7 +172,10 @@ export class MediaPhotoNoticesService {
   /** Só volta à fila se ninguém recebeu: senão, quem recebeu receberia de novo. */
   private async toTeam(tenantId: string, path: string, data: Omit<PhotoNoticeEmailInput, 'to' | 'churchName' | 'url'>): Promise<void> {
     const { notifyEmails } = await this.settings.get(tenantId);
-    if (notifyEmails.length === 0) return;
+    if (notifyEmails.length === 0) {
+      this.logger.warn(`Aviso ${data.kind} da igreja ${tenantId}: nenhum e-mail configurado para a equipe das fotos`);
+      return;
+    }
     const churchName = await this.churchName(tenantId);
     const url = panelUrl(this.config, path);
     const failed: unknown[] = [];
