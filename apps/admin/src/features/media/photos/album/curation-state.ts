@@ -2,7 +2,7 @@ import type { AlbumExclusion, AlbumPhoto, AlbumPhotoAction, AlbumPhotoView } fro
 
 /** Uma ação da curadoria que dá para desfazer (apagar não dá). */
 export type CurationOp = { action: Exclude<AlbumPhotoAction, "DELETE">; ids: string[]; reason?: AlbumExclusion };
-export type CurationMark = Pick<AlbumPhoto, "id" | "highlight" | "excluded" | "excludeReason">;
+export type CurationMark = Pick<AlbumPhoto, "id" | "highlight" | "excluded" | "excludeReason"> & Partial<Pick<AlbumPhoto, "removalRequest">>;
 
 /** `D` alterna o destaque; `X` alterna "fora da oferta" com o último motivo usado, e pergunta na primeira vez. */
 export function keyOp(key: "D" | "X", photo: AlbumPhoto, lastReason: AlbumExclusion | null): CurationOp | "ASK_REASON" {
@@ -11,6 +11,9 @@ export function keyOp(key: "D" | "X", photo: AlbumPhoto, lastReason: AlbumExclus
   if (photo.excluded) return { action: "RESTORE", ids };
   return lastReason ? { action: "EXCLUDE", ids, reason: lastReason } : "ASK_REASON";
 }
+
+/** Tirar da oferta e devolver decidem o pedido de retirada. */
+const settled = (photo: CurationMark) => (photo.removalRequest ? { removalRequest: null } : {});
 
 /** Como a foto fica depois da ação; a mesma referência se a ação não a muda. */
 export function applyOp<T extends CurationMark>(photo: T, op: CurationOp): T {
@@ -22,10 +25,12 @@ export function applyOp<T extends CurationMark>(photo: T, op: CurationOp): T {
       return photo.highlight ? { ...photo, highlight: false } : photo;
     case "EXCLUDE": {
       const excludeReason = op.reason ?? null;
-      return photo.excluded && photo.excludeReason === excludeReason ? photo : { ...photo, excluded: true, excludeReason };
+      return photo.excluded && photo.excludeReason === excludeReason && !photo.removalRequest
+        ? photo
+        : { ...photo, excluded: true, excludeReason, ...settled(photo) };
     }
     case "RESTORE":
-      return photo.excluded ? { ...photo, excluded: false, excludeReason: null } : photo;
+      return photo.excluded || photo.removalRequest ? { ...photo, excluded: false, excludeReason: null, ...settled(photo) } : photo;
   }
 }
 
@@ -53,6 +58,7 @@ export function inView(photo: AlbumPhoto, view: AlbumPhotoView): boolean {
   if (view === "excluded") return photo.excluded;
   if (view === "highlights") return photo.highlight;
   if (view === "autoExcluded") return photo.autoExcluded && photo.excluded;
+  if (view === "removalRequested") return Boolean(photo.removalRequest);
   if (view === "withPeople") return photo.people > 0;
   return true;
 }

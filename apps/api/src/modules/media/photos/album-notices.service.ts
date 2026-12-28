@@ -4,7 +4,7 @@ import type { MediaAlbum } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { type EmailMessage, Mailer } from '../../mail/mailer';
 import { panelUrl } from '../upload-links/panel-url';
-import { buildAlbumOverdueEmail, buildCurationFinishedEmail, buildRecognitionDoneEmail } from './album-emails';
+import { buildCurationFinishedEmail, buildRecognitionDoneEmail } from './album-emails';
 import type { AlbumCounts } from './album.types';
 import { PhotoSettingsService } from './photo-settings.service';
 
@@ -46,20 +46,6 @@ export class AlbumNoticesService {
     await this.deliver(album, 'reconhecimento concluído', async () => (to) =>
       buildRecognitionDoneEmail({ to, albumTitle: album.title, albumUrl: this.albumUrl(album.id), people: summary.people, pending: summary.pending }),
     );
-  }
-
-  async overdue(album: MediaAlbum): Promise<void> {
-    await this.deliver(album, 'prazo vencido', async () => {
-      const photos = await this.prisma.mediaAlbumPhoto.count({ where: { albumId: album.id } });
-      return (to) =>
-        buildAlbumOverdueEmail({
-          to,
-          albumTitle: album.title,
-          albumUrl: this.albumUrl(album.id),
-          closesAt: album.closesAt!,
-          photos,
-        });
-    });
   }
 
   private async deliver(album: MediaAlbum, what: string, prepare: () => Promise<(to: string) => EmailMessage>): Promise<void> {

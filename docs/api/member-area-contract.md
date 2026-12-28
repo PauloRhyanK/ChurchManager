@@ -277,7 +277,7 @@ Exigem `READY` e `selfService: "ALLOWED"`.
 
 ### `GET /me/consents`
 
-Sempre quatro itens, nesta ordem: `REGISTRATION`, `COMMUNICATION`, `IMAGE`, `BIOMETRICS`.
+Sempre cinco itens, nesta ordem: `REGISTRATION`, `COMMUNICATION`, `IMAGE`, `BIOMETRICS`, `PHOTO_SEARCH`.
 
 ```json
 {
@@ -292,7 +292,7 @@ Sempre quatro itens, nesta ordem: `REGISTRATION`, `COMMUNICATION`, `IMAGE`, `BIO
 ```
 
 - `status`: `NONE`, `GRANTED` ou `REVOKED`. `term` é sempre o texto vigente; `acceptedVersion` é a que a pessoa aceitou e pode ser mais antiga.
-- Botões só por `canGrant` e `canRevoke`: cadastro só muda na secretaria; dados faciais podem ser retirados aqui, mas não dados.
+- Botões só por `canGrant` e `canRevoke`: cadastro só muda na secretaria; dados faciais e a busca de fotos podem ser retirados aqui, mas não dados (a busca de fotos começa em [Minhas fotos](./media-photos-contract.md)).
 
 ### `POST /me/consents`
 
@@ -318,7 +318,7 @@ Sempre quatro itens, nesta ordem: `REGISTRATION`, `COMMUNICATION`, `IMAGE`, `BIO
 | 422 `NOT_ALLOWED` | "Fale com a secretaria" (consentimento de cadastro) |
 | 503 `NOT_COMPLETED` | **O consentimento continua valendo.** Dizer que não foi concluído e oferecer tentar de novo |
 
-Retirar o de dados faciais apaga o rosto cadastrado e não tem volta: confirme antes.
+Retirar o de dados faciais ou o da busca de fotos apaga o rosto cadastrado e não tem volta: confirme antes.
 
 ## 8. Configuração
 

@@ -51,14 +51,16 @@ test('transições: só as da tabela; o resto é 409', () => {
     REOPEN_UPLOADS: { from: ['CURATION'], to: 'OPEN' },
     FINISH_CURATION: { from: ['CURATION'], to: 'READY' },
     REOPEN_CURATION: { from: ['READY'], to: 'CURATION' },
-    CLOSE: { from: ['OPEN', 'CURATION', 'READY'], to: 'CLOSED' },
+    PUBLISH: { from: ['READY'], to: 'PUBLISHED' },
+    CLOSE: { from: ['OPEN', 'CURATION', 'READY', 'PUBLISHED'], to: 'CLOSED' },
   });
   assert.equal(assertAlbumTransition('CLOSE', 'READY'), 'CLOSED');
   for (const [action, from] of [
     ['FINISH_CURATION', 'OPEN'],
     ['CLOSE', 'CLOSED'],
     ['REOPEN_CURATION', 'PUBLISHED'],
-    ['CLOSE', 'PUBLISHED'],
+    ['PUBLISH', 'CURATION'],
+    ['PUBLISH', 'PUBLISHED'],
   ] as const) {
     assert.throws(() => assertAlbumTransition(action, from), ConflictException);
   }
@@ -66,7 +68,11 @@ test('transições: só as da tabela; o resto é 409', () => {
 
 test('o que é foto na oferta e o que o encerramento apaga', () => {
   assert.deepEqual(photoViewWhere('a1', 'offered'), { albumId: 'a1', excluded: false, asset: { status: 'ACTIVE' } });
-  assert.deepEqual(closeDeletablePhotosWhere('a1'), { albumId: 'a1', highlight: false });
+  assert.deepEqual(closeDeletablePhotosWhere('a1'), {
+    albumId: 'a1',
+    highlight: false,
+    packageItems: { none: { package: { status: 'RELEASED' } } },
+  });
 });
 
 test('título do culto, nome da coleção e permissões', () => {
@@ -81,8 +87,17 @@ test('título do culto, nome da coleção e permissões', () => {
 
   const photos = { canView: true, isTeam: false, isAdmin: false, isPhotos: true };
   const admin = { ...photos, isAdmin: true, isPhotos: false };
-  assert.deepEqual(albumPermissions(photos, 'OPEN'), { canUpload: true, canCurate: true, canClose: false });
-  assert.deepEqual(albumPermissions(admin, 'READY'), { canUpload: false, canCurate: false, canClose: true });
-  assert.deepEqual(albumPermissions(admin, 'CLOSED'), { canUpload: false, canCurate: false, canClose: false });
-  assert.deepEqual(albumPermissions({ ...photos, isPhotos: false }, 'OPEN'), { canUpload: false, canCurate: false, canClose: false });
+  const can = (access: typeof photos, status: MediaAlbumStatus, extra = {}) =>
+    Object.entries(albumPermissions(access, { status, ...extra }, NOW)).filter(([, v]) => v).map(([k]) => k);
+  const ahead = { closesAt: new Date('2027-01-01T00:00:00Z') };
+  assert.deepEqual(can(photos, 'OPEN'), ['canUpload', 'canCurate', 'canExclude', 'canDeletePhotos']);
+  assert.deepEqual(can(admin, 'READY', ahead), ['canPublish', 'canClose']);
+  assert.deepEqual(can(admin, 'READY', { ...ahead, recognitionStatus: 'MATCHING' }), ['canClose']);
+  assert.deepEqual(can(admin, 'READY', { closesAt: NOW }), ['canClose']);
+  assert.deepEqual(can(photos, 'READY', ahead), []);
+  assert.deepEqual(can(admin, 'PUBLISHED', ahead), ['canExclude', 'canDeletePhotos', 'canSettleRemovals', 'canClose']);
+  assert.deepEqual(can(photos, 'PUBLISHED', ahead), ['canExclude']);
+  assert.deepEqual(can(admin, 'CLOSED'), ['canSettleRemovals']);
+  assert.deepEqual(can(photos, 'CLOSED'), []);
+  assert.deepEqual(can({ ...photos, isPhotos: false }, 'OPEN'), []);
 });

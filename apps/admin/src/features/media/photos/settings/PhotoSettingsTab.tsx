@@ -16,6 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { mediaApi } from "../../api";
 import { AssetPicker } from "../../library/AssetPicker";
 import { photosApi, photosErrorMessage } from "../api";
+import { OfferSettingsFields, offerSettingsShape } from "../offer/OfferSettingsFields";
 import { photoKeys, type PhotoSettings, type WatermarkValues } from "../types";
 
 const PREVIEW_DELAY_MS = 400;
@@ -33,10 +34,11 @@ const schema = z.object({
     .string()
     .refine((text) => emailLines(text).every((e) => z.string().email().safeParse(e).success), "Há e-mail inválido.")
     .refine((text) => emailLines(text).length <= 20, "Até 20 e-mails."),
+  ...offerSettingsShape,
 });
 type Values = z.infer<typeof schema>;
 
-/** Aba "Fotos do culto" das configurações: marca d'água, prazo de guarda e e-mails avisados. */
+/** Aba "Fotos do culto" das configurações: marca d'água, prazo de guarda, oferta e e-mails avisados. */
 export function PhotoSettingsTab() {
   const q = useQuery({ queryKey: photoKeys.settings, queryFn: photosApi.settings });
   if (q.isPending) return <Skeleton className="h-96 rounded-xl" />;
@@ -66,6 +68,8 @@ function SettingsForm({ settings }: { settings: PhotoSettings }) {
       watermarkOpacity: settings.watermarkOpacity,
       offerDays: settings.offerDays,
       emails: settings.notifyEmails.join("\n"),
+      contributionText: settings.contributionText ?? "",
+      lastDaysNotice: settings.lastDaysNotice,
     },
   });
   const [watermarkText, watermarkAssetId, watermarkOpacity] = form.watch(["watermarkText", "watermarkAssetId", "watermarkOpacity"]);
@@ -85,6 +89,8 @@ function SettingsForm({ settings }: { settings: PhotoSettings }) {
         watermarkOpacity: v.watermarkOpacity,
         offerDays: v.offerDays,
         notifyEmails: emailLines(v.emails),
+        contributionText: v.contributionText,
+        lastDaysNotice: v.lastDaysNotice,
       }),
     onSuccess: (data) => {
       qc.setQueryData(photoKeys.settings, data);
@@ -158,11 +164,13 @@ function SettingsForm({ settings }: { settings: PhotoSettings }) {
             control={form.control}
             name="offerDays"
             label="Dias depois de concluir a curadoria"
-            description="Quando o prazo vence, o álbum ganha o selo Prazo vencido e os e-mails avisados recebem uma mensagem. Nada é apagado sozinho: encerrar é com a coordenação."
+            description="Quando o prazo vence, o álbum encerra sozinho: as fotos que não são destaque nem foram liberadas são apagadas. Os e-mails avisados recebem uma mensagem antes."
           >
             {(field) => <Input type="number" inputMode="numeric" min={DAYS.min} max={DAYS.max} className="w-32" {...field} />}
           </FormRow>
         </section>
+
+        <OfferSettingsFields control={form.control} />
 
         <section className="space-y-4">
           <h2 className="font-semibold">E-mails avisados</h2>

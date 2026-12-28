@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Archive, Check, Droplets, Loader2, RotateCcw, Trash2, Undo2 } from "lucide-react";
+import { Archive, Check, Droplets, Loader2, RotateCcw, Send, Trash2, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { useMediaAccess } from "../../access";
 import { photosApi, photosErrorMessage } from "../api";
 import { ALBUM_STATE, closeWarning, photoCount } from "../labels";
+import { PublishDialog } from "../offer/PublishDialog";
+import { offerKeys } from "../offer/types";
 import { photoKeys, type Album, type AlbumStatus, type AlbumTransition } from "../types";
 import type { CurationQueue } from "./use-curation-queue";
 
@@ -33,7 +35,8 @@ export function AlbumHeader({ album, uploading, curation }: AlbumHeaderProps) {
   const [closing, setClosing] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [waiting, setWaiting] = useState(false);
-  const { canClose } = album.permissions;
+  const [publishing, setPublishing] = useState(false);
+  const { canClose, canPublish } = album.permissions;
 
   const saved = (next: Album) => {
     qc.setQueryData(photoKeys.album(album.id), next);
@@ -122,6 +125,23 @@ export function AlbumHeader({ album, uploading, curation }: AlbumHeaderProps) {
           {next.label}
         </Button>
       )}
+      {canPublish && (
+        <Button className="gap-2" disabled={busy} onClick={() => setPublishing(true)}>
+          <Send className="h-4 w-4" aria-hidden="true" /> Publicar
+        </Button>
+      )}
+      {publishing && (
+        <PublishDialog
+          album={album}
+          onClose={() => setPublishing(false)}
+          onPublished={(next) => {
+            setPublishing(false);
+            saved(next);
+            void qc.invalidateQueries({ queryKey: offerKeys.album(album.id) });
+          }}
+          onRefused={() => void qc.invalidateQueries({ queryKey: photoKeys.album(album.id) })}
+        />
+      )}
       <ConfirmDialog
         open={removing}
         onOpenChange={setRemoving}
@@ -144,7 +164,7 @@ export function AlbumHeader({ album, uploading, curation }: AlbumHeaderProps) {
         open={closing}
         onOpenChange={setClosing}
         title="Encerrar o álbum?"
-        description={closeWarning(album.counts)}
+        description={closeWarning(album.counts, album.status === "PUBLISHED")}
         confirmLabel="Encerrar"
         destructive
         onConfirm={async () => {
@@ -154,6 +174,7 @@ export function AlbumHeader({ album, uploading, curation }: AlbumHeaderProps) {
             throw new Error(photosErrorMessage(err));
           }
           void qc.invalidateQueries({ queryKey: photoKeys.photos(album.id) });
+          void qc.invalidateQueries({ queryKey: offerKeys.album(album.id) });
         }}
       />
     </>

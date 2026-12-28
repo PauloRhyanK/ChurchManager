@@ -23,6 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatDate } from "@/lib/format";
 import { useMediaAccess } from "../../access";
 import { photosErrorMessage } from "../api";
+import { EnrollmentReviewQueue } from "../offer/EnrollmentReviewQueue";
 import { PhotosTabs } from "../PhotosTabs";
 import { facesApi } from "./api";
 import { EnrollFaceSheet, ReplacePhotoSheet } from "./EnrollFaceSheet";
@@ -69,7 +70,10 @@ export default function PeoplePage() {
           }
         />
       ) : engine.data.enabled ? (
-        <EnrollmentsTable canWrite={isPhotos || isAdmin} canRevoke={isAdmin} />
+        <>
+          {(isPhotos || isAdmin) && <EnrollmentReviewQueue />}
+          <EnrollmentsTable canWrite={isPhotos || isAdmin} canRevoke={isAdmin} />
+        </>
       ) : (
         <EmptyState icon={ScanSearch} title="Reconhecimento desligado neste ambiente" />
       )}

@@ -1,7 +1,8 @@
-import { Logger, Module } from '@nestjs/common';
+import { forwardRef, Logger, Module } from '@nestjs/common';
 import { CryptoService } from '../../common/crypto.service';
 import { AccessModule } from '../access/access.module';
 import { AuthModule } from '../auth/auth.module';
+import { FinancialModule } from '../financial/financial.module';
 import { MembersModule } from '../members/members.module';
 import { TenantsModule } from '../tenants/tenants.module';
 import { AnnotationsService } from './approvals/annotations.service';
@@ -51,8 +52,21 @@ import { FaceJobs } from './photos/faces/face-jobs';
 import { FacePurgeService } from './photos/faces/face-purge.service';
 import { PersonMatchesController } from './photos/faces/person-matches.controller';
 import { PersonMatchesService } from './photos/faces/person-matches.service';
+import { ReferencePhotosService } from './photos/faces/reference-photos.service';
+import { AlbumOfferController } from './photos/offer/album-offer.controller';
+import { MediaAlbumClosingService } from './photos/offer/media-album-closing.service';
+import { MediaAlbumOfferService } from './photos/offer/media-album-offer.service';
+import { MediaPhotoNoticesService } from './photos/offer/media-photo-notices.service';
+import { MediaPhotoOrdersService } from './photos/offer/media-photo-orders.service';
+import { MediaPhotoPackagesService } from './photos/offer/media-photo-packages.service';
+import { MediaPhotoZipService } from './photos/offer/media-photo-zip.service';
+import { PhotoOfferRegistrar } from './photos/offer/photo-offer.registrar';
 import { PhotoSettingsController } from './photos/photo-settings.controller';
 import { PhotoSettingsService } from './photos/photo-settings.service';
+import { PublicMediaPhotosController } from './photos/site/public-media-photos.controller';
+import { FaceEnrollmentReviewService } from './photos/site/face-enrollment-review.service';
+import { SiteEnrollmentService } from './photos/site/site-enrollment.service';
+import { SitePhotosService } from './photos/site/site-photos.service';
 import { AlbumRoutine } from './photos/worker/album-routine';
 import { CloseAlbumProcessor } from './photos/worker/close-album.processor';
 import { PhotosWorkerRegistrar } from './photos/worker/photos-worker.registrar';
@@ -108,7 +122,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
  * controllers e providers aqui e registra jobs e rotinas pelos registros do worker.
  */
 @Module({
-  imports: [AuthModule, AccessModule, TenantsModule, MembersModule],
+  imports: [AuthModule, AccessModule, TenantsModule, MembersModule, forwardRef(() => FinancialModule)],
   controllers: [
     // cada etapa acrescenta as suas linhas no fim deste bloco
     MediaUploadsController,
@@ -124,6 +138,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
     PublicUploadLinksController,
     UploadBatchesController,
     AlbumsController,
+    AlbumOfferController,
     PhotoSettingsController,
     DeliverablesController,
     TaskUploadsController,
@@ -134,6 +149,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
     FaceEnrollmentsController,
     AlbumRecognitionController,
     PersonMatchesController,
+    PublicMediaPhotosController,
 
     // Por último e sozinho: MediaAssetsController (dono de `assets/:id`). Antes dele,
     // uma rota fixa como `assets/facets` cairia no `:id` (o Express casa na ordem de registro).
@@ -224,9 +240,20 @@ import { MediaWorkerService } from './worker/media-worker.service';
     },
     FacePurgeService,
     AlbumRecognitionService,
+    ReferencePhotosService,
     FaceEnrollmentsService,
     PersonMatchesService,
     FaceJobs,
+    MediaPhotoNoticesService,
+    MediaPhotoPackagesService,
+    MediaPhotoOrdersService,
+    MediaPhotoZipService,
+    SiteEnrollmentService,
+    FaceEnrollmentReviewService,
+    SitePhotosService,
+    MediaAlbumOfferService,
+    MediaAlbumClosingService,
+    PhotoOfferRegistrar,
   ],
   exports: [
     MediaJobRegistry,
@@ -240,6 +267,7 @@ import { MediaWorkerService } from './worker/media-worker.service';
     MediaPieceTypesService,
     MediaWorkflowSettingsService,
     MediaTeamService,
+    MediaPhotoOrdersService,
   ],
 })
 export class MediaModule {}

@@ -38,11 +38,12 @@ function setup(over: Row = {}) {
 
 // ---------- consentimentos ----------
 
-test('consentimentos: quatro finalidades, nada marcado, e o que se pode fazer em cada uma', async () => {
+test('consentimentos: cinco finalidades, nada marcado, e o que se pode fazer em cada uma', async () => {
   const s = setup();
   const { items } = await s.consents.list(await s.who());
   assert.deepEqual(items.map((i) => [i.purpose, i.status, i.canGrant, i.canRevoke]), [
     ['REGISTRATION', 'NONE', false, false], ['COMMUNICATION', 'NONE', true, false], ['IMAGE', 'NONE', true, false], ['BIOMETRICS', 'NONE', false, false],
+    ['PHOTO_SEARCH', 'NONE', false, false],
   ]);
 });
 
@@ -53,7 +54,7 @@ test('dar consentimento: SELF_SERVICE, sem usuário do painel; versão antiga e 
   const [c] = s.f.rows('memberConsent');
   assert.deepEqual([c.id, c.method, c.collectedById, c.collectedBy, c.termVersion], [id, 'SELF_SERVICE', null, 'Membro, pelo site', '1']);
   assert.equal((await failure(async () => s.consents.grant(await s.who(), { purpose: 'IMAGE', termVersion: '1' }))).code, 'ALREADY_GRANTED');
-  for (const purpose of ['BIOMETRICS', 'REGISTRATION'] as const)
+  for (const purpose of ['BIOMETRICS', 'REGISTRATION', 'PHOTO_SEARCH'] as const)
     assert.equal((await failure(async () => s.consents.grant(await s.who(), { purpose, termVersion: '1' }))).code, 'NOT_ALLOWED');
   assert.equal(s.records.at(-1)!.actor?.name, 'Membro, pelo site');
 });

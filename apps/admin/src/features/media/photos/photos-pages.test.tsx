@@ -53,9 +53,11 @@ const album = (over: Partial<Album> = {}): Album => ({
   closedAt: null,
   closeStats: null,
   recognition: null,
+  freeRelease: false,
+  offer: null,
   createdBy: null,
   createdAt: "2026-12-20T12:00:00.000Z",
-  permissions: { canUpload: false, canCurate: true, canClose: true },
+  permissions: { canUpload: false, canCurate: true, canExclude: true, canDeletePhotos: true, canSettleRemovals: false, canPublish: false, canClose: true },
   ...over,
 });
 const photo = (id: string, over: Partial<AlbumPhoto> = {}) =>
@@ -134,7 +136,7 @@ describe("encerrar", () => {
 
   it("quem não é da coordenação não vê o botão", async () => {
     perms.modules = { MEDIA_PHOTOS: "EDIT" };
-    api.get.mockResolvedValue(album({ permissions: { canUpload: false, canCurate: true, canClose: false } }));
+    api.get.mockResolvedValue(album({ permissions: { canUpload: false, canCurate: true, canExclude: true, canDeletePhotos: true, canSettleRemovals: false, canPublish: false, canClose: false } }));
     renderMediaRoutesAt("/fotos/a1");
     expect(await screen.findByRole("button", { name: "Concluir curadoria" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Encerrar álbum" })).toBeNull();
@@ -181,7 +183,7 @@ describe("situação do álbum", () => {
   });
 
   it("álbum vazio pode ser apagado; com foto, não", async () => {
-    const open = { status: "OPEN", permissions: { canUpload: true, canCurate: true, canClose: false } } as const;
+    const open = { status: "OPEN", permissions: { canUpload: true, canCurate: true, canExclude: true, canDeletePhotos: true, canSettleRemovals: false, canPublish: false, canClose: false } } as const;
     api.get.mockResolvedValue(album({ ...open, counts: { ...album().counts, photos: 0, highlights: 0 } }));
     api.remove.mockResolvedValue(undefined);
     api.list.mockResolvedValue({ items: [], total: 0, page: 1, limit: 24 });

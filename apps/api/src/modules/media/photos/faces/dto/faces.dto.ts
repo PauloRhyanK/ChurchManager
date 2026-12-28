@@ -109,3 +109,10 @@ export class TagPersonDto {
   @IsUUID()
   faceId?: string;
 }
+
+export class RejectEnrollmentDto {
+  @Transform(trim)
+  @IsString()
+  @Length(3, 255, { message: 'Informe o motivo.' })
+  reason!: string;
+}

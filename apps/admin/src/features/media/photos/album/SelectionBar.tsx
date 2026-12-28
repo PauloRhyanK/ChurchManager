@@ -13,11 +13,17 @@ export interface SelectionBarProps {
   selection: AlbumPhoto[];
   onClear: () => void;
   onOp: (op: CurationOp) => void;
-  onDelete: (ids: string[]) => Promise<void>;
+  /** Sem ele, não há como apagar. */
+  onDelete?: (ids: string[]) => Promise<void>;
+  canHighlight: boolean;
+  /** Só tirar o destaque: decidindo um pedido de retirada. */
+  canUnhighlight?: boolean;
+  /** Encerrado, não há oferta para onde voltar. */
+  offerOver?: boolean;
 }
 
 /** Ações sobre as fotos marcadas, em ícones com dica. */
-export function SelectionBar({ selection, onClear, onOp, onDelete }: SelectionBarProps) {
+export function SelectionBar({ selection, onClear, onOp, onDelete, canHighlight, canUnhighlight = canHighlight, offerOver = false }: SelectionBarProps) {
   const [confirming, setConfirming] = useState(false);
   const count = selection.length;
   if (count === 0) return null;
@@ -25,6 +31,8 @@ export function SelectionBar({ selection, onClear, onOp, onDelete }: SelectionBa
   const ids = selection.map((p) => p.id);
   const over = count > MAX_BATCH;
   const allHighlights = selection.every((p) => p.highlight);
+  const excluded = selection.some((p) => p.excluded);
+  const requested = selection.some((p) => p.removalRequest);
   const run = (action: CurationOp["action"], reason?: AlbumExclusion) => onOp({ action, ids, ...(reason && { reason }) });
 
   return (
@@ -38,25 +46,27 @@ export function SelectionBar({ selection, onClear, onOp, onDelete }: SelectionBa
         {over && <span className="font-normal text-muted-foreground"> · até {MAX_BATCH} por vez</span>}
       </span>
       <span className="mx-1 hidden h-5 w-px bg-border sm:block" aria-hidden="true" />
-      {allHighlights ? (
+      {canUnhighlight && allHighlights ? (
         <IconButton icon={StarOff} label="Tirar destaque" disabled={over} onClick={() => run("UNHIGHLIGHT")} />
-      ) : (
+      ) : canHighlight ? (
         <IconButton icon={Star} label="Destaque" disabled={over} onClick={() => run("HIGHLIGHT")} />
-      )}
+      ) : null}
       <ReasonMenu disabled={over} onPick={(reason) => run("EXCLUDE", reason)} />
       <IconButton
         icon={Eye}
-        label="Voltar à oferta"
-        disabled={over || !selection.some((p) => p.excluded)}
+        label={!offerOver && excluded ? "Voltar à oferta" : requested ? "Dispensar o pedido" : "Voltar à oferta"}
+        disabled={over || !(excluded || requested)}
         onClick={() => run("RESTORE")}
       />
-      <IconButton
-        icon={Trash2}
-        label="Apagar"
-        disabled={over}
-        className="text-destructive hover:text-destructive"
-        onClick={() => setConfirming(true)}
-      />
+      {onDelete && (
+        <IconButton
+          icon={Trash2}
+          label="Apagar"
+          disabled={over}
+          className="text-destructive hover:text-destructive"
+          onClick={() => setConfirming(true)}
+        />
+      )}
       <span className="mx-1 hidden h-5 w-px bg-border sm:block" aria-hidden="true" />
       <IconButton icon={X} label="Limpar seleção" onClick={onClear} />
       <ConfirmDialog
@@ -66,7 +76,7 @@ export function SelectionBar({ selection, onClear, onOp, onDelete }: SelectionBa
         description="O original também é apagado. Não tem volta."
         confirmLabel="Apagar"
         destructive
-        onConfirm={() => onDelete(ids)}
+        onConfirm={() => onDelete?.(ids)}
       />
     </div>
   );

@@ -233,4 +233,16 @@ export class PutPhotoSettingsDto extends PreviewWatermarkDto {
   @ArrayUnique({ message: 'Há e-mail repetido.' })
   @IsEmail({}, { each: true, message: 'Há e-mail inválido.' })
   notifyEmails!: string[];
+
+  /** Para onde vai o valor, mostrado a quem contribui. Vazio = texto padrão. */
+  @IsOptional()
+  @Transform(trimToNull)
+  @IsString()
+  @MaxLength(120)
+  contributionText?: string | null;
+
+  @IsInt()
+  @Min(1)
+  @Max(30)
+  lastDaysNotice!: number;
 }

@@ -22,11 +22,13 @@ test('concluir com foto enviando ou processando: 409 e nada muda', async () => {
   }
 });
 
-test('reabrir a curadoria limpa as datas e mantém o aviso de prazo já dado', async () => {
+test('reabrir a curadoria limpa as datas; concluir de novo permite outro aviso de prazo', async () => {
   const notice = new Date('2026-12-19T00:00:00Z');
   const { lifecycle, db } = build({ album: { status: 'READY', readyAt: new Date(), closesAt: new Date(), closeNoticeAt: notice } });
   await lifecycle.reopenCuration(USER, ALBUM);
   assert.deepEqual([db.album().status, db.album().readyAt, db.album().closesAt, db.album().closeNoticeAt], ['CURATION', null, null, notice]);
+  await lifecycle.finishCuration(USER, ALBUM);
+  assert.equal(db.album().closeNoticeAt, null);
   assert.deepEqual([db.audit()[0].action, db.audit()[0].meta], ['STATUS', { from: 'READY', to: 'CURATION' }]);
 });
 

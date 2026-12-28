@@ -23,6 +23,7 @@ import { FaceEnrollmentsService } from '../face-enrollments.service';
 import { FaceJobs } from '../face-jobs';
 import { FacePurgeService } from '../face-purge.service';
 import { PersonMatchesService } from '../person-matches.service';
+import { ReferencePhotosService } from '../reference-photos.service';
 
 export { ALBUM };
 export const TENANT_A = TENANT;
@@ -189,6 +190,9 @@ export async function facesWorld(seed: FacesSeed = {}) {
     objects: new Map<string, Buffer>(),
     calls: [] as { method: string; inTx: boolean }[],
     failDelete: false,
+    /** Trocável: roda depois de o objeto existir e antes de quem enviou saber disso. */
+    afterPut: async () => {},
+    privateKeyFor: (input: Row) => `tenants/${input.tenantId}/${input.folder}/${randomUUID()}.${input.ext}`,
     isConfigured: () => true,
     getSignedUrl: async (key: string) => `https://r2.exemplo/${encodeURIComponent(key.split('/').pop()!)}`,
     getStableSignedUrl: async (key: string) => `https://r2.exemplo/${key}`,
@@ -198,8 +202,9 @@ export async function facesWorld(seed: FacesSeed = {}) {
     },
     putPrivateObject: async (input: Row) => {
       storage.calls.push({ method: 'putPrivateObject', inTx: tx.open });
-      const key = `tenants/${input.tenantId}/${input.folder}/${randomUUID()}.${input.ext}`;
+      const key = input.key ?? storage.privateKeyFor(input);
       storage.objects.set(key, input.body);
+      await storage.afterPut();
       return { key };
     },
     deletePrivateObject: async (key: string) => {
@@ -261,7 +266,18 @@ export async function facesWorld(seed: FacesSeed = {}) {
   const mailer = { sent: [] as Row[], send: async (message: Row) => void mailer.sent.push(message) };
   const jobs = {
     queued: [] as (Job & { type: string })[],
-    enqueue: async (input: Job & { type: string }) => (jobs.queued.push(input), { id: randomUUID() }),
+    ids: new Map<string, Job>(),
+    enqueue: async (input: Job & { type: string }) => {
+      const id = randomUUID();
+      jobs.queued.push(input);
+      jobs.ids.set(id, input);
+      return { id };
+    },
+    cancel: async (id: string) => {
+      const at = jobs.queued.findIndex((j) => j === jobs.ids.get(id));
+      if (at >= 0) jobs.queued.splice(at, 1);
+      return at >= 0;
+    },
     enqueueMany: async (inputs: (Job & { type: string })[]) => void jobs.queued.push(...inputs),
   };
   const config = { get: (key: string) => (key === 'ADMIN_WEB_BASE_URL' ? 'https://painel.exemplo' : undefined) };
@@ -273,15 +289,16 @@ export async function facesWorld(seed: FacesSeed = {}) {
   const members = { photoUrl: async (key: string | null) => (key ? `https://r2.exemplo/${key}` : null) };
   const settings = make(PhotoSettingsService, prisma, audit, storage);
   const notices = make(AlbumNoticesService, prisma, settings, mailer, config);
-  const purge = make(FacePurgeService, prisma, storage, gate, jobs, audit, consents);
+  const purge = make(FacePurgeService, prisma, storage, gate, jobs, audit, consents, { pruneEmptyForMember: async () => ({ removed: 0 }) });
   purge.onModuleInit();
   const recognition = make(AlbumRecognitionService, prisma, gate, jobs, storage, settings, notices, purge, audit);
-  const enrollments = make(FaceEnrollmentsService, prisma, gate, storage, consents, memberSettings, members, recognition, purge, audit);
+  const references = make(ReferencePhotosService, prisma, storage, jobs);
+  const enrollments = make(FaceEnrollmentsService, prisma, gate, references, storage, consents, memberSettings, members, recognition, purge, audit);
   enrollments.prepare = async (file) => file;
   const matches = make(PersonMatchesService, prisma, storage, audit);
   const registry = new MediaJobRegistry();
   const routines = new MediaRoutineRegistry();
-  make(FaceJobs, registry, routines, recognition, purge).onModuleInit();
+  make(FaceJobs, registry, routines, recognition, purge, references).onModuleInit();
 
   const handle = (job: Job & { type: string }, attempts = 1) =>
     registry.get(job.type)!.handler({ id: randomUUID(), assetId: null, attempts, ...job } as unknown as MediaJob);
@@ -296,6 +313,7 @@ export async function facesWorld(seed: FacesSeed = {}) {
     audit,
     consents,
     enrollments,
+    references,
     purge,
     recognition,
     matches,

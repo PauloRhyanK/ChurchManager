@@ -35,6 +35,10 @@ export const JOB_INDEX_PHOTO_FACES = 'INDEX_PHOTO_FACES';
 export const JOB_MATCH_MEMBER_ALBUM = 'MATCH_MEMBER_ALBUM';
 export const JOB_UNINDEX_PHOTOS = 'UNINDEX_PHOTOS';
 export const JOB_PURGE_ALBUM_FACES = 'PURGE_ALBUM_FACES';
+/** Apaga a foto de referência que não virou cadastro. */
+export const JOB_DROP_FACE_REF = 'DROP_FACE_REF';
+/** Folga para o cadastro em curso terminar antes de a limpeza rodar. */
+export const FACE_REF_DROP_AFTER_MS = 60 * 60 * 1000;
 
 /** Rodada sem nenhum avanço por este tempo e sem job na fila é dada como parada. */
 export const RECOGNITION_STALL_MS = 30 * 60 * 1000;

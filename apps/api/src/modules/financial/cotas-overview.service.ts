@@ -30,12 +30,12 @@ function buildStatusFilter(
 }
 
 /**
- * Transação das cotas (alias `t`): não é de pedido de evento nem de link de
- * ingresso (`sourceKey` `events-…` ou link do módulo EVENTS).
+ * Transação das cotas (alias `t`): não é de pedido de evento, de contribuição
+ * pelas fotos nem de link de ingresso (`sourceKey` `events-…` ou link do módulo EVENTS).
  */
 const COTAS_TX_FILTER = Prisma.sql`
   t.event_order_id IS NULL
-  AND t.type <> 'EVENT_CHECKOUT'
+  AND t.type NOT IN ('EVENT_CHECKOUT', 'MEDIA_PHOTO_PACKAGE')
   AND COALESCE(t.raw_payload_ref->'linkTracking'->>'sourceKey', '') NOT LIKE 'events-%'
   AND NOT EXISTS (
     SELECT 1 FROM financial_payment_links el

@@ -7,6 +7,7 @@ import { PrivateStorageService } from '../../../storage/private-storage.service'
 import { MediaJobsService } from '../../worker/media-jobs.service';
 import { lockAlbumRow } from '../album-lock';
 import { ALBUM_TX } from '../photos.constants';
+import { MediaPhotoPackagesService } from '../offer/media-photo-packages.service';
 import { FaceEngineGate } from './engine/face-engine.provider';
 import { ENGINE_OFF_MESSAGE, JOB_PURGE_ALBUM_FACES, JOB_UNINDEX_PHOTOS } from './face-constants';
 import { findEnrollments, withLiveConsent } from './face-eligibility';
@@ -28,6 +29,7 @@ export class FacePurgeService implements OnModuleInit {
     private readonly jobs: MediaJobsService,
     private readonly audit: AuditService,
     private readonly consents: MembersConsentsService,
+    private readonly packages: MediaPhotoPackagesService,
   ) {}
 
   onModuleInit(): void {
@@ -43,7 +45,7 @@ export class FacePurgeService implements OnModuleInit {
   async purgeMember(tenantId: string, memberId: string, actor: AuditActor | null): Promise<{ enrollment: boolean; matches: number }> {
     const enrollment = await this.prisma.mediaFaceEnrollment.findFirst({ where: { tenantId, memberId } });
     if (enrollment) await this.storage.deletePrivateObject(enrollment.photoKey);
-    return this.prisma.$transaction(async (tx) => {
+    const out = await this.prisma.$transaction(async (tx) => {
       if (enrollment) {
         // Antes das ligações: a busca em curso tranca esta linha, então o que ela gravou já aparece abaixo.
         const { count } = await tx.mediaFaceEnrollment.deleteMany({ where: { id: enrollment.id, photoKey: enrollment.photoKey } });
@@ -59,6 +61,9 @@ export class FacePurgeService implements OnModuleInit {
       }
       return { enrollment: !!enrollment, matches };
     }, ALBUM_TX);
+    // O conteúdo do pacote oferecido vem das ligações: o que ficou sem foto não é mais oferta.
+    await this.packages.pruneEmptyForMember(tenantId, memberId);
+    return out;
   }
 
   /** Apaga o índice do álbum. No encerramento saem também todas as ligações; nos outros, só as a conferir. */

@@ -43,5 +43,6 @@ export const ledgerFieldLabels: Record<string, string> = {
   eventsCategoryId: "Categoria de eventos",
   titheCategoryId: "Categoria de dízimos",
   offeringCategoryId: "Categoria de ofertas",
+  mediaPhotosCategoryId: "Categoria das fotos do culto",
   remittancePercentBps: "Percentual de repasse",
 };

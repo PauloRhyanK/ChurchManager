@@ -10,6 +10,7 @@ export interface LedgerSettingsView {
   eventsCategoryId: string | null;
   titheCategoryId: string | null;
   offeringCategoryId: string | null;
+  mediaPhotosCategoryId: string | null;
   remittancePercentBps: number | null;
 }
 
@@ -20,6 +21,7 @@ const EMPTY: LedgerSettingsView = {
   eventsCategoryId: null,
   titheCategoryId: null,
   offeringCategoryId: null,
+  mediaPhotosCategoryId: null,
   remittancePercentBps: null,
 };
 
@@ -30,6 +32,7 @@ const SELECT = {
   eventsCategoryId: true,
   titheCategoryId: true,
   offeringCategoryId: true,
+  mediaPhotosCategoryId: true,
   remittancePercentBps: true,
 } as const;
 
@@ -47,6 +50,7 @@ export class LedgerSettingsService {
   }
 
   async put(tenantId: string, actorId: string, dto: PutSettingsDto): Promise<LedgerSettingsView> {
+    const before = await this.get(tenantId);
     const data: LedgerSettingsView = {
       approvalThresholdCents: dto.approvalThresholdCents ?? null,
       gatewayAccountId: dto.gatewayAccountId ?? null,
@@ -54,6 +58,8 @@ export class LedgerSettingsService {
       eventsCategoryId: dto.eventsCategoryId ?? null,
       titheCategoryId: dto.titheCategoryId ?? null,
       offeringCategoryId: dto.offeringCategoryId ?? null,
+      // A aba Geral reenvia as configurações sem este campo: ausente não apaga a escolha.
+      mediaPhotosCategoryId: dto.mediaPhotosCategoryId === undefined ? before.mediaPhotosCategoryId : dto.mediaPhotosCategoryId,
       remittancePercentBps: dto.remittancePercentBps ?? null,
     };
     if (data.gatewayAccountId) {
@@ -62,14 +68,17 @@ export class LedgerSettingsService {
       // A ponte só lança em conta desse tipo: aceitar outra deixaria os pagamentos fora do livro sem aviso.
       if (acc.kind !== 'GATEWAY') throw new BadRequestException('Escolha uma conta do tipo recebimento on-line.');
     }
-    const catIds = [data.cotasCategoryId, data.eventsCategoryId, data.titheCategoryId, data.offeringCategoryId].filter(
-      (x): x is string => !!x,
-    );
+    const catIds = [
+      data.cotasCategoryId,
+      data.eventsCategoryId,
+      data.titheCategoryId,
+      data.offeringCategoryId,
+      data.mediaPhotosCategoryId,
+    ].filter((x): x is string => !!x);
     if (catIds.length) {
       const found = await this.prisma.ledgerCategory.count({ where: { tenantId, id: { in: [...new Set(catIds)] } } });
       if (found !== new Set(catIds).size) throw new BadRequestException('Categoria padrão não encontrada.');
     }
-    const before = await this.get(tenantId);
     await this.prisma.$transaction(async (tx) => {
       await tx.ledgerSettings.upsert({ where: { tenantId }, create: { tenantId, ...data }, update: data });
       await this.audit.record(

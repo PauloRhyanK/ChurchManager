@@ -69,6 +69,8 @@ const TABLES = [
   'mediaAlbumRecognition',
   'mediaFace',
   'mediaPersonMatch',
+  'mediaPhotoPackage',
+  'mediaPhotoPackageItem',
 ] as const;
 export type Table = (typeof TABLES)[number];
 export type Tables = Record<Table, Row[]>;
@@ -91,6 +93,10 @@ function related(t: Tables, table: Table, row: Row, field: string): [Table, Row 
       return ['mediaFace', t.mediaFace.filter((f) => f.albumPhotoId === row.id)];
     case 'mediaAlbumPhoto.personMatches':
       return ['mediaPersonMatch', t.mediaPersonMatch.filter((m) => m.albumPhotoId === row.id)];
+    case 'mediaAlbumPhoto.packageItems':
+      return ['mediaPhotoPackageItem', t.mediaPhotoPackageItem.filter((i) => i.albumPhotoId === row.id)];
+    case 'mediaPhotoPackageItem.package':
+      return ['mediaPhotoPackage', t.mediaPhotoPackage.find((p) => p.id === row.packageId) ?? null];
     case 'mediaFace.albumPhoto':
     case 'mediaPersonMatch.albumPhoto':
       return ['mediaAlbumPhoto', t.mediaAlbumPhoto.find((p) => p.id === row.albumPhotoId) ?? null];
@@ -194,6 +200,8 @@ const DEFAULTS: Partial<Record<Table, () => Row>> = {
     readyAt: null,
     closesAt: null,
     closeNoticeAt: null,
+    publishedAt: null,
+    freeRelease: false,
     closedAt: null,
     closeStats: null,
     createdById: null,
@@ -209,6 +217,9 @@ const DEFAULTS: Partial<Record<Table, () => Row>> = {
     facesIndexedAt: null,
     autoExcluded: false,
     minorOverride: false,
+    removalRequestedAt: null,
+    removalRequestedById: null,
+    removalNote: null,
   }),
   mediaCollection: () => ({ parentId: null, refId: null, coverAssetId: null }),
   mediaPhotoSettings: () => ({
@@ -217,6 +228,8 @@ const DEFAULTS: Partial<Record<Table, () => Row>> = {
     watermarkOpacity: 30,
     offerDays: 60,
     notifyEmails: [],
+    contributionText: null,
+    lastDaysNotice: 7,
   }),
   mediaJob: () => ({ status: 'QUEUED', payload: null, assetId: null }),
   member: () => ({ fullName: 'Pessoa', socialName: null, birthDate: null, status: 'MEMBER', photoKey: null, archivedAt: null }),
@@ -589,17 +602,23 @@ export function build(seed: Seed = {}) {
   const notices = make(AlbumNoticesService, prisma, settings, mail, config);
   const engine = new FakeFaceEngine();
   const gate = new FaceEngineGate(seed.faceEngine ? engine : null, { engine: seed.faceEngine ? 'fake' : 'off', region: 'x', prefix: 'cm-fake' });
-  const purge = make(FacePurgeService, prisma, storage, gate, jobs, audit, null);
+  const purge = make(FacePurgeService, prisma, storage, gate, jobs, audit, null, { pruneEmptyForMember: async () => ({ removed: 0 }) });
   const recognition = make(AlbumRecognitionService, prisma, gate, jobs, storage, settings, notices, purge, audit);
   const matches = make(PersonMatchesService, prisma, storage, audit);
   const albums = make(AlbumsService, prisma, storage, audit, upload, recognition);
   const uploads = make(AlbumUploadsService, prisma, upload, albums);
-  const eraser = make(AlbumPhotoEraser, prisma, storage);
+  /** A oferta tem os próprios testes, no Postgres. */
+  const packages = {
+    syncAlbum: async () => ({ created: 0, itemsAdded: 0 }),
+    discardZipForPhotos: async () => {},
+    expireOffered: async () => {},
+  };
+  const eraser = make(AlbumPhotoEraser, prisma, storage, packages);
   const albumCollections = make(AlbumCollectionService, prisma, collections);
-  const photos = make(AlbumPhotosService, prisma, albums, assets, albumCollections, eraser, storage, jobs, audit, upload, purge, matches);
-  const lifecycle = make(AlbumLifecycleService, prisma, albums, settings, notices, jobs, audit, recognition);
+  const photos = make(AlbumPhotosService, prisma, albums, assets, albumCollections, eraser, storage, jobs, audit, upload, purge, matches, packages);
+  const lifecycle = make(AlbumLifecycleService, prisma, albums, settings, notices, jobs, audit, recognition, packages);
   const closer = make(CloseAlbumProcessor, prisma, eraser, jobs, purge);
-  const routine = make(AlbumRoutine, prisma, notices, jobs);
+  const routine = make(AlbumRoutine, prisma, jobs);
 
   const byId = (table: Table, id: string) => t[table].find((r) => r.id === id) as Row;
   const db = {

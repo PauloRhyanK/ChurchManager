@@ -19,9 +19,10 @@ import { ALBUM_TX } from '../photos.constants';
 import { AlbumRecognitionService } from './album-recognition.service';
 import type { ListFaceEnrollmentsQueryDto } from './dto/faces.dto';
 import { FaceEngineGate, type FaceEngineConfig } from './engine/face-engine.provider';
-import { FACE_REF_FOLDER, REFERENCE_JPEG_QUALITY, REFERENCE_MAX_PX, REFERENCE_URL_SECONDS } from './face-constants';
+import { REFERENCE_JPEG_QUALITY, REFERENCE_MAX_PX, REFERENCE_URL_SECONDS } from './face-constants';
 import { FacePurgeService } from './face-purge.service';
 import { checkReferenceFaces, isAdult, REFERENCE_REFUSAL } from './face-rules';
+import { ReferencePhotosService } from './reference-photos.service';
 
 const NOT_FOUND = 'Cadastro de rosto não encontrado.';
 const ALREADY = 'Esta pessoa já tem rosto cadastrado.';
@@ -44,6 +45,9 @@ export interface FaceEnrollmentDto {
   referenceUrl: string | null;
   consent: { id: string; termVersion: string; method: string; grantedAt: string } | null;
   capturedBy: { id: string; name: string } | null;
+  /** Quem conferiu o cadastro feito pelo site. */
+  reviewedBy: { id: string; name: string } | null;
+  rejectReason: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -85,6 +89,7 @@ export class FaceEnrollmentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly gate: FaceEngineGate,
+    private readonly references: ReferencePhotosService,
     private readonly storage: PrivateStorageService,
     private readonly consents: MembersConsentsService,
     private readonly memberSettings: MembersSettingsService,
@@ -111,7 +116,7 @@ export class FaceEnrollmentsService {
     const { memberId } = input;
     const { declaredBirthDate } = await this.assertEligible(tenantId, memberId, input.birthDate);
     if ((await this.prisma.mediaFaceEnrollment.count({ where: { memberId } })) > 0) throw new ConflictException(ALREADY);
-    const photoKey = await this.store(tenantId, await this.acceptReferencePhoto(input.file));
+    const ref = await this.references.store(tenantId, await this.acceptReferencePhoto(input.file));
     let id: string;
     try {
       const consentId = await this.consentFor(tenantId, actor, memberId, input.method);
@@ -120,6 +125,7 @@ export class FaceEnrollmentsService {
         await tx.$executeRaw`SELECT 1 FROM member_consents WHERE id = ${consentId}::uuid FOR UPDATE`;
         const consent = await tx.memberConsent.findUnique({ where: { id: consentId }, select: { revokedAt: true } });
         if (!consent || consent.revokedAt) throw new ConflictException('A autorização da pessoa foi retirada.');
+        await this.references.keep(tx, ref);
         const user = await tx.adminUser.findUnique({ where: { id: actor.id }, select: { name: true, email: true } });
         const row = await tx.mediaFaceEnrollment.create({
           data: {
@@ -128,7 +134,7 @@ export class FaceEnrollmentsService {
             consentId,
             source: 'PANEL',
             status: 'ACTIVE',
-            photoKey,
+            photoKey: ref.photoKey,
             declaredBirthDate,
             capturedById: actor.id,
             capturedByName: user?.name || user?.email || null,
@@ -149,7 +155,7 @@ export class FaceEnrollmentsService {
         return row.id;
       }, ALBUM_TX);
     } catch (err) {
-      await this.storage.deletePrivateObject(photoKey);
+      await this.references.discard(tenantId, ref);
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw new ConflictException(ALREADY);
       throw err;
     }
@@ -192,11 +198,15 @@ export class FaceEnrollmentsService {
     this.gate.require();
     const row = await this.loadOrThrow(tenantId, id);
     await this.assertEligible(tenantId, row.memberId, row.declaredBirthDate?.toISOString().slice(0, 10));
-    const photoKey = await this.store(tenantId, await this.acceptReferencePhoto(file));
+    const ref = await this.references.store(tenantId, await this.acceptReferencePhoto(file));
     try {
       await this.storage.deletePrivateObject(row.photoKey);
       await this.prisma.$transaction(async (tx) => {
-        const { count } = await tx.mediaFaceEnrollment.updateMany({ where: { id, tenantId, photoKey: row.photoKey }, data: { photoKey } });
+        await this.references.keep(tx, ref);
+        const { count } = await tx.mediaFaceEnrollment.updateMany({
+          where: { id, tenantId, photoKey: row.photoKey },
+          data: { photoKey: ref.photoKey },
+        });
         if (count === 0) throw new NotFoundException(NOT_FOUND);
         await this.audit.record(
           {
@@ -212,7 +222,7 @@ export class FaceEnrollmentsService {
         );
       }, ALBUM_TX);
     } catch (err) {
-      await this.storage.deletePrivateObject(photoKey).catch(() => undefined);
+      await this.references.discard(tenantId, ref);
       throw err;
     }
     await this.recognition.searchMember(tenantId, row.memberId);
@@ -280,11 +290,6 @@ export class FaceEnrollmentsService {
     return row;
   }
 
-  private async store(tenantId: string, body: Buffer): Promise<string> {
-    const { key } = await this.storage.putPrivateObject({ tenantId, folder: FACE_REF_FOLDER, body, contentType: 'image/jpeg', ext: 'jpg' });
-    return key;
-  }
-
   /** O que a pessoa já deu pela ficha vale; só registra outro quando não há. */
   private async consentFor(tenantId: string, actor: Actor, memberId: string, method: 'IN_PERSON' | 'DOCUMENT'): Promise<string> {
     const purpose = MemberConsentPurpose.PHOTO_SEARCH;
@@ -309,6 +314,8 @@ export class FaceEnrollmentsService {
           referenceUrl: await this.storage.getSignedUrl(r.photoKey, REFERENCE_URL_SECONDS).catch(() => null),
           consent: c ? { id: c.id, termVersion: c.termVersion, method: c.method, grantedAt: c.grantedAt.toISOString() } : null,
           capturedBy: r.capturedById ? { id: r.capturedById, name: r.capturedByName ?? '' } : null,
+          reviewedBy: r.reviewedById ? { id: r.reviewedById, name: r.reviewedByName ?? '' } : null,
+          rejectReason: r.rejectReason,
           createdAt: r.createdAt.toISOString(),
           updatedAt: r.updatedAt.toISOString(),
         };

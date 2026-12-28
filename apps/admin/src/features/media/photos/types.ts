@@ -15,7 +15,7 @@ export type AlbumDisplayState =
   | "CLOSED";
 export type AlbumExclusion = "QUALITY" | "DUPLICATE" | "MINOR" | "SENSITIVE" | "OTHER";
 export type AlbumPhotoAction = "HIGHLIGHT" | "UNHIGHLIGHT" | "EXCLUDE" | "RESTORE" | "DELETE";
-export type AlbumPhotoView = "all" | "offered" | "excluded" | "highlights" | "processing" | "failed" | "autoExcluded" | "withPeople";
+export type AlbumPhotoView = "all" | "offered" | "excluded" | "highlights" | "processing" | "failed" | "autoExcluded" | "withPeople" | "removalRequested";
 export type AlbumTransition = "close-uploads" | "reopen-uploads" | "finish-curation" | "reopen-curation";
 
 export interface AlbumCounts {
@@ -46,9 +46,24 @@ export interface Album {
   closeStats: { photos: number; highlights: number; excluded: number; deleted: number } | null;
   /** Resumo; `null` = nunca foi reconhecido. */
   recognition: { status: RecognitionStatus; people: number; pending: number } | null;
+  /** Sem custo: os pacotes nascem liberados. */
+  freeRelease: boolean;
+  /** `null` = nunca foi publicado. */
+  offer: { packages: number; viewed: number; released: number; removalRequests: number } | null;
   createdBy: { id: string; name: string } | null;
   createdAt: string;
-  permissions: { canUpload: boolean; canCurate: boolean; canClose: boolean };
+  permissions: {
+    canUpload: boolean;
+    /** Escolher destaques. */
+    canCurate: boolean;
+    /** Tirar da oferta e devolver. */
+    canExclude: boolean;
+    canDeletePhotos: boolean;
+    /** Decidir pedidos de retirada, também com o álbum encerrado. */
+    canSettleRemovals: boolean;
+    canPublish: boolean;
+    canClose: boolean;
+  };
 }
 
 export interface AlbumPhoto {
@@ -64,6 +79,8 @@ export interface AlbumPhoto {
   people: number;
   curatedBy: { id: string; name: string } | null;
   curatedAt: string | null;
+  /** Pedido feito no site por quem aparece na foto. */
+  removalRequest: { at: string; by: string | null; note: string | null } | null;
   /** URL assinada da prévia com marca d'água; `null` enquanto não há. */
   watermarkUrl: string | null;
   asset: MediaAsset;
@@ -86,6 +103,9 @@ export interface PhotoSettings {
   watermarkOpacity: number;
   offerDays: number;
   notifyEmails: string[];
+  /** Para onde vai o valor; `null` = texto padrão. */
+  contributionText: string | null;
+  lastDaysNotice: number;
 }
 
 export type WatermarkValues = Pick<PhotoSettings, "watermarkText" | "watermarkAssetId" | "watermarkOpacity">;

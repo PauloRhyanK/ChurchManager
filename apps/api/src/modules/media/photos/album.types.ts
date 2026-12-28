@@ -1,12 +1,12 @@
 import type { MediaAlbumExclusion, MediaAlbumPhoto, MediaAlbumStatus, MediaRecognitionStatus, Prisma } from '@prisma/client';
 import { MEDIA_ASSET_INCLUDE, type MediaAssetDto } from '../assets/media-asset.dto';
 
-export type AlbumAction = 'CLOSE_UPLOADS' | 'REOPEN_UPLOADS' | 'FINISH_CURATION' | 'REOPEN_CURATION' | 'CLOSE';
+export type AlbumAction = 'CLOSE_UPLOADS' | 'REOPEN_UPLOADS' | 'FINISH_CURATION' | 'REOPEN_CURATION' | 'PUBLISH' | 'CLOSE';
 
 export const ALBUM_PHOTO_ACTIONS = ['HIGHLIGHT', 'UNHIGHLIGHT', 'EXCLUDE', 'RESTORE', 'DELETE'] as const;
 export type AlbumPhotoAction = (typeof ALBUM_PHOTO_ACTIONS)[number];
 
-export const ALBUM_PHOTO_VIEWS = ['all', 'offered', 'excluded', 'highlights', 'processing', 'failed', 'autoExcluded', 'withPeople'] as const;
+export const ALBUM_PHOTO_VIEWS = ['all', 'offered', 'excluded', 'highlights', 'processing', 'failed', 'autoExcluded', 'withPeople', 'removalRequested'] as const;
 export type AlbumPhotoView = (typeof ALBUM_PHOTO_VIEWS)[number];
 
 export type AlbumDisplayState =
@@ -46,6 +46,21 @@ export type DisplayStateInput = {
 export const PHOTO_INCLUDE = { asset: { include: MEDIA_ASSET_INCLUDE } } as const satisfies Prisma.MediaAlbumPhotoInclude;
 export type PhotoWithAsset = MediaAlbumPhoto & Prisma.MediaAlbumPhotoGetPayload<{ include: typeof PHOTO_INCLUDE }>;
 
+export type AlbumOfferCounts = { packages: number; viewed: number; released: number; removalRequests: number };
+
+export type AlbumPermissions = {
+  canUpload: boolean;
+  canCurate: boolean;
+  /** Tirar da oferta e devolver: vale também com o álbum publicado. */
+  canExclude: boolean;
+  /** Apagar fotos: com o álbum publicado, só a coordenação. */
+  canDeletePhotos: boolean;
+  /** Decidir pedidos de retirada, também com o álbum encerrado. */
+  canSettleRemovals: boolean;
+  canPublish: boolean;
+  canClose: boolean;
+};
+
 export type AlbumSourceType = 'WORSHIP_SERVICE' | 'EVENT';
 
 export interface MediaAlbumDto {
@@ -69,7 +84,11 @@ export interface MediaAlbumDto {
   recognition: { status: MediaRecognitionStatus; people: number; pending: number } | null;
   createdBy: { id: string; name: string } | null;
   createdAt: string;
-  permissions: { canUpload: boolean; canCurate: boolean; canClose: boolean };
+  /** Sem custo: os pacotes nascem liberados. */
+  freeRelease: boolean;
+  /** `null` antes de publicar. */
+  offer: AlbumOfferCounts | null;
+  permissions: AlbumPermissions;
 }
 
 export interface MediaAlbumPhotoDto {
@@ -84,6 +103,8 @@ export interface MediaAlbumPhotoDto {
   people: number;
   curatedBy: { id: string; name: string } | null;
   curatedAt: string | null;
+  /** Pedido feito pelo site por quem aparece na foto. */
+  removalRequest: { at: string; by: string | null; note: string | null } | null;
   watermarkUrl: string | null;
   asset: MediaAssetDto;
 }

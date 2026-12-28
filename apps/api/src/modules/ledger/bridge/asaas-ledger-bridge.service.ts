@@ -18,6 +18,9 @@ const ACTIVE_STATUS = new Set(['CONFIRMED']);
 /** Estorno em andamento não muda nada: ainda pode ser negado. */
 const NEUTRAL_STATUS = new Set(['REFUND_IN_PROGRESS']);
 
+/** Contribuição pelas fotos do culto (`PHOTO_TX_TYPE` da mídia); literal aqui para o livro-caixa não importar a mídia. */
+const MEDIA_PHOTOS_TX_TYPE = 'MEDIA_PHOTO_PACKAGE';
+
 export const BRIDGE_ENTITY = 'AsaasBridge';
 const CANCEL_PREFIX = 'Asaas:';
 
@@ -215,10 +218,13 @@ export class AsaasLedgerBridgeService {
     const gross = payload.value && payload.value > 0 ? cents(payload.value) : sum;
     if (gross <= 0) return { paymentId, outcome: 'skipped', detail: 'valor zero' };
 
-    const categoryId = main
-      ? ''
-      : ((source === 'EVENT' ? cfg.eventsCategoryId : cfg.cotasCategoryId) ??
-        (await this.categories.findBySystemKey(tenantId, source === 'EVENT' ? 'income.events' : 'income.campaigns'))?.id);
+    const [chosen, fallback] =
+      source === 'EVENT'
+        ? [cfg.eventsCategoryId, 'income.events']
+        : rows.some((r) => r.type === MEDIA_PHOTOS_TX_TYPE)
+          ? [cfg.mediaPhotosCategoryId, 'income.donations']
+          : [cfg.cotasCategoryId, 'income.campaigns'];
+    const categoryId = main ? '' : (chosen ?? (await this.categories.findBySystemKey(tenantId, fallback!))?.id);
     if (!categoryId && !main) throw new Error('Categoria de receita não encontrada: aplique o modelo do plano de contas ou configure a categoria.');
 
     const first = confirmed[0] ?? rows[0]!;

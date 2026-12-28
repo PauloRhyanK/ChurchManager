@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Images, Sparkles, UploadCloud, UserSearch } from "lucide-react";
+import { Flag, HandHeart, Images, Sparkles, Star, UploadCloud, UserSearch } from "lucide-react";
 import { useEffect } from "react";
 import { useParams } from "react-router-dom";
 import { EmptyState, EntityTabs, PageShell, type EntityTab } from "@/components/kit";
@@ -11,6 +11,7 @@ import { retryUnlessClientError } from "../../library/api";
 import { useMediaUpload, type UseMediaUpload } from "../../upload/useMediaUpload";
 import { albumUploadBase, photosApi, photosErrorMessage } from "../api";
 import { AlbumPeopleTab } from "../faces/AlbumPeopleTab";
+import { OfferTab } from "../offer/OfferTab";
 import { photoKeys, type Album, type AlbumDisplayState } from "../types";
 import { AlbumHeader } from "./AlbumHeader";
 import { ClosedView } from "./ClosedView";
@@ -25,12 +26,27 @@ const BACK = { to: "/midia/fotos", label: "Fotos do culto" };
 /** A situação dos arquivos é a da Mídia inteira, não a do álbum. */
 const UPLOAD_OPTIONS = { transport: { status: mediaApi.assetStatus } };
 
-/** Abas do álbum; as etapas seguintes acrescentam uma linha cada. */
+/** Abas do álbum. */
 function albumTabs(album: Album, upload: UseMediaUpload, curation: CurationQueue): EntityTab[] {
+  const offer: EntityTab = { value: "oferta", label: "Oferta", icon: HandHeart, content: <OfferTab album={album} />, hidden: !album.offer };
+  if (album.status === "CLOSED") {
+    return [
+      { value: "destaques", label: "Destaques", icon: Star, content: <ClosedView album={album} /> },
+      offer,
+      {
+        value: "retiradas",
+        label: "Pedidos de retirada",
+        icon: Flag,
+        content: <CurationTab album={album} queue={curation} removalsOnly />,
+        hidden: !album.permissions.canSettleRemovals || !album.offer?.removalRequests,
+      },
+    ];
+  }
   return [
     { value: "envio", label: "Envio", icon: UploadCloud, content: <UploadTab album={album} upload={upload} /> },
     { value: "curadoria", label: "Curadoria", icon: Sparkles, content: <CurationTab album={album} queue={curation} /> },
     { value: "pessoas", label: "Pessoas", icon: UserSearch, content: <AlbumPeopleTab album={album} /> },
+    offer,
   ];
 }
 
@@ -82,7 +98,10 @@ function AlbumContent({ id }: { id: string }) {
     );
   }
 
-  const deadline = album.status === "READY" && album.closesAt ? ` · guardado até ${formatDate(album.closesAt)}` : "";
+  const deadline =
+    album.closesAt && (album.status === "READY" || album.status === "PUBLISHED")
+      ? ` · ${album.status === "READY" ? "guardado" : "oferta"} até ${formatDate(album.closesAt)}`
+      : "";
   return (
     <PageShell
       title={album.title}
@@ -92,7 +111,7 @@ function AlbumContent({ id }: { id: string }) {
       actions={<AlbumHeader album={album} uploading={busy} curation={curation} />}
     >
       <LeaveGuard uploading={busy} saving={curation.pending} />
-      {album.status === "CLOSED" ? <ClosedView album={album} /> : <EntityTabs tabs={albumTabs(album, upload, curation)} />}
+      {album.status === "CLOSED" && !album.offer?.packages ? <ClosedView album={album} /> : <EntityTabs tabs={albumTabs(album, upload, curation)} />}
     </PageShell>
   );
 }

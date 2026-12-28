@@ -32,6 +32,7 @@ vi.mock("../../upload/useMediaUpload", () => ({
 }));
 vi.mock("../api", async (orig) => ({ ...(await orig<typeof import("../api")>()), photosApi }));
 vi.mock("./api", async (orig) => ({ ...(await orig<typeof import("./api")>()), facesApi: api }));
+vi.mock("../offer/api", () => ({ offerApi: { pendingEnrollments: async () => ({ items: [], total: 0, page: 1, limit: 1 }) } }));
 vi.mock("@/components/layout/DashboardLayout", () => ({
   DashboardLayout: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
@@ -59,9 +60,11 @@ const album = (over: Partial<Album> = {}): Album => ({
   closedAt: null,
   closeStats: null,
   recognition: { status: "DONE", people: 2, pending: 3 },
+  freeRelease: false,
+  offer: null,
   createdBy: null,
   createdAt: "2026-12-20T12:00:00.000Z",
-  permissions: { canUpload: false, canCurate: false, canClose: true },
+  permissions: { canUpload: false, canCurate: false, canExclude: false, canDeletePhotos: false, canSettleRemovals: false, canPublish: false, canClose: true },
   ...over,
 });
 const photo = (id: string, over: Partial<AlbumPhoto> = {}) =>

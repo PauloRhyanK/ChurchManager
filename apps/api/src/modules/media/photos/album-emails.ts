@@ -47,25 +47,6 @@ export function buildCurationFinishedEmail(input: {
   });
 }
 
-export function buildAlbumOverdueEmail(input: {
-  to: string;
-  albumTitle: string;
-  albumUrl: string;
-  closesAt: Date;
-  photos: number;
-}): EmailMessage {
-  return message({
-    to: input.to,
-    subject: `Prazo de guarda vencido · ${input.albumTitle}`,
-    heading: 'Prazo de guarda vencido',
-    albumUrl: input.albumUrl,
-    lines: [
-      `O prazo de guarda de ${input.albumTitle} venceu em ${day(input.closesAt)}. O álbum ainda tem ${photosLabel(input.photos)}.`,
-      'Nada foi apagado. Encerrar o álbum é com a coordenação.',
-    ],
-  });
-}
-
 /** Só quantidades: nenhum nome sai por e-mail. */
 export function buildRecognitionDoneEmail(input: {
   to: string;

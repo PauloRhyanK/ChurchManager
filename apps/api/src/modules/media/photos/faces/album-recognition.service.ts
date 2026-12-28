@@ -425,14 +425,15 @@ export class AlbumRecognitionService {
   }
 
   /** Cadastro novo ou foto trocada: uma busca em cada álbum com índice vivo. */
-  async searchMember(tenantId: string, memberId: string): Promise<{ queued: number }> {
-    const rows = await this.prisma.mediaAlbumRecognition.findMany({
+  async searchMember(tenantId: string, memberId: string, tx?: Prisma.TransactionClient): Promise<{ queued: number }> {
+    const rows = await (tx ?? this.prisma).mediaAlbumRecognition.findMany({
       // Em `INDEXING` a própria rodada já vai incluir a pessoa.
       where: { tenantId, collectionId: { not: null }, status: { in: ['MATCHING', 'DONE'] } },
       select: { albumId: true },
     });
     await this.jobs.enqueueMany(
       rows.map(({ albumId }) => ({ tenantId, type: JOB_MATCH_MEMBER_ALBUM, payload: { albumId, memberId, counted: false } })),
+      tx,
     );
     return { queued: rows.length };
   }

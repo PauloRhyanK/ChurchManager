@@ -22,6 +22,8 @@ import {
   paymentAsaasMetaPatch,
   type AsaasPaymentWebhookFields,
 } from './asaas-payment-meta.patch';
+import { isMediaPhotoExternalReference } from '../media/photos/offer/media-photo-external-reference';
+import { MediaPhotoOrdersService } from '../media/photos/offer/media-photo-orders.service';
 import { EventOrdersService } from '../events/event-orders.service';
 import { parseEventOrderExternalReference } from '../events/event-order-external-reference';
 import {
@@ -172,6 +174,9 @@ export class AsaasWebhookService {
     @Inject(forwardRef(() => EventOrdersService))
     private readonly eventOrders: EventOrdersService,
     @Optional() private readonly ledgerBridge?: AsaasLedgerBridgeService,
+    @Optional()
+    @Inject(forwardRef(() => MediaPhotoOrdersService))
+    private readonly mediaPhotoOrders?: MediaPhotoOrdersService,
   ) {}
 
   verifyToken(
@@ -376,11 +381,12 @@ export class AsaasWebhookService {
           const externalReference = body.payment?.externalReference?.trim();
           if (
             externalReference &&
-            parseEventOrderExternalReference(externalReference)
+            (parseEventOrderExternalReference(externalReference) ||
+              isMediaPhotoExternalReference(externalReference))
           ) {
-            // A transação de pedido de evento nasce no checkout, com o pedido.
+            // A transação de pedido (evento ou fotos) nasce com o pedido.
             this.logger.warn(
-              `Webhook ${ctx.eventType}: sem financial_transactions para payment ${paymentId} (pedido de evento)`,
+              `Webhook ${ctx.eventType}: sem financial_transactions para payment ${paymentId} (pedido de evento ou de fotos)`,
             );
           } else {
             // Pagamento entregue antes do PAYMENT_CREATED (envio não sequencial):
@@ -423,12 +429,14 @@ export class AsaasWebhookService {
       await this.maybeSyncSubscriptionEndFromPayment(tenant, body.payment);
       if (shouldConfirm) {
         await this.fulfillEventOrdersForPayment(tenant.id, paymentId);
+        await this.mediaPhotoOrders?.afterPaymentConfirmed(tenant.id, paymentId);
       }
       return { ok: true, duplicate: true };
     }
     await this.maybeSyncSubscriptionEndFromPayment(tenant, body.payment);
     if (shouldConfirm) {
       await this.fulfillEventOrdersForPayment(tenant.id, paymentId);
+      await this.mediaPhotoOrders?.afterPaymentConfirmed(tenant.id, paymentId);
     }
     return { ok: true, duplicate: false };
   }
@@ -537,6 +545,8 @@ export class AsaasWebhookService {
         });
         return;
       }
+      // A transação do pedido de fotos nasce com o pedido, com o tipo que a ponte usa na categoria.
+      if (isMediaPhotoExternalReference(body.payment?.externalReference)) return;
 
       await tx.financialTransaction.create({
         data: {

@@ -268,5 +268,7 @@ export class PutSettingsDto {
   @IsOptional() @IsUUID() eventsCategoryId?: string | null;
   @IsOptional() @IsUUID() titheCategoryId?: string | null;
   @IsOptional() @IsUUID() offeringCategoryId?: string | null;
+  /** Ausente mantém o valor gravado; nulo limpa. */
+  @IsOptional() @IsUUID() mediaPhotosCategoryId?: string | null;
   @IsOptional() @IsInt() @Min(0) @Max(10_000) remittancePercentBps?: number | null;
 }

@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { JOB_DROP_PHOTO_ZIP } from '../../media/photos/offer/photo-offer.constants';
 
 type Tx = Prisma.TransactionClient;
 
@@ -131,4 +132,33 @@ export async function movePhotoLinks(tx: Tx, tenantId: string, from: string, to:
   const leftover = await tx.mediaFaceEnrollment.findMany({ ...mine, select: { photoKey: true } });
   await tx.mediaFaceEnrollment.deleteMany(mine);
   return leftover.map((e) => e.photoKey);
+}
+
+/**
+ * Pacotes de fotos do culto. Uma pessoa tem um por álbum: quando as duas fichas têm, fica o liberado
+ * (ou o da ficha que permanece), com as fotos entregues e os pedidos dos dois.
+ * O arquivo único dos dois deixa de valer: o worker da mídia o apaga depois do commit.
+ */
+export async function movePhotoPackages(tx: Tx, tenantId: string, from: string, to: string): Promise<void> {
+  const kept = new Map((await tx.mediaPhotoPackage.findMany({ where: { tenantId, memberId: to } })).map((p) => [p.albumId, p]));
+  const zips: string[] = [];
+  for (const mine of await tx.mediaPhotoPackage.findMany({ where: { tenantId, memberId: from } })) {
+    const same = kept.get(mine.albumId);
+    if (!same) {
+      await tx.mediaPhotoPackage.update({ where: { id: mine.id }, data: { memberId: to } });
+      continue;
+    }
+    const [stay, gone] = mine.status === 'RELEASED' && same.status !== 'RELEASED' ? [mine, same] : [same, mine];
+    await tx.mediaPhotoOrder.updateMany({ where: { packageId: gone.id }, data: { packageId: stay.id } });
+    const items = await tx.mediaPhotoPackageItem.findMany({ where: { packageId: gone.id }, select: { albumPhotoId: true } });
+    await tx.mediaPhotoPackageItem.createMany({
+      data: items.map((i) => ({ tenantId, packageId: stay.id, albumPhotoId: i.albumPhotoId })),
+      skipDuplicates: true,
+    });
+    zips.push(...[stay.zipKey, gone.zipKey].filter((k): k is string => !!k));
+    await tx.mediaPhotoPackage.delete({ where: { id: gone.id } });
+    await tx.mediaPhotoPackage.update({ where: { id: stay.id }, data: { memberId: to, zipKey: null, zipBuiltAt: null } });
+  }
+  if (zips.length === 0) return;
+  await tx.mediaJob.createMany({ data: zips.map((key) => ({ tenantId, type: JOB_DROP_PHOTO_ZIP, payload: { key } })) });
 }

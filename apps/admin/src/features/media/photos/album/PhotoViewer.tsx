@@ -15,7 +15,10 @@ export interface PhotoViewerProps {
   index: number;
   onIndex: (index: number) => void;
   onClose: () => void;
+  /** Escolher destaques. */
   canCurate: boolean;
+  /** Tirar da oferta e devolver. */
+  canExclude?: boolean;
   onOp: (op: CurationOp) => void;
   /** Motivo que o `X` repete; sem ele, pergunta. */
   lastReason?: AlbumExclusion | null;
@@ -28,7 +31,7 @@ export interface PhotoViewerProps {
 const DARK_BUTTON = "text-white hover:bg-white/20 hover:text-white";
 
 /** Foto em tela cheia. Setas trocam de foto; `D` destaque, `X` fora da oferta, `Z` desfaz, `M` marca d'água, `R` rostos. */
-export function PhotoViewer({ photos, index, onIndex, onClose, canCurate, onOp, lastReason = null, onUndo, people }: PhotoViewerProps) {
+export function PhotoViewer({ photos, index, onIndex, onClose, canCurate, canExclude = canCurate, onOp, lastReason = null, onUndo, people }: PhotoViewerProps) {
   const [showFaces, setShowFaces] = useState(false);
   const [marked, setMarked] = useState(false);
   const [askReason, setAskReason] = useState(false);
@@ -39,7 +42,7 @@ export function PhotoViewer({ photos, index, onIndex, onClose, canCurate, onOp, 
     if (next >= 0 && next < photos.length) onIndex(next);
   };
   const press = (key: "D" | "X") => {
-    if (!canCurate || !photo) return;
+    if (!photo || !(key === "D" ? canCurate : canExclude)) return;
     const op = keyOp(key, photo, lastReason);
     if (op === "ASK_REASON") setAskReason(true);
     else onOp(op);
@@ -53,7 +56,7 @@ export function PhotoViewer({ photos, index, onIndex, onClose, canCurate, onOp, 
     else if (key === "ArrowRight") go(1);
     else if (e.repeat) return;
     else if (key === "D" || key === "X") press(key);
-    else if (key === "Z" && canCurate) onUndo?.();
+    else if (key === "Z" && canExclude) onUndo?.();
     else if (key === "M") setMarked((m) => !m);
     else if (key === "R" && people) setShowFaces((s) => !s);
     else return;
@@ -116,14 +119,16 @@ export function PhotoViewer({ photos, index, onIndex, onClose, canCurate, onOp, 
         </div>
         <div className="flex min-h-14 flex-none flex-wrap items-center justify-center gap-1 px-2 py-2">
           {canCurate && (
+            <IconButton
+              icon={Star}
+              label={photo.highlight ? "Tirar destaque (D)" : "Destaque (D)"}
+              aria-pressed={photo.highlight}
+              onClick={() => press("D")}
+              className={cn(DARK_BUTTON, photo.highlight && "text-amber-300 hover:text-amber-300 [&_svg]:fill-current")}
+            />
+          )}
+          {canExclude && (
             <>
-              <IconButton
-                icon={Star}
-                label={photo.highlight ? "Tirar destaque (D)" : "Destaque (D)"}
-                aria-pressed={photo.highlight}
-                onClick={() => press("D")}
-                className={cn(DARK_BUTTON, photo.highlight && "text-amber-300 hover:text-amber-300 [&_svg]:fill-current")}
-              />
               {photo.excluded ? (
                 <IconButton
                   icon={Eye}
@@ -161,6 +166,11 @@ export function PhotoViewer({ photos, index, onIndex, onClose, canCurate, onOp, 
           {photo.excluded && (
             <span className="ml-2 text-xs text-white/70">
               Fora da oferta{photo.excludeReason && `: ${EXCLUSION_LABEL[photo.excludeReason]}`}
+            </span>
+          )}
+          {photo.removalRequest && (
+            <span className="w-full text-center text-xs text-white/70">
+              {photo.removalRequest.by ?? "Uma pessoa"} pediu a retirada{photo.removalRequest.note && `: ${photo.removalRequest.note}`}
             </span>
           )}
         </div>

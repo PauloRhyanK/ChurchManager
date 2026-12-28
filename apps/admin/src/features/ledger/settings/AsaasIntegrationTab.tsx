@@ -24,6 +24,7 @@ function MappingForm({ settings }: { settings: LedgerSettings }) {
   const [gateway, setGateway] = useState(settings.gatewayAccountId ?? "");
   const [cotas, setCotas] = useState(settings.cotasCategoryId ?? "");
   const [events, setEvents] = useState(settings.eventsCategoryId ?? "");
+  const [photos, setPhotos] = useState(settings.mediaPhotosCategoryId ?? "");
   const save = useMutation({
     mutationFn: () =>
       ledgerApi.putSettings({
@@ -33,6 +34,7 @@ function MappingForm({ settings }: { settings: LedgerSettings }) {
         eventsCategoryId: events || null,
         titheCategoryId: settings.titheCategoryId,
         offeringCategoryId: settings.offeringCategoryId,
+        mediaPhotosCategoryId: photos || null,
         remittancePercentBps: settings.remittancePercentBps,
       }),
     onSuccess: async () => {
@@ -56,6 +58,10 @@ function MappingForm({ settings }: { settings: LedgerSettings }) {
         <div className="space-y-1.5">
           <label className="text-sm font-medium">Categoria dos ingressos</label>
           <CategorySelect kind="INCOME" value={events} onChange={setEvents} allLabel="Padrão (Eventos)" />
+        </div>
+        <div className="space-y-1.5">
+          <label className="text-sm font-medium">Categoria das fotos do culto</label>
+          <CategorySelect kind="INCOME" value={photos} onChange={setPhotos} allLabel="Padrão (Doações)" />
         </div>
       </div>
       <p className="text-xs text-muted-foreground">As taxas do Asaas entram como despesa em “Tarifas bancárias e taxas de pagamento”.</p>
