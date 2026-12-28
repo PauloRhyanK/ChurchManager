@@ -54,12 +54,14 @@ export function EnrollmentReviewQueue() {
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <span className="mr-auto font-medium">{member.name}</span>
-        <Button variant="outline" className="gap-2" disabled={busy} onClick={() => setRejecting(true)}>
-          <X className="h-4 w-4" aria-hidden="true" /> Recusar
-        </Button>
-        <Button className="gap-2" disabled={busy} onClick={() => approve.mutate(id)}>
-          <Check className="h-4 w-4" aria-hidden="true" /> É a pessoa
-        </Button>
+        <div className="flex gap-3">
+          <Button variant="outline" className="gap-2" disabled={busy} onClick={() => setRejecting(true)}>
+            <X className="h-4 w-4" aria-hidden="true" /> Recusar
+          </Button>
+          <Button className="gap-2" disabled={busy} onClick={() => approve.mutate(id)}>
+            <Check className="h-4 w-4" aria-hidden="true" /> É a pessoa
+          </Button>
+        </div>
       </div>
       <SideSheetForm<Values, Values>
         open={rejecting}
